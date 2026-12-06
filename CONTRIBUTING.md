@@ -1,98 +1,23 @@
-# Contributing to SimpleGo
+# Contributing to SimpleGo Native Tor
 
-Thank you for considering contributing to SimpleGo!
+Please follow the [SimpleGo Code of Conduct](https://github.com/IT-and-MORE-Systems/SimpleGo/blob/4ee1e391c66a862c43bcc7a1a42eaa3b2624821e/CODE_OF_CONDUCT.md). Check existing issues and discuss substantial changes before writing code.
 
----
+## Development setup
 
-## Code of Conduct
+The verified workflow uses Windows x64, MSVC, ESP-IDF 6.1.1, Espressif GCC 15.2.0 and Rust nightly-2026-10-19 with rust-src. Follow the [build instructions](README.md#prepare-and-build) to prepare pinned sources, fetch locked dependencies and run the offline build. Use the [focused host checks](README.md#focused-windows-host-checks) for allocator, workload and capture changes. Physical tests require the agreed board and its validated write layout. [Hardware handoff](HARDWARE.md)
 
-This project is governed by our Code of Conduct (CODE_OF_CONDUCT.md). By participating, you are expected to uphold this code.
+## Useful contributions
 
----
+- Reproduce a profile and report the exact toolchain, source revision and measurements.
+- Submit focused platform patches with tests for allocation failures, state ownership, cancellation or storage boundaries.
+- Report documentation errors or propose a feature with an example of the expected behavior.
 
-## Getting Started
+## Pull requests
 
-### Before You Start
-
-1. Check existing issues - Your idea might already be discussed
-2. Read the documentation - Familiarize yourself with the README
-3. Discuss first - For significant changes, open an issue before coding
-
-### Types of Contributions
-
-| Contribution | Description |
-|--------------|-------------|
-| Bug Reports | Found a bug? Let us know! |
-| Feature Requests | Have an idea? We would love to hear it! |
-| Documentation | Typos, clarifications, examples |
-| Code | Bug fixes, features, refactoring |
-| Hardware Testing | Test on different ESP32 boards |
-
----
-
-## Development Setup
-
-### Prerequisites
-
-| Component | Version |
-|-----------|---------|
-| ESP-IDF | 5.5.x (tested with 5.5.6), unmodified |
-| Python | 3.8+ |
-| Hardware | ESP32-S3 (T-Deck recommended) |
-
-### Build and Flash
-
-Run: idf.py build flash monitor -p COM5
-
----
-
-## Commit Message Format
-
-We use Conventional Commits for clear, consistent history.
-
-### Format
-
-type(scope): description
-
-### Types
-
-| Type | Description |
-|------|-------------|
-| feat | New feature |
-| fix | Bug fix |
-| docs | Documentation |
-| refactor | Code restructuring |
-| test | Adding tests |
-| chore | Maintenance |
-
-### Scopes
-
-| Scope | Description |
-|-------|-------------|
-| crypto | Cryptography (X448, ratchet, AES) |
-| network | TLS, TCP, SMP protocol |
-| peer | Peer connection |
-| parser | Message parsing |
-| queue | Queue management |
-
-### Examples
-
-- feat(crypto): add X448 key generation
-- fix(ratchet): correct IV order in chain KDF
-- docs(readme): update installation instructions
-
----
-
-## Pull Request Process
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Sign your commits with DCO (git commit -s)
-5. Push to your fork
-6. Open a Pull Request
-
----
+1. Fork the repository and work on a separate branch. Keep toolchain and dependency changes separate unless your fix requires them.
+2. Describe the problem, the change and how you verified it. Identify evidence from source review, compilation, host execution, synthetic replay or a physical device. Omit credentials, private state and server addresses from logs.
+3. Use Conventional Commits, for example `fix(runtime): preserve allocation after failed growth` or `docs(build): clarify the first dependency fetch`. Sign off each commit using DCO.
+4. Push your branch to your fork and open a pull request.
 
 ## Developer Certificate of Origin (DCO)
 
@@ -100,7 +25,7 @@ We use the DCO to ensure contributions can be legally distributed.
 
 ### How to Sign Off
 
-Add -s flag to your commits: git commit -s -m "feat(crypto): add new feature"
+Add -s flag to your commits: git commit -s -m "docs(build): clarify the first dependency fetch"
 
 This adds a Signed-off-by line to your commit.
 
@@ -108,18 +33,8 @@ This adds a Signed-off-by line to your commit.
 
 ## Recognition
 
-Contributors are recognized in:
-- Release notes
-- README.md contributors section
-
----
+Contributors are recognized in release notes and the README contributors section.
 
 ## License
 
 By contributing, you agree that your contributions will be licensed under the AGPL-3.0 License.
-
----
-
-Thank you for contributing to SimpleGo!
-
-Privacy is not a privilege, it is a right.
