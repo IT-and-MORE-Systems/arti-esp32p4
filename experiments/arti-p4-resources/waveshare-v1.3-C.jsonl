@@ -1,0 +1,69 @@
+{"event": "boot", "base": "38c058e", "board": "waveshare-p4-poe", "profile": "C", "elf_sha256": "40b3e7e599c1c66e0a058abe7c7b392dbd2e166924b340c3fdac5ed77381ab03", "flash_bytes": 33554432, "psram_bytes": 33554432, "cpu_hz": 360000000, "cores": 2, "revision": 103, "tick_hz": 100, "irom_span": 2244448, "drom_span": 292448, "page_bytes": 65536}
+{"event": "phase", "seq": 1, "phase": 1, "cycle": 0, "us": 89421, "core": 0, "stack_free_bytes": 16108, "internal_stack": 1, "tasks": 6, "internal": [412156, 412140, 253952, 0], "psram": [31013188, 31013188, 30408704, 0], "other_fail": 0}
+{"event": "aligned_zeroed_realloc_placement", "value": 1}
+{"event": "phase", "seq": 2, "phase": 20, "cycle": 0, "us": 185161, "core": 1, "stack_free_bytes": 2828, "internal_stack": 1, "tasks": 7, "internal": [402860, 402604, 253952, 0], "psram": [31008988, 31008988, 30408704, 0], "other_fail": 0}
+{"event": "timer_us", "value": 70768}
+{"event": "phase", "seq": 3, "phase": 2, "cycle": 0, "us": 196547, "core": 0, "stack_free_bytes": 14844, "internal_stack": 1, "tasks": 7, "internal": [403056, 402604, 253952, 0], "psram": [31008988, 31008988, 30408704, 0], "other_fail": 0}
+{"event": "sqlite_external_arena", "value": 1572864}
+{"event": "phase", "seq": 4, "phase": 3, "cycle": 0, "us": 243110, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [399184, 399168, 253952, 0], "psram": [29436120, 29436120, 28835840, 0], "other_fail": 0}
+{"event": "provider_denials", "value": 2}
+{"event": "phase", "seq": 5, "phase": 21, "cycle": 0, "us": 255059, "core": 1, "stack_free_bytes": 2588, "internal_stack": 1, "tasks": 7, "internal": [398692, 398396, 253952, 0], "psram": [29436120, 29436120, 28835840, 0], "other_fail": 0}
+{"event": "atomic_final_before_cas", "value": 4294967808}
+{"event": "sqlite_mutex_busy", "value": 5}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 6, "phase": 4, "cycle": 0, "us": 301778, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398616, 398396, 253952, 0], "psram": [29360328, 29351104, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 7, "phase": 5, "cycle": 0, "us": 321572, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 8, "phase": 3, "cycle": 1, "us": 358394, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 9, "phase": 4, "cycle": 1, "us": 384929, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398540, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 10, "phase": 5, "cycle": 1, "us": 404705, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 11, "phase": 3, "cycle": 2, "us": 441621, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 12, "phase": 4, "cycle": 2, "us": 468320, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398552, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 13, "phase": 5, "cycle": 2, "us": 488192, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 14, "phase": 3, "cycle": 3, "us": 525076, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 15, "phase": 4, "cycle": 3, "us": 551684, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398540, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 16, "phase": 5, "cycle": 3, "us": 571557, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 17, "phase": 3, "cycle": 4, "us": 608470, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 18, "phase": 4, "cycle": 4, "us": 635091, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398552, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 19, "phase": 5, "cycle": 4, "us": 654968, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 20, "phase": 3, "cycle": 5, "us": 691856, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 21, "phase": 4, "cycle": 5, "us": 718701, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398540, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 22, "phase": 5, "cycle": 5, "us": 738569, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 23, "phase": 3, "cycle": 6, "us": 775482, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 24, "phase": 4, "cycle": 6, "us": 802102, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398552, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 25, "phase": 5, "cycle": 6, "us": 821993, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 26, "phase": 3, "cycle": 7, "us": 858836, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 27, "phase": 4, "cycle": 7, "us": 885466, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398540, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 28, "phase": 5, "cycle": 7, "us": 905346, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 29, "phase": 3, "cycle": 8, "us": 942244, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 30, "phase": 4, "cycle": 8, "us": 968839, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398552, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 31, "phase": 5, "cycle": 8, "us": 988709, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 32, "phase": 3, "cycle": 9, "us": 1025652, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 33, "phase": 4, "cycle": 9, "us": 1052343, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398540, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 34, "phase": 5, "cycle": 9, "us": 1072303, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 35, "phase": 3, "cycle": 10, "us": 1109277, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398744, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_used", "value": 436032}
+{"event": "sqlite_highwater", "value": 497472}
+{"event": "phase", "seq": 36, "phase": 4, "cycle": 10, "us": 1136067, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [398552, 398396, 253952, 0], "psram": [29360328, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "phase", "seq": 37, "phase": 5, "cycle": 10, "us": 1156106, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 7, "internal": [401800, 398396, 253952, 0], "psram": [29401296, 29326524, 28835840, 0], "other_fail": 0}
+{"event": "sqlite_nomem", "value": 0}
+{"event": "phase", "seq": 38, "phase": 6, "cycle": 10, "us": 1210034, "core": 0, "stack_free_bytes": 7860, "internal_stack": 1, "tasks": 6, "internal": [410060, 398396, 253952, 0], "psram": [30978364, 29326524, 30408704, 0], "other_fail": 0}
+{"event": "result", "status": "PASS", "rc": 0, "alloc_fail": 0}

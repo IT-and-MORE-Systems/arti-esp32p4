@@ -10,4 +10,4 @@ Report completion or failure promptly to Sascha. His team restores Phone 15b usi
 
 ## Additional Waveshare board on COM8
 
-Sascha identified COM8 for the ESP32-P4-WIFI6-POE-ETH. Windows lists the CH343 USB-UART bridge. Preparation covers offline builds, file inspection and parser tests. Opening COM8, querying the chip, resetting it or flashing requires Sascha's explicit Go for this board. COM14 remains reserved for Phone 15b. [Revision selection and build settings](experiments/arti-p4-resources/waveshare.md)
+Sascha authorized the complete P4 lab image set for this test on COM8. Chip identification confirmed P4 v1.3. The 8 KiB main stack overflowed during SQLite initialization. The 16 KiB C build passed the on-device run and capture replay. The Waveshare now holds the 16 KiB lab build. COM14 remains reserved for Phone 15b. [Run evidence and build settings](experiments/arti-p4-resources/waveshare.md#hardwarelauf-auf-com8)
