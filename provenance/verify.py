@@ -37,6 +37,9 @@ def prepared_digest(lab):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    board_inputs = json.loads((META / "waveshare.json").read_text())
+    parser.add_argument("--board", choices=["guition", *board_inputs["prepared"]], default="guition",
+                        help="expected board layout of the prepared lab")
     parser.add_argument("--lab", type=Path)
     parser.add_argument("--source", type=Path, help="optional original SimpleGo Git checkout")
     args = parser.parse_args()
@@ -47,11 +50,15 @@ def main():
         values = [git(ROOT, "show", snapshot + ":" + dest)]
         if args.source:
             values.append(git(args.source, "show", item["source_commit"] + ":" + item["source_path"]))
-        if Path(dest).name != "README.md":
-            values.append((ROOT / dest).read_bytes())
         if any(digest(data) != item["sha256"] for data in values):
             raise ValueError(dest)
+        if Path(dest).name != "README.md" and dest not in board_inputs["files"]:
+            if digest((ROOT / dest).read_bytes()) != item["sha256"]:
+                raise ValueError(dest)
     print(f'{len(manifest["inputs"])} transferred inputs verified')
+    for name, expected in board_inputs["files"].items():
+        if digest((ROOT / name).read_bytes()) != expected:
+            raise ValueError(name)
     for item in json.loads((META / "upstream-notices.json").read_text()):
         path = ROOT / item["destination_path"]
         if digest(path.read_bytes()) != item["sha256"]:
@@ -59,7 +66,8 @@ def main():
         if args.lab and digest(git(args.lab, "show", REV + ":" + item["source_path"])) != item["sha256"]:
             raise ValueError(item["source_path"])
     if args.lab:
-        expected = json.loads((META / "prepared.json").read_text())
+        expected = (json.loads((META / "prepared.json").read_text()) if args.board == "guition"
+                    else board_inputs["prepared"][args.board])
         actual = prepared_digest(args.lab.resolve())
         if expected != actual:
             raise ValueError(f"prepared tree differs: {actual}")

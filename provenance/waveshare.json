@@ -1,0 +1,20 @@
+{
+  "files": {
+    "experiments/arti-p4-resources/boards.py": "201849b9016619dc6d69ac0fe9d809c9f9c1de65d0045a7821eb0b5a59cb74eb",
+    "experiments/arti-p4-resources/capture.py": "c691bb1db1876b69e418520a89c81f8d0cac562f7b2754a318e798b8f00bb738",
+    "experiments/arti-p4-resources/prepare.py": "b129df79d8cf080dce0afc9213a134d3b6147c0e4cee6b04099e29f219d53cc9",
+    "experiments/arti-p4-resources/test_capture.py": "56cc3a7cd8287a311d2ebd97fb540c75fff07ad20c2db95f176d0376adadc302",
+    "experiments/arti-p4-resources/waveshare.defaults": "3eea2daeec28ef13164a2d393849f957c1e498e2ee3bdec77f085f7c218924e6",
+    "experiments/arti-p4-resources/waveshare.patch": "3d6fae2ca216e8b4a2c84d9245e6822a69ff11b72e97eb80dfe054fdd15c2af8"
+  },
+  "prepared": {
+    "waveshare-pre3": {
+      "files": 2130,
+      "sha256": "2b39049712ee4d9c5967f623835e9d44a5b3832c64b3180d6c0ad7dc7d5726dd"
+    },
+    "waveshare-v3": {
+      "files": 2130,
+      "sha256": "37d5cbbc22e279654790ea0c5bc299414371aef094684e5d9363ee69e0609028"
+    }
+  }
+}

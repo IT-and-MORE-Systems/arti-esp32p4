@@ -41,6 +41,8 @@ python "$experiment/measure.py" "$lab/matched"
 
 To link C alone, pass `C` in place of `A B C`. The builder writes the ELF, app, map, bootloader, partition table, flash layout and hashes to `matched/<profile>/`. The measurement command compares all three profiles.
 
+For the Waveshare ESP32-P4-WIFI6-POE-ETH, prepare a separate lab for each silicon family and select the same board for capture. [Waveshare configurations and build outputs](experiments/arti-p4-resources/waveshare.md)
+
 ## Focused Windows host checks
 
 Use the variables, pinned compiler and prepared lab above. The workload exercises the real constructor, replacement, rollback and ownership transfer. The parser tests use synthetic SG27 frames and include negative cases.

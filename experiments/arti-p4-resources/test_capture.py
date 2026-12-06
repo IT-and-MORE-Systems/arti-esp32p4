@@ -42,8 +42,8 @@ def fixture():
 
 
 class TestCapture(unittest.TestCase):
-    def verify_records(self, records, prefix=b"ESP-ROM:fixture\n", suffix=b""):
-        capture = Capture("fixture", io.StringIO())
+    def verify_records(self, records, prefix=b"ESP-ROM:fixture\n", suffix=b"", board="guition"):
+        capture = Capture("fixture", io.StringIO(), board)
         data = prefix + b"".join(b"SG27 " + json.dumps(r).encode() + b"\n" for r in records) + suffix
         for start in range(0, len(data), 59):
             capture.feed(data[start:start+59])
@@ -51,6 +51,22 @@ class TestCapture(unittest.TestCase):
 
     def test_fragmented_complete(self):
         self.verify_records(fixture())
+
+    def test_waveshare_revision_families(self):
+        for board, revision, cpu_hz in (("waveshare-pre3", 103, 360000000), ("waveshare-v3", 300, 400000000)):
+            records = fixture()
+            records[0].update(board="waveshare-p4-poe", base="38c058e", revision=revision, cpu_hz=cpu_hz,
+                              psram_bytes=32 << 20, flash_bytes=32 << 20)
+            self.verify_records(records, board=board)
+            wrong_revision = 301 if revision < 300 else 103
+            for key, wrong in (("board", "other"), ("base", "4ee1e39"), ("revision", wrong_revision), ("revision", 200),
+                               ("cpu_hz", 160000000), ("psram_bytes", 16 << 20), ("flash_bytes", 16 << 20)):
+                with self.subTest(board=board, field=key), self.assertRaises(ValueError):
+                    self.verify_records([dict(records[0], **{key: wrong}), *records[1:]], board=board)
+            with self.assertRaises(ValueError):
+                self.verify_records(records, board="guition")
+            with self.assertRaises(ValueError):
+                self.verify_records([r for r in records if r.get("event") != "sqlite_mutex_busy"], board=board)
 
     def test_incomplete_or_reset(self):
         for records, prefix, suffix in [(fixture()[:-1], b"ESP-ROM:test\n", b""),
