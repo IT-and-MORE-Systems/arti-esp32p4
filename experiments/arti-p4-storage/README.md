@@ -1,15 +1,16 @@
 # Offline Arti constructor storage laboratory
 
-This opt-in experiment builds on [the #021 laboratory](../arti-p4/README.md). It exercises a private, disposable directory cache through Arti's real constructor. Persistent state continues to use Arti's normal permission checks and lock acquisition. The ESP32-P4 application uses manual bootstrap and has no connect or bootstrap request. [Measurements and limitations](../../docs/engineering/outgoing/023-arti-storage-and-link.md)
+This opt-in experiment builds on [the #021 laboratory](../arti-p4/README.md). It exercises a private, disposable directory cache through Arti's real constructor. Persistent state continues to use Arti's normal permission checks and lock acquisition. The ESP32-P4 application uses manual bootstrap and has no connect or bootstrap request. [Measurements and limitations](https://github.com/IT-and-MORE-Systems/SimpleGo/blob/4ee1e391c66a862c43bcc7a1a42eaa3b2624821e/docs/engineering/outgoing/023-arti-storage-and-link.md)
 
 ## Prepare a separate checkout
 
-Start in the Native Tor worktree with Python 3.12+, Git, the #019 Rust nightly with rust-src, and an activated ESP-IDF 6.1.1 PowerShell environment. Preparation requires a **new destination**. It verifies all source archives, including libsqlite3-sys, using the original lockfile checksums. The resulting overlay has a separate, locked dependency graph.
+Start in the standalone checkout with Python 3.12+, Git, the #019 Rust nightly with rust-src, and an activated ESP-IDF 6.1.1 PowerShell environment. Preparation requires a **new destination**. It verifies all source archives, including libsqlite3-sys, using the original lockfile checksums. The resulting overlay has a separate, locked dependency graph.
 
 ```powershell
 $experiment = (Resolve-Path experiments/arti-p4-storage).Path
-python "$experiment/prepare.py" D:/arti23
-Set-Location D:/arti23
+$lab = Join-Path ([System.IO.Path]::GetPathRoot($PWD.Path)) 'arti23'
+python "$experiment/prepare.py" $lab
+Set-Location $lab
 $env:RUSTUP_TOOLCHAIN = 'nightly-2026-10-19'
 $env:CARGO_BUILD_JOBS = '8'
 ```

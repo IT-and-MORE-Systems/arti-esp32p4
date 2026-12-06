@@ -1,0 +1,274 @@
+{
+  "mapping": {
+    "74d593ea19403a62c930faa5dcb0f408d892d617": "4c18bf2ef24cbe140479f9620c708f66c8ea9fa4",
+    "d41806e088d6f8ceead8b41c8eab564c2ea51242": "93dfc627aa3043f5445a83735bdf372a166a8c5e",
+    "b289320bd96e78a5b3b98a8c662cde80699ef894": "b94fb81f4b13b0653570448602a0c0a80ef1ebd4",
+    "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e": "542345ebe6bee2fbb179df77e39f04039a3834d7"
+  },
+  "inputs": [
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "CONTRIBUTING.md",
+      "destination_path": "CONTRIBUTING.md",
+      "sha256": "e4bac934fd6262e41977f7c0924125930850e8bbe4ed3f82194386ea1bfa1b34"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "LICENSE",
+      "destination_path": "LICENSE",
+      "sha256": "4df3c306dddaaf4baffdff5ca820cc679ac8cd6dc263c6a74517783e42fa7a3b"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/.gitattributes",
+      "destination_path": "experiments/arti-p4-device/.gitattributes",
+      "sha256": "bb8e5d985cbaafac4e426168dd9ec2754ce71918b970fc5a5c91310a2ba46f26"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/README.md",
+      "destination_path": "experiments/arti-p4-device/README.md",
+      "sha256": "af9ddfbfa3f0dd5d26954104f06915f0ac0038e3dbe4a6a61af5d5cff2a5bf0d"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/build-evidence.txt",
+      "destination_path": "experiments/arti-p4-device/build-evidence.txt",
+      "sha256": "7bd6af1fe9134a28b8cfa079c5e46360c216e7198eb0dc9ff629713bf4a9e03f"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/device.patch",
+      "destination_path": "experiments/arti-p4-device/device.patch",
+      "sha256": "e364eb070584c34035e43d9c34c1d7b2ab1adc2e0026f204534fa6b5f593939d"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/files/crates/fs-mistrust/src/anon_home_device.rs",
+      "destination_path": "experiments/arti-p4-device/files/crates/fs-mistrust/src/anon_home_device.rs",
+      "sha256": "6c40fbfd3a810d8f50bbe184c7d7c51946c173795c650bfd70725df8f95863cd"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/files/crates/tor-persist/src/device.rs",
+      "destination_path": "experiments/arti-p4-device/files/crates/tor-persist/src/device.rs",
+      "sha256": "f13693298b4b503364e09300c1d721ae733d1e7d6346bebeb41ebde2e01e560b"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/files/crates/tor-rtcompat/src/tokio/offline.rs",
+      "destination_path": "experiments/arti-p4-device/files/crates/tor-rtcompat/src/tokio/offline.rs",
+      "sha256": "787fd131ef8221534d637515c70b2c8807df7fcc661e2729c3b756d814d63cd8"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/files/p4-image/partitions.csv",
+      "destination_path": "experiments/arti-p4-device/files/p4-image/partitions.csv",
+      "sha256": "ae58b7c2c24002d5cd09906cde9647f6c1d366927bb6093bc98e864fe87332f7"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/files/p4-runtime-probe/src/device.rs",
+      "destination_path": "experiments/arti-p4-device/files/p4-runtime-probe/src/device.rs",
+      "sha256": "1f68b5a71ba5fe34492263f8c695c9cbffcc8570c06e3fd70105050c5e09022d"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/files/p4-runtime-probe/tests/device_policy.rs",
+      "destination_path": "experiments/arti-p4-device/files/p4-runtime-probe/tests/device_policy.rs",
+      "sha256": "30450b1613e57fdf61beffce5a3fa8becbbd65594516f3f54b77d227dcbd95db"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/files/p4-runtime-probe/tests/ui/check_identity.py",
+      "destination_path": "experiments/arti-p4-device/files/p4-runtime-probe/tests/ui/check_identity.py",
+      "sha256": "cb93b4c0945e50d28bf00b8c46b7a0e3d554531ccf9622e7589a88c0ac596d99"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/files/p4-runtime-probe/tests/ui/device_identity.rs",
+      "destination_path": "experiments/arti-p4-device/files/p4-runtime-probe/tests/ui/device_identity.rs",
+      "sha256": "e0827fbf008fcde11ae965bd5627a8242515ae5232d2ff4924b36513ca9f4230"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-device/prepare.py",
+      "destination_path": "experiments/arti-p4-device/prepare.py",
+      "sha256": "50cf644b4d53722484506ca6c228753c34564e3eb18acd27df0045345179baed"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/README.md",
+      "destination_path": "experiments/arti-p4-resources/README.md",
+      "sha256": "1856f9fcd065c75cb21a0b84c7ef96f6a6676f91d718929747834b84550f84d1"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/allocator_failure.rs",
+      "destination_path": "experiments/arti-p4-resources/allocator_failure.rs",
+      "sha256": "7e3f4153d0f3de0cde73cdb5e8220ffc5452b874e455c774d2342cce0a327031"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/build.py",
+      "destination_path": "experiments/arti-p4-resources/build.py",
+      "sha256": "fa693b18512b14626d0faba33a3931849786d9b67b9ced19977803d21ab9c834"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/capture.py",
+      "destination_path": "experiments/arti-p4-resources/capture.py",
+      "sha256": "f173a8c148df9a8e86fbb5da950e3729f0deab2bfa185b8dd39bd492917025aa"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/feature-graphs.zip",
+      "destination_path": "experiments/arti-p4-resources/feature-graphs.zip",
+      "sha256": "7dd328d4a0d132cb3ffbe231f542f69e003a43e2d573788bb949ec19700622cf"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/measure.py",
+      "destination_path": "experiments/arti-p4-resources/measure.py",
+      "sha256": "2a3b2f01d442cd7536c3aa0cd0166ab713855f01cbe178d3d45dc88d9cdce2a5"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/measurements.json",
+      "destination_path": "experiments/arti-p4-resources/measurements.json",
+      "sha256": "1f7ca36be55a76ca11be94b84a981201108a0946f539b009d8be0060a964468d"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/prepare.py",
+      "destination_path": "experiments/arti-p4-resources/prepare.py",
+      "sha256": "881ebb9e9fb7888622fa477571a01c18c89879468f80253187fd5fb02622342d"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/resources.patch",
+      "destination_path": "experiments/arti-p4-resources/resources.patch",
+      "sha256": "b87f3f20139063c770b0ebaf22934958d1f61630039cf1ce26ca8381198e904a"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/test_capture.py",
+      "destination_path": "experiments/arti-p4-resources/test_capture.py",
+      "sha256": "59cedf0cf34186722976d8130a4b334157aeb4841d10775aec1e3218629659c9"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-resources/workload_host.rs",
+      "destination_path": "experiments/arti-p4-resources/workload_host.rs",
+      "sha256": "99e8e624aedfa5f4a8c3166cac2d5e1d9850c7a0761b7cd3b4eaa1046277b7ac"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-storage/.gitattributes",
+      "destination_path": "experiments/arti-p4-storage/.gitattributes",
+      "sha256": "49e6539b2ee46c656fb3d4a891cfe6b51782dcbd28b874288d2759ec84ca0f8b"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-storage/README.md",
+      "destination_path": "experiments/arti-p4-storage/README.md",
+      "sha256": "ddf2ba0c194968b4c5fdbda02867ee802087d3949a68e1471c5a4ed4c70745a0"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-storage/link-evidence.txt",
+      "destination_path": "experiments/arti-p4-storage/link-evidence.txt",
+      "sha256": "0ffe3b2b6e86c20f3809ddc46157919a73291e252622be1da65926400d583488"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-storage/memory_vfs.c",
+      "destination_path": "experiments/arti-p4-storage/memory_vfs.c",
+      "sha256": "e2d672435bd2b38b7f3e19987572c29a42b9cf262f4b2efc39e0fe1d7dd6760a"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-storage/prepare.py",
+      "destination_path": "experiments/arti-p4-storage/prepare.py",
+      "sha256": "b9d7fdbe8e94a984fd23ade9bc641d9ee775a0a42eeb4726ae68f7414aeee676"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-storage/private_constructor.rs",
+      "destination_path": "experiments/arti-p4-storage/private_constructor.rs",
+      "sha256": "39c5d8e2adb6ea9ef5790d1c59a1f31b848e91f776162f47aaff877317036c26"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-storage/storage.patch",
+      "destination_path": "experiments/arti-p4-storage/storage.patch",
+      "sha256": "8f50bef785a1fd88044fc00b4c5ca02c7ad7d78647bc7e81c8a3ab30dde7f800"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4-storage/vfs_test.c",
+      "destination_path": "experiments/arti-p4-storage/vfs_test.c",
+      "sha256": "bfe6a7083e3d93525eac18f7ef875d0e73f2502fa1d2399d89a745ac7d1082bd"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/.gitattributes",
+      "destination_path": "experiments/arti-p4/.gitattributes",
+      "sha256": "b980e2f4be5fb2a30ad14b99f1e2e47d024d8533e3bba6a3e289ff7e14d4c007"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/README.md",
+      "destination_path": "experiments/arti-p4/README.md",
+      "sha256": "f8611b037be68ede5c238b1907b936de2db0ecdfc9bae319a7bc49be67c5faa3"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/image/CMakeLists.txt",
+      "destination_path": "experiments/arti-p4/image/CMakeLists.txt",
+      "sha256": "bb55b23d364dedb699b8e0ebd51fabb103d4060bc953cf0eb755db2944c074fb"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/image/main/CMakeLists.txt",
+      "destination_path": "experiments/arti-p4/image/main/CMakeLists.txt",
+      "sha256": "466a2d06ad82fca4f5b63bea8645cb82b62ba6dca08095d7768b701b9ba1c465"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/image/main/main.c",
+      "destination_path": "experiments/arti-p4/image/main/main.c",
+      "sha256": "31af853deb8c08521fedb2496f943ca42d9b2323a0bca0f3af686b33191736c9"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/image/sdkconfig.defaults",
+      "destination_path": "experiments/arti-p4/image/sdkconfig.defaults",
+      "sha256": "4e884295b8a36b250cfd9f77141df14043d8d30622570f91ddfda234110bc7da"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/platform.patch",
+      "destination_path": "experiments/arti-p4/platform.patch",
+      "sha256": "cb3ef0a8fca435d296b76bed0daf735e284a5327a82965c5c2479c5de7bb6c25"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/prepare.py",
+      "destination_path": "experiments/arti-p4/prepare.py",
+      "sha256": "9e418a2fe94b5d5f04629de5c33a9ae5b57b3096b6b41e0b084d45d6df78b5b6"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/probe/Cargo.toml",
+      "destination_path": "experiments/arti-p4/probe/Cargo.toml",
+      "sha256": "a12b4679fdb94af75b9c98bdaabee111af4bb121f9cbf4244c8195e7514fa497"
+    },
+    {
+      "source_commit": "4ee1e391c66a862c43bcc7a1a42eaa3b2624821e",
+      "source_path": "experiments/arti-p4/probe/src/lib.rs",
+      "destination_path": "experiments/arti-p4/probe/src/lib.rs",
+      "sha256": "dba1f3da695949f4ae73fcce2e2536d15ac76be62fac81ce851731c9b7a34ca7"
+    }
+  ]
+}

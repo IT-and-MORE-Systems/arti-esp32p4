@@ -1,0 +1,408 @@
+package	version	profiles or build evidence	source	manifest license	notice paths at source
+addr2line	0.27.1	C build log	crates.io/addr2line/0.27.1	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+adler2	2.0.1	C	crates.io/adler2/2.0.1	0BSD OR MIT OR Apache-2.0	LICENSE-0BSD | LICENSE-APACHE | LICENSE-MIT
+aes	0.9.4	C	crates.io/aes/0.9.4	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+alloc	0.0.0	C build log	rust-src/library/alloc	MIT OR Apache-2.0	Rust toolchain share/doc/rust/COPYRIGHT.html
+amplify	4.9.0	BC	crates.io/amplify/4.9.0	MIT	LICENSE
+amplify_derive	4.0.1	BC	crates.io/amplify_derive/4.0.1	Apache-2.0	LICENSE
+amplify_num	0.5.4	BC	crates.io/amplify_num/0.5.4	Apache-2.0	see package sources and Cargo.toml
+amplify_syn	2.0.1	BC	crates.io/amplify_syn/2.0.1	Apache-2.0	see package sources and Cargo.toml
+arti-client	0.49.0	C	crates/arti-client	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+ascii	1.1.0	BC	crates.io/ascii/1.1.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+asn1-rs	0.7.2	C	crates.io/asn1-rs/0.7.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+asn1-rs-derive	0.6.0	C	crates.io/asn1-rs-derive/0.6.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+asn1-rs-impl	0.2.0	C	crates.io/asn1-rs-impl/0.2.0	MIT/Apache-2.0	see package sources and Cargo.toml
+async-compression	0.4.52	C	crates.io/async-compression/0.4.52	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+async-trait	0.1.92	BC	crates.io/async-trait/0.1.92	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+async_executors	0.7.0	BC	p4-deps/async_executors-0.7.0	Unlicense	LICENSE
+asynchronous-codec	0.7.0	BC	crates.io/asynchronous-codec/0.7.0	MIT	LICENSE
+atomic	0.5.3	C	crates.io/atomic/0.5.3	Apache-2.0/MIT	LICENSE-APACHE | LICENSE-MIT
+atomic	0.6.1	C	crates.io/atomic/0.6.1	Apache-2.0/MIT	LICENSE-APACHE | LICENSE-MIT
+autocfg	1.5.1	BC	crates.io/autocfg/1.5.1	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+base16ct	0.2.0	C	crates.io/base16ct/0.2.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+base64ct	1.8.3	C	crates.io/base64ct/1.8.3	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+bitflags	2.13.2	C	crates.io/bitflags/2.13.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+bitvec	1.1.1	C	crates.io/bitvec/1.1.1	MIT	LICENSE.txt
+blanket	0.3.0	BC	crates.io/blanket/0.3.0	MIT	COPYING
+block-buffer	0.10.4	C	crates.io/block-buffer/0.10.4	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+block-buffer	0.12.1	C	crates.io/block-buffer/0.12.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+bstr	1.13.1	C	crates.io/bstr/1.13.1	MIT OR Apache-2.0	COPYING | LICENSE-APACHE | LICENSE-MIT
+by_address	1.2.1	C	crates.io/by_address/1.2.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+bytemuck	1.25.2	C	crates.io/bytemuck/1.25.2	Zlib OR Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT | LICENSE-ZLIB
+byteorder	1.5.0	C	crates.io/byteorder/1.5.0	Unlicense OR MIT	COPYING | LICENSE-MIT | UNLICENSE
+bytes	1.12.1	BC	crates.io/bytes/1.12.1	MIT	LICENSE
+caret	0.11.2	C	crates/caret	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+cc	1.11.0	C	crates.io/cc/1.11.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+cfg-if	1.0.4	C build log	crates.io/cfg-if/1.0.4	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+cfg-if	1.0.5	BC	crates.io/cfg-if/1.0.5	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+chacha20	0.10.2	C	crates.io/chacha20/0.10.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+cipher	0.4.4	C	crates.io/cipher/0.4.4	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+cipher	0.5.2	C	crates.io/cipher/0.5.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+cmov	0.5.4	C	crates.io/cmov/0.5.4	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+coarsetime	0.1.38	BC	p4-deps/coarsetime-0.1.38	BSD-2-Clause	LICENSE
+compiler_builtins	0.1.160	C build log	rust-src/library/compiler-builtins/compiler-builtins	MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)	Rust toolchain share/doc/rust/COPYRIGHT.html
+compression-codecs	0.4.47	C	crates.io/compression-codecs/0.4.47	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+compression-core	0.4.34	C	crates.io/compression-core/0.4.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+const-oid	0.10.2	C	crates.io/const-oid/0.10.2	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+const-oid	0.9.6	C	crates.io/const-oid/0.9.6	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+convert_case	0.10.0	BC	crates.io/convert_case/0.10.0	MIT	LICENSE
+cookie-factory	0.3.3	C	crates.io/cookie-factory/0.3.3	MIT	see package sources and Cargo.toml
+core	0.0.0	C build log	rust-src/library/core	MIT OR Apache-2.0	Rust toolchain share/doc/rust/COPYRIGHT.html
+cpubits	0.1.1	C	crates.io/cpubits/0.1.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+crc32fast	1.5.4	C	crates.io/crc32fast/1.5.4	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+crossbeam-queue	0.3.14	C	crates.io/crossbeam-queue/0.3.14	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+crossbeam-utils	0.8.23	C	crates.io/crossbeam-utils/0.8.23	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+crypto-common	0.1.7	C	crates.io/crypto-common/0.1.7	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+crypto-common	0.2.2	C	crates.io/crypto-common/0.2.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+ctr	0.10.1	C	crates.io/ctr/0.10.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+ctutils	0.4.8	C	crates.io/ctutils/0.4.8	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+curve25519-dalek	5.1.0	C	crates.io/curve25519-dalek/5.1.0	BSD-3-Clause	LICENSE
+darling	0.14.4	BC	crates.io/darling/0.14.4	MIT	LICENSE
+darling	0.21.3	C	crates.io/darling/0.21.3	MIT	LICENSE
+darling	0.24.1	C	crates.io/darling/0.24.1	MIT	LICENSE
+darling_core	0.14.4	BC	crates.io/darling_core/0.14.4	MIT	LICENSE
+darling_core	0.21.3	C	crates.io/darling_core/0.21.3	MIT	LICENSE
+darling_core	0.24.1	C	crates.io/darling_core/0.24.1	MIT	LICENSE
+darling_macro	0.14.4	BC	crates.io/darling_macro/0.14.4	MIT	LICENSE
+darling_macro	0.21.3	C	crates.io/darling_macro/0.21.3	MIT	LICENSE
+darling_macro	0.24.1	C	crates.io/darling_macro/0.24.1	MIT	LICENSE
+data-encoding	2.11.1	C	crates.io/data-encoding/2.11.1	MIT	LICENSE
+der	0.7.10	C	crates.io/der/0.7.10	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+der-parser	10.0.0	C	crates.io/der-parser/10.0.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+deranged	0.5.9	C	crates.io/deranged/0.5.9	MIT OR Apache-2.0	LICENSE-Apache | LICENSE-MIT
+derive-deftly	1.14.0	C	crates.io/derive-deftly/1.14.0	MIT	LICENCE
+derive-deftly-macros	1.14.0	C	crates.io/derive-deftly-macros/1.14.0	MIT	see package sources and Cargo.toml
+derive_builder_core_fork_arti	0.11.2	BC	crates.io/derive_builder_core_fork_arti/0.11.2	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+derive_builder_fork_arti	0.11.2	BC	crates.io/derive_builder_fork_arti/0.11.2	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+derive_builder_macro_fork_arti	0.11.2	BC	crates.io/derive_builder_macro_fork_arti/0.11.2	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+derive_more	2.1.1	BC	crates.io/derive_more/2.1.1	MIT	LICENSE
+derive_more-impl	2.1.1	BC	crates.io/derive_more-impl/2.1.1	MIT	LICENSE
+digest	0.10.7	C	crates.io/digest/0.10.7	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+digest	0.11.3	C	crates.io/digest/0.11.3	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+directories	6.0.0	C	crates.io/directories/6.0.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+dirs	6.0.0	C	crates.io/dirs/6.0.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+dirs	7.0.0	C	crates.io/dirs/7.0.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+dirs-sys	0.5.0	C	crates.io/dirs-sys/0.5.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+displaydoc	0.2.7	C	crates.io/displaydoc/0.2.7	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+downcast-rs	2.0.2	C	crates.io/downcast-rs/2.0.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+dyn-clone	1.0.20	BC	crates.io/dyn-clone/1.0.20	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+ed25519	3.0.0	C	crates.io/ed25519/3.0.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+ed25519-dalek	3.0.0	C	crates.io/ed25519-dalek/3.0.0	BSD-3-Clause	LICENSE
+educe	0.4.23	BC	crates.io/educe/0.4.23	MIT	LICENSE
+either	1.19.0	C	crates.io/either/1.19.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+enum-ordinalize	3.1.15	BC	crates.io/enum-ordinalize/3.1.15	MIT	LICENSE
+enum_dispatch	0.3.13	C	crates.io/enum_dispatch/0.3.13	MIT OR Apache-2.0	LICENSE
+enumset	1.1.15	C	crates.io/enumset/1.1.15	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+enumset_derive	0.15.1	C	crates.io/enumset_derive/0.15.1	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+equivalent	1.0.3	C	crates.io/equivalent/1.0.3	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+event-listener	5.4.2	C	crates.io/event-listener/5.4.2	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+extend	1.2.0	C	crates.io/extend/1.2.0	MIT	LICENSE
+fallible-iterator	0.3.0	C	crates.io/fallible-iterator/0.3.0	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+fallible-streaming-iterator	0.1.9	C	crates.io/fallible-streaming-iterator/0.1.9	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+fastrand	2.5.0	C	crates.io/fastrand/2.5.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+figment	0.10.19	C	crates.io/figment/0.10.19	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+filetime	0.2.29	C	p4-deps/filetime-0.2.29	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+find-msvc-tools	0.1.15	C	crates.io/find-msvc-tools/0.1.15	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+flate2	1.1.10	C	crates.io/flate2/1.1.10	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+fluid-let	1.0.0	C	crates.io/fluid-let/1.0.0	MIT	LICENSE
+fnv	1.0.7	BC	crates.io/fnv/1.0.7	Apache-2.0 / MIT	LICENSE-APACHE | LICENSE-MIT
+foldhash	0.1.5	C	crates.io/foldhash/0.1.5	Zlib	LICENSE
+foldhash	0.2.0	C	crates.io/foldhash/0.2.0	Zlib	LICENSE
+form_urlencoded	1.2.3	C	crates.io/form_urlencoded/1.2.3	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+fs-mistrust	0.16.2	C	crates/fs-mistrust	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+fslock-guard	0.9.2	C	crates/fslock-guard	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+funty	2.0.0	C	crates.io/funty/2.0.0	MIT	LICENSE.txt
+futures	0.3.34	BC	crates.io/futures/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+futures-channel	0.3.34	BC	crates.io/futures-channel/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+futures-core	0.3.34	BC	crates.io/futures-core/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+futures-executor	0.3.34	BC	crates.io/futures-executor/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+futures-io	0.3.34	BC	crates.io/futures-io/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+futures-macro	0.3.34	BC	crates.io/futures-macro/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+futures-rustls	0.26.0	BC	crates.io/futures-rustls/0.26.0	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+futures-sink	0.3.34	BC	crates.io/futures-sink/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+futures-task	0.3.34	BC	crates.io/futures-task/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+futures-util	0.3.34	BC	crates.io/futures-util/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+generic-array	0.14.7	C	crates.io/generic-array/0.14.7	MIT	LICENSE
+getrandom	0.2.17	C	crates.io/getrandom/0.2.17	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+getrandom	0.4.3	C	crates.io/getrandom/0.4.3	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+getset	0.1.7	C	crates.io/getset/0.1.7	MIT	LICENSE
+gimli	0.34.0	C build log	crates.io/gimli/0.34.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+glob-match	0.2.1	C	crates.io/glob-match/0.2.1	MIT	LICENSE
+hashbrown	0.15.5	C	crates.io/hashbrown/0.15.5	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+hashbrown	0.16.1	C	crates.io/hashbrown/0.16.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+hashbrown	0.17.1	C	crates.io/hashbrown/0.17.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+hashlink	0.12.2	C	crates.io/hashlink/0.12.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+heck	0.5.0	BC	crates.io/heck/0.5.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+hex	0.4.3	BC	crates.io/hex/0.4.3	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+hkdf	0.13.0	C	crates.io/hkdf/0.13.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+hmac	0.13.0	C	crates.io/hmac/0.13.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+hostname-validator	1.1.1	C	crates.io/hostname-validator/1.1.1	MIT	LICENSE
+http	1.5.0	C	crates.io/http/1.5.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+httparse	1.10.1	C	crates.io/httparse/1.10.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+httpdate	1.0.3	C	crates.io/httpdate/1.0.3	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+humantime	2.4.0	BC	crates.io/humantime/2.4.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+humantime-serde	1.1.1	C	crates.io/humantime-serde/1.1.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+hybrid-array	0.4.15	C	crates.io/hybrid-array/0.4.15	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+icu_collections	2.4.0	C	crates.io/icu_collections/2.4.0	Unicode-3.0	LICENSE
+icu_locale_core	2.4.0	C	crates.io/icu_locale_core/2.4.0	Unicode-3.0	LICENSE
+icu_normalizer	2.4.0	C	crates.io/icu_normalizer/2.4.0	Unicode-3.0	LICENSE
+icu_normalizer_data	2.4.0	C	crates.io/icu_normalizer_data/2.4.0	Unicode-3.0	LICENSE
+icu_properties	2.4.0	C	crates.io/icu_properties/2.4.0	Unicode-3.0	LICENSE
+icu_properties_data	2.4.0	C	crates.io/icu_properties_data/2.4.0	Unicode-3.0	LICENSE
+icu_provider	2.4.0	C	crates.io/icu_provider/2.4.0	Unicode-3.0	LICENSE
+ident_case	1.0.1	BC	crates.io/ident_case/1.0.1	MIT/Apache-2.0	LICENSE
+idna	1.1.0	C	crates.io/idna/1.1.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+idna_adapter	1.2.2	C	crates.io/idna_adapter/1.2.2	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+imara-diff	0.2.0	C	crates.io/imara-diff/0.2.0	Apache-2.0	LICENSE
+indexmap	2.14.2	C	crates.io/indexmap/2.14.2	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+inout	0.1.4	C	crates.io/inout/0.1.4	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+inout	0.2.5	C	crates.io/inout/0.2.5	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+inventory	0.3.25	C	crates.io/inventory/0.3.25	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+ipnet	2.12.2	C	crates.io/ipnet/2.12.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+iprange	0.6.7	C	crates.io/iprange/0.6.7	MIT	LICENSE
+itertools	0.15.0	C	crates.io/itertools/0.15.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+itoa	1.0.18	C	crates.io/itoa/1.0.18	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+jobserver	0.1.35	C	crates.io/jobserver/0.1.35	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+keccak	0.2.2	C	crates.io/keccak/0.2.2	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+lazy_static	1.5.1	C	crates.io/lazy_static/1.5.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+libc	0.2.189	C build log	crates.io/libc/0.2.189	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+libc	0.2.191	BC	crates.io/libc/0.2.191	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+liblzma	0.4.9	C	crates.io/liblzma/0.4.9	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+liblzma-sys	0.4.9	C	crates.io/liblzma-sys/0.4.9	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+libm	0.2.16	C	crates.io/libm/0.2.16	MIT	LICENSE.txt
+libsqlite3-sys	0.39.1	C	p4-deps/libsqlite3-sys-0.39.1	MIT	LICENSE
+litemap	0.8.3	C	crates.io/litemap/0.8.3	Unicode-3.0	LICENSE
+lock_api	0.4.14	C	crates.io/lock_api/0.4.14	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+log	0.4.35	BC	crates.io/log/0.4.35	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+memchr	2.8.3	BC	crates.io/memchr/2.8.3	Unlicense OR MIT	COPYING | LICENSE-MIT | UNLICENSE
+metrics	0.24.6	C	crates.io/metrics/0.24.6	MIT	LICENSE
+minimal-lexical	0.2.1	C	crates.io/minimal-lexical/0.2.1	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT | LICENSE.md
+miniz_oxide	0.9.1	C	crates.io/miniz_oxide/0.9.1	MIT OR Zlib OR Apache-2.0	LICENSE | LICENSE-APACHE.md | LICENSE-MIT.md | LICENSE-ZLIB.md
+mio	1.2.4	BC	crates.io/mio/1.2.4	MIT	LICENSE
+nom	7.1.3	C	crates.io/nom/7.1.3	MIT	LICENSE
+nonany	0.3.0	C	crates.io/nonany/0.3.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+notify	8.2.1	C	crates.io/notify/8.2.1	CC0-1.0	LICENSE-CC0
+notify-types	2.2.0	C	crates.io/notify-types/2.2.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+num-bigint	0.4.8	BC	crates.io/num-bigint/0.4.8	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+num-bigint-dig	0.8.6	C	crates.io/num-bigint-dig/0.8.6	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+num-conv	0.2.2	C	crates.io/num-conv/0.2.2	MIT OR Apache-2.0	LICENSE-Apache | LICENSE-MIT
+num-integer	0.1.47	BC	crates.io/num-integer/0.1.47	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+num-iter	0.1.46	C	crates.io/num-iter/0.1.46	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+num-traits	0.2.19	BC	crates.io/num-traits/0.2.19	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+num_enum	0.7.6	C	crates.io/num_enum/0.7.6	BSD-3-Clause OR MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-BSD | LICENSE-MIT
+num_enum_derive	0.7.6	C	crates.io/num_enum_derive/0.7.6	BSD-3-Clause OR MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-BSD | LICENSE-MIT
+object	0.39.1	C build log	crates.io/object/0.39.1	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+once_cell	1.21.4	BC	crates.io/once_cell/1.21.4	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+oneshot-fused-workaround	0.8.2	C	crates/oneshot-fused-workaround	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+option-ext	0.2.0	C	crates.io/option-ext/0.2.0	MPL-2.0	LICENSE.txt
+ordered-float	2.10.1	C	crates.io/ordered-float/2.10.1	MIT	LICENSE-MIT
+os_str_bytes	6.6.1	C	crates.io/os_str_bytes/6.6.1	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+p4-runtime-probe	0.1.0	ABC	p4-runtime-probe	no package license field	see package sources and Cargo.toml
+panic_abort	0.0.0	C build log	rust-src/library/panic_abort	MIT OR Apache-2.0	Rust toolchain share/doc/rust/COPYRIGHT.html
+panic_unwind	0.0.0	C build log	rust-src/library/panic_unwind	MIT OR Apache-2.0	Rust toolchain share/doc/rust/COPYRIGHT.html
+parking	2.2.1	C	crates.io/parking/2.2.1	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT | LICENSE-THIRD-PARTY
+parking_lot	0.12.5	C	crates.io/parking_lot/0.12.5	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+parking_lot_core	0.9.12	C	crates.io/parking_lot_core/0.9.12	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+paste	1.0.15	BC	crates.io/paste/1.0.15	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+pem-rfc7468	0.7.0	C	crates.io/pem-rfc7468/0.7.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+percent-encoding	2.3.2	C	crates.io/percent-encoding/2.3.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+phf	0.14.0	C	crates.io/phf/0.14.0	MIT	LICENSE
+phf_generator	0.14.0	C	crates.io/phf_generator/0.14.0	MIT	LICENSE
+phf_macros	0.14.0	C	crates.io/phf_macros/0.14.0	MIT	LICENSE
+phf_shared	0.14.0	C	crates.io/phf_shared/0.14.0	MIT	LICENSE
+pin-project	1.1.13	BC	crates.io/pin-project/1.1.13	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+pin-project-internal	1.1.13	BC	crates.io/pin-project-internal/1.1.13	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+pin-project-lite	0.2.17	BC	crates.io/pin-project-lite/0.2.17	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+pkcs1	0.7.5	C	crates.io/pkcs1/0.7.5	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+pkcs8	0.10.2	C	crates.io/pkcs8/0.10.2	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+pkg-config	0.3.34	C	crates.io/pkg-config/0.3.34	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+polyval	0.7.3	C	crates.io/polyval/0.7.3	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+portable-atomic	1.15.0	BC	crates.io/portable-atomic/1.15.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+postage	0.5.0	C	crates.io/postage/0.5.0	MIT	LICENSE
+potential_utf	0.1.6	C	crates.io/potential_utf/0.1.6	Unicode-3.0	LICENSE
+powerfmt	0.2.1	C	crates.io/powerfmt/0.2.1	MIT OR Apache-2.0	LICENSE-Apache | LICENSE-MIT
+ppv-lite86	0.2.21	C	crates.io/ppv-lite86/0.2.21	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+proc-macro-crate	3.5.0	C	crates.io/proc-macro-crate/3.5.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+proc-macro2	1.0.107	BC	crates.io/proc-macro2/1.0.107	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+proc_macro	0.0.0	C build log	rust-src/library/proc_macro	no package license field	Rust toolchain share/doc/rust/COPYRIGHT.html
+pwd-grp	1.0.2	C	p4-deps/pwd-grp-1.0.2	MIT	LICENCE
+quote	1.0.47	BC	crates.io/quote/1.0.47	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+radium	0.7.0	C	p4-deps/radium-0.7.0	MIT	LICENSE.txt
+rand	0.10.3	C	crates.io/rand/0.10.3	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+rand	0.8.8	C	crates.io/rand/0.8.8	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+rand_chacha	0.10.0	C	crates.io/rand_chacha/0.10.0	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+rand_chacha	0.3.1	C	crates.io/rand_chacha/0.3.1	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+rand_core	0.10.1	C	crates.io/rand_core/0.10.1	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+rand_core	0.6.4	C	crates.io/rand_core/0.6.4	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+rand_jitter	0.6.1	C	crates.io/rand_jitter/0.6.1	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+rangemap	1.8.0	C	crates.io/rangemap/1.8.0	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+rapidhash	4.5.1	C	crates.io/rapidhash/4.5.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+regex	1.13.1	C	crates.io/regex/1.13.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+regex-automata	0.4.18	C	crates.io/regex-automata/0.4.18	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+regex-syntax	0.8.11	C	crates.io/regex-syntax/0.8.11	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+reseeding_rng	0.10.7	C	crates.io/reseeding_rng/0.10.7	Apache-2.0	LICENSE
+retry-error	0.14.2	BC	crates/retry-error	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+rsa	0.9.10	C	crates.io/rsa/0.9.10	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+rusqlite	0.41.1	C	crates.io/rusqlite/0.41.1	MIT	LICENSE
+rustc-demangle	0.1.28	C build log	crates.io/rustc-demangle/0.1.28	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+rustc-literal-escaper	0.0.8	C build log	crates.io/rustc-literal-escaper/0.0.8	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+rustc-std-workspace-alloc	1.99.0	C build log	rust-src/library/rustc-std-workspace-alloc	MIT OR Apache-2.0	Rust toolchain share/doc/rust/COPYRIGHT.html
+rustc-std-workspace-core	1.99.0	C build log	rust-src/library/rustc-std-workspace-core	MIT OR Apache-2.0	Rust toolchain share/doc/rust/COPYRIGHT.html
+rustc_version	0.4.1	BC	crates.io/rustc_version/0.4.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+rusticata-macros	4.1.0	C	crates.io/rusticata-macros/4.1.0	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+rustls	0.23.46	BC	crates.io/rustls/0.23.46	Apache-2.0 OR ISC OR MIT	LICENSE-APACHE | LICENSE-ISC | LICENSE-MIT
+rustls-pki-types	1.15.1	BC	crates.io/rustls-pki-types/1.15.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+rustls-webpki	0.103.16	BC	crates.io/rustls-webpki/0.103.16	ISC	LICENSE
+rustversion	1.0.23	C	crates.io/rustversion/1.0.23	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+safelog	0.10.2	C	crates/safelog	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+same-file	1.0.6	C	crates.io/same-file/1.0.6	Unlicense/MIT	COPYING | LICENSE-MIT | UNLICENSE
+sanitize-filename	0.6.0	C	crates.io/sanitize-filename/0.6.0	MIT	LICENSE
+saturating-time	0.6.0	C	crates/saturating-time	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+scopeguard	1.2.0	C	crates.io/scopeguard/1.2.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+sec1	0.7.3	C	crates.io/sec1/0.7.3	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+semver	1.0.28	BC	crates.io/semver/1.0.28	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+serde	1.0.229	C	crates.io/serde/1.0.229	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+serde-value	0.7.0	C	crates.io/serde-value/0.7.0	MIT	COPYING
+serde_core	1.0.229	C	crates.io/serde_core/1.0.229	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+serde_derive	1.0.229	C	crates.io/serde_derive/1.0.229	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+serde_ignored	0.1.14	C	crates.io/serde_ignored/0.1.14	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+serde_json	1.0.154	C	crates.io/serde_json/1.0.154	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+serde_spanned	0.6.9	C	crates.io/serde_spanned/0.6.9	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+serde_spanned	1.1.2	C	crates.io/serde_spanned/1.1.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+serde_with	3.24.0	C	crates.io/serde_with/3.24.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+serde_with_macros	3.24.0	C	crates.io/serde_with_macros/3.24.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+sha1	0.11.0	C	crates.io/sha1/0.11.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+sha2	0.10.9	C	crates.io/sha2/0.10.9	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+sha2	0.11.1	C	crates.io/sha2/0.11.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+sha3	0.12.0	C	crates.io/sha3/0.12.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+shake	0.1.0	C	crates.io/shake/0.1.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+shellexpand	3.1.2	C	crates.io/shellexpand/3.1.2	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+shlex	2.0.1	C	crates.io/shlex/2.0.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+signature	2.2.0	C	crates.io/signature/2.2.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+signature	3.0.0	C	crates.io/signature/3.0.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+simd-adler32	0.3.10	C	crates.io/simd-adler32/0.3.10	MIT	LICENSE.md
+siphasher	1.0.4	C	crates.io/siphasher/1.0.4	MIT OR Apache-2.0	COPYING | LICENSE-APACHE | LICENSE-MIT
+slab	0.4.12	BC	crates.io/slab/0.4.12	MIT	LICENSE
+slotmap	1.1.1	C	crates.io/slotmap/1.1.1	Zlib	LICENSE
+slotmap-careful	0.9.2	C	crates/slotmap-careful	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+smallvec	1.16.4	C	crates.io/smallvec/1.16.4	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+socket2	0.6.5	BC	crates.io/socket2/0.6.5	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+spin	0.9.9	C	crates.io/spin/0.9.9	MIT	LICENSE
+spki	0.7.3	C	crates.io/spki/0.7.3	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+sponge-cursor	0.1.0	C	crates.io/sponge-cursor/0.1.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+ssh-cipher-fork-arti	0.2.0	C	crates.io/ssh-cipher-fork-arti/0.2.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+ssh-encoding-fork-arti	0.2.0	C	crates.io/ssh-encoding-fork-arti/0.2.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+ssh-key-fork-arti	0.6.7	C	crates.io/ssh-key-fork-arti/0.6.7	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+stable_deref_trait	1.2.1	C	crates.io/stable_deref_trait/1.2.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+static_assertions	1.1.0	BC	crates.io/static_assertions/1.1.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+std	0.0.0	C build log	rust-src/library/std	MIT OR Apache-2.0	Rust toolchain share/doc/rust/COPYRIGHT.html
+std_detect	0.1.5	C build log	rust-src/library/std_detect	MIT OR Apache-2.0	Rust toolchain share/doc/rust/COPYRIGHT.html
+strobe-rs	0.13.0	C	crates.io/strobe-rs/0.13.0	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+strsim	0.10.0	BC	crates.io/strsim/0.10.0	MIT	LICENSE
+strsim	0.11.1	C	crates.io/strsim/0.11.1	MIT	LICENSE
+strum	0.28.0	BC	crates.io/strum/0.28.0	MIT	LICENSE
+strum_macros	0.28.0	BC	crates.io/strum_macros/0.28.0	MIT	LICENSE
+subtle	2.6.1	BC	crates.io/subtle/2.6.1	BSD-3-Clause	LICENSE
+syn	1.0.109	BC	crates.io/syn/1.0.109	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+syn	2.0.119	BC	crates.io/syn/2.0.119	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+syn	3.0.9	BC	crates.io/syn/3.0.9	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+sync_wrapper	1.0.2	C	crates.io/sync_wrapper/1.0.2	Apache-2.0	LICENSE
+synstructure	0.13.2	C	crates.io/synstructure/0.13.2	MIT	LICENSE
+synstructure	0.14.0	C	crates.io/synstructure/0.14.0	MIT	LICENSE
+sysinfo	0.38.4	C	crates.io/sysinfo/0.38.4	MIT	LICENSE
+tap	1.0.1	C	crates.io/tap/1.0.1	MIT	LICENSE.txt
+thiserror	1.0.69	C	crates.io/thiserror/1.0.69	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+thiserror	2.0.21	BC	crates.io/thiserror/2.0.21	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+thiserror-impl	1.0.69	C	crates.io/thiserror-impl/1.0.69	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+thiserror-impl	2.0.21	BC	crates.io/thiserror-impl/2.0.21	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+time	0.3.55	C	crates.io/time/0.3.55	MIT OR Apache-2.0	LICENSE-Apache | LICENSE-MIT
+time-core	0.1.9	C	crates.io/time-core/0.1.9	MIT OR Apache-2.0	LICENSE-Apache | LICENSE-MIT
+time-macros	0.2.32	C	crates.io/time-macros/0.2.32	MIT OR Apache-2.0	LICENSE-Apache | LICENSE-MIT
+tinystr	0.8.5	C	crates.io/tinystr/0.8.5	Unicode-3.0	LICENSE
+tokio	1.54.1	BC	crates.io/tokio/1.54.1	MIT	LICENSE
+tokio-util	0.7.20	BC	crates.io/tokio-util/0.7.20	MIT	LICENSE
+toml	0.8.23	C	crates.io/toml/0.8.23	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+toml	1.2.0+spec-1.1.0	C	crates.io/toml/1.2.0+spec-1.1.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+toml_datetime	0.6.11	C	crates.io/toml_datetime/0.6.11	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+toml_datetime	1.1.2+spec-1.1.0	C	crates.io/toml_datetime/1.1.2+spec-1.1.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+toml_edit	0.22.27	C	crates.io/toml_edit/0.22.27	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+toml_edit	0.25.18+spec-1.1.0	C	crates.io/toml_edit/0.25.18+spec-1.1.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+toml_parser	1.1.5+spec-1.1.0	C	crates.io/toml_parser/1.1.5+spec-1.1.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+toml_write	0.1.2	C	crates.io/toml_write/0.1.2	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+toml_writer	1.2.0+spec-1.1.0	C	crates.io/toml_writer/1.2.0+spec-1.1.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+tor-async-utils	0.49.0	C	crates/tor-async-utils	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-basic-utils	0.49.0	C	crates/tor-basic-utils	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-bytes	0.49.0	C	crates/tor-bytes	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-cell	0.49.0	C	crates/tor-cell	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-cert	0.49.0	C	crates/tor-cert	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-chanmgr	0.49.0	C	crates/tor-chanmgr	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-checkable	0.49.0	C	crates/tor-checkable	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-circmgr	0.49.0	C	crates/tor-circmgr	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-config	0.49.0	C	crates/tor-config	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-config-path	0.49.0	C	crates/tor-config-path	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-consdiff	0.49.0	C	crates/tor-consdiff	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-dirclient	0.49.0	C	crates/tor-dirclient	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-dircommon	0.49.0	C	crates/tor-dircommon	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-dirmgr	0.49.0	C	crates/tor-dirmgr	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-error	0.49.0	BC	crates/tor-error	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-general-addr	0.49.0	BC	crates/tor-general-addr	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-guardmgr	0.49.0	C	crates/tor-guardmgr	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-hsclient	0.49.0	C	crates/tor-hsclient	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-hscrypto	0.49.0	C	crates/tor-hscrypto	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-key-forge	0.49.0	C	crates/tor-key-forge	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-keymgr	0.49.0	C	crates/tor-keymgr	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-linkspec	0.49.0	C	crates/tor-linkspec	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-llcrypto	0.49.0	C	crates/tor-llcrypto	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-log-ratelim	0.49.0	C	crates/tor-log-ratelim	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-memquota	0.49.0	C	crates/tor-memquota	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-memquota-cost	0.49.0	C	crates/tor-memquota-cost	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-netdir	0.49.0	C	crates/tor-netdir	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-netdoc	0.49.0	C	crates/tor-netdoc	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-persist	0.49.0	C	crates/tor-persist	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-proto	0.49.0	C	crates/tor-proto	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-protover	0.49.0	C	crates/tor-protover	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-relay-selection	0.49.0	C	crates/tor-relay-selection	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-rtcompat	0.49.0	BC	crates/tor-rtcompat	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-socksproto	0.49.0	C	crates/tor-socksproto	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tor-units	0.49.0	C	crates/tor-units	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+tracing	0.1.44	BC	crates.io/tracing/0.1.44	MIT	LICENSE
+tracing-attributes	0.1.31	BC	crates.io/tracing-attributes/0.1.31	MIT	LICENSE
+tracing-core	0.1.36	BC	crates.io/tracing-core/0.1.36	MIT	LICENSE
+typed-index-collections	3.5.0	C	crates.io/typed-index-collections/3.5.0	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+typenum	1.20.1	C	crates.io/typenum/1.20.1	MIT OR Apache-2.0	LICENSE | LICENSE-APACHE | LICENSE-MIT
+uncased	0.9.10	C	crates.io/uncased/0.9.10	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+unicode-ident	1.0.27	BC	crates.io/unicode-ident/1.0.27	(MIT OR Apache-2.0) AND Unicode-3.0	LICENSE-APACHE | LICENSE-MIT | LICENSE-UNICODE
+unicode-segmentation	1.13.3	BC	crates.io/unicode-segmentation/1.13.3	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+unicode-xid	0.2.6	BC	crates.io/unicode-xid/0.2.6	MIT OR Apache-2.0	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+universal-hash	0.6.1	C	crates.io/universal-hash/0.6.1	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+untrusted	0.9.0	BC	crates.io/untrusted/0.9.0	ISC	LICENSE.txt
+unwind	0.0.0	C build log	rust-src/library/unwind	MIT OR Apache-2.0	Rust toolchain share/doc/rust/COPYRIGHT.html
+url	2.5.9	C	crates.io/url/2.5.9	MIT OR Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+utf8_iter	1.1.0	C	crates.io/utf8_iter/1.1.0	Apache-2.0 OR MIT	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+utf_types	1.0.0	C	crates.io/utf_types/1.0.0	Apache-2.0 OR MIT	COPYRIGHT | LICENSE-APACHE | LICENSE-MIT
+vcpkg	0.2.15	C	crates.io/vcpkg/0.2.15	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+version_check	0.9.5	C	crates.io/version_check/0.9.5	MIT/Apache-2.0	LICENSE-APACHE | LICENSE-MIT
+visibility	0.1.1	C	crates.io/visibility/0.1.1	Zlib OR MIT OR Apache-2.0	LICENSE | LICENSE-APACHE | LICENSE-MIT | LICENSE-ZLIB
+void	1.0.2	BC	crates.io/void/1.0.2	MIT	see package sources and Cargo.toml
+walkdir	2.5.0	C	crates.io/walkdir/2.5.0	Unlicense/MIT	COPYING | LICENSE-MIT | UNLICENSE
+weak-table	0.4.0	C	crates.io/weak-table/0.4.0	MIT	LICENSE
+web-time-compat	0.3.1	BC	crates/web-time-compat	MIT OR Apache-2.0	../../LICENSE-APACHE | ../../LICENSE-MIT
+winnow	0.7.15	C	crates.io/winnow/0.7.15	MIT	LICENSE-MIT
+winnow	1.0.4	C	crates.io/winnow/1.0.4	MIT	LICENSE-MIT
+writeable	0.6.4	C	crates.io/writeable/0.6.4	Unicode-3.0	LICENSE
+wyz	0.5.1	C	crates.io/wyz/0.5.1	MIT	LICENSE.txt
+x25519-dalek	3.0.0	C	crates.io/x25519-dalek/3.0.0	BSD-3-Clause	LICENSE
+yoke	0.8.4	C	crates.io/yoke/0.8.4	Unicode-3.0	LICENSE
+yoke-derive	0.8.4	C	crates.io/yoke-derive/0.8.4	Unicode-3.0	LICENSE
+zerocopy	0.8.63	C	crates.io/zerocopy/0.8.63	BSD-2-Clause OR Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-BSD | LICENSE-MIT
+zerofrom	0.1.8	C	crates.io/zerofrom/0.1.8	Unicode-3.0	LICENSE
+zerofrom-derive	0.1.8	C	crates.io/zerofrom-derive/0.1.8	Unicode-3.0	LICENSE
+zeroize	1.9.1	BC	crates.io/zeroize/1.9.1	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+zeroize_derive	1.5.0	C	crates.io/zeroize_derive/1.5.0	Apache-2.0 OR MIT	LICENSE-APACHE | LICENSE-MIT
+zerotrie	0.2.5	C	crates.io/zerotrie/0.2.5	Unicode-3.0	LICENSE
+zerovec	0.11.9	C	crates.io/zerovec/0.11.9	Unicode-3.0	LICENSE
+zerovec-derive	0.11.7	C	crates.io/zerovec-derive/0.11.7	Unicode-3.0	LICENSE
+zmij	1.0.23	C	crates.io/zmij/1.0.23	MIT	LICENSE-MIT
+zstd	0.14.3	C	crates.io/zstd/0.14.3	BSD-3-Clause	LICENSE
+zstd-safe	8.2.0	C	crates.io/zstd-safe/8.2.0	BSD-3-Clause	LICENSE
+zstd-sys	2.1.2+zstd.1.5.7	C	crates.io/zstd-sys/2.1.2+zstd.1.5.7	BSD-3-Clause	LICENSE | LICENSE.BSD-3-Clause

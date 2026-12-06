@@ -1,15 +1,16 @@
 # Offline Arti device constructor laboratory
 
-The `device-offline` feature builds the pinned Arti client with a single volatile state namespace, private SQLite directory cache and timer-only Tokio runtime. The C entry starts the laboratory entropy source and calls the Rust constructor exercise. The exercise creates and drops a real client, verifies ownership and release, and requires bootstrap, stream and DNS requests to fail before reaching a transport. Separate direct TCP and UDP calls test the denial counter. See [Communication #025](../../docs/engineering/outgoing/025-arti-embedded-state-and-link.md) for measured results.
+The `device-offline` feature builds the pinned Arti client with a single volatile state namespace, private SQLite directory cache and timer-only Tokio runtime. The C entry starts the laboratory entropy source and calls the Rust constructor exercise. The exercise creates and drops a real client, verifies ownership and release, and requires bootstrap, stream and DNS requests to fail before reaching a transport. Separate direct TCP and UDP calls test the denial counter. See [Communication #025](https://github.com/IT-and-MORE-Systems/SimpleGo/blob/4ee1e391c66a862c43bcc7a1a42eaa3b2624821e/docs/engineering/outgoing/025-arti-embedded-state-and-link.md) for measured results.
 
 ## Prepare the workspace
 
-Use Python 3.12+, Git, a Windows MSVC build environment, ESP-IDF 6.1.1 with the ESP32-P4 GCC toolchain, and `nightly-2026-10-19` with `rust-src` installed. Start in the Native Tor worktree with the IDF environment activated. Use a short new directory for the laboratory. The script applies the #021 and #023 overlays, checks the registry archives against Arti's pinned lockfile, then applies the device changes. It accepts `--source <local-Arti-mirror>` for checkout reuse. [Pinned Rust platform](../../docs/engineering/outgoing/019-sg-tor-004c-rust-platform.md)
+Use Python 3.12+, Git, a Windows MSVC build environment, ESP-IDF 6.1.1 with the ESP32-P4 GCC toolchain, and `nightly-2026-10-19` with `rust-src` installed. Start in the standalone checkout with the IDF environment activated. Use a short new directory for the laboratory. The script applies the #021 and #023 overlays, checks the registry archives against Arti's pinned lockfile, then applies the device changes. It accepts `--source <local-Arti-mirror>` for checkout reuse. [Pinned Rust platform](https://github.com/IT-and-MORE-Systems/SimpleGo/blob/4ee1e391c66a862c43bcc7a1a42eaa3b2624821e/docs/engineering/outgoing/019-sg-tor-004c-rust-platform.md)
 
 ```powershell
-python experiments/arti-p4-device/prepare.py D:/arti25
+$lab = Join-Path ([System.IO.Path]::GetPathRoot($PWD.Path)) 'arti25'
+python experiments/arti-p4-device/prepare.py $lab
 if ($LASTEXITCODE -ne 0) { throw 'Preparation failed' }
-Set-Location D:/arti25
+Set-Location $lab
 $lab = (Get-Location).Path.Replace('\','/')
 $env:RUSTUP_TOOLCHAIN = 'nightly-2026-10-19'
 $env:CARGO_BUILD_JOBS = '8'

@@ -1,0 +1,9 @@
+# Hardware handoff for Phone 15b
+
+**WAITING_FOR_SASCHA_GO.** Sascha has reserved the Guition JC4880P443C_I_W on COM14 for Phone 15b. Until his explicit Go, keep the port closed. This includes serial capture, reset, chip queries, bootloader entry, reads and writes. Source builds, image-file inspection and file-only log replay are available now. COM14 is specific to this reservation.
+
+After Go, identify the expected ESP32-P4 on COM14 with esptool chip identification before any write. Do not scan other ports. After correct identification, the whole flash is authorized for the validated lab image set, including bootloader, partition table and app. Use its recorded full layout. The phone's partition table currently occupies 0x10000. Sascha explicitly waived a backup for this run.
+
+No eFuse writes or settings operations, Secure Boot or flash-encryption changes. C needs no SD. If a later test writes SD, restrict writes to `/sdcard/simplego_tor/` and leave `/sdcard/simplego/` untouched. Limit logs and reports to required image/device identity, status and resource measurements. Exclude keys, Wi-Fi credentials and server addresses.
+
+Report completion or failure promptly to Sascha. His team restores Phone 15b using its own erase/reflash procedure. The laboratory does not restore it. Neither this handoff nor port availability releases the board.

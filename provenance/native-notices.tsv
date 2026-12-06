@@ -1,0 +1,303 @@
+image	archive	member	source within ESP-IDF, lab or toolchain	file SPDX or notice locator
+C app	libc.a	libc_misc_init.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_stdlib_environ.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_stdlib_getenv.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_stdlib_getenv_r.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_string_strchrnul.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_string_strdup.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_string_strerror.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_string_xpg_strerror_r.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_time_gettzinfo.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_time_gmtime_r.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_time_lcltime_r.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_time_month_lengths.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_time_tzcalc_limits.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_time_tzset.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_time_tzvars.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_atod_ryu.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_atof_ryu.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_bufio.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_dtoa_ryu.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_dtox_engine.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_fflush.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_fgetc.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_filestrget.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_flockfile_init.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_printf.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_puts.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_ryu_divpow2.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_ryu_log10.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_ryu_log2pow5.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_ryu_pow5bits.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_ryu_table.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_ryu_umul128.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_sscanf.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_strtoul.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_ungetc.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_vfprintf.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_vfscanf.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libc_tinystdio_vprintf.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libm_common_math_err_divzero.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libm_common_math_err_invalid.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libm_common_math_err_oflow.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libm_common_math_err_uflow.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libm_common_s_scalbn.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libm_machine_riscv_s_isnan.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libm_math_s_log.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libc.a	libm_math_s_pow.c.o	toolchain/share/licenses/picolibc	COPYING.picolibc, COPYING.NEWLIB; see per-file terms
+C app	libstdc++.a	eh_globals.o	toolchain/share/licenses/gcc	GPL with GCC Runtime Library Exception; see COPYING.RUNTIME
+C app	libapp_update.a	esp_ota_ops.c.obj	components/app_update/esp_ota_ops.c	Apache-2.0
+C app	libbootloader_support.a	bootloader_flash.c.obj	components/bootloader_support/bootloader_flash/src/bootloader_flash.c	Apache-2.0
+C app	libbootloader_support.a	bootloader_flash_config_esp32p4.c.obj	components/bootloader_support/bootloader_flash/src/bootloader_flash_config_esp32p4.c	Apache-2.0
+C app	libbootloader_support.a	bootloader_mem.c.obj	components/bootloader_support/src/bootloader_mem.c	Apache-2.0
+C app	libbootloader_support.a	bootloader_random_esp32p4.c.obj	components/bootloader_support/src/bootloader_random_esp32p4.c	Apache-2.0
+C app	libcxx.a	cxx_exception_stubs.cpp.obj	components/cxx/cxx_exception_stubs.cpp	Apache-2.0
+C app	libcxx.a	cxx_guards.cpp.obj	components/cxx/cxx_guards.cpp	Apache-2.0
+C app	libcxx.a	cxx_init.cpp.obj	components/cxx/cxx_init.cpp	Apache-2.0
+C app	libefuse.a	esp_efuse_api.c.obj	components/efuse/src/esp_efuse_api.c	Apache-2.0
+C app	libefuse.a	esp_efuse_fields.c.obj	components/efuse/esp32p4/esp_efuse_fields.c	Apache-2.0
+C app	libefuse.a	esp_efuse_fields.c.obj	components/efuse/src/esp_efuse_fields.c	Apache-2.0
+C app	libefuse.a	esp_efuse_startup.c.obj	components/efuse/src/esp_efuse_startup.c	Apache-2.0
+C app	libefuse.a	esp_efuse_utility.c.obj	components/efuse/esp32p4/esp_efuse_utility.c	Apache-2.0
+C app	libefuse.a	esp_efuse_utility.c.obj	components/efuse/src/esp_efuse_utility.c	Apache-2.0
+C app	libesp_app_format.a	esp_app_desc.c.obj	components/esp_app_format/esp_app_desc.c	Apache-2.0
+C app	libesp_common.a	esp_err_to_name.c.obj	components/esp_common/src/esp_err_to_name.c	Apache-2.0
+C app	libesp_driver_gpio.a	gpio.c.obj	components/esp_driver_gpio/src/gpio.c	Apache-2.0
+C app	libesp_driver_usb_serial_jtag.a	usb_serial_jtag.c.obj	components/esp_driver_usb_serial_jtag/src/usb_serial_jtag.c	Apache-2.0
+C app	libesp_driver_usb_serial_jtag.a	usb_serial_jtag_connection_monitor.c.obj	components/esp_driver_usb_serial_jtag/src/usb_serial_jtag_connection_monitor.c	Apache-2.0
+C app	libesp_driver_usb_serial_jtag.a	usb_serial_jtag_vfs.c.obj	components/esp_driver_usb_serial_jtag/src/usb_serial_jtag_vfs.c	Apache-2.0
+C app	libesp_hal_clock.a	clk_tree_hal.c.obj	components/esp_hal_clock/esp32p4/clk_tree_hal.c	Apache-2.0
+C app	libesp_hal_gpio.a	rtc_io_periph.c.obj	components/esp_hal_gpio/esp32p4/rtc_io_periph.c	Apache-2.0
+C app	libesp_hal_mspi.a	mspi_periph.c.obj	components/esp_hal_mspi/esp32p4/mspi_periph.c	Apache-2.0
+C app	libesp_hal_mspi.a	spi_flash_encrypt_hal_iram.c.obj	components/esp_hal_mspi/spi_flash_encrypt_hal_iram.c	Apache-2.0
+C app	libesp_hal_mspi.a	spi_flash_hal.c.obj	components/esp_hal_mspi/spi_flash_hal.c	Apache-2.0
+C app	libesp_hal_mspi.a	spi_flash_hal_gpspi.c.obj	components/esp_hal_mspi/spi_flash_hal_gpspi.c	Apache-2.0
+C app	libesp_hal_mspi.a	spi_flash_hal_iram.c.obj	components/esp_hal_mspi/spi_flash_hal_iram.c	Apache-2.0
+C app	libesp_hal_pmu.a	brownout_hal.c.obj	components/esp_hal_pmu/brownout_hal.c	Apache-2.0
+C app	libesp_hal_pmu.a	pau_hal.c.obj	components/esp_hal_pmu/esp32p4/pau_hal.c	Apache-2.0
+C app	libesp_hal_pmu.a	pmu_hal.c.obj	components/esp_hal_pmu/esp32p4/pmu_hal.c	Apache-2.0
+C app	libesp_hal_regi2c.a	regi2c_impl.c.obj	components/esp_hal_regi2c/esp32p4/regi2c_impl.c	Apache-2.0
+C app	libesp_hal_systimer.a	rom_patch.c.obj	components/esp_hal_systimer/rom_patch.c	Apache-2.0
+C app	libesp_hal_wdt.a	rom_patch.c.obj	components/esp_hal_wdt/rom_patch.c	Apache-2.0
+C app	libesp_hw_support.a	brownout.c.obj	components/esp_hw_support/power_supply/brownout.c	Apache-2.0
+C app	libesp_hw_support.a	chip_info.c.obj	components/esp_hw_support/port/esp32p4/chip_info.c	Apache-2.0
+C app	libesp_hw_support.a	cpu.c.obj	components/esp_hw_support/cpu.c	Apache-2.0
+C app	libesp_hw_support.a	cpu_region_protect.c.obj	components/esp_hw_support/port/esp32p4/cpu_region_protect.c	Apache-2.0
+C app	libesp_hw_support.a	esp_clk.c.obj	components/esp_hw_support/esp_clk.c	Apache-2.0
+C app	libesp_hw_support.a	esp_clk_tree.c.obj	components/esp_hw_support/port/esp32p4/esp_clk_tree.c	Apache-2.0
+C app	libesp_hw_support.a	esp_clk_tree_common.c.obj	components/esp_hw_support/port/esp_clk_tree_common.c	Apache-2.0
+C app	libesp_hw_support.a	esp_cpu_intr.c.obj	components/esp_hw_support/port/esp32p4/esp_cpu_intr.c	Apache-2.0
+C app	libesp_hw_support.a	esp_gpio_reserve.c.obj	components/esp_hw_support/esp_gpio_reserve.c	Apache-2.0
+C app	libesp_hw_support.a	esp_ldo_regulator.c.obj	components/esp_hw_support/ldo/esp_ldo_regulator.c	Apache-2.0
+C app	libesp_hw_support.a	esp_memory_utils.c.obj	components/esp_hw_support/esp_memory_utils.c	Apache-2.0
+C app	libesp_hw_support.a	esp_mspi_align.c.obj	components/esp_hw_support/mspi/esp_mspi_align/esp_mspi_align.c	Apache-2.0
+C app	libesp_hw_support.a	heap_align_hw.c.obj	components/esp_hw_support/heap_align_hw.c	Apache-2.0
+C app	libesp_hw_support.a	hw_random.c.obj	components/esp_hw_support/hw_random.c	Apache-2.0
+C app	libesp_hw_support.a	intr_alloc.c.obj	components/esp_hw_support/intr_alloc.c	Apache-2.0
+C app	libesp_hw_support.a	mspi_timing_by_dqs.c.obj	components/esp_hw_support/mspi/mspi_timing_tuning/tuning_scheme_impl/mspi_timing_by_dqs.c	Apache-2.0
+C app	libesp_hw_support.a	mspi_timing_config.c.obj	components/esp_hw_support/mspi/mspi_timing_tuning/port/esp32p4/mspi_timing_config.c	Apache-2.0
+C app	libesp_hw_support.a	mspi_timing_tuning.c.obj	components/esp_hw_support/mspi/mspi_timing_tuning/mspi_timing_tuning.c	Apache-2.0
+C app	libesp_hw_support.a	pau_regdma.c.obj	components/esp_hw_support/port/pau_regdma.c	Apache-2.0
+C app	libesp_hw_support.a	periph_ctrl.c.obj	components/esp_hw_support/periph_ctrl.c	Apache-2.0
+C app	libesp_hw_support.a	pmu_init.c.obj	components/esp_hw_support/port/esp32p4/pmu_init.c	Apache-2.0
+C app	libesp_hw_support.a	pmu_param.c.obj	components/esp_hw_support/port/esp32p4/pmu_param.c	Apache-2.0
+C app	libesp_hw_support.a	pmu_pvt.c.obj	components/esp_hw_support/port/esp32p4/pmu_pvt.c	Apache-2.0
+C app	libesp_hw_support.a	pmu_sleep.c.obj	components/esp_hw_support/port/esp32p4/pmu_sleep.c	Apache-2.0
+C app	libesp_hw_support.a	pmu_sleep_clock_icg.c.obj	components/esp_hw_support/port/esp32p4/pmu_sleep_clock_icg.c	Apache-2.0
+C app	libesp_hw_support.a	regdma_link.c.obj	components/esp_hw_support/port/regdma_link.c	Apache-2.0
+C app	libesp_hw_support.a	regi2c_ctrl.c.obj	components/esp_hw_support/regi2c_ctrl.c	Apache-2.0
+C app	libesp_hw_support.a	rtc_clk.c.obj	components/esp_hw_support/port/esp32p4/rtc_clk.c	Apache-2.0
+C app	libesp_hw_support.a	rtc_module.c.obj	components/esp_hw_support/rtc_module.c	Apache-2.0
+C app	libesp_hw_support.a	rtc_time.c.obj	components/esp_hw_support/port/esp32p4/rtc_time.c	Apache-2.0
+C app	libesp_hw_support.a	sar_periph_ctrl.c.obj	components/esp_hw_support/port/esp32p4/sar_periph_ctrl.c	Apache-2.0
+C app	libesp_hw_support.a	sar_periph_ctrl_common.c.obj	components/esp_hw_support/sar_periph_ctrl_common.c	Apache-2.0
+C app	libesp_hw_support.a	sleep_clock.c.obj	components/esp_hw_support/lowpower/port/esp32p4/sleep_clock.c	Apache-2.0
+C app	libesp_hw_support.a	sleep_cpu_asm.S.obj	components/esp_hw_support/lowpower/port/esp32p4/sleep_cpu_asm.S	Apache-2.0
+C app	libesp_hw_support.a	sleep_fpu_asm.S.obj	components/esp_hw_support/lowpower/port/esp32p4/sleep_fpu_asm.S	Apache-2.0
+C app	libesp_hw_support.a	sleep_gpio.c.obj	components/esp_hw_support/sleep_gpio.c	Apache-2.0
+C app	libesp_hw_support.a	sleep_modes.c.obj	components/esp_hw_support/sleep_modes.c	Apache-2.0
+C app	libesp_hw_support.a	sleep_retention.c.obj	components/esp_hw_support/sleep_retention.c	Apache-2.0
+C app	libesp_hw_support.a	sleep_system_peripheral.c.obj	components/esp_hw_support/sleep_system_peripheral.c	Apache-2.0
+C app	libesp_hw_support.a	spi_bus_lock.c.obj	components/esp_hw_support/spi_bus_lock.c	Apache-2.0
+C app	libesp_hw_support.a	systimer.c.obj	components/esp_hw_support/port/esp32p4/systimer.c	Apache-2.0
+C app	libesp_libc.a	abort.c.obj	components/esp_libc/src/abort.c	Apache-2.0
+C app	libesp_libc.a	assert.c.obj	components/esp_libc/src/assert.c	Apache-2.0
+C app	libesp_libc.a	bufio_setvbuf.c.obj	components/esp_libc/src/picolibc/bufio_setvbuf.c	Apache-2.0
+C app	libesp_libc.a	errno.c.obj	components/esp_libc/src/picolibc/errno.c	Apache-2.0
+C app	libesp_libc.a	esp_time_impl.c.obj	components/esp_libc/src/port/esp_time_impl.c	Apache-2.0
+C app	libesp_libc.a	getentropy.c.obj	components/esp_libc/src/getentropy.c	Apache-2.0
+C app	libesp_libc.a	heap.c.obj	components/esp_libc/src/heap.c	Apache-2.0
+C app	libesp_libc.a	init.c.obj	components/esp_libc/src/init.c	Apache-2.0
+C app	libesp_libc.a	locks.c.obj	components/esp_libc/src/locks.c	Apache-2.0
+C app	libesp_libc.a	memcmp.c.obj	components/esp_libc/src/string/memcmp.c	BSD-2-Clause-FreeBSD AND Apache-2.0
+C app	libesp_libc.a	memcpy.c.obj	components/esp_libc/src/port/riscv/memcpy.c	BSD-2-Clause-FreeBSD AND Apache-2.0
+C app	libesp_libc.a	memmove.c.obj	components/esp_libc/src/port/riscv/memmove.c	BSD-2-Clause-FreeBSD AND Apache-2.0
+C app	libesp_libc.a	picolibc_init.c.obj	components/esp_libc/src/picolibc/picolibc_init.c	Apache-2.0
+C app	libesp_libc.a	poll.c.obj	components/esp_libc/src/poll.c	Apache-2.0
+C app	libesp_libc.a	pthread.c.obj	components/esp_libc/src/pthread.c	Apache-2.0
+C app	libesp_libc.a	realpath.c.obj	components/esp_libc/src/realpath.c	Apache-2.0
+C app	libesp_libc.a	reent_syscalls.c.obj	components/esp_libc/src/reent_syscalls.c	Apache-2.0
+C app	libesp_libc.a	stdatomic.c.obj	components/esp_libc/src/stdatomic.c	Apache-2.0
+C app	libesp_libc.a	strcmp.S.obj	components/esp_libc/src/port/riscv/strcmp.S	BSD-2-Clause-FreeBSD AND Apache-2.0
+C app	libesp_libc.a	strcpy.c.obj	components/esp_libc/src/port/riscv/strcpy.c	BSD-2-Clause-FreeBSD AND Apache-2.0
+C app	libesp_libc.a	strncmp.c.obj	components/esp_libc/src/string/strncmp.c	BSD-2-Clause-FreeBSD AND Apache-2.0
+C app	libesp_libc.a	strncpy.c.obj	components/esp_libc/src/string/strncpy.c	BSD-2-Clause-FreeBSD AND Apache-2.0
+C app	libesp_libc.a	syscalls.c.obj	components/esp_libc/src/syscalls.c	Apache-2.0
+C app	libesp_libc.a	time.c.obj	components/esp_libc/src/time.c	Apache-2.0
+C app	libesp_libc.a	timekeeping.c.obj	components/esp_libc/src/timekeeping.c	Apache-2.0
+C app	libesp_mm.a	esp_cache_msync.c.obj	components/esp_mm/esp_cache_msync.c	Apache-2.0
+C app	libesp_mm.a	esp_cache_utils.c.obj	components/esp_mm/esp_cache_utils.c	Apache-2.0
+C app	libesp_mm.a	esp_mmu_map.c.obj	components/esp_mm/esp_mmu_map.c	Apache-2.0
+C app	libesp_mm.a	ext_mem_layout.c.obj	components/esp_mm/port/esp32p4/ext_mem_layout.c	Apache-2.0
+C app	libesp_partition.a	partition.c.obj	components/esp_partition/partition.c	Apache-2.0
+C app	libesp_partition.a	partition_target.c.obj	components/esp_partition/partition_target.c	Apache-2.0
+C app	libesp_psram.a	esp_psram.c.obj	components/esp_psram/system_layer/esp_psram.c	Apache-2.0
+C app	libesp_psram.a	esp_psram_impl_ap_hex.c.obj	components/esp_psram/device/esp_psram_impl_ap_hex.c	Apache-2.0
+C app	libesp_psram.a	esp_psram_mspi.c.obj	components/esp_psram/system_layer/esp_psram_mspi.c	Apache-2.0
+C app	libesp_psram.a	mmu_psram_flash_v2.c.obj	components/esp_psram/xip_impl/mmu_psram_flash_v2.c	Apache-2.0
+C app	libesp_ringbuf.a	ringbuf.c.obj	components/esp_ringbuf/ringbuf.c	Apache-2.0
+C app	libesp_rom.a	esp_rom_cache_writeback_esp32p4_esp32s31.c.obj	components/esp_rom/patches/esp_rom_cache_writeback_esp32p4_esp32s31.c	Apache-2.0
+C app	libesp_rom.a	esp_rom_sys.c.obj	components/esp_rom/patches/esp_rom_sys.c	Apache-2.0
+C app	libesp_security.a	init.c.obj	components/esp_security/src/init.c	Apache-2.0
+C app	libesp_stdio.a	stdio_vfs.c.obj	components/esp_stdio/stdio_vfs.c	Apache-2.0
+C app	libesp_system.a	cache_err_int.c.obj	components/esp_system/port/soc/esp32p4/cache_err_int.c	Apache-2.0
+C app	libesp_system.a	clk.c.obj	components/esp_system/port/soc/esp32p4/clk.c	Apache-2.0
+C app	libesp_system.a	cpu_start.c.obj	components/esp_system/port/cpu_start.c	Apache-2.0
+C app	libesp_system.a	crosscore_int.c.obj	components/esp_system/crosscore_int.c	Apache-2.0
+C app	libesp_system.a	debug_assist.c.obj	components/esp_system/debug_assist.c	Apache-2.0
+C app	libesp_system.a	debug_helpers.c.obj	components/esp_system/port/arch/riscv/debug_helpers.c	Apache-2.0
+C app	libesp_system.a	esp_err.c.obj	components/esp_system/esp_err.c	Apache-2.0
+C app	libesp_system.a	esp_ipc.c.obj	components/esp_system/esp_ipc.c	Apache-2.0
+C app	libesp_system.a	esp_ipc_isr.c.obj	components/esp_system/port/esp_ipc_isr.c	Apache-2.0
+C app	libesp_system.a	esp_ipc_isr_handler.S.obj	components/esp_system/port/arch/riscv/esp_ipc_isr_handler.S	Apache-2.0
+C app	libesp_system.a	esp_ipc_isr_port.c.obj	components/esp_system/port/arch/riscv/esp_ipc_isr_port.c	Apache-2.0
+C app	libesp_system.a	esp_ipc_isr_routines.c.obj	components/esp_system/port/arch/riscv/esp_ipc_isr_routines.c	Apache-2.0
+C app	libesp_system.a	esp_system.c.obj	components/esp_system/esp_system.c	Apache-2.0
+C app	libesp_system.a	esp_system_chip.c.obj	components/esp_system/port/esp_system_chip.c	Apache-2.0
+C app	libesp_system.a	freertos_hooks.c.obj	components/esp_system/freertos_hooks.c	Apache-2.0
+C app	libesp_system.a	image_process.c.obj	components/esp_system/port/image_process.c	Apache-2.0
+C app	libesp_system.a	int_wdt.c.obj	components/esp_system/int_wdt.c	Apache-2.0
+C app	libesp_system.a	panic.c.obj	components/esp_system/panic.c	Apache-2.0
+C app	libesp_system.a	panic_arch.c.obj	components/esp_system/port/arch/riscv/panic_arch.c	Apache-2.0
+C app	libesp_system.a	panic_handler.c.obj	components/esp_system/port/panic_handler.c	Apache-2.0
+C app	libesp_system.a	reset_reason.c.obj	components/esp_system/port/soc/esp32p4/reset_reason.c	Apache-2.0
+C app	libesp_system.a	startup.c.obj	components/esp_system/startup.c	Apache-2.0
+C app	libesp_system.a	startup_funcs.c.obj	components/esp_system/startup_funcs.c	Apache-2.0
+C app	libesp_system.a	system_internal.c.obj	components/esp_system/port/soc/esp32p4/system_internal.c	Apache-2.0
+C app	libesp_system.a	task_wdt.c.obj	components/esp_system/task_wdt/task_wdt.c	Apache-2.0
+C app	libesp_system.a	task_wdt_impl_timergroup.c.obj	components/esp_system/task_wdt/task_wdt_impl_timergroup.c	Apache-2.0
+C app	libesp_system.a	ubsan.c.obj	components/esp_system/ubsan.c	see original file header and enclosing LICENSE
+C app	libesp_timer.a	esp_timer.c.obj	components/esp_timer/src/esp_timer.c	Apache-2.0
+C app	libesp_timer.a	esp_timer_impl_common.c.obj	components/esp_timer/src/esp_timer_impl_common.c	Apache-2.0
+C app	libesp_timer.a	esp_timer_impl_systimer.c.obj	components/esp_timer/src/esp_timer_impl_systimer.c	Apache-2.0
+C app	libesp_timer.a	esp_timer_init.c.obj	components/esp_timer/src/esp_timer_init.c	Apache-2.0
+C app	libesp_timer.a	system_time.c.obj	components/esp_timer/src/system_time.c	Apache-2.0
+C app	libfreertos.a	app_startup.c.obj	components/freertos/app_startup.c	Apache-2.0
+C app	libfreertos.a	heap_idf.c.obj	components/freertos/heap_idf.c	Apache-2.0
+C app	libfreertos.a	list.c.obj	components/freertos/FreeRTOS-Kernel/list.c	MIT
+C app	libfreertos.a	port.c.obj	components/freertos/FreeRTOS-Kernel/portable/riscv/port.c	MIT
+C app	libfreertos.a	port_common.c.obj	components/freertos/port_common.c	Apache-2.0
+C app	libfreertos.a	port_systick.c.obj	components/freertos/port_systick.c	Apache-2.0
+C app	libfreertos.a	portasm.S.obj	components/freertos/FreeRTOS-Kernel/portable/riscv/portasm.S	Apache-2.0
+C app	libfreertos.a	queue.c.obj	components/freertos/FreeRTOS-Kernel/queue.c	MIT
+C app	libfreertos.a	tasks.c.obj	components/freertos/FreeRTOS-Kernel/tasks.c	MIT
+C app	libhal.a	cache_hal.c.obj	components/hal/cache_hal.c	Apache-2.0
+C app	libhal.a	efuse_hal.c.obj	components/hal/efuse_hal.c	Apache-2.0
+C app	libhal.a	efuse_hal.c.obj	components/hal/esp32p4/efuse_hal.c	Apache-2.0
+C app	libhal.a	mmu_hal.c.obj	components/hal/mmu_hal.c	Apache-2.0
+C app	libheap.a	heap_caps.c.obj	components/heap/heap_caps.c	Apache-2.0
+C app	libheap.a	heap_caps_base.c.obj	components/heap/heap_caps_base.c	Apache-2.0
+C app	libheap.a	heap_caps_init.c.obj	components/heap/heap_caps_init.c	Apache-2.0
+C app	libheap.a	memory_layout.c.obj	components/heap/port/esp32p4/memory_layout.c	Apache-2.0
+C app	libheap.a	memory_layout_utils.c.obj	components/heap/port/memory_layout_utils.c	Apache-2.0
+C app	libheap.a	multi_heap.c.obj	components/heap/multi_heap.c	Apache-2.0
+C app	libheap.a	tlsf.c.obj	components/heap/tlsf/tlsf.c	BSD-3-Clause
+C app	liblog.a	log.c.obj	components/log/src/log.c	Apache-2.0
+C app	liblog.a	log_binary_heap.c.obj	components/log/src/log_level/tag_log_level/cache/log_binary_heap.c	Apache-2.0
+C app	liblog.a	log_level.c.obj	components/log/src/log_level/log_level.c	Apache-2.0
+C app	liblog.a	log_linked_list.c.obj	components/log/src/log_level/tag_log_level/linked_list/log_linked_list.c	Apache-2.0
+C app	liblog.a	log_lock.c.obj	components/log/src/os/log_lock.c	Apache-2.0
+C app	liblog.a	log_timestamp.c.obj	components/log/src/os/log_timestamp.c	Apache-2.0
+C app	liblog.a	log_write.c.obj	components/log/src/os/log_write.c	Apache-2.0
+C app	liblog.a	tag_log_level.c.obj	components/log/src/log_level/tag_log_level/tag_log_level.c	Apache-2.0
+C app	liblog.a	util.c.obj	components/log/src/os/util.c	Apache-2.0
+C app	liblog.a	util.c.obj	components/log/src/util.c	Apache-2.0
+C app	libmain.a	main.c.obj	p4-image/main/main.c	SimpleGo overlay
+C app	libmbedtls.a	esp_mem.c.obj	components/mbedtls/port/esp_mem.c	Apache-2.0
+C app	libmbedtls.a	esp_psa_crypto_init.c.obj	components/mbedtls/port/esp_psa_crypto_init.c	Apache-2.0
+C app	libtfpsacrypto.a	platform.c.obj	components/mbedtls/mbedtls/tf-psa-crypto/platform/platform.c	Apache-2.0 OR GPL-2.0-or-later
+C app	libtfpsacrypto.a	platform_util.c.obj	components/mbedtls/mbedtls/tf-psa-crypto/platform/platform_util.c	Apache-2.0 OR GPL-2.0-or-later
+C app	libtfpsacrypto.a	psa_crypto.c.obj	components/mbedtls/mbedtls/tf-psa-crypto/core/psa_crypto.c	Apache-2.0 OR GPL-2.0-or-later
+C app	libtfpsacrypto.a	psa_crypto_driver_esp_rsa_ds.c.obj	components/mbedtls/port/psa_driver/esp_rsa_ds/psa_crypto_driver_esp_rsa_ds.c	Apache-2.0
+C app	libtfpsacrypto.a	psa_crypto_slot_management.c.obj	components/mbedtls/mbedtls/tf-psa-crypto/core/psa_crypto_slot_management.c	Apache-2.0 OR GPL-2.0-or-later
+C app	libtfpsacrypto.a	threading.c.obj	components/mbedtls/mbedtls/tf-psa-crypto/platform/threading.c	Apache-2.0 OR GPL-2.0-or-later
+C app	libnvs_sec_provider.a	nvs_sec_provider.c.obj	components/nvs_sec_provider/nvs_sec_provider.c	Apache-2.0
+C app	libpthread.a	pthread.c.obj	components/pthread/pthread.c	Apache-2.0
+C app	libpthread.a	pthread_cond_var.c.obj	components/pthread/pthread_cond_var.c	Apache-2.0
+C app	libpthread.a	pthread_local_storage.c.obj	components/pthread/pthread_local_storage.c	Apache-2.0
+C app	libpthread.a	pthread_rwlock.c.obj	components/pthread/pthread_rwlock.c	Apache-2.0
+C app	libpthread.a	pthread_semaphore.c.obj	components/pthread/pthread_semaphore.c	Apache-2.0
+C app	libriscv.a	interrupt.c.obj	components/riscv/interrupt.c	Apache-2.0
+C app	libriscv.a	interrupt_clic.c.obj	components/riscv/interrupt_clic.c	Apache-2.0
+C app	libriscv.a	rv_utils.c.obj	components/riscv/rv_utils.c	Apache-2.0
+C app	libriscv.a	vectors.S.obj	components/riscv/vectors.S	Apache-2.0
+C app	libriscv.a	vectors_clic.S.obj	components/riscv/vectors_clic.S	Apache-2.0
+C app	libsoc.a	interrupts.c.obj	components/soc/esp32p4/interrupts.c	Apache-2.0 OR MIT
+C app	libsoc.a	power_supply_periph.c.obj	components/soc/esp32p4/power_supply_periph.c	Apache-2.0 OR MIT
+C app	libspi_flash.a	cache_utils.c.obj	components/spi_flash/cache_utils.c	Apache-2.0
+C app	libspi_flash.a	esp_flash_api.c.obj	components/spi_flash/esp_flash_api.c	Apache-2.0
+C app	libspi_flash.a	esp_flash_spi_init.c.obj	components/spi_flash/esp_flash_spi_init.c	Apache-2.0
+C app	libspi_flash.a	flash_brownout_hook.c.obj	components/spi_flash/flash_brownout_hook.c	Apache-2.0
+C app	libspi_flash.a	flash_mmap.c.obj	components/spi_flash/flash_mmap.c	Apache-2.0
+C app	libspi_flash.a	flash_ops.c.obj	components/spi_flash/flash_ops.c	Apache-2.0
+C app	libspi_flash.a	memspi_host_driver.c.obj	components/spi_flash/memspi_host_driver.c	Apache-2.0
+C app	libspi_flash.a	spi_flash_chip_boya.c.obj	components/spi_flash/spi_flash_chip_boya.c	Apache-2.0
+C app	libspi_flash.a	spi_flash_chip_drivers.c.obj	components/spi_flash/spi_flash_chip_drivers.c	Apache-2.0
+C app	libspi_flash.a	spi_flash_chip_gd.c.obj	components/spi_flash/spi_flash_chip_gd.c	Apache-2.0
+C app	libspi_flash.a	spi_flash_chip_generic.c.obj	components/spi_flash/spi_flash_chip_generic.c	Apache-2.0
+C app	libspi_flash.a	spi_flash_chip_winbond.c.obj	components/spi_flash/spi_flash_chip_winbond.c	Apache-2.0
+C app	libspi_flash.a	spi_flash_hpm_enable.c.obj	components/spi_flash/spi_flash_hpm_enable.c	Apache-2.0
+C app	libspi_flash.a	spi_flash_os_func_app.c.obj	components/spi_flash/spi_flash_os_func_app.c	Apache-2.0
+C app	libspi_flash.a	spi_flash_os_func_noos.c.obj	components/spi_flash/spi_flash_os_func_noos.c	Apache-2.0
+C app	libvfs.a	nullfs.c.obj	components/vfs/nullfs.c	Apache-2.0
+C app	libvfs.a	vfs.c.obj	components/vfs/vfs.c	Apache-2.0
+C app	libvfs.a	vfs_calls.c.obj	components/vfs/vfs_calls.c	Apache-2.0
+C app	libvfs.a	vfs_eventfd.c.obj	components/vfs/vfs_eventfd.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_clock_init.c.obj	components/bootloader_support/src/bootloader_clock_init.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_common_loader.c.obj	components/bootloader_support/src/bootloader_common_loader.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_console.c.obj	components/bootloader_support/src/bootloader_console.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_console_loader.c.obj	components/bootloader_support/src/bootloader_console_loader.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_esp32p4.c.obj	components/bootloader_support/src/esp32p4/bootloader_esp32p4.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_flash.c.obj	components/bootloader_support/bootloader_flash/src/bootloader_flash.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_flash_config_esp32p4.c.obj	components/bootloader_support/bootloader_flash/src/bootloader_flash_config_esp32p4.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_init.c.obj	components/bootloader_support/src/bootloader_init.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_mem.c.obj	components/bootloader_support/src/bootloader_mem.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_panic.c.obj	components/bootloader_support/src/bootloader_panic.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_random.c.obj	components/bootloader_support/src/bootloader_random.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_random_esp32p4.c.obj	components/bootloader_support/src/bootloader_random_esp32p4.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_reset_common.c.obj	components/bootloader_support/src/bootloader_reset_common.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_sha.c.obj	components/bootloader_support/src/bootloader_sha.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_soc.c.obj	components/bootloader_support/src/esp32p4/bootloader_soc.c	Apache-2.0
+bootloader	libbootloader_support.a	bootloader_utility.c.obj	components/bootloader_support/src/bootloader_utility.c	Apache-2.0
+bootloader	libbootloader_support.a	esp_image_format.c.obj	components/bootloader_support/src/esp_image_format.c	Apache-2.0
+bootloader	libbootloader_support.a	flash_partitions.c.obj	components/bootloader_support/src/flash_partitions.c	Apache-2.0
+bootloader	libbootloader_support.a	flash_qio_mode.c.obj	components/bootloader_support/bootloader_flash/src/flash_qio_mode.c	Apache-2.0
+bootloader	libefuse.a	esp_efuse_fields.c.obj	components/efuse/esp32p4/esp_efuse_fields.c	Apache-2.0
+bootloader	libefuse.a	esp_efuse_fields.c.obj	components/efuse/src/esp_efuse_fields.c	Apache-2.0
+bootloader	libesp_bootloader_format.a	esp_bootloader_desc.c.obj	components/esp_bootloader_format/esp_bootloader_desc.c	Apache-2.0
+bootloader	libesp_hal_regi2c.a	regi2c_impl.c.obj	components/esp_hal_regi2c/esp32p4/regi2c_impl.c	Apache-2.0
+bootloader	libesp_hal_uart.a	uart_periph.c.obj	components/esp_hal_uart/esp32p4/uart_periph.c	Apache-2.0
+bootloader	libesp_hal_wdt.a	rom_patch.c.obj	components/esp_hal_wdt/rom_patch.c	Apache-2.0
+bootloader	libesp_hw_support.a	cpu_region_protect.c.obj	components/esp_hw_support/port/esp32p4/cpu_region_protect.c	Apache-2.0
+bootloader	libesp_hw_support.a	pmu_param.c.obj	components/esp_hw_support/port/esp32p4/pmu_param.c	Apache-2.0
+bootloader	libesp_hw_support.a	rtc_clk.c.obj	components/esp_hw_support/port/esp32p4/rtc_clk.c	Apache-2.0
+bootloader	libesp_hw_support.a	rtc_clk_init.c.obj	components/esp_hw_support/port/esp32p4/rtc_clk_init.c	Apache-2.0
+bootloader	libesp_rom.a	esp_rom_serial_output.c.obj	components/esp_rom/patches/esp_rom_serial_output.c	Apache-2.0
+bootloader	libesp_rom.a	esp_rom_sys.c.obj	components/esp_rom/patches/esp_rom_sys.c	Apache-2.0
+bootloader	libhal.a	cache_hal.c.obj	components/hal/cache_hal.c	Apache-2.0
+bootloader	libhal.a	efuse_hal.c.obj	components/hal/efuse_hal.c	Apache-2.0
+bootloader	libhal.a	efuse_hal.c.obj	components/hal/esp32p4/efuse_hal.c	Apache-2.0
+bootloader	libhal.a	mmu_hal.c.obj	components/hal/mmu_hal.c	Apache-2.0
+bootloader	liblog.a	log_timestamp.c.obj	components/log/src/noos/log_timestamp.c	Apache-2.0
+bootloader	libmain.a	bootloader_start.c.obj	components/bootloader/subproject/main/bootloader_start.c	Apache-2.0
+bootloader	libriscv.a	rv_utils.c.obj	components/riscv/rv_utils.c	Apache-2.0

@@ -1,0 +1,26 @@
+[
+  {
+    "source_commit": "1feb307b60d84e6e87d5477728d2465b785e2f42",
+    "source_path": "LICENSE-MIT",
+    "destination_path": "provenance/upstream/LICENSE-MIT",
+    "sha256": "e40081d18f17b6783fcb554ae42f6fa3548988e4d705a3e4541e2ef240293040"
+  },
+  {
+    "source_commit": "1feb307b60d84e6e87d5477728d2465b785e2f42",
+    "source_path": "LICENSE-APACHE",
+    "destination_path": "provenance/upstream/LICENSE-APACHE",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "source_commit": "1feb307b60d84e6e87d5477728d2465b785e2f42",
+    "source_path": "GPL-3",
+    "destination_path": "provenance/upstream/GPL-3",
+    "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+  },
+  {
+    "source_commit": "1feb307b60d84e6e87d5477728d2465b785e2f42",
+    "source_path": "LGPL-3",
+    "destination_path": "provenance/upstream/LGPL-3",
+    "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+  }
+]

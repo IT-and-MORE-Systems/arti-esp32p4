@@ -1,14 +1,15 @@
 # Arti ESP32-P4 laboratory
 
-This standalone application exercises the Arti runtime and the unbootstrapped client constructor at link time. Build outside the SimpleGo worktree. The `runtime` feature retains Tokio, Rustls, Arti's coarse clock and a timer. The `client` feature adds `TorClient::with_runtime(...).bootstrap_behavior(Manual).create_unbootstrapped()`, onion-service client support, compression and bundled SQLite. The program has no bootstrap or stream request. A successful image build establishes link coverage only. See [Communication #021](../../docs/engineering/outgoing/021-active-arti-porting.md) for measured outcomes and platform limitations.
+This standalone application exercises the Arti runtime and the unbootstrapped client constructor at link time. Build outside the SimpleGo worktree. The `runtime` feature retains Tokio, Rustls, Arti's coarse clock and a timer. The `client` feature adds `TorClient::with_runtime(...).bootstrap_behavior(Manual).create_unbootstrapped()`, onion-service client support, compression and bundled SQLite. The program has no bootstrap or stream request. A successful image build establishes link coverage only. See [Communication #021](https://github.com/IT-and-MORE-Systems/SimpleGo/blob/4ee1e391c66a862c43bcc7a1a42eaa3b2624821e/docs/engineering/outgoing/021-active-arti-porting.md) for measured outcomes and platform limitations.
 
 ## Prepare
 
-Use Git, Python 3.12 or later and the Windows ESP-IDF 6.1.1 PowerShell environment from [#019](../../docs/engineering/outgoing/019-sg-tor-004c-rust-platform.md). Activate the upstream Rust nightly with rust-src. The preparation script creates a new directory, checks out the pinned Arti revision, verifies registry archives against its original lockfile, then applies the laboratory overlay including its lockfile changes. Use `--source <local-Arti-mirror>` to reuse an upstream clone. Short, space-free build paths simplify GCC response files on Windows.
+Use Git, Python 3.12 or later and the Windows ESP-IDF 6.1.1 PowerShell environment from [#019](https://github.com/IT-and-MORE-Systems/SimpleGo/blob/4ee1e391c66a862c43bcc7a1a42eaa3b2624821e/docs/engineering/outgoing/019-sg-tor-004c-rust-platform.md). Activate the upstream Rust nightly with rust-src. The preparation script creates a new directory, checks out the pinned Arti revision, verifies registry archives against its original lockfile, then applies the laboratory overlay including its lockfile changes. Use `--source <local-Arti-mirror>` to reuse an upstream clone. Short, space-free build paths simplify GCC response files on Windows.
 
 ```powershell
-python experiments/arti-p4/prepare.py D:/arti21
-Set-Location D:/arti21
+$lab = Join-Path ([System.IO.Path]::GetPathRoot($PWD.Path)) 'arti21'
+python experiments/arti-p4/prepare.py $lab
+Set-Location $lab
 $env:RUSTUP_TOOLCHAIN = 'nightly-2026-10-19'
 $target = 'riscv32imafc-esp-espidf'
 $env:CARGO_TARGET_RISCV32IMAFC_ESP_ESPIDF_RUSTFLAGS = '--cfg espidf_time64 --cfg espidf_picolibc'
