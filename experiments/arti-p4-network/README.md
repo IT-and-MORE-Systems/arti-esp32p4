@@ -32,3 +32,5 @@ The positive case runs upstream channel negotiation, verifies both Tor identitie
 ## Evidence
 
 Each measured ZIP contains the factory application, ELF, linker map, sections, resolved configuration, disassembly audit, bootloader, partition table and flash argument record. The board procedure writes only the factory slot. The manifest binds the captures to the exact binaries. Public UART records contain only allowlisted phase names, integers, opaque task identifiers and ELF hashes. The public evidence excludes UART TX, raw wireless captures and the private endpoint list. The independently observed wire result is pending.
+
+The review-builds ZIP contains the three canonical review profiles under the channel, underlay and fault directories. The review cold-clock capture belongs to that channel ELF. The historical measured ZIPs preserve the identities of the earlier public-relay runs.

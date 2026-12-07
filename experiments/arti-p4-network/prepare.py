@@ -34,7 +34,13 @@ def main():
         raise ValueError("base copy differs")
     prepare_ring(lab)
     subprocess.run(["git","apply","--whitespace=error", HERE / "network.patch"],cwd=lab,check=True)
-    shutil.copytree(HERE / "files", lab, dirs_exist_ok=True)
+    # All overlay inputs are text. Match Git's repository bytes on Windows too.
+    overlay = HERE / "files"
+    for source in sorted(overlay.rglob("*")):
+        if source.is_file():
+            dest = lab / source.relative_to(overlay)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(source.read_bytes().replace(b"\r\n", b"\n"))
     with (lab / "p4-image/sdkconfig.defaults").open("ab") as out:
         out.write((HERE / "sdkconfig.network").read_bytes().replace(b"\r\n", b"\n"))
     print("Prepared network workspace", lab)
