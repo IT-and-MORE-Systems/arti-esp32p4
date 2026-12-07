@@ -8,7 +8,9 @@ The accepted starting point is [report #029](https://github.com/IT-and-MORE-Syst
 
 ## 1. Execute the laboratory on a P4
 
-Run the prepared platform, runtime and constructor profiles on an identified board using a matching configuration. Follow [HARDWARE.md](../HARDWARE.md) for the device procedure and authorization requirements.
+**Completed for profile C on Waveshare ESP32-P4 v1.3.** The offline constructor and resource workload passed. Profiles A and B have matched build evidence. [Measured phases, image hashes and validator result](../experiments/arti-p4-resources/waveshare.md)
+
+Use the matching board configuration for further device runs. Follow [HARDWARE.md](../HARDWARE.md) for the device procedure and authorization requirements.
 
 Record successful boot, chip revision, clock settings, image identity, PSRAM configuration and measurement phases. Measure internal and external heap use, largest free blocks, allocation failures, stack reserves and behavior across repeated workload cycles. Verify the prepared timer and two-core concurrency checks on the device.
 
