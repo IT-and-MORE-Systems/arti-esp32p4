@@ -1,4 +1,4 @@
-"""Build matched migration and ordinary Waveshare images in the prepared lab."""
+"""Build the matched ordinary Waveshare image in the prepared lab."""
 import argparse
 from pathlib import Path
 import os
@@ -24,7 +24,7 @@ def main():
     build = lab / "idf"
     driver = [sys.executable, idf / "tools/idf.py", "-C", lab / "p4-image", "-B", build,
               "-D", f"SDKCONFIG={lab.as_posix()}/sdkconfig", "-D", "IDF_TARGET=esp32p4",
-              "-D", f"PROBE_ARCHIVE={lab.as_posix()}/profile.a"]
+              "-D", "STATE_PROVISION_IMAGE=OFF", "-D", f"PROBE_ARCHIVE={lab.as_posix()}/profile.a"]
     subprocess.run([*driver, "reconfigure"], check=True)
     config = (lab / "sdkconfig").read_text().splitlines()
     for setting in ["ESP_MAIN_TASK_STACK_SIZE=16384", "ESP_SYSTEM_HW_STACK_GUARD=y",
@@ -41,17 +41,16 @@ def main():
     subprocess.run(["cargo", "build", "--release", "--locked", "-p", "p4-runtime-probe", "--no-default-features",
                     "--features", "constructor", "--target", target, "-Zbuild-std=std,panic_abort"], cwd=lab, env=env, check=True)
     shutil.copyfile(cache / target / "release/libp4_runtime_probe.a", lab / "profile.a")
-    for mode, flag in [("migrate", "ON"), ("ordinary", "OFF")]:
-        subprocess.run([*driver, "-D", "STATE_PROVISION_IMAGE=" + flag, "build"], check=True)
-        out = lab / "matched" / mode
-        for name in [*FILES.values(), "arti_runtime_probe.elf", "arti_runtime_probe.map", "flasher_args.json"]:
-            dest = out / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(build / name, dest)
-        shutil.copyfile(lab / "sdkconfig", out / "sdkconfig")
-        with (out / "sections.txt").open("w") as f:
-            subprocess.run(["riscv32-esp-elf-size", "-A", out / "arti_runtime_probe.elf"], stdout=f, check=True)
-        layout(out)
+    subprocess.run([*driver, "build"], check=True)
+    out = lab / "matched" / "ordinary"
+    for name in [*FILES.values(), "arti_runtime_probe.elf", "arti_runtime_probe.map", "flasher_args.json"]:
+        dest = out / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(build / name, dest)
+    shutil.copyfile(lab / "sdkconfig", out / "sdkconfig")
+    with (out / "sections.txt").open("w") as f:
+        subprocess.run(["riscv32-esp-elf-size", "-A", out / "arti_runtime_probe.elf"], stdout=f, check=True)
+    layout(out)
 
 
 if __name__ == "__main__":

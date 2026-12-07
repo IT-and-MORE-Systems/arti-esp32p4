@@ -1,15 +1,17 @@
 {
   "baseline": "2b8042ccaa097bfc343b566c94b8bb7b2dc144ca",
   "prepared": {
-    "files": 2145,
-    "sha256": "f6dde6bc002cc53493f1a445f667a7ed140ef521e0d82cbae6fd5994acf0cf77"
+    "files": 2147,
+    "sha256": "ccdb391635f732b24d5ec726cc96d93cb47f5de525ae52306adbb2de34067df7"
   },
   "overlay": {
-    "files/crates/arti-client/src/session.rs": "13cd3cd416e1163e969b7673414f10770a4d5203f16129ec30db545da793d032",
-    "files/crates/tor-guardmgr/src/session.rs": "1cd73829d2ba161972af57c6cbf8f8d3dfa4dc7f47546f66f5e46bb32612c8e1",
+    "files/crates/arti-client/src/session.rs": "ff446d585e0c7800c23f8622eb92be260eb3c316c8c6a08ee6b7d29f21199b98",
+    "files/crates/tor-guardmgr/src/session.rs": "bdf75a64df587f8b96d36c0128cfcf293f04deea66ca4df3ae6497ba610bc49b",
     "files/crates/tor-persist/src/device/durable/session.rs": "20c8075f52c9e45acd4eef728ad1de9fe3a2bced0e5808639e7aadd64068d29c",
     "files/p4-runtime-probe/src/restart.rs": "12a39d1fabc457ef4341f81f0eb4804ba6eba320d7077ed8021090b5903fabb8",
-    "files/p4-runtime-probe/tests/session.rs": "dfa0b9aed88c2043943bcc8466623acddbf8ccf4bc954c31ad000f030803a0f7",
-    "session.patch": "b21e9f11506fc208625a76b6898a0e3bebde5556b2bc1fdde20320764e96ba68"
+    "files/p4-runtime-probe/tests/review.rs": "3a7676de9d53298422d00a1071e83bf90583e48b6d482df5e53767eaafa2c1bf",
+    "files/p4-runtime-probe/tests/session.rs": "65042e0123a2168a126668b90b6433432d9abf398552be30c40f9257d58dc13f",
+    "files/p4-runtime-probe/tests/support/fixture.rs": "1eb80c92c901e8392f730526a386df4a4d8c796acfc0aa0b02338dedda1068bb",
+    "session.patch": "1da44f497ebe212bab138839406024f8a2ecc62688a36d9640dfb16b96c62fdd"
   }
 }

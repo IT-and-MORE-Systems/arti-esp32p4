@@ -26,6 +26,8 @@ struct Components<R: Runtime> {
     guards: GuardMgr<R>,
     timeouts: SessionEstimator,
 }
+#[cfg(feature = "session-observe")]
+type Pause = Arc<Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>>;
 struct Command {
     key: Key,
     reply: oneshot::Sender<io::Result<()>>,
@@ -35,6 +37,10 @@ pub struct Session<R: Runtime> {
     parts: Arc<Components<R>>,
     co: Arc<Coordinator>,
     commands: Mutex<Option<mpsc::Sender<Command>>>,
+    #[cfg(feature = "session-observe")]
+    due: Mutex<Option<oneshot::Sender<()>>>,
+    #[cfg(feature = "session-observe")]
+    dispatch_pause: Pause,
 }
 impl<R: Runtime> Session<R> {
     pub(crate) fn start(rt: R, owner: DurableStateMgr) -> Result<Self, ErrorDetail> {
@@ -45,7 +51,9 @@ impl<R: Runtime> Session<R> {
         let final_parts = parts.clone();
         let co = Arc::new(
             Coordinator::start(owner, move |key| match key {
-                Key::Guards => final_parts.guards.session_final(),
+                // This closure runs on the physical writer. The independent async
+                // status daemon needs neither the writer nor a storage permit to reply.
+                Key::Guards => futures::executor::block_on(final_parts.guards.session_final()),
                 Key::Timeouts => final_parts.timeouts.final_bytes(),
             })
             .map_err(|e| ErrorDetail::StateMgrSetup(tor_persist::gate::storage_error(e)))?,
@@ -54,15 +62,24 @@ impl<R: Runtime> Session<R> {
         let worker = Arc::downgrade(&co);
         let components = Arc::downgrade(&parts);
         let clock = rt.clone();
+        #[cfg(feature = "session-observe")]
+        let (due, injected_tick) = oneshot::channel::<()>();
+        #[cfg(feature = "session-observe")]
+        let dispatch_pause = Pause::default();
+        #[cfg(feature = "session-observe")]
+        let pause = dispatch_pause.clone();
         rt.spawn(async move {
-            let mut tick = Box::pin(clock.sleep(Duration::from_secs(60)).fuse());
+            let delay = clock.sleep(Duration::from_secs(60));
+            #[cfg(feature = "session-observe")]
+            let delay = futures::future::select(Box::pin(delay), injected_tick).map(|_| ());
+            let mut tick = delay.boxed().fuse();
             loop {
                 let cmd = futures::select_biased! {
+                    _ = tick => None,
                     request = recv.next().fuse() => match request {
                         Some(command) => Some(command),
                         None => break,
                     },
-                    _ = tick => None,
                 };
                 let (Some(co), Some(parts)) = (worker.upgrade(), components.upgrade()) else {
                     break;
@@ -75,6 +92,14 @@ impl<R: Runtime> Session<R> {
                     co.flush(capture)
                 };
                 if let Some(cmd) = cmd {
+                    #[cfg(feature = "session-observe")]
+                    {
+                        let pending = pause.lock().unwrap().take();
+                        if let Some((entered, resume)) = pending {
+                            let _ = entered.send(());
+                            let _ = resume.await;
+                        }
+                    }
                     let _ = cmd.reply.send(finish(flush(cmd.key)).await);
                 } else {
                     for key in [Key::Guards, Key::Timeouts] {
@@ -82,7 +107,7 @@ impl<R: Runtime> Session<R> {
                             tracing::warn!("Periodic state capture: {e}");
                         }
                     }
-                    tick = Box::pin(clock.sleep(Duration::from_secs(60)).fuse());
+                    tick = clock.sleep(Duration::from_secs(60)).boxed().fuse();
                 }
             }
         })
@@ -93,6 +118,10 @@ impl<R: Runtime> Session<R> {
             parts,
             co,
             commands: Mutex::new(Some(send)),
+            #[cfg(feature = "session-observe")]
+            due: Mutex::new(Some(due)),
+            #[cfg(feature = "session-observe")]
+            dispatch_pause,
         })
     }
     pub(crate) fn estimator(&self) -> &SessionEstimator {
@@ -105,6 +134,29 @@ impl<R: Runtime> Session<R> {
     #[cfg(feature = "session-observe")]
     pub async fn monitor_counts(&self) -> (usize, usize) {
         self.parts.guards.monitor_counts().await
+    }
+    /// Make the first timer ready while an ordinary write is held.
+    #[cfg(feature = "session-observe")]
+    pub fn expire_test_tick(&self) {
+        self.due.lock().unwrap().take().unwrap().send(()).unwrap();
+    }
+    /// Pause the next trigger at dispatch, before component capture.
+    #[cfg(feature = "session-observe")]
+    pub fn hold_next_trigger(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (notify, entered) = oneshot::channel();
+        let (resume, wait) = oneshot::channel();
+        *self.dispatch_pause.lock().unwrap() = Some((notify, wait));
+        (entered, resume)
+    }
+    /// Pause only the Guard status consumer.
+    #[cfg(feature = "session-observe")]
+    pub async fn hold_reports(&self) -> impl FnOnce() + use<R> {
+        self.parts.guards.hold_reports().await
+    }
+    /// Observe the final-fence publication and processed monitor counts.
+    #[cfg(feature = "session-observe")]
+    pub fn report_progress(&self) -> (bool, usize, usize) {
+        self.parts.guards.report_progress()
     }
     /// Start a real Guard selection and its independent operation lifetime.
     pub fn select(&self, usage: GuardUsage) -> io::Result<Selection> {

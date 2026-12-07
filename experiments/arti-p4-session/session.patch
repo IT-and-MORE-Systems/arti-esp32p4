@@ -313,16 +313,25 @@
  use oneshot_fused_workaround as oneshot;
  use tor_proto::ClockSkew;
  use tracing::instrument;
-@@ -23,7 +23,7 @@
+@@ -20,11 +20,16 @@
+     /// A message sent by a [`GuardMonitor`](crate::GuardMonitor) to
+     /// report the status of an attempt to use a guard.
+     Status(RequestId, GuardStatus, Option<ClockSkew>),
++    /// Apply preceding outcomes, snapshot the Guard sets, then retire this receiver.
++    #[cfg(feature = "guard-checkpoint")]
++    FinalSnapshot(futures::channel::oneshot::Sender<std::io::Result<Vec<u8>>>),
      /// Tells the task to reply on the provided oneshot::Sender once
      /// it has seen this message.  Used to indicate that the message
      /// queue is flushed.
 -    #[cfg(test)]
 +    #[cfg(any(test,feature="session-observe"))]
      Ping(oneshot::Sender<()>),
++    #[cfg(feature = "session-observe")]
++    Pause(futures::channel::oneshot::Sender<()>, futures::channel::oneshot::Receiver<()>),
  }
  
-@@ -53,7 +53,7 @@
+ /// Background task: wait for messages about guard statuses, and
+@@ -53,9 +58,24 @@
                      return;
                  }
              }
@@ -330,7 +339,24 @@
 +            #[cfg(any(test,feature="session-observe"))]
              Some(Msg::Ping(sender)) => {
                  let _ignore = sender.send(());
++            }
++            #[cfg(feature = "session-observe")]
++            Some(Msg::Pause(entered, resume)) => {
++                let _ = entered.send(());
++                let _ = resume.await;
++            }
++            #[cfg(feature = "guard-checkpoint")]
++            Some(Msg::FinalSnapshot(reply)) => {
++                let snapshot = inner.upgrade()
++                    .ok_or_else(|| std::io::Error::other("retired Guard manager"))
++                    .and_then(|shared| {
++                        tor_persist::session::final_bytes(&shared.lock().expect("Guard lock").guards)
++                    });
++                let _ = reply.send(snapshot);
++                return;
              }
+             // The streams have all closed.  (I think this is impossible?)
+             None => return,
 --- a/crates/tor-guardmgr/src/lib.rs
 +++ b/crates/tor-guardmgr/src/lib.rs
 @@ -107,7 +107,7 @@
@@ -342,7 +368,7 @@
  use oneshot_fused_workaround as oneshot;
  
  pub use config::GuardMgrConfig;
-@@ -147,8 +147,10 @@
+@@ -147,8 +147,12 @@
  /// This would just be a [`GuardMgr`], except that it needs to sit inside
  /// a `Mutex` and get accessed by daemon tasks.
  struct GuardMgrInner {
@@ -351,10 +377,12 @@
      abandoned_reports: usize,
 +    #[cfg(feature="session-observe")]
 +    successes:usize,
++    #[cfg(feature="session-observe")]
++    final_queued: bool,
      /// Last time when marked all of our primary guards as retriable.
      ///
      /// We keep track of this time so that we can rate-limit
-@@ -353,8 +355,9 @@
+@@ -353,8 +357,10 @@
          let recv_skew = ClockSkewEvents { inner: recv_skew };
  
          let inner = Arc::new(Mutex::new(GuardMgrInner {
@@ -362,10 +390,11 @@
 +            #[cfg(any(test,feature="session-observe"))]
              abandoned_reports: 0,
 +            #[cfg(feature="session-observe")] successes:0,
++            #[cfg(feature="session-observe")] final_queued:false,
              guards: state,
              filter: GuardFilter::unfiltered(),
              last_primary_retry_time: runtime.now(),
-@@ -739,7 +742,7 @@
+@@ -739,7 +745,7 @@
  
      /// Ensure that the message queue is flushed before proceeding to
      /// the next step.  Used for testing.
@@ -374,7 +403,7 @@
      async fn flush_msg_queue(&self) {
          let (snd, rcv) = oneshot::channel();
          let pingmsg = daemon::Msg::Ping(snd);
-@@ -1249,6 +1252,7 @@
+@@ -1249,6 +1255,7 @@
                      // took the entry from the fallback list.
                  }
                  (GuardStatus::Success, FirstHopIdInner::Guard(sample, id)) => {
@@ -382,7 +411,7 @@
                      // If we had gone too long without any net activity when we
                      // gave out this guard, and now we're seeing a circuit
                      // succeed, tell the primary guards that they might be
-@@ -1284,7 +1288,7 @@
+@@ -1284,7 +1291,7 @@
                      pending.reply(false);
                  }
                  (GuardStatus::AttemptAbandoned, FirstHopIdInner::Guard(sample, id)) => {
@@ -391,7 +420,7 @@
                      { self.abandoned_reports += 1; }
                      self.guards.guards_mut(sample).record_attempt_abandoned(id);
                      pending.reply(false);
-@@ -2201,6 +2205,10 @@
+@@ -2201,6 +2208,10 @@
  
  #[cfg(feature = "guard-checkpoint")]
  mod checkpoint;
@@ -646,7 +675,7 @@
      ESP_ERROR_CHECK(esp_flash_get_physical_size(NULL, &flash_bytes));
      const esp_app_desc_t *app = esp_app_get_description();
 -    printf("SG27 {\"event\":\"boot\",\"experiment\":\"039\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
-+    printf("SG27 {\"event\":\"boot\",\"experiment\":\"043\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
++    printf("SG27 {\"event\":\"boot\",\"experiment\":\"045\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
      for (unsigned i = 0; i < sizeof(app->app_elf_sha256); ++i) printf("%02x", app->app_elf_sha256[i]);
      printf("\",\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"cores\":%d,\"revision\":%u,\"tick_hz\":%d,"
             "\"irom_span\":%u,\"drom_span\":%u,\"page_bytes\":%d}\n",

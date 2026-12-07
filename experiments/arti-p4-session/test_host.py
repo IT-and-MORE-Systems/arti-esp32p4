@@ -45,6 +45,8 @@ def main():
             subprocess.run(["cargo", "test", "--locked", "-p", package, "--features", features,
                             "--lib", name, "--", "--nocapture"], cwd=lab, env=env, check=True)
         subprocess.run(test, cwd=lab, env=env, check=True)
+        subprocess.run([*test[:test.index("session")], "review", "--", "--nocapture"],
+                       cwd=lab, env=env, check=True)
 
 
 if __name__ == "__main__":

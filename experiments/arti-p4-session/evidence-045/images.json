@@ -1,0 +1,10 @@
+{
+  "ordinary/arti_runtime_probe.bin": "ec5e2d40048357d567c6e5887bbbe83cf2ab3e785042bd4797e89260498b2140",
+  "ordinary/arti_runtime_probe.elf": "fa92ca1c7b04e8190c163a45e966e04660a98ce5388b885966b054ab378fa96d",
+  "ordinary/arti_runtime_probe.map": "6added89c115e792f55b01bffd7f36700046e67d4584ceefbf0c976fa51d235a",
+  "ordinary/bootloader/bootloader.bin": "df00ede040d01d0cb7bb20b795188eff7766bd5ad470a96c2a963c717df5aaf2",
+  "ordinary/flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+  "ordinary/partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+  "ordinary/sdkconfig": "a1f7103be15eafc16d7a2b804ef1508701b412f06f62996c1fefd729a83d659c",
+  "ordinary/sections.txt": "547df1d119ad970d92675793fded7dfc51f00348dbbb786d48827ce53d113b6b"
+}
