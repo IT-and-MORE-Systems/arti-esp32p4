@@ -1,0 +1,42 @@
+positive pass
+identity pass
+cold pass
+underlay-cold pass
+pending-loss reconnect-link-timeout
+channel-loss reconnect-link-timeout
+fault expected-fatal-stop
+review-cold pass
+first-primary observed failure 33
+first-alternate observed failure 33
+second-alternate observed failure 32
+early-pending-loss observed failure 57
+early-channel-loss observed failure 33
+REJECT 27 resource controls (positive)
+REJECT 35 resource controls (channel-loss-timeout)
+REJECT fatal without second snapshot
+REJECT fatal without second DMA record
+REJECT fatal with trailing resource record
+REJECT missing authentication
+REJECT missing link phase
+REJECT late publication after identity rejection
+REJECT late publication after cancellation
+REJECT missing descriptor retirement
+REJECT unrecognized flow record
+REJECT wrong artifact identity
+
+REVIEWED FALSE ACCEPT positive missing renumbered phase 5
+REVIEWED FALSE ACCEPT positive invalid phase seq
+REVIEWED FALSE ACCEPT positive invalid phase other_fail
+REVIEWED FALSE ACCEPT positive internal negative free
+REVIEWED FALSE ACCEPT positive internal allocation failure
+REVIEWED FALSE ACCEPT positive missing retire_us value
+REVIEWED FALSE ACCEPT positive invalid retire_us False
+REVIEWED FALSE ACCEPT channel-loss-timeout missing renumbered phase 5
+REVIEWED FALSE ACCEPT channel-loss-timeout missing second renumbered phase 5
+REVIEWED FALSE ACCEPT channel-loss-timeout invalid phase seq
+REVIEWED FALSE ACCEPT channel-loss-timeout invalid phase other_fail
+REVIEWED FALSE ACCEPT channel-loss-timeout internal negative free
+REVIEWED FALSE ACCEPT channel-loss-timeout internal allocation failure
+REVIEWED FALSE ACCEPT channel-loss-timeout missing retire_us value
+REVIEWED FALSE ACCEPT channel-loss-timeout invalid retire_us False
+REVIEWED FALSE ACCEPT channel-loss-timeout boolean DMA minimum

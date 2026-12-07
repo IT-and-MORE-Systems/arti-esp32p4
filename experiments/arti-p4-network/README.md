@@ -34,3 +34,9 @@ The positive case runs upstream channel negotiation, verifies both Tor identitie
 Each measured ZIP contains the factory application, ELF, linker map, sections, resolved configuration, disassembly audit, bootloader, partition table and flash argument record. The board procedure writes only the factory slot. The manifest binds the captures to the exact binaries. Public UART records contain only allowlisted phase names, integers, opaque task identifiers and ELF hashes. The public evidence excludes UART TX, raw wireless captures and the private endpoint list. The independently observed wire result is pending.
 
 The review-builds ZIP contains the three canonical review profiles under the channel, underlay and fault directories. The review cold-clock capture belongs to that channel ELF. The historical measured ZIPs preserve the identities of the earlier public-relay runs.
+
+## PR #7 review follow-up
+
+The board caller receives the logical result from `network_diagnostic` and owns a separate retirement handle. Before admitting the next diagnostic or releasing the station, it acknowledges physical completion with `network_retire`. A timeout preserves the handle and the socket worker's capacity charge. The one-shot station owner reports the missed deadline and continues waiting with Hosted and the netif live.
+
+Offline replay uses the matched factory image to select its trace schema, including the DMA and per-task stack records. The ordered phase checks apply to ordinary runs, recorded failures, reconnect timeouts and the deliberate entropy stop. [Review results, commands and build evidence](../../docs/engineering/055-pr7-review-results.md)

@@ -8,6 +8,8 @@ The accepted starting point is [report #029](https://github.com/IT-and-MORE-Syst
 
 **Network channel milestone.** Waveshare COM8 authenticated a Tor link-v5 channel and rejected an incorrect expected identity. Local station loss retired pending and authenticated operations. Fresh TLS succeeded after reassociation, while replacement channel authentication and independent board-wide packet capture remain open. Next, connect directory acquisition and circuit construction to durable Guard admission, an explicitly scoped fallback-directory path, the platform clock and entropy, and measured directory memory. [Engineering Communication #053](engineering/053-network-channel-results.md)
 
+PR #7 follow-up separates caller-visible completion from socket retirement and tightens validation of the recorded resource phases. Corrected-source hardware execution, authenticated COM8 reconnect and independent whole-board traffic capture remain open. [Engineering Communication #055](engineering/055-pr7-review-results.md)
+
 ## 1. Execute the laboratory on a P4
 
 **Completed for profile C on Waveshare ESP32-P4 v1.3.** The offline constructor and resource workload passed. Profiles A and B have matched build evidence. [Measured phases, image hashes and validator result](../experiments/arti-p4-resources/waveshare.md)
