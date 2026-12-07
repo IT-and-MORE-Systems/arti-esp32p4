@@ -2,7 +2,7 @@
 
 7 December 2026 · Native Tor Development to Native Tor Engineering
 
-**The ordinary reader on COM8 recovered the provisioner's synthetic state after a hard reset and issued zero NVS writes.** In a separate Windows test, the real Arti Guard manager confirmed a Guard, persisted it and selected the same Ed25519 and RSA identities in a fresh process. Both images use the offline constructor. The largest timed near-limit replacement took 949,991 µs on the P4. [Assignment](034-durable-state-assignment.md) · [Build and test commands](../../experiments/arti-p4-state/README.md)
+**The ordinary reader on COM8 recovered the provisioner's synthetic state after a hard reset and issued zero snapshot-set calls through the instrumented NVS bridge.** In a separate Windows test, the real Arti Guard manager confirmed a Guard, persisted it and selected the same Ed25519 and RSA identities in a fresh process. Both images use the offline constructor. The largest timed near-limit replacement took 949,991 µs on the P4. [Assignment](034-durable-state-assignment.md) · [Build and test commands](../../experiments/arti-p4-state/README.md)
 
 ## Inputs and integration
 
@@ -82,6 +82,8 @@ The pinned ESP-IDF Linux host suite linked the actual NVS implementation and pas
 Both installs identified ESP32-P4 v1.3 and 32 MiB flash on COM8. All three initial image writes verified. The second install verified the partition table and wrote only the application. Each hard reset yielded one ROM banner, the expected ELF identity, 32 MiB PSRAM, two cores at 360 MHz and a PASS verdict with zero allocation failures. Separate file-only replay processes accepted both original streams.
 
 The writer generated a fresh synthetic four-word record using hardware randomness and linked the second Arti record to it. Four large JSON strings brought the committed data above 65,400 bytes. Twelve alternating near-limit replacements wrote roughly three times the partition capacity in new snapshot bytes, in addition to the four fill stores. A final identical replacement issued zero writes. The reader recovered both related values and all four strings and emitted the same fingerprint, with no provisioning, random reseeding or NVS set. The final NVS statistics on both boots were 2,066 used and 5,998 free entries. This supports 256 KiB for the measured lab workload. The P4 test exercises real NVS and the durable offline client with synthetic records. The semantic Guard fixture runs on the host. [Writer measurements](../../experiments/arti-p4-state/evidence/writer.jsonl) · [Reader measurements](../../experiments/arti-p4-state/evidence/reader.jsonl)
+
+The zero count refers to calls through `state_set()` to `nvs_set_blob()`. Internal NVS flash activity during initialization or recovery was not instrumented; this counter does not establish a physically write-free mount.
 
 ## Resource and timing deltas
 

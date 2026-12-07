@@ -87,12 +87,21 @@ def install(mode, image, out):
 
 def replay(mode, image, serial, writer):
     raw = serial.read_bytes()
-    require(raw.count(b"ESP-ROM:esp32p4") == 1 and b"rst:0x" in raw, "missing or repeated reset")
+    require(raw.endswith(b"\n"), "incomplete final UART line")
+    require(not any(marker in raw for marker in (b"Guru Meditation", b"panic'ed", b"panicked at",
+                                                b"abort() was called", b"Stack canary watchpoint")),
+            "target panic")
+    require(raw.count(b"ESP-ROM:") == 1 and b"ESP-ROM:esp32p4" in raw and b"rst:0x" in raw,
+            "missing or repeated reset")
+    require(0 <= raw.find(b"ESP-ROM:esp32p4") < raw.find(b"SG27 {"), "missing initial ROM banner")
     rows = [json.loads(line.split(b"SG27 ",1)[1]) for line in raw.splitlines() if b"SG27 {" in line]
+    require(len(rows) >= 2, "missing boot/result records")
     boot, result = rows[0], rows[-1]
     require(sum(r["event"] == "boot" for r in rows) == 1 and
             sum(r["event"] == "result" for r in rows) == 1, "ambiguous boot/result")
     require(boot["event"] == "boot" and boot["experiment"] == "035" and boot["revision"] == 103 and
+            boot["board"] == "waveshare-p4-poe" and boot["profile"] == "C" and
+            boot["cores"] == 2 and boot["cpu_hz"] == 360000000 and boot["tick_hz"] == 100 and
             boot["flash_bytes"] == boot["psram_bytes"] == 32*1024*1024 and
             boot["elf_sha256"] == hashlib.sha256((image/"arti_runtime_probe.elf").read_bytes()).hexdigest(),
             "boot identity")
@@ -101,14 +110,26 @@ def replay(mode, image, serial, writer):
     require(len(events) == sum("value" in r for r in rows), "duplicate measurement")
     is_writer = mode == "writer"
     expected = {"provision_mode": int(is_writer), "storage_healthy": 1, "provider_denials": 2,
+                "aligned_zeroed_realloc_placement": 1,
                 "sqlite_nomem": 0, "sqlite_external_arena": 1572864, "nvs_set_calls": 19 if is_writer else 0,
                 "external_set_buffers": 16 if is_writer else 0}
     require(all(events.get(k) == v for k,v in expected.items()), "state/placement verdict")
+    require(40000 <= events.get("timer_us", -1) <= 2000000, "timer progress")
     phases = [r for r in rows if r["event"] == "phase"]
-    require([r["phase"] for r in phases] == [1,20,2,30,34,31] + ([33,33] if is_writer else []) + [32,6],
+    expected_phases = [(1,0),(20,0),(2,0),(30,0),(34,0),(31,0)]
+    expected_phases += ([(33,7),(33,19)] if is_writer else []) + [(32,0),(6,0)]
+    require([(r["phase"],r["cycle"]) for r in phases] == expected_phases,
             "phase order")
-    require(all(r["internal_stack"] and r["stack_free_bytes"] > 0 and
-                r["internal"][3] == r["psram"][3] == r["other_fail"] == 0 for r in phases), "resource verdict")
+    for seq, row in enumerate(phases, 1):
+        require(row["seq"] == seq and row["core"] == int(row["phase"] == 20), "phase sequence/core")
+        require(row["internal_stack"] == 1 and row["stack_free_bytes"] > 0 and
+                row["tasks"] > 0 and row["other_fail"] == 0, "stack/tasks/allocator verdict")
+        for region in ("internal", "psram"):
+            free, low, largest, fail = row[region]
+            require(0 <= low <= free and 0 < largest <= free and fail == 0, "heap evidence")
+    require(phases[0]["us"] >= 0 and all(a["us"] <= b["us"] for a,b in zip(phases,phases[1:])),
+            "non-monotonic phases")
+    require(phases[-1]["tasks"] == phases[0]["tasks"], "runtime tasks remain after shutdown")
     if not is_writer:
         prior = json.loads(writer.read_text())
         require(prior["mode"] == "writer" and prior["status"] == "PASS" and
