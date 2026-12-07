@@ -1,0 +1,99 @@
+{
+  "mode": "ordinary",
+  "outcome": "PASS",
+  "records": 20,
+  "elf_sha256": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+  "app_sha256": "211880ef7e9971d380739f13a229b12035b9583be56bb1e7d7fdabb663dce4b6",
+  "uart_sha256": "71e4d7c31de0e6661c76ec96bab3ffe42133a988fa987cf43b54488007d90aca",
+  "measurements": {
+    "entropy_init_us": 8337,
+    "entropy_ready": 1,
+    "getrandom02": 1,
+    "first_fill_us": 512,
+    "getrandom04": 1,
+    "native_getentropy": 1,
+    "std_seed": 1,
+    "rand08_seed": 1,
+    "rand10_seed": 1,
+    "arti_ed25519_seed": 1,
+    "sqlite_rng": 1,
+    "provider_denials": 2,
+    "clock_concurrency_checks": 1,
+    "monotonic_us": 98097,
+    "storage_calls": 0
+  },
+  "phases": [
+    {
+      "event": "phase",
+      "seq": 1,
+      "phase": 1,
+      "cycle": 0,
+      "us": 97905,
+      "core": 0,
+      "stack_free_bytes": 16104,
+      "internal_stack": 1,
+      "tasks": 6,
+      "internal": [
+        417896,
+        417880,
+        253952,
+        0
+      ],
+      "psram": [
+        32078348,
+        32078348,
+        31981568,
+        0
+      ],
+      "other_fail": 0
+    },
+    {
+      "event": "phase",
+      "seq": 2,
+      "phase": 20,
+      "cycle": 0,
+      "us": 285212,
+      "core": 1,
+      "stack_free_bytes": 23296,
+      "internal_stack": 1,
+      "tasks": 7,
+      "internal": [
+        386912,
+        386404,
+        229376,
+        0
+      ],
+      "psram": [
+        30501280,
+        30501280,
+        30408704,
+        0
+      ],
+      "other_fail": 0
+    },
+    {
+      "event": "phase",
+      "seq": 3,
+      "phase": 6,
+      "cycle": 0,
+      "us": 310450,
+      "core": 0,
+      "stack_free_bytes": 12680,
+      "internal_stack": 1,
+      "tasks": 7,
+      "internal": [
+        386384,
+        382232,
+        229376,
+        0
+      ],
+      "psram": [
+        32074148,
+        30501280,
+        31981568,
+        0
+      ],
+      "other_fail": 0
+    }
+  ]
+}

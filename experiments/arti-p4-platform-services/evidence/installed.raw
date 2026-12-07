@@ -1,0 +1,97 @@
+ESP-ROM:esp32p4-eco2-20240710
+Build:Jul 10 2024
+rst:0x1 (POWERON),boot:0x30f (SPI_FAST_FLASH_BOOT)
+SPI mode:DIO, clock div:2
+load:0x4ff33ce0,len:0x1520
+load:0x4ff28ed0,len:0xeec
+load:0x4ff2bbd0,len:0x36ec
+entry 0x4ff28eda
+I (28) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (28) boot: compile time Dec  7 2026 10:14:39
+I (30) boot: chip revision: v1.3
+I (30) qio_mode: Enabling default flash chip QIO
+I (32) boot.esp32p4: SPI Speed      : 40MHz
+I (36) boot.esp32p4: SPI Mode       : QIO
+I (40) boot.esp32p4: SPI Flash Size : 32MB
+I (44) boot: Partition Table:
+I (46) boot: ## Label            Usage          Type ST Offset   Length
+I (53) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (59) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (66) boot:  2 factory          factory app      00 00 00010000 00400000
+I (72) boot:  3 tor_state        WiFi data        01 02 00810000 00040000
+I (80) esp_image: segment 0: paddr=00010020 vaddr=48140020 size=2b550h (177488) map
+I (114) esp_image: segment 1: paddr=0003b578 vaddr=30100000 size=000b4h (   180) load
+I (116) esp_image: segment 2: paddr=0003b634 vaddr=4ff00000 size=049e4h ( 18916) load
+I (122) esp_image: segment 3: paddr=00040020 vaddr=48000020 size=13c160h (1294688) map
+I (319) esp_image: segment 4: paddr=0017c188 vaddr=4ff049e4 size=0d84ch ( 55372) load
+I (331) esp_image: segment 5: paddr=001899dc vaddr=4ff12280 size=06de4h ( 28132) load
+I (342) boot: Loaded app from partition at offset 0x10000
+I (349) hex_psram: vendor id    : 0x0d (AP)
+I (349) hex_psram: Latency      : 0x01 (Fixed)
+I (349) hex_psram: DriveStr.    : 0x00 (25 Ohm)
+I (350) hex_psram: dev id       : 0x03 (generation 4)
+I (354) hex_psram: density      : 0x07 (256 Mbit)
+I (359) hex_psram: good-die     : 0x06 (Pass)
+I (363) hex_psram: SRF          : 0x02 (Slow Refresh)
+I (368) hex_psram: BurstType    : 0x00 ( Wrap)
+I (372) hex_psram: BurstLen     : 0x03 (2048 Byte)
+I (376) hex_psram: BitMode      : 0x01 (X16 Mode)
+I (381) hex_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (386) hex_psram: DriveStrength: 0x00 (1/1)
+I (390) MSPI Timing: Enter psram timing tuning
+I esp_psram: Found 32MB PSRAM device
+I esp_psram: Speed: 200MHz
+I (583) mmu_psram: .rodata xip on psram
+I (680) mmu_psram: .text xip on psram
+I (681) hex_psram: psram CS IO is dedicated
+I (682) cpu_start: Multicore app
+I (1217) esp_psram: SPI SRAM memory test OK
+I (1226) cpu_start: GPIO 38 and 37 are used as console UART I/O pins
+I (1226) cpu_start: Pro cpu start user code
+I (1226) cpu_start: cpu freq: 360000000 Hz
+I (1228) app_init: Application information:
+I (1232) app_init: Project name:     arti_runtime_probe
+I (1237) app_init: App version:      arti-v2.9.0-dirty
+I (1242) app_init: Compile time:     Dec  7 2026 15:02:34
+I (1247) app_init: ELF file SHA256:  1de912305...
+I (1252) app_init: ESP-IDF:          v6.1.1
+I (1256) efuse_init: Min chip rev:     v0.0
+I (1260) efuse_init: Max chip rev:     v1.99 
+I (1264) efuse_init: Chip rev:         v1.3
+I (1268) heap_init: Initializing. RAM available for dynamic allocation:
+I (1274) heap_init: At 4FF1AE20 len 000201A0 (128 KiB): RETENT_RAM
+I (1280) heap_init: At 4FF3AFC0 len 00004BF0 (18 KiB): RAM
+I (1285) heap_init: At 4FF40000 len 00040000 (256 KiB): RAM
+I (1291) heap_init: At 50108080 len 00007F80 (31 KiB): RTCRAM
+I (1296) heap_init: At 301000B4 len 00001F4C (7 KiB): SPM
+I (1301) esp_psram: Adding pool of 31296K of PSRAM memory to heap allocator
+I (1308) esp_psram: Adding pool of 15K of PSRAM memory gap generated due to end address alignment of irom to the heap allocator
+I (1319) esp_psram: Adding pool of 18K of PSRAM memory gap generated due to end address alignment of drom to the heap allocator
+I (1330) spi_flash: detected chip: gd
+I (1333) spi_flash: flash io: qio
+I (1337) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (1343) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (1350) sleep_clock: System sleep clock ICG setting initialization
+I (1356) main_task: Started on CPU0
+I (1356) main_task: Calling app_main()
+SG27 {"event":"boot","experiment":"049","board":"waveshare-p4-poe","profile":"C","elf_sha256":"1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f","flash_bytes":33554432,"psram_bytes":33554432,"cpu_hz":360000000,"cores":2,"revision":103,"tick_hz":100,"irom_span":1294688,"drom_span":177504,"page_bytes":65536}
+SG27 {"event":"entropy_init_us","value":8336}
+SG27 {"event":"entropy_ready","value":1}
+SG27 {"event":"phase","seq":1,"phase":1,"cycle":0,"us":97903,"core":0,"stack_free_bytes":16104,"internal_stack":1,"tasks":6,"internal":[417896,417880,253952,0],"psram":[32078348,32078348,31981568,0],"other_fail":0}
+SG27 {"event":"getrandom02","value":1}
+SG27 {"event":"first_fill_us","value":512}
+SG27 {"event":"getrandom04","value":1}
+SG27 {"event":"native_getentropy","value":1}
+SG27 {"event":"std_seed","value":1}
+SG27 {"event":"rand08_seed","value":1}
+SG27 {"event":"rand10_seed","value":1}
+SG27 {"event":"arti_ed25519_seed","value":1}
+SG27 {"event":"sqlite_rng","value":1}
+SG27 {"event":"provider_denials","value":2}
+SG27 {"event":"phase","seq":2,"phase":20,"cycle":0,"us":285212,"core":1,"stack_free_bytes":23296,"internal_stack":1,"tasks":7,"internal":[386912,386404,229376,0],"psram":[30501280,30501280,30408704,0],"other_fail":0}
+SG27 {"event":"clock_concurrency_checks","value":1}
+SG27 {"event":"monotonic_us","value":98094}
+SG27 {"event":"phase","seq":3,"phase":6,"cycle":0,"us":310443,"core":0,"stack_free_bytes":12680,"internal_stack":1,"tasks":7,"internal":[386384,382232,229376,0],"psram":[32074148,30501280,31981568,0],"other_fail":0}
+SG27 {"event":"storage_calls","value":0}
+SG27 {"event":"result","status":"PASS","rc":0,"alloc_fail":0}
+I (1636) main_task: Returned from app_main()

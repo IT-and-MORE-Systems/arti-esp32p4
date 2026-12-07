@@ -1,0 +1,1458 @@
+p4-runtime-probe v0.1.0 (p4-runtime-probe) constructor,executor,platform-services,tor-rtcompat
+├── arti-client v0.49.0 (crates\arti-client) __is_nonadditive,compression,lab-device-state,onion-service-client,rustls,static-sqlite,tokio,tor-hsclient,tor-hscrypto
+│   ├── async-trait v0.1.92 (proc-macro)
+│   │   ├── proc-macro2 v1.0.107 default,proc-macro
+│   │   │   └── unicode-ident v1.0.27
+│   │   ├── quote v1.0.47 default,proc-macro
+│   │   │   └── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut
+│   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │       └── unicode-ident v1.0.27
+│   ├── cfg-if v1.0.5
+│   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1
+│   │   ├── derive-deftly-macros v1.14.0 (proc-macro) beta,case,expect,heck,meta-as-expr,meta-as-items,sha3
+│   │   │   ├── heck v0.5.0
+│   │   │   ├── indexmap v2.14.2 default,std
+│   │   │   │   ├── equivalent v1.0.3
+│   │   │   │   └── hashbrown v0.17.1
+│   │   │   ├── itertools v0.15.0 default,use_alloc,use_std
+│   │   │   │   └── either v1.19.0 std,use_std
+│   │   │   ├── proc-macro-crate v3.5.0
+│   │   │   │   └── toml_edit v0.25.18+spec-1.1.0 parse
+│   │   │   │       ├── indexmap v2.14.2 default,std (*)
+│   │   │   │       ├── toml_datetime v1.1.2+spec-1.1.0 alloc,default,std
+│   │   │   │       ├── toml_parser v1.1.5+spec-1.1.0 alloc,default,std
+│   │   │   │       │   └── winnow v1.0.4 alloc,ascii,binary,default,parser,std
+│   │   │   │       └── winnow v1.0.4 alloc,ascii,binary,default,parser,std
+│   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   ├── sha3 v0.12.0 alloc,default,oid
+│   │   │   │   ├── digest v0.11.3 alloc,oid
+│   │   │   │   │   ├── const-oid v0.10.2
+│   │   │   │   │   └── crypto-common v0.2.2
+│   │   │   │   │       └── hybrid-array v0.4.15
+│   │   │   │   │           └── typenum v1.20.1 const-generics
+│   │   │   │   ├── keccak v0.2.2
+│   │   │   │   │   └── cfg-if v1.0.5
+│   │   │   │   └── sponge-cursor v0.1.0
+│   │   │   ├── strum v0.28.0 default,derive,std,strum_macros
+│   │   │   │   └── strum_macros v0.28.0 (proc-macro)
+│   │   │   │       ├── heck v0.5.0
+│   │   │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │       └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut
+│   │   │   │           ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │           ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │           └── unicode-ident v1.0.27
+│   │   │   ├── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   ├── unicode-ident v1.0.27
+│   │   │   └── void v1.0.2 default,std
+│   │   └── heck v0.5.0
+│   ├── derive_builder_fork_arti v0.11.2 default,std
+│   │   └── derive_builder_macro_fork_arti v0.11.2 (proc-macro)
+│   │       ├── derive_builder_core_fork_arti v0.11.2
+│   │       │   ├── darling v0.14.4 default,suggestions
+│   │       │   │   ├── darling_core v0.14.4 strsim,suggestions
+│   │       │   │   │   ├── fnv v1.0.7 default,std
+│   │       │   │   │   ├── ident_case v1.0.1
+│   │       │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │       │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │       │   │   │   ├── strsim v0.10.0
+│   │       │   │   │   └── syn v1.0.109 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,quote
+│   │       │   │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │       │   │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │       │   │   │       └── unicode-ident v1.0.27
+│   │       │   │   └── darling_macro v0.14.4 (proc-macro)
+│   │       │   │       ├── darling_core v0.14.4 strsim,suggestions (*)
+│   │       │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │       │   │       └── syn v1.0.109 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,quote (*)
+│   │       │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │       │   ├── quote v1.0.47 default,proc-macro (*)
+│   │       │   └── syn v1.0.109 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,quote (*)
+│   │       └── syn v1.0.109 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,quote (*)
+│   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap
+│   │   └── derive_more-impl v2.1.1 (proc-macro) add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,sum,try_from,try_into,try_unwrap,unwrap
+│   │       ├── convert_case v0.10.0
+│   │       │   └── unicode-segmentation v1.13.3
+│   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │       ├── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │       └── unicode-xid v0.2.6 default
+│   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default
+│   │   ├── enum-ordinalize v3.1.15 (proc-macro)
+│   │   │   ├── num-bigint v0.4.8 default,std
+│   │   │   │   ├── num-integer v0.1.47 i128,std
+│   │   │   │   │   └── num-traits v0.2.19 default,i128,std
+│   │   │   │   └── num-traits v0.2.19 default,i128,std
+│   │   │   ├── num-traits v0.2.19 default,i128,std
+│   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   └── syn v1.0.109 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,quote (*)
+│   ├── fs-mistrust v0.16.2 (crates\fs-mistrust) anon_home,default,dirs,lab-path-free-diagnostics,serde,walkdir
+│   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   ├── dirs v7.0.0
+│   │   │   └── dirs-sys v0.5.0
+│   │   │       ├── libc v0.2.191 default,std
+│   │   │       └── option-ext v0.2.0
+│   │   ├── extend v1.2.0 (proc-macro)
+│   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   ├── libc v0.2.191 default,std
+│   │   ├── pwd-grp v1.0.2 (p4-deps\pwd-grp-1.0.2) default,minimal-1
+│   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   ├── libc v0.2.191 default,std
+│   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   └── thiserror v1.0.69
+│   │   │       └── thiserror-impl v1.0.69 (proc-macro)
+│   │   │           ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │           ├── quote v1.0.47 default,proc-macro (*)
+│   │   │           └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std
+│   │   │   ├── serde_core v1.0.229 alloc,result,std
+│   │   │   └── serde_derive v1.0.229 (proc-macro) default
+│   │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │       └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   ├── thiserror v2.0.21 default,std
+│   │   │   └── thiserror-impl v2.0.21 (proc-macro)
+│   │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │       └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   ├── void v1.0.2 default,std
+│   │   └── walkdir v2.5.0
+│   │       └── same-file v1.0.6
+│   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std
+│   │   ├── futures-channel v0.3.34 alloc,futures-sink,sink,std
+│   │   │   ├── futures-core v0.3.34 alloc,default,std
+│   │   │   └── futures-sink v0.3.34 alloc,default,std
+│   │   ├── futures-core v0.3.34 alloc,default,std
+│   │   ├── futures-executor v0.3.34 std
+│   │   │   ├── futures-core v0.3.34 alloc,default,std
+│   │   │   ├── futures-task v0.3.34 alloc,default,std
+│   │   │   └── futures-util v0.3.34 alloc,async-await,async-await-macro,channel,default,futures-channel,futures-io,futures-macro,futures-sink,io,memchr,sink,slab,std
+│   │   │       ├── futures-channel v0.3.34 alloc,futures-sink,sink,std (*)
+│   │   │       ├── futures-core v0.3.34 alloc,default,std
+│   │   │       ├── futures-io v0.3.34 default,std
+│   │   │       ├── futures-macro v0.3.34 (proc-macro)
+│   │   │       │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │       │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │       │   └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │       ├── futures-sink v0.3.34 alloc,default,std
+│   │   │       ├── futures-task v0.3.34 alloc,default,std
+│   │   │       ├── memchr v2.8.3 alloc,default,std
+│   │   │       ├── pin-project-lite v0.2.17
+│   │   │       └── slab v0.4.12 default,std
+│   │   ├── futures-io v0.3.34 default,std
+│   │   ├── futures-sink v0.3.34 alloc,default,std
+│   │   ├── futures-task v0.3.34 alloc,default,std
+│   │   └── futures-util v0.3.34 alloc,async-await,async-await-macro,channel,default,futures-channel,futures-io,futures-macro,futures-sink,io,memchr,sink,slab,std (*)
+│   ├── hostname-validator v1.1.1
+│   ├── humantime v2.4.0
+│   ├── humantime-serde v1.1.1
+│   │   ├── humantime v2.4.0
+│   │   └── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   ├── libc v0.2.191 default,std
+│   ├── once_cell v1.21.4 alloc,default,race,std
+│   ├── postage v0.5.0 futures,futures-traits
+│   │   ├── atomic v0.5.3 default,fallback
+│   │   ├── crossbeam-queue v0.3.14 alloc,default,std
+│   │   │   └── crossbeam-utils v0.8.23 std
+│   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   ├── parking_lot v0.12.5 default
+│   │   │   ├── lock_api v0.4.14 atomic_usize,default
+│   │   │   │   └── scopeguard v1.2.0 default,use_std
+│   │   │   └── parking_lot_core v0.9.12
+│   │   │       ├── cfg-if v1.0.5
+│   │   │       ├── libc v0.2.191 default,std
+│   │   │       └── smallvec v1.16.4 const_generics
+│   │   ├── pin-project v1.1.13
+│   │   │   └── pin-project-internal v1.1.13 (proc-macro)
+│   │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │       └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   ├── static_assertions v1.1.0
+│   │   └── thiserror v1.0.69  (*)
+│   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng
+│   │   ├── chacha20 v0.10.2 rng
+│   │   │   ├── cfg-if v1.0.5
+│   │   │   └── rand_core v0.10.1
+│   │   ├── getrandom v0.4.3 std,sys_rng
+│   │   │   ├── cfg-if v1.0.5
+│   │   │   └── rand_core v0.10.1
+│   │   └── rand_core v0.10.1
+│   ├── safelog v0.10.2 (crates\safelog) default
+│   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   ├── either v1.19.0 default,std,use_std
+│   │   ├── fluid-let v1.0.0
+│   │   └── thiserror v2.0.21 default,std (*)
+│   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   ├── thiserror v2.0.21 default,std (*)
+│   ├── time v0.3.55 alloc,default,formatting,macros,parsing,std
+│   │   ├── deranged v0.5.9 default
+│   │   ├── num-conv v0.2.2
+│   │   ├── powerfmt v0.2.1
+│   │   ├── time-core v0.1.9
+│   │   └── time-macros v0.2.32 (proc-macro) formatting,parsing
+│   │       ├── num-conv v0.2.2
+│   │       └── time-core v0.1.9
+│   ├── tor-async-utils v0.49.0 (crates\tor-async-utils) tokio
+│   │   ├── cfg-if v1.0.5
+│   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   ├── extend v1.2.0 (proc-macro)  (*)
+│   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   ├── oneshot-fused-workaround v0.8.2 (crates\oneshot-fused-workaround)
+│   │   │   └── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   ├── pin-project v1.1.13  (*)
+│   │   ├── portable-atomic v1.15.0 default,fallback
+│   │   ├── postage v0.5.0 futures,futures-traits (*)
+│   │   ├── slotmap-careful v0.9.2 (crates\slotmap-careful)
+│   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   ├── slotmap v1.1.1 default,serde,std
+│   │   │   │   └── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   └── thiserror v2.0.21 default,std (*)
+│   │   ├── sync_wrapper v1.0.2
+│   │   ├── thiserror v2.0.21 default,std (*)
+│   │   ├── tokio v1.54.1 bytes,default,io-util,libc,macros,mio,net,rt,rt-multi-thread,socket2,sync,time,tokio-macros
+│   │   │   ├── bytes v1.12.1 default,std
+│   │   │   ├── libc v0.2.191 default,std
+│   │   │   ├── mio v1.2.4 net,os-ext,os-poll
+│   │   │   │   └── libc v0.2.191 default,std
+│   │   │   ├── pin-project-lite v0.2.17
+│   │   │   ├── socket2 v0.6.5 all
+│   │   │   │   └── libc v0.2.191 default,std
+│   │   │   └── tokio-macros v2.7.2 (proc-macro)
+│   │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │       └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   ├── tokio-util v0.7.20 compat,default,futures-io
+│   │   │   ├── bytes v1.12.1 default,std
+│   │   │   ├── futures-core v0.3.34 alloc,default,std
+│   │   │   ├── futures-io v0.3.34 default,std
+│   │   │   ├── futures-sink v0.3.34 alloc,default,std
+│   │   │   ├── pin-project-lite v0.2.17
+│   │   │   └── tokio v1.54.1 bytes,default,io-util,libc,macros,mio,net,rt,rt-multi-thread,socket2,sync,time,tokio-macros (*)
+│   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde
+│   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   ├── extend v1.2.0 (proc-macro)  (*)
+│   │   │   ├── hex v0.4.3 alloc,default,std
+│   │   │   ├── itertools v0.15.0 default,use_alloc,use_std
+│   │   │   │   └── either v1.19.0 default,std,use_std
+│   │   │   ├── libc v0.2.191 default,std
+│   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   ├── rand_chacha v0.10.0 default,std
+│   │   │   │   ├── ppv-lite86 v0.2.21 simd,std
+│   │   │   │   │   └── zerocopy v0.8.63 simd
+│   │   │   │   └── rand_core v0.10.1
+│   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   ├── slab v0.4.12 default,std
+│   │   │   ├── smallvec v1.16.4 const_generics
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes
+│   │   │   │   ├── pin-project-lite v0.2.17
+│   │   │   │   ├── tracing-attributes v0.1.31 (proc-macro)
+│   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   └── tracing-core v0.1.36 once_cell,std
+│   │   │   │       └── once_cell v1.21.4 alloc,default,race,std
+│   │   │   ├── weak-table v0.4.0 default,std
+│   │   │   │   ├── cfg-if v1.0.5
+│   │   │   │   └── hashbrown v0.16.1 inline-more
+│   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util
+│   │   │   ├── amplify v4.9.0 amplify_derive,derive
+│   │   │   │   ├── amplify_derive v4.0.1 (proc-macro)
+│   │   │   │   │   ├── amplify_syn v2.0.1
+│   │   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   │   └── syn v1.0.109 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,quote (*)
+│   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   └── syn v1.0.109 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,quote (*)
+│   │   │   │   ├── amplify_num v0.5.4 default,hex
+│   │   │   │   └── ascii v1.1.0 alloc,default,std
+│   │   │   ├── async-trait v0.1.92 (proc-macro)  (*)
+│   │   │   ├── async_executors v0.7.0 (p4-deps\async_executors-0.7.0) tokio,tokio_io,tokio_timer,tokio_tp
+│   │   │   │   ├── blanket v0.3.0 (proc-macro) default
+│   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   ├── futures-core v0.3.34 alloc,default,std
+│   │   │   │   ├── futures-task v0.3.34 alloc,default,std
+│   │   │   │   ├── futures-util v0.3.34 alloc,async-await,async-await-macro,channel,default,futures-channel,futures-io,futures-macro,futures-sink,io,memchr,sink,slab,std (*)
+│   │   │   │   ├── pin-project v1.1.13  (*)
+│   │   │   │   └── tokio v1.54.1 bytes,default,io-util,libc,macros,mio,net,rt,rt-multi-thread,socket2,sync,time,tokio-macros (*)
+│   │   │   ├── asynchronous-codec v0.7.0 default
+│   │   │   │   ├── bytes v1.12.1 default,std
+│   │   │   │   ├── futures-sink v0.3.34 alloc,default,std
+│   │   │   │   ├── futures-util v0.3.34 alloc,async-await,async-await-macro,channel,default,futures-channel,futures-io,futures-macro,futures-sink,io,memchr,sink,slab,std (*)
+│   │   │   │   ├── memchr v2.8.3 alloc,default,std
+│   │   │   │   └── pin-project-lite v0.2.17
+│   │   │   ├── cfg-if v1.0.5
+│   │   │   ├── coarsetime v0.1.38 (p4-deps\coarsetime-0.1.38)
+│   │   │   │   ├── libc v0.2.191 default,std
+│   │   │   │   └── portable-atomic v1.15.0 default,fallback
+│   │   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   ├── dyn-clone v1.0.20
+│   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   ├── futures-rustls v0.26.0 logging,tls12
+│   │   │   │   ├── futures-io v0.3.34 default,std
+│   │   │   │   ├── rustls v0.23.46 log,logging,std,tls12
+│   │   │   │   │   ├── log v0.4.35
+│   │   │   │   │   ├── once_cell v1.21.4 alloc,default,race,std
+│   │   │   │   │   ├── rustls-pki-types v1.15.1 alloc,default,std
+│   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive
+│   │   │   │   │   │       └── zeroize_derive v1.5.0 (proc-macro)
+│   │   │   │   │   │           ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   │           ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   │           └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │   ├── rustls-webpki v0.103.16 alloc,default,std
+│   │   │   │   │   │   ├── rustls-pki-types v1.15.1 alloc,default,std (*)
+│   │   │   │   │   │   └── untrusted v0.9.0
+│   │   │   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   └── rustls-pki-types v1.15.1 alloc,default,std (*)
+│   │   │   ├── hex v0.4.3 alloc,default,std
+│   │   │   ├── libc v0.2.191 default,std
+│   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   ├── pin-project v1.1.13  (*)
+│   │   │   ├── rustls v0.23.46 log,logging,std,tls12 (*)
+│   │   │   ├── rustls-pki-types v1.15.1 alloc,default,std (*)
+│   │   │   ├── rustls-webpki v0.103.16 alloc,default,std (*)
+│   │   │   ├── socket2 v0.6.5 all (*)
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── tokio v1.54.1 bytes,default,io-util,libc,macros,mio,net,rt,rt-multi-thread,socket2,sync,time,tokio-macros (*)
+│   │   │   ├── tokio-util v0.7.20 compat,default,futures-io (*)
+│   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing
+│   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   │   ├── retry-error v0.14.2 (crates\retry-error)
+│   │   │   │   │   └── humantime v2.4.0
+│   │   │   │   ├── static_assertions v1.1.0
+│   │   │   │   ├── strum v0.28.0 default,derive,std,strum_macros
+│   │   │   │   │   └── strum_macros v0.28.0 (proc-macro)  (*)
+│   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   │   ├── void v1.0.2 default,std
+│   │   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   ├── tor-general-addr v0.49.0 (crates\tor-general-addr) default
+│   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   └── void v1.0.2 default,std
+│   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   ├── void v1.0.2 default,std
+│   │   │   ├── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   ├── void v1.0.2 default,std
+│   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   ├── tor-chanmgr v0.49.0 (crates\tor-chanmgr) default
+│   │   ├── async-trait v0.1.92 (proc-macro)  (*)
+│   │   ├── base64ct v1.8.3 alloc,std
+│   │   ├── caret v0.11.2 (crates\caret)
+│   │   ├── cfg-if v1.0.5
+│   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   ├── httparse v1.10.1 default,std
+│   │   ├── oneshot-fused-workaround v0.8.2 (crates\oneshot-fused-workaround)  (*)
+│   │   ├── percent-encoding v2.3.2 alloc,default,std
+│   │   ├── portable-atomic v1.15.0 default,fallback
+│   │   ├── postage v0.5.0 futures,futures-traits (*)
+│   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   ├── serde_with v3.24.0 alloc,default,macros,std
+│   │   │   ├── serde_core v1.0.229 alloc,result,std
+│   │   │   └── serde_with_macros v3.24.0 (proc-macro)
+│   │   │       ├── darling v0.24.1 default,suggestions
+│   │   │       │   ├── darling_core v0.24.1 strsim,suggestions
+│   │   │       │   │   ├── ident_case v1.0.1
+│   │   │       │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │       │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │       │   │   ├── strsim v0.11.1
+│   │   │       │   │   └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │       │   └── darling_macro v0.24.1 (proc-macro)
+│   │   │       │       ├── darling_core v0.24.1 strsim,suggestions (*)
+│   │   │       │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │       │       └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │       └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   ├── thiserror v2.0.21 default,std (*)
+│   │   ├── tor-async-utils v0.49.0 (crates\tor-async-utils) tokio (*)
+│   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   ├── tor-cell v0.49.0 (crates\tor-cell) __is_experimental,default,hs,relay,tor-hscrypto
+│   │   │   ├── amplify v4.9.0 amplify_derive,derive (*)
+│   │   │   ├── bitflags v2.13.2
+│   │   │   ├── bytes v1.12.1 default,std
+│   │   │   ├── caret v0.11.2 (crates\caret)
+│   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   ├── smallvec v1.16.4 const_generics
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto
+│   │   │   │   ├── bytes v1.12.1 default,std
+│   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core
+│   │   │   │   │   ├── block-buffer v0.12.1 zeroize
+│   │   │   │   │   │   ├── hybrid-array v0.4.15 zeroize
+│   │   │   │   │   │   │   ├── typenum v1.20.1 const-generics
+│   │   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   ├── const-oid v0.10.2
+│   │   │   │   │   ├── crypto-common v0.2.2 rand_core,zeroize
+│   │   │   │   │   │   ├── hybrid-array v0.4.15 zeroize (*)
+│   │   │   │   │   │   └── rand_core v0.10.1
+│   │   │   │   │   └── ctutils v0.4.8
+│   │   │   │   │       └── cmov v0.5.4
+│   │   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost
+│   │   │   │   │   ├── aes v0.9.4 zeroize
+│   │   │   │   │   │   ├── cipher v0.5.2 block-buffer,stream-wrapper,zeroize
+│   │   │   │   │   │   │   ├── block-buffer v0.12.1 zeroize (*)
+│   │   │   │   │   │   │   ├── crypto-common v0.2.2 rand_core,zeroize (*)
+│   │   │   │   │   │   │   ├── inout v0.2.5
+│   │   │   │   │   │   │   │   └── hybrid-array v0.4.15 zeroize (*)
+│   │   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   │   ├── cpubits v0.1.1
+│   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   ├── base64ct v1.8.3 alloc,std
+│   │   │   │   │   ├── ctr v0.10.1 zeroize
+│   │   │   │   │   │   └── cipher v0.5.2 block-buffer,stream-wrapper,zeroize (*)
+│   │   │   │   │   ├── curve25519-dalek v5.1.0 alloc,default,digest,precomputed-tables,rand_core,zeroize
+│   │   │   │   │   │   ├── cfg-if v1.0.5
+│   │   │   │   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   │   │   │   ├── rand_core v0.10.1
+│   │   │   │   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   ├── der-parser v10.0.0 cookie-factory,default,serialize,std
+│   │   │   │   │   │   ├── asn1-rs v0.7.2 default,std
+│   │   │   │   │   │   │   ├── asn1-rs-derive v0.6.0 (proc-macro)
+│   │   │   │   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   │   │   │   ├── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │   │   │   │   └── synstructure v0.13.2 default,proc-macro
+│   │   │   │   │   │   │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   │   │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   │   │   │       └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │   │   │   ├── asn1-rs-impl v0.2.0 (proc-macro)
+│   │   │   │   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   │   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │   │   │   ├── displaydoc v0.2.7 (proc-macro) default,std
+│   │   │   │   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   │   │   │   └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │   │   │   ├── nom v7.1.3 alloc,default,std
+│   │   │   │   │   │   │   │   ├── memchr v2.8.3 alloc,default,std
+│   │   │   │   │   │   │   │   └── minimal-lexical v0.2.1 std
+│   │   │   │   │   │   │   ├── num-traits v0.2.19 default,i128,libm,std
+│   │   │   │   │   │   │   │   └── libm v0.2.16 arch,default
+│   │   │   │   │   │   │   ├── rusticata-macros v4.1.0
+│   │   │   │   │   │   │   │   └── nom v7.1.3 alloc,default,std (*)
+│   │   │   │   │   │   │   └── thiserror v2.0.21 default,std (*)
+│   │   │   │   │   │   ├── cookie-factory v0.3.3 async,default,futures,std
+│   │   │   │   │   │   │   └── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   │   │   │   ├── displaydoc v0.2.7 (proc-macro) default,std (*)
+│   │   │   │   │   │   ├── nom v7.1.3 alloc,default,std (*)
+│   │   │   │   │   │   ├── num-traits v0.2.19 default,i128,libm,std (*)
+│   │   │   │   │   │   └── rusticata-macros v4.1.0  (*)
+│   │   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   │   │   ├── ed25519-dalek v3.0.0 alloc,batch,default,fast,hazmat,rand_core,signature,strobe-rs,zeroize
+│   │   │   │   │   │   ├── curve25519-dalek v5.1.0 alloc,default,digest,precomputed-tables,rand_core,zeroize (*)
+│   │   │   │   │   │   ├── ed25519 v3.0.0 alloc
+│   │   │   │   │   │   │   └── signature v3.0.0 alloc,rand_core
+│   │   │   │   │   │   │       └── rand_core v0.10.1
+│   │   │   │   │   │   ├── keccak v0.2.2
+│   │   │   │   │   │   │   └── cfg-if v1.0.5
+│   │   │   │   │   │   ├── rand_core v0.10.1
+│   │   │   │   │   │   ├── sha2 v0.11.1 alloc,default,oid
+│   │   │   │   │   │   │   ├── cfg-if v1.0.5
+│   │   │   │   │   │   │   └── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   │   │   │   ├── signature v3.0.0 alloc,rand_core (*)
+│   │   │   │   │   │   ├── strobe-rs v0.13.0 default
+│   │   │   │   │   │   │   ├── bitflags v2.13.2
+│   │   │   │   │   │   │   ├── byteorder v1.5.0
+│   │   │   │   │   │   │   ├── keccak v0.2.2  (*)
+│   │   │   │   │   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   │   │   ├── hex v0.4.3 alloc,default,std
+│   │   │   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   │   │   ├── rand_chacha v0.10.0 default,std (*)
+│   │   │   │   │   ├── rand_core v0.6.4 alloc,getrandom,std
+│   │   │   │   │   │   └── getrandom v0.2.17 std
+│   │   │   │   │   │       ├── cfg-if v1.0.5
+│   │   │   │   │   │       └── libc v0.2.191 default,std
+│   │   │   │   │   ├── rand_core v0.10.1
+│   │   │   │   │   ├── rand_jitter v0.6.1 std
+│   │   │   │   │   │   └── rand_core v0.10.1
+│   │   │   │   │   ├── reseeding_rng v0.10.7
+│   │   │   │   │   │   └── rand_core v0.10.1
+│   │   │   │   │   ├── rsa v0.9.10 default,pem,sha2,std,u64_digit
+│   │   │   │   │   │   ├── const-oid v0.9.6
+│   │   │   │   │   │   ├── digest v0.10.7 alloc,block-buffer,const-oid,core-api,default,oid,std
+│   │   │   │   │   │   │   ├── block-buffer v0.10.4
+│   │   │   │   │   │   │   │   └── generic-array v0.14.7 more_lengths
+│   │   │   │   │   │   │   │       └── typenum v1.20.1 const-generics
+│   │   │   │   │   │   │   ├── const-oid v0.9.6
+│   │   │   │   │   │   │   └── crypto-common v0.1.7 std
+│   │   │   │   │   │   │       ├── generic-array v0.14.7 more_lengths (*)
+│   │   │   │   │   │   │       └── typenum v1.20.1 const-generics
+│   │   │   │   │   │   ├── num-bigint-dig v0.8.6 i128,prime,rand,u64_digit,zeroize
+│   │   │   │   │   │   │   ├── lazy_static v1.5.1 spin,spin_no_std
+│   │   │   │   │   │   │   │   └── spin v0.9.9 once
+│   │   │   │   │   │   │   ├── libm v0.2.16 arch,default
+│   │   │   │   │   │   │   ├── num-integer v0.1.47 i128
+│   │   │   │   │   │   │   │   └── num-traits v0.2.19 default,i128,libm,std (*)
+│   │   │   │   │   │   │   ├── num-iter v0.1.46
+│   │   │   │   │   │   │   │   ├── num-integer v0.1.47 i128 (*)
+│   │   │   │   │   │   │   │   └── num-traits v0.2.19 default,i128,libm,std (*)
+│   │   │   │   │   │   │   ├── num-traits v0.2.19 default,i128,libm,std (*)
+│   │   │   │   │   │   │   ├── rand v0.8.8 (p4-deps\rand-0.8.8) alloc,default,getrandom,libc,rand_chacha,std,std_rng
+│   │   │   │   │   │   │   │   ├── libc v0.2.191 default,std
+│   │   │   │   │   │   │   │   ├── rand_chacha v0.3.1 std
+│   │   │   │   │   │   │   │   │   ├── ppv-lite86 v0.2.21 simd,std (*)
+│   │   │   │   │   │   │   │   │   └── rand_core v0.6.4 alloc,getrandom,std (*)
+│   │   │   │   │   │   │   │   └── rand_core v0.6.4 alloc,getrandom,std (*)
+│   │   │   │   │   │   │   ├── smallvec v1.16.4 const_generics
+│   │   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   │   ├── num-integer v0.1.47 i128 (*)
+│   │   │   │   │   │   ├── num-traits v0.2.19 default,i128,libm,std (*)
+│   │   │   │   │   │   ├── pkcs1 v0.7.5 alloc,pem,pkcs8,std,zeroize
+│   │   │   │   │   │   │   ├── der v0.7.10 alloc,oid,pem,std,zeroize
+│   │   │   │   │   │   │   │   ├── const-oid v0.9.6
+│   │   │   │   │   │   │   │   ├── pem-rfc7468 v0.7.0 alloc,std
+│   │   │   │   │   │   │   │   │   └── base64ct v1.8.3 alloc,std
+│   │   │   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   │   │   ├── pkcs8 v0.10.2 alloc,pem,std
+│   │   │   │   │   │   │   │   ├── der v0.7.10 alloc,oid,pem,std,zeroize (*)
+│   │   │   │   │   │   │   │   └── spki v0.7.3 alloc,pem,std
+│   │   │   │   │   │   │   │       └── der v0.7.10 alloc,oid,pem,std,zeroize (*)
+│   │   │   │   │   │   │   └── spki v0.7.3 alloc,pem,std (*)
+│   │   │   │   │   │   ├── pkcs8 v0.10.2 alloc,pem,std (*)
+│   │   │   │   │   │   ├── rand_core v0.6.4 alloc,getrandom,std (*)
+│   │   │   │   │   │   ├── sha2 v0.10.9 oid,std
+│   │   │   │   │   │   │   ├── cfg-if v1.0.5
+│   │   │   │   │   │   │   └── digest v0.10.7 alloc,block-buffer,const-oid,core-api,default,oid,std (*)
+│   │   │   │   │   │   ├── signature v2.2.0 alloc,digest,rand_core,std
+│   │   │   │   │   │   │   ├── digest v0.10.7 alloc,block-buffer,const-oid,core-api,default,oid,std (*)
+│   │   │   │   │   │   │   └── rand_core v0.6.4 alloc,getrandom,std (*)
+│   │   │   │   │   │   ├── spki v0.7.3 alloc,pem,std (*)
+│   │   │   │   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   ├── sha1 v0.11.0 alloc,default,oid
+│   │   │   │   │   │   ├── cfg-if v1.0.5
+│   │   │   │   │   │   └── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   │   │   ├── sha2 v0.11.1 alloc,default,oid (*)
+│   │   │   │   │   ├── sha3 v0.12.0 alloc,default,oid
+│   │   │   │   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   │   │   │   ├── keccak v0.2.2  (*)
+│   │   │   │   │   │   └── sponge-cursor v0.1.0
+│   │   │   │   │   ├── shake v0.1.0 alloc,default
+│   │   │   │   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   │   │   │   ├── keccak v0.2.2  (*)
+│   │   │   │   │   │   └── sponge-cursor v0.1.0
+│   │   │   │   │   ├── signature v3.0.0 alloc,rand_core (*)
+│   │   │   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   │   ├── tor-memquota-cost v0.49.0 (crates\tor-memquota-cost) default,memquota
+│   │   │   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   │   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   │   │   │   └── void v1.0.2 default,std
+│   │   │   │   │   ├── visibility v0.1.1 (proc-macro)
+│   │   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │   ├── x25519-dalek v3.0.0 default,precomputed-tables,static_secrets,zeroize
+│   │   │   │   │   │   ├── curve25519-dalek v5.1.0 alloc,default,digest,precomputed-tables,rand_core,zeroize (*)
+│   │   │   │   │   │   ├── rand_core v0.10.1
+│   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   ├── tor-cert v0.49.0 (crates\tor-cert) __is_experimental,default,experimental-api
+│   │   │   │   ├── caret v0.11.2 (crates\caret)
+│   │   │   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   │   │   ├── tor-checkable v0.49.0 (crates\tor-checkable)
+│   │   │   │   │   ├── humantime v2.4.0
+│   │   │   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   │   │   ├── signature v3.0.0 alloc,rand_core (*)
+│   │   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   ├── tor-hscrypto v0.49.0 (crates\tor-hscrypto) default,memquota-memcost,tor-memquota
+│   │   │   │   ├── data-encoding v2.11.1 alloc,default,std
+│   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   │   ├── hex v0.4.3 alloc,default,std
+│   │   │   │   ├── humantime v2.4.0
+│   │   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   ├── signature v3.0.0 alloc,rand_core (*)
+│   │   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   ├── tor-key-forge v0.49.0 (crates\tor-key-forge) default
+│   │   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   │   ├── downcast-rs v2.0.2 default,std,sync
+│   │   │   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   │   │   ├── rsa v0.9.10 default,pem,sha2,std,u64_digit (*)
+│   │   │   │   │   ├── signature v3.0.0 alloc,rand_core (*)
+│   │   │   │   │   ├── ssh-key-fork-arti v0.6.7 alloc,default,ecdsa,rand_core,rsa,std
+│   │   │   │   │   │   ├── num-bigint-dig v0.8.6 i128,prime,rand,u64_digit,zeroize (*)
+│   │   │   │   │   │   ├── rand_core v0.6.4 alloc,getrandom,std (*)
+│   │   │   │   │   │   ├── rsa v0.9.10 default,pem,sha2,std,u64_digit (*)
+│   │   │   │   │   │   ├── sec1 v0.7.3 alloc,point,std
+│   │   │   │   │   │   │   ├── base16ct v0.2.0
+│   │   │   │   │   │   │   └── generic-array v0.14.7 more_lengths (*)
+│   │   │   │   │   │   ├── sha2 v0.10.9 oid,std (*)
+│   │   │   │   │   │   ├── signature v2.2.0 alloc,digest,rand_core,std (*)
+│   │   │   │   │   │   ├── ssh-cipher-fork-arti v0.2.0
+│   │   │   │   │   │   │   ├── cipher v0.4.4
+│   │   │   │   │   │   │   │   ├── crypto-common v0.1.7 std (*)
+│   │   │   │   │   │   │   │   └── inout v0.1.4
+│   │   │   │   │   │   │   │       └── generic-array v0.14.7 more_lengths (*)
+│   │   │   │   │   │   │   └── ssh-encoding-fork-arti v0.2.0 alloc,base64,pem,sha2,std
+│   │   │   │   │   │   │       ├── base64ct v1.8.3 alloc,std
+│   │   │   │   │   │   │       ├── pem-rfc7468 v0.7.0 alloc,std (*)
+│   │   │   │   │   │   │       └── sha2 v0.10.9 oid,std (*)
+│   │   │   │   │   │   ├── ssh-encoding-fork-arti v0.2.0 alloc,base64,pem,sha2,std (*)
+│   │   │   │   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   │   │   │   ├── tor-cert v0.49.0 (crates\tor-cert) __is_experimental,default,experimental-api (*)
+│   │   │   │   │   ├── tor-checkable v0.49.0 (crates\tor-checkable)  (*)
+│   │   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   │   └── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   │   ├── tor-memquota v0.49.0 (crates\tor-memquota) default,memquota
+│   │   │   │   │   ├── cfg-if v1.0.5
+│   │   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   │   ├── dyn-clone v1.0.20
+│   │   │   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   │   │   ├── extend v1.2.0 (proc-macro)  (*)
+│   │   │   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   │   │   ├── pin-project v1.1.13  (*)
+│   │   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   ├── slotmap-careful v0.9.2 (crates\slotmap-careful)  (*)
+│   │   │   │   │   ├── static_assertions v1.1.0
+│   │   │   │   │   ├── sysinfo v0.38.4 objc2-io-kit,system
+│   │   │   │   │   │   ├── libc v0.2.191 default,std
+│   │   │   │   │   │   └── memchr v2.8.3 alloc,default,std
+│   │   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   │   ├── tor-async-utils v0.49.0 (crates\tor-async-utils) tokio (*)
+│   │   │   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   │   │   ├── tor-config v0.49.0 (crates\tor-config) default
+│   │   │   │   │   │   ├── amplify v4.9.0 amplify_derive,derive (*)
+│   │   │   │   │   │   ├── cfg-if v1.0.5
+│   │   │   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   │   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   │   │   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   │   │   │   ├── either v1.19.0 default,std,use_std
+│   │   │   │   │   │   ├── extend v1.2.0 (proc-macro)  (*)
+│   │   │   │   │   │   ├── figment v0.10.19 toml
+│   │   │   │   │   │   │   ├── atomic v0.6.1 default,fallback
+│   │   │   │   │   │   │   │   └── bytemuck v1.25.2
+│   │   │   │   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   │   │   ├── toml v0.8.23 default,display,parse
+│   │   │   │   │   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   │   │   │   ├── serde_spanned v0.6.9 serde
+│   │   │   │   │   │   │   │   │   └── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   │   │   │   ├── toml_datetime v0.6.11 serde
+│   │   │   │   │   │   │   │   │   └── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   │   │   │   └── toml_edit v0.22.27 display,parse,serde
+│   │   │   │   │   │   │   │       ├── indexmap v2.14.2 default,std
+│   │   │   │   │   │   │   │       │   ├── equivalent v1.0.3
+│   │   │   │   │   │   │   │       │   └── hashbrown v0.17.1 default-hasher
+│   │   │   │   │   │   │   │       │       └── foldhash v0.2.0
+│   │   │   │   │   │   │   │       ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   │   │   │       ├── serde_spanned v0.6.9 serde (*)
+│   │   │   │   │   │   │   │       ├── toml_datetime v0.6.11 serde (*)
+│   │   │   │   │   │   │   │       ├── toml_write v0.1.2 alloc,default,std
+│   │   │   │   │   │   │   │       └── winnow v0.7.15 alloc,default,std
+│   │   │   │   │   │   │   └── uncased v0.9.10 alloc,default
+│   │   │   │   │   │   ├── fs-mistrust v0.16.2 (crates\fs-mistrust) anon_home,default,dirs,lab-path-free-diagnostics,serde,walkdir (*)
+│   │   │   │   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   │   │   │   ├── humantime-serde v1.1.1  (*)
+│   │   │   │   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   │   │   │   ├── notify v8.2.1 kqueue,macos_kqueue,mio
+│   │   │   │   │   │   │   ├── libc v0.2.191 default,std
+│   │   │   │   │   │   │   ├── log v0.4.35
+│   │   │   │   │   │   │   ├── notify-types v2.2.0
+│   │   │   │   │   │   │   │   └── bitflags v2.13.2
+│   │   │   │   │   │   │   └── walkdir v2.5.0  (*)
+│   │   │   │   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   │   │   │   ├── postage v0.5.0 futures,futures-traits (*)
+│   │   │   │   │   │   ├── regex v1.13.1 std,unicode-case
+│   │   │   │   │   │   │   ├── regex-automata v0.4.18 alloc,dfa-search,meta,nfa-pikevm,nfa-thompson,std,syntax,unicode-case
+│   │   │   │   │   │   │   │   └── regex-syntax v0.8.11 std,unicode-case
+│   │   │   │   │   │   │   └── regex-syntax v0.8.11 std,unicode-case
+│   │   │   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   │   ├── serde-value v0.7.0
+│   │   │   │   │   │   │   ├── ordered-float v2.10.1 default,std
+│   │   │   │   │   │   │   │   └── num-traits v0.2.19 default,i128,libm,std (*)
+│   │   │   │   │   │   │   └── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   │   ├── serde_ignored v0.1.14
+│   │   │   │   │   │   │   └── serde_core v1.0.229 alloc,result,std
+│   │   │   │   │   │   ├── strum v0.28.0 default,derive,std,strum_macros (*)
+│   │   │   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   │   │   ├── toml v1.2.0+spec-1.1.0 default,display,parse,serde,std
+│   │   │   │   │   │   │   ├── serde_core v1.0.229 alloc,result,std
+│   │   │   │   │   │   │   ├── serde_spanned v1.1.2 alloc,serde,std
+│   │   │   │   │   │   │   │   └── serde_core v1.0.229 alloc,result,std
+│   │   │   │   │   │   │   ├── toml_datetime v1.1.2+spec-1.1.0 alloc,serde,std
+│   │   │   │   │   │   │   │   └── serde_core v1.0.229 alloc,result,std
+│   │   │   │   │   │   │   ├── toml_parser v1.1.5+spec-1.1.0 alloc,std
+│   │   │   │   │   │   │   │   └── winnow v1.0.4
+│   │   │   │   │   │   │   ├── toml_writer v1.2.0+spec-1.1.0 alloc,std
+│   │   │   │   │   │   │   └── winnow v1.0.4
+│   │   │   │   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   │   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   │   │   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   │   │   │   └── void v1.0.2 default,std
+│   │   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   │   ├── tor-log-ratelim v0.49.0 (crates\tor-log-ratelim) default
+│   │   │   │   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   │   │   │   ├── humantime v2.4.0
+│   │   │   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   │   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   │   │   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   │   │   │   ├── weak-table v0.4.0 default,std (*)
+│   │   │   │   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   │   │   ├── tor-memquota-cost v0.49.0 (crates\tor-memquota-cost) default,memquota (*)
+│   │   │   │   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   │   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   │   │   └── void v1.0.2 default,std
+│   │   │   │   ├── tor-units v0.49.0 (crates\tor-units) derive-deftly,memquota-memcost,tor-memquota
+│   │   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   │   └── tor-memquota v0.49.0 (crates\tor-memquota) default,memquota (*)
+│   │   │   │   ├── void v1.0.2 default,std
+│   │   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim
+│   │   │   │   ├── base64ct v1.8.3 alloc,std
+│   │   │   │   ├── by_address v1.2.1
+│   │   │   │   ├── caret v0.11.2 (crates\caret)
+│   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   ├── hex v0.4.3 alloc,default,std
+│   │   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   ├── serde_with v3.24.0 alloc,default,macros,std (*)
+│   │   │   │   ├── strum v0.28.0 default,derive,std,strum_macros (*)
+│   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   │   │   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   │   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   │   ├── tor-memquota v0.49.0 (crates\tor-memquota) default,memquota (*)
+│   │   │   │   └── tor-protover v0.49.0 (crates\tor-protover) default,serde,serde_with,tor-bytes
+│   │   │   │       ├── caret v0.11.2 (crates\caret)
+│   │   │   │       ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │       ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │       ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   │       ├── paste v1.0.15 (proc-macro)
+│   │   │   │       ├── serde_with v3.24.0 alloc,default,macros,std (*)
+│   │   │   │       ├── thiserror v2.0.21 default,std (*)
+│   │   │   │       ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   │       └── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   ├── tor-memquota v0.49.0 (crates\tor-memquota) default,memquota (*)
+│   │   │   ├── tor-protover v0.49.0 (crates\tor-protover) default,serde,serde_with,tor-bytes (*)
+│   │   │   ├── tor-units v0.49.0 (crates\tor-units) derive-deftly,memquota-memcost,tor-memquota (*)
+│   │   │   └── void v1.0.2 default,std
+│   │   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   ├── tor-keymgr v0.49.0 (crates\tor-keymgr) data-encoding,default,keymgr
+│   │   │   ├── amplify v4.9.0 amplify_derive,derive (*)
+│   │   │   ├── cfg-if v1.0.5
+│   │   │   ├── data-encoding v2.11.1 alloc,default,std
+│   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   ├── downcast-rs v2.0.2 default,std,sync
+│   │   │   ├── dyn-clone v1.0.20
+│   │   │   ├── fs-mistrust v0.16.2 (crates\fs-mistrust) anon_home,default,dirs,lab-path-free-diagnostics,serde,walkdir (*)
+│   │   │   ├── glob-match v0.2.1
+│   │   │   ├── humantime v2.4.0
+│   │   │   ├── inventory v0.3.25
+│   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   ├── signature v3.0.0 alloc,rand_core (*)
+│   │   │   ├── ssh-key-fork-arti v0.6.7 alloc,default,ecdsa,rand_core,rsa,std (*)
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   │   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   │   │   ├── tor-config-path v0.49.0 (crates\tor-config-path) address,arti-client,default,directories,expand-paths,shellexpand,tor-general-addr
+│   │   │   │   ├── directories v6.0.0
+│   │   │   │   │   └── dirs-sys v0.5.0  (*)
+│   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   ├── shellexpand v3.1.2 base-0,bstr,default,dirs,os_str_bytes,path,tilde
+│   │   │   │   │   ├── bstr v1.13.1 alloc,default,std,unicode
+│   │   │   │   │   │   ├── memchr v2.8.3 alloc,default,std
+│   │   │   │   │   │   └── regex-automata v0.4.18 alloc,dfa-search,meta,nfa-pikevm,nfa-thompson,std,syntax,unicode-case (*)
+│   │   │   │   │   ├── dirs v6.0.0
+│   │   │   │   │   │   └── dirs-sys v0.5.0  (*)
+│   │   │   │   │   └── os_str_bytes v6.6.1 default,memchr,raw_os_str
+│   │   │   │   │       └── memchr v2.8.3 alloc,default,std
+│   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   └── tor-general-addr v0.49.0 (crates\tor-general-addr) default (*)
+│   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   ├── tor-hscrypto v0.49.0 (crates\tor-hscrypto) default,memquota-memcost,tor-memquota (*)
+│   │   │   ├── tor-key-forge v0.49.0 (crates\tor-key-forge) default (*)
+│   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   ├── tor-persist v0.49.0 (crates\tor-persist) lab-device-state
+│   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   ├── extend v1.2.0 (proc-macro)  (*)
+│   │   │   │   ├── filetime v0.2.29 (p4-deps\filetime-0.2.29)
+│   │   │   │   │   ├── cfg-if v1.0.5
+│   │   │   │   │   └── libc v0.2.191 default,std
+│   │   │   │   ├── fs-mistrust v0.16.2 (crates\fs-mistrust) anon_home,default,dirs,lab-path-free-diagnostics,serde,walkdir (*)
+│   │   │   │   ├── fslock-guard v0.9.2 (crates\fslock-guard) default
+│   │   │   │   │   └── thiserror v2.0.21 default,std (*)
+│   │   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   │   ├── oneshot-fused-workaround v0.8.2 (crates\oneshot-fused-workaround)  (*)
+│   │   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   │   ├── sanitize-filename v0.6.0
+│   │   │   │   │   └── regex v1.13.1 std,unicode-case (*)
+│   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   ├── serde_json v1.0.154 default,std
+│   │   │   │   │   ├── itoa v1.0.18
+│   │   │   │   │   ├── memchr v2.8.3 alloc,default,std
+│   │   │   │   │   ├── serde_core v1.0.229 alloc,result,std
+│   │   │   │   │   └── zmij v1.0.23
+│   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   ├── time v0.3.55 alloc,default,formatting,macros,parsing,std (*)
+│   │   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   │   ├── void v1.0.2 default,std
+│   │   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   ├── visibility v0.1.1 (proc-macro)  (*)
+│   │   │   ├── walkdir v2.5.0  (*)
+│   │   │   ├── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   ├── tor-memquota v0.49.0 (crates\tor-memquota) default,memquota (*)
+│   │   ├── tor-netdir v0.49.0 (crates\tor-netdir) default,digest,hex,hs-client,hs-common,time,tor-hscrypto
+│   │   │   ├── async-trait v0.1.92 (proc-macro)  (*)
+│   │   │   ├── bitflags v2.13.2
+│   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   ├── hex v0.4.3 alloc,default,std
+│   │   │   ├── humantime v2.4.0
+│   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   ├── num_enum v0.7.6 default,std
+│   │   │   │   ├── num_enum_derive v0.7.6 (proc-macro) proc-macro-crate,std
+│   │   │   │   │   ├── proc-macro-crate v3.5.0  (*)
+│   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   └── rustversion v1.0.23 (proc-macro)
+│   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   ├── strum v0.28.0 default,derive,std,strum_macros (*)
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── time v0.3.55 alloc,default,formatting,macros,parsing,std (*)
+│   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   ├── tor-hscrypto v0.49.0 (crates\tor-hscrypto) default,memquota-memcost,tor-memquota (*)
+│   │   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   ├── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units
+│   │   │   │   ├── amplify v4.9.0 amplify_derive,derive (*)
+│   │   │   │   ├── base64ct v1.8.3 alloc,std
+│   │   │   │   ├── cipher v0.5.2 block-buffer,stream-wrapper,zeroize (*)
+│   │   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   │   ├── enumset v1.1.15
+│   │   │   │   │   └── enumset_derive v0.15.1 (proc-macro)
+│   │   │   │   │       ├── darling v0.21.3
+│   │   │   │   │       │   ├── darling_core v0.21.3
+│   │   │   │   │       │   │   ├── fnv v1.0.7 default,std
+│   │   │   │   │       │   │   ├── ident_case v1.0.1
+│   │   │   │   │       │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │       │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │       │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │       │   └── darling_macro v0.21.3 (proc-macro)
+│   │   │   │   │       │       ├── darling_core v0.21.3  (*)
+│   │   │   │   │       │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │       │       └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │       └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   ├── extend v1.2.0 (proc-macro)  (*)
+│   │   │   │   ├── hex v0.4.3 alloc,default,std
+│   │   │   │   ├── hostname-validator v1.1.1
+│   │   │   │   ├── humantime v2.4.0
+│   │   │   │   ├── ipnet v2.12.2 default,std
+│   │   │   │   ├── iprange v0.6.7
+│   │   │   │   │   └── ipnet v2.12.2 default,std
+│   │   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   │   ├── memchr v2.8.3 alloc,default,std
+│   │   │   │   ├── paste v1.0.15 (proc-macro)
+│   │   │   │   ├── phf v0.14.0 default,macros,phf_macros,std
+│   │   │   │   │   ├── phf_macros v0.14.0 (proc-macro)
+│   │   │   │   │   │   ├── phf_generator v0.14.0
+│   │   │   │   │   │   │   ├── fastrand v2.5.0
+│   │   │   │   │   │   │   └── phf_shared v0.14.0
+│   │   │   │   │   │   │       └── siphasher v1.0.4 default,std
+│   │   │   │   │   │   ├── phf_shared v0.14.0  (*)
+│   │   │   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │   └── phf_shared v0.14.0 std
+│   │   │   │   │       └── siphasher v1.0.4 default,std
+│   │   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   │   ├── rangemap v1.8.0
+│   │   │   │   ├── saturating-time v0.6.0 (crates\saturating-time)
+│   │   │   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   ├── serde_with v3.24.0 alloc,default,macros,std (*)
+│   │   │   │   ├── signature v3.0.0 alloc,rand_core (*)
+│   │   │   │   ├── smallvec v1.16.4 const_generics
+│   │   │   │   ├── strum v0.28.0 default,derive,std,strum_macros (*)
+│   │   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   │   ├── time v0.3.55 alloc,default,formatting,macros,parsing,std (*)
+│   │   │   │   ├── tinystr v0.8.5 alloc,default,zerovec
+│   │   │   │   │   ├── displaydoc v0.2.7 (proc-macro) default,std (*)
+│   │   │   │   │   └── zerovec v0.11.9 alloc,derive,yoke
+│   │   │   │   │       ├── yoke v0.8.4 derive,zerofrom
+│   │   │   │   │       │   ├── stable_deref_trait v1.2.1
+│   │   │   │   │       │   ├── yoke-derive v0.8.4 (proc-macro)
+│   │   │   │   │       │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │       │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │       │   │   ├── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │       │   │   └── synstructure v0.14.0 default,proc-macro
+│   │   │   │   │       │   │       ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │       │   │       ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │       │   │       └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │       │   └── zerofrom v0.1.8 derive
+│   │   │   │   │       │       └── zerofrom-derive v0.1.8 (proc-macro)
+│   │   │   │   │       │           ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │       │           ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │       │           ├── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   │       │           └── synstructure v0.14.0 default,proc-macro (*)
+│   │   │   │   │       ├── zerofrom v0.1.8 derive (*)
+│   │   │   │   │       └── zerovec-derive v0.11.7 (proc-macro)
+│   │   │   │   │           ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   │           ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   │           └── syn v3.0.9 clone-impls,default,derive,extra-traits,fold,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   │   │   ├── tor-cell v0.49.0 (crates\tor-cell) __is_experimental,default,hs,relay,tor-hscrypto (*)
+│   │   │   │   ├── tor-cert v0.49.0 (crates\tor-cert) __is_experimental,default,experimental-api (*)
+│   │   │   │   ├── tor-checkable v0.49.0 (crates\tor-checkable)  (*)
+│   │   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   │   ├── tor-hscrypto v0.49.0 (crates\tor-hscrypto) default,memquota-memcost,tor-memquota (*)
+│   │   │   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   │   ├── tor-protover v0.49.0 (crates\tor-protover) default,serde,serde_with,tor-bytes (*)
+│   │   │   │   ├── tor-units v0.49.0 (crates\tor-units) derive-deftly,memquota-memcost,tor-memquota (*)
+│   │   │   │   ├── void v1.0.2 default,std
+│   │   │   │   ├── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   │   ├── tor-protover v0.49.0 (crates\tor-protover) default,serde,serde_with,tor-bytes (*)
+│   │   │   ├── tor-units v0.49.0 (crates\tor-units) derive-deftly,memquota-memcost,tor-memquota (*)
+│   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   ├── typed-index-collections v3.5.0 alloc,default,std
+│   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   ├── tor-proto v0.49.0 (crates\tor-proto) default,hs-client,hs-common,send-control-msg,tokio,tokio-crate,tokio-util,tor-hscrypto
+│   │   │   ├── aes v0.9.4 zeroize (*)
+│   │   │   ├── amplify v4.9.0 amplify_derive,derive (*)
+│   │   │   ├── async-trait v0.1.92 (proc-macro)  (*)
+│   │   │   ├── asynchronous-codec v0.7.0 default (*)
+│   │   │   ├── bitvec v1.1.1 alloc,atomic,default,std
+│   │   │   │   ├── funty v2.0.0
+│   │   │   │   ├── radium v0.7.0 (p4-deps\radium-0.7.0)
+│   │   │   │   ├── tap v1.0.1
+│   │   │   │   └── wyz v0.5.1
+│   │   │   │       └── tap v1.0.1
+│   │   │   ├── bytes v1.12.1 default,std
+│   │   │   ├── caret v0.11.2 (crates\caret)
+│   │   │   ├── cfg-if v1.0.5
+│   │   │   ├── cipher v0.5.2 block-buffer,stream-wrapper,zeroize (*)
+│   │   │   ├── coarsetime v0.1.38 (p4-deps\coarsetime-0.1.38)  (*)
+│   │   │   ├── ctr v0.10.1 zeroize (*)
+│   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   ├── enum_dispatch v0.3.13 (proc-macro)
+│   │   │   │   ├── once_cell v1.21.4 alloc,default,race,std
+│   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   ├── futures-util v0.3.34 alloc,async-await,async-await-macro,channel,default,futures-channel,futures-io,futures-macro,futures-sink,io,memchr,sink,slab,std (*)
+│   │   │   ├── hkdf v0.13.0
+│   │   │   │   └── hmac v0.13.0
+│   │   │   │       └── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   ├── hmac v0.13.0  (*)
+│   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   ├── metrics v0.24.6
+│   │   │   │   ├── portable-atomic v1.15.0 default,fallback
+│   │   │   │   └── rapidhash v4.5.1
+│   │   │   │       └── rustversion v1.0.23 (proc-macro)
+│   │   │   ├── nonany v0.3.0
+│   │   │   ├── oneshot-fused-workaround v0.8.2 (crates\oneshot-fused-workaround)  (*)
+│   │   │   ├── pin-project v1.1.13  (*)
+│   │   │   ├── polyval v0.7.3
+│   │   │   │   ├── cpubits v0.1.1
+│   │   │   │   └── universal-hash v0.6.1
+│   │   │   │       ├── crypto-common v0.2.2 rand_core,zeroize (*)
+│   │   │   │       └── ctutils v0.4.8  (*)
+│   │   │   ├── portable-atomic v1.15.0 default,fallback
+│   │   │   ├── postage v0.5.0 futures,futures-traits (*)
+│   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   ├── rand_core v0.10.1
+│   │   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   │   ├── slotmap-careful v0.9.2 (crates\slotmap-careful)  (*)
+│   │   │   ├── smallvec v1.16.4 const_generics
+│   │   │   ├── static_assertions v1.1.0
+│   │   │   ├── strum v0.28.0 default,derive,std,strum_macros (*)
+│   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── tokio v1.54.1 bytes,default,io-util,libc,macros,mio,net,rt,rt-multi-thread,socket2,sync,time,tokio-macros (*)
+│   │   │   ├── tokio-util v0.7.20 compat,default,futures-io (*)
+│   │   │   ├── tor-async-utils v0.49.0 (crates\tor-async-utils) tokio (*)
+│   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   │   ├── tor-cell v0.49.0 (crates\tor-cell) __is_experimental,default,hs,relay,tor-hscrypto (*)
+│   │   │   ├── tor-cert v0.49.0 (crates\tor-cert) __is_experimental,default,experimental-api (*)
+│   │   │   ├── tor-checkable v0.49.0 (crates\tor-checkable)  (*)
+│   │   │   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   ├── tor-hscrypto v0.49.0 (crates\tor-hscrypto) default,memquota-memcost,tor-memquota (*)
+│   │   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   ├── tor-log-ratelim v0.49.0 (crates\tor-log-ratelim) default (*)
+│   │   │   ├── tor-memquota v0.49.0 (crates\tor-memquota) default,memquota (*)
+│   │   │   ├── tor-protover v0.49.0 (crates\tor-protover) default,serde,serde_with,tor-bytes (*)
+│   │   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   │   ├── tor-units v0.49.0 (crates\tor-units) derive-deftly,memquota-memcost,tor-memquota (*)
+│   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   ├── typenum v1.20.1 const-generics
+│   │   │   ├── visibility v0.1.1 (proc-macro)  (*)
+│   │   │   ├── void v1.0.2 default,std
+│   │   │   ├── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   │   └── zeroize v1.9.1 alloc,default,derive,zeroize_derive (*)
+│   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   ├── tor-socksproto v0.49.0 (crates\tor-socksproto) client-handshake
+│   │   │   ├── caret v0.11.2 (crates\caret)
+│   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   │   ├── subtle v2.6.1 const-generics,default,i128,std
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   │   └── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   ├── tor-units v0.49.0 (crates\tor-units) derive-deftly,memquota-memcost,tor-memquota (*)
+│   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   ├── url v2.5.9 default,std
+│   │   │   ├── form_urlencoded v1.2.3 alloc,std
+│   │   │   │   └── percent-encoding v2.3.2 alloc,default,std
+│   │   │   ├── idna v1.1.0 alloc,compiled_data,std
+│   │   │   │   ├── idna_adapter v1.2.2 compiled_data
+│   │   │   │   │   ├── icu_normalizer v2.4.0 compiled_data
+│   │   │   │   │   │   ├── icu_collections v2.4.0
+│   │   │   │   │   │   │   ├── displaydoc v0.2.7 (proc-macro) default,std (*)
+│   │   │   │   │   │   │   ├── potential_utf v0.1.6 zerovec
+│   │   │   │   │   │   │   │   └── zerovec v0.11.9 alloc,derive,yoke (*)
+│   │   │   │   │   │   │   ├── utf8_iter v1.1.0
+│   │   │   │   │   │   │   │   └── utf_types v1.0.0
+│   │   │   │   │   │   │   ├── yoke v0.8.4 derive,zerofrom (*)
+│   │   │   │   │   │   │   ├── zerofrom v0.1.8 derive (*)
+│   │   │   │   │   │   │   └── zerovec v0.11.9 alloc,derive,yoke (*)
+│   │   │   │   │   │   ├── icu_normalizer_data v2.4.0
+│   │   │   │   │   │   ├── icu_provider v2.4.0 baked
+│   │   │   │   │   │   │   ├── displaydoc v0.2.7 (proc-macro) default,std (*)
+│   │   │   │   │   │   │   ├── icu_locale_core v2.4.0 zerovec
+│   │   │   │   │   │   │   │   ├── displaydoc v0.2.7 (proc-macro) default,std (*)
+│   │   │   │   │   │   │   │   ├── litemap v0.8.3
+│   │   │   │   │   │   │   │   ├── tinystr v0.8.5 alloc,default,zerovec (*)
+│   │   │   │   │   │   │   │   ├── writeable v0.6.4
+│   │   │   │   │   │   │   │   └── zerovec v0.11.9 alloc,derive,yoke (*)
+│   │   │   │   │   │   │   ├── writeable v0.6.4
+│   │   │   │   │   │   │   ├── yoke v0.8.4 derive,zerofrom (*)
+│   │   │   │   │   │   │   ├── zerofrom v0.1.8 derive (*)
+│   │   │   │   │   │   │   ├── zerotrie v0.2.5 yoke,zerofrom
+│   │   │   │   │   │   │   │   ├── displaydoc v0.2.7 (proc-macro) default,std (*)
+│   │   │   │   │   │   │   │   ├── yoke v0.8.4 derive,zerofrom (*)
+│   │   │   │   │   │   │   │   └── zerofrom v0.1.8 derive (*)
+│   │   │   │   │   │   │   └── zerovec v0.11.9 alloc,derive,yoke (*)
+│   │   │   │   │   │   ├── smallvec v1.16.4 const_generics
+│   │   │   │   │   │   └── zerovec v0.11.9 alloc,derive,yoke (*)
+│   │   │   │   │   └── icu_properties v2.4.0 compiled_data
+│   │   │   │   │       ├── displaydoc v0.2.7 (proc-macro) default,std (*)
+│   │   │   │   │       ├── icu_collections v2.4.0  (*)
+│   │   │   │   │       ├── icu_locale_core v2.4.0 zerovec (*)
+│   │   │   │   │       ├── icu_properties_data v2.4.0
+│   │   │   │   │       ├── icu_provider v2.4.0 baked (*)
+│   │   │   │   │       ├── zerotrie v0.2.5 yoke,zerofrom (*)
+│   │   │   │   │       └── zerovec v0.11.9 alloc,derive,yoke (*)
+│   │   │   │   ├── smallvec v1.16.4 const_generics
+│   │   │   │   └── utf8_iter v1.1.0  (*)
+│   │   │   └── percent-encoding v2.3.2 alloc,default,std
+│   │   ├── void v1.0.2 default,std
+│   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   ├── tor-circmgr v0.49.0 (crates\tor-circmgr) default,device-session,hs-client,hs-common,send-control-msg
+│   │   ├── amplify v4.9.0 amplify_derive,derive (*)
+│   │   ├── async-trait v0.1.92 (proc-macro)  (*)
+│   │   ├── cfg-if v1.0.5
+│   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   ├── downcast-rs v2.0.2 default,std,sync
+│   │   ├── dyn-clone v1.0.20
+│   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   ├── humantime-serde v1.1.1  (*)
+│   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   ├── once_cell v1.21.4 alloc,default,race,std
+│   │   ├── oneshot-fused-workaround v0.8.2 (crates\oneshot-fused-workaround)  (*)
+│   │   ├── pin-project v1.1.13  (*)
+│   │   ├── portable-atomic v1.15.0 default,fallback
+│   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   ├── retry-error v0.14.2 (crates\retry-error)  (*)
+│   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   ├── thiserror v2.0.21 default,std (*)
+│   │   ├── tor-async-utils v0.49.0 (crates\tor-async-utils) tokio (*)
+│   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   ├── tor-cell v0.49.0 (crates\tor-cell) __is_experimental,default,hs,relay,tor-hscrypto (*)
+│   │   ├── tor-chanmgr v0.49.0 (crates\tor-chanmgr) default (*)
+│   │   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   │   ├── tor-dircommon v0.49.0 (crates\tor-dircommon)
+│   │   │   ├── base64ct v1.8.3 alloc,std
+│   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   ├── getset v0.1.7 (proc-macro)
+│   │   │   │   ├── proc-macro2 v1.0.107 default,proc-macro (*)
+│   │   │   │   ├── quote v1.0.47 default,proc-macro (*)
+│   │   │   │   └── syn v2.0.119 clone-impls,default,derive,extra-traits,full,parsing,printing,proc-macro,visit,visit-mut (*)
+│   │   │   ├── humantime v2.4.0
+│   │   │   ├── humantime-serde v1.1.1  (*)
+│   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   ├── tor-checkable v0.49.0 (crates\tor-checkable)  (*)
+│   │   │   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   │   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   ├── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units (*)
+│   │   │   └── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   ├── tor-guardmgr v0.49.0 (crates\tor-guardmgr) default,guard-checkpoint
+│   │   │   ├── amplify v4.9.0 amplify_derive,derive (*)
+│   │   │   ├── base64ct v1.8.3 alloc,std
+│   │   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   ├── dyn-clone v1.0.20
+│   │   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   ├── humantime v2.4.0
+│   │   │   ├── humantime-serde v1.1.1  (*)
+│   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   ├── num_enum v0.7.6 default,std (*)
+│   │   │   ├── oneshot-fused-workaround v0.8.2 (crates\oneshot-fused-workaround)  (*)
+│   │   │   ├── pin-project v1.1.13  (*)
+│   │   │   ├── portable-atomic v1.15.0 default,fallback
+│   │   │   ├── postage v0.5.0 futures,futures-traits (*)
+│   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   │   ├── saturating-time v0.6.0 (crates\saturating-time)  (*)
+│   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   ├── serde_json v1.0.154 default,std (*)
+│   │   │   ├── strum v0.28.0 default,derive,std,strum_macros (*)
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── tor-async-utils v0.49.0 (crates\tor-async-utils) tokio (*)
+│   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   │   │   ├── tor-dircommon v0.49.0 (crates\tor-dircommon)  (*)
+│   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   ├── tor-netdir v0.49.0 (crates\tor-netdir) default,digest,hex,hs-client,hs-common,time,tor-hscrypto (*)
+│   │   │   ├── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units (*)
+│   │   │   ├── tor-persist v0.49.0 (crates\tor-persist) lab-device-state (*)
+│   │   │   ├── tor-proto v0.49.0 (crates\tor-proto) default,hs-client,hs-common,send-control-msg,tokio,tokio-crate,tokio-util,tor-hscrypto (*)
+│   │   │   ├── tor-relay-selection v0.49.0 (crates\tor-relay-selection) default
+│   │   │   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   │   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   │   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   │   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   │   │   ├── tor-netdir v0.49.0 (crates\tor-netdir) default,digest,hex,hs-client,hs-common,time,tor-hscrypto (*)
+│   │   │   │   └── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units (*)
+│   │   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   │   ├── tor-units v0.49.0 (crates\tor-units) derive-deftly,memquota-memcost,tor-memquota (*)
+│   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   ├── tor-memquota v0.49.0 (crates\tor-memquota) default,memquota (*)
+│   │   ├── tor-netdir v0.49.0 (crates\tor-netdir) default,digest,hex,hs-client,hs-common,time,tor-hscrypto (*)
+│   │   ├── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units (*)
+│   │   ├── tor-persist v0.49.0 (crates\tor-persist) lab-device-state (*)
+│   │   ├── tor-proto v0.49.0 (crates\tor-proto) default,hs-client,hs-common,send-control-msg,tokio,tokio-crate,tokio-util,tor-hscrypto (*)
+│   │   ├── tor-protover v0.49.0 (crates\tor-protover) default,serde,serde_with,tor-bytes (*)
+│   │   ├── tor-relay-selection v0.49.0 (crates\tor-relay-selection) default (*)
+│   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   ├── tor-units v0.49.0 (crates\tor-units) derive-deftly,memquota-memcost,tor-memquota (*)
+│   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   ├── void v1.0.2 default,std
+│   │   ├── weak-table v0.4.0 default,std (*)
+│   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   ├── tor-config-path v0.49.0 (crates\tor-config-path) address,arti-client,default,directories,expand-paths,shellexpand,tor-general-addr (*)
+│   ├── tor-dircommon v0.49.0 (crates\tor-dircommon)  (*)
+│   ├── tor-dirmgr v0.49.0 (crates\tor-dirmgr) __is_nonadditive,compression,lab-private-cache,static
+│   │   ├── async-trait v0.1.92 (proc-macro)  (*)
+│   │   ├── base64ct v1.8.3 alloc,std
+│   │   ├── derive_builder_fork_arti v0.11.2 default,std (*)
+│   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   ├── event-listener v5.4.2 default,parking,std
+│   │   │   ├── parking v2.2.1
+│   │   │   └── pin-project-lite v0.2.17
+│   │   ├── fs-mistrust v0.16.2 (crates\fs-mistrust) anon_home,default,dirs,lab-path-free-diagnostics,serde,walkdir (*)
+│   │   ├── fslock-guard v0.9.2 (crates\fslock-guard) default (*)
+│   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   ├── hex v0.4.3 alloc,default,std
+│   │   ├── humantime v2.4.0
+│   │   ├── humantime-serde v1.1.1  (*)
+│   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   ├── oneshot-fused-workaround v0.8.2 (crates\oneshot-fused-workaround)  (*)
+│   │   ├── paste v1.0.15 (proc-macro)
+│   │   ├── postage v0.5.0 futures,futures-traits (*)
+│   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   ├── rusqlite v0.41.1 bundled,cache,default,ffi-sqlite-wasm-rs,hashlink,modern_sqlite,time
+│   │   │   ├── bitflags v2.13.2
+│   │   │   ├── fallible-iterator v0.3.0 alloc,default
+│   │   │   ├── fallible-streaming-iterator v0.1.9
+│   │   │   ├── hashlink v0.12.2
+│   │   │   │   └── hashbrown v0.17.1 default-hasher (*)
+│   │   │   ├── libsqlite3-sys v0.39.1 (p4-deps\libsqlite3-sys-0.39.1) bundled,bundled_bindings,cc,default,lab-device-vfs,min_sqlite_version_3_45_3,pkg-config,platform-services,vcpkg
+│   │   │   ├── smallvec v1.16.4 const_generics
+│   │   │   └── time v0.3.55 alloc,default,formatting,macros,parsing,std (*)
+│   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   ├── saturating-time v0.6.0 (crates\saturating-time)  (*)
+│   │   ├── scopeguard v1.2.0 default,use_std
+│   │   ├── serde v1.0.229 alloc,default,derive,serde_derive,std (*)
+│   │   ├── serde_json v1.0.154 default,std (*)
+│   │   ├── signature v3.0.0 alloc,rand_core (*)
+│   │   ├── static_assertions v1.1.0
+│   │   ├── strum v0.28.0 default,derive,std,strum_macros (*)
+│   │   ├── thiserror v2.0.21 default,std (*)
+│   │   ├── time v0.3.55 alloc,default,formatting,macros,parsing,std (*)
+│   │   ├── tor-async-utils v0.49.0 (crates\tor-async-utils) tokio (*)
+│   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   ├── tor-checkable v0.49.0 (crates\tor-checkable)  (*)
+│   │   ├── tor-circmgr v0.49.0 (crates\tor-circmgr) default,device-session,hs-client,hs-common,send-control-msg (*)
+│   │   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   │   ├── tor-consdiff v0.49.0 (crates\tor-consdiff) default
+│   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   ├── digest v0.11.3 alloc,block-api,default,mac,oid,rand_core (*)
+│   │   │   ├── hex v0.4.3 alloc,default,std
+│   │   │   ├── imara-diff v0.2.0 default,unified_diff
+│   │   │   │   ├── hashbrown v0.15.5 default-hasher,inline-more
+│   │   │   │   │   └── foldhash v0.1.5
+│   │   │   │   └── memchr v2.8.3 alloc,default,std
+│   │   │   ├── static_assertions v1.1.0
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   └── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units (*)
+│   │   ├── tor-dirclient v0.49.0 (crates\tor-dirclient) hs-client,tor-hscrypto,xz,zstd
+│   │   │   ├── async-compression v0.4.52 futures-io,lzma,xz,zlib,zstd
+│   │   │   │   ├── compression-codecs v0.4.47 flate2,libzstd,lzma,xz,zlib,zstd,zstd-safe
+│   │   │   │   │   ├── compression-core v0.4.34
+│   │   │   │   │   ├── flate2 v1.1.10 any_impl,default,miniz_oxide,runtime_detection,rust_backend
+│   │   │   │   │   │   ├── crc32fast v1.5.4 std
+│   │   │   │   │   │   │   └── cfg-if v1.0.5
+│   │   │   │   │   │   └── miniz_oxide v0.9.1 default,simd,simd-adler32,with-alloc
+│   │   │   │   │   │       ├── adler2 v2.0.1
+│   │   │   │   │   │       └── simd-adler32 v0.3.10
+│   │   │   │   │   ├── liblzma v0.4.9 bindgen,default
+│   │   │   │   │   │   └── liblzma-sys v0.4.9 bindgen
+│   │   │   │   │   │       └── libc v0.2.191 default,std
+│   │   │   │   │   ├── zstd v0.14.3
+│   │   │   │   │   │   └── zstd-safe v8.2.0 std
+│   │   │   │   │   │       └── zstd-sys v2.1.2+zstd.1.5.7 std
+│   │   │   │   │   └── zstd-safe v8.2.0 std (*)
+│   │   │   │   ├── compression-core v0.4.34
+│   │   │   │   ├── futures-io v0.3.34 default,std
+│   │   │   │   └── pin-project-lite v0.2.17
+│   │   │   ├── base64ct v1.8.3 alloc,std
+│   │   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   │   ├── hex v0.4.3 alloc,default,std
+│   │   │   ├── http v1.5.0 default,std
+│   │   │   │   ├── bytes v1.12.1 default,std
+│   │   │   │   └── itoa v1.0.18
+│   │   │   ├── httparse v1.10.1 default,std
+│   │   │   ├── httpdate v1.0.3
+│   │   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   │   ├── thiserror v2.0.21 default,std (*)
+│   │   │   ├── tor-circmgr v0.49.0 (crates\tor-circmgr) default,device-session,hs-client,hs-common,send-control-msg (*)
+│   │   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   │   ├── tor-hscrypto v0.49.0 (crates\tor-hscrypto) default,memquota-memcost,tor-memquota (*)
+│   │   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   │   ├── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units (*)
+│   │   │   ├── tor-proto v0.49.0 (crates\tor-proto) default,hs-client,hs-common,send-control-msg,tokio,tokio-crate,tokio-util,tor-hscrypto (*)
+│   │   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   │   ├── tor-dircommon v0.49.0 (crates\tor-dircommon)  (*)
+│   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   ├── tor-guardmgr v0.49.0 (crates\tor-guardmgr) default,guard-checkpoint (*)
+│   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   ├── tor-netdir v0.49.0 (crates\tor-netdir) default,digest,hex,hs-client,hs-common,time,tor-hscrypto (*)
+│   │   ├── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units (*)
+│   │   ├── tor-persist v0.49.0 (crates\tor-persist) lab-device-state (*)
+│   │   ├── tor-proto v0.49.0 (crates\tor-proto) default,hs-client,hs-common,send-control-msg,tokio,tokio-crate,tokio-util,tor-hscrypto (*)
+│   │   ├── tor-protover v0.49.0 (crates\tor-protover) default,serde,serde_with,tor-bytes (*)
+│   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   ├── void v1.0.2 default,std
+│   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   ├── tor-guardmgr v0.49.0 (crates\tor-guardmgr) default,guard-checkpoint (*)
+│   ├── tor-hsclient v0.49.0 (crates\tor-hsclient) default
+│   │   ├── async-trait v0.1.92 (proc-macro)  (*)
+│   │   ├── cfg-if v1.0.5
+│   │   ├── derive-deftly v1.14.0 beta,case,default,expect,full,full-msrv-1.56,heck,meta-as-expr,meta-as-items,minimal-1 (*)
+│   │   ├── derive_more v2.1.1 add,add_assign,as_ref,constructor,debug,default,deref,deref_mut,display,eq,error,from,from_str,full,index,index_mut,into,into_iterator,is_variant,mul,mul_assign,not,std,sum,try_from,try_into,try_unwrap,unwrap (*)
+│   │   ├── educe v0.4.23 (proc-macro) Clone,Copy,Debug,Default,Deref,DerefMut,Eq,Hash,Ord,PartialEq,PartialOrd,default (*)
+│   │   ├── either v1.19.0 default,std,use_std
+│   │   ├── futures v0.3.34 alloc,async-await,default,executor,futures-executor,std (*)
+│   │   ├── itertools v0.15.0 default,use_alloc,use_std (*)
+│   │   ├── oneshot-fused-workaround v0.8.2 (crates\oneshot-fused-workaround)  (*)
+│   │   ├── postage v0.5.0 futures,futures-traits (*)
+│   │   ├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+│   │   ├── retry-error v0.14.2 (crates\retry-error)  (*)
+│   │   ├── safelog v0.10.2 (crates\safelog) default (*)
+│   │   ├── slotmap-careful v0.9.2 (crates\slotmap-careful)  (*)
+│   │   ├── strum v0.28.0 default,derive,std,strum_macros (*)
+│   │   ├── thiserror v2.0.21 default,std (*)
+│   │   ├── tor-async-utils v0.49.0 (crates\tor-async-utils) tokio (*)
+│   │   ├── tor-basic-utils v0.49.0 (crates\tor-basic-utils) serde (*)
+│   │   ├── tor-bytes v0.49.0 (crates\tor-bytes) default,tor-llcrypto (*)
+│   │   ├── tor-cell v0.49.0 (crates\tor-cell) __is_experimental,default,hs,relay,tor-hscrypto (*)
+│   │   ├── tor-checkable v0.49.0 (crates\tor-checkable)  (*)
+│   │   ├── tor-circmgr v0.49.0 (crates\tor-circmgr) default,device-session,hs-client,hs-common,send-control-msg (*)
+│   │   ├── tor-config v0.49.0 (crates\tor-config) default (*)
+│   │   ├── tor-dirclient v0.49.0 (crates\tor-dirclient) hs-client,tor-hscrypto,xz,zstd (*)
+│   │   ├── tor-error v0.49.0 (crates\tor-error) backtrace,default,futures,static_assertions,tracing (*)
+│   │   ├── tor-hscrypto v0.49.0 (crates\tor-hscrypto) default,memquota-memcost,tor-memquota (*)
+│   │   ├── tor-keymgr v0.49.0 (crates\tor-keymgr) data-encoding,default,keymgr (*)
+│   │   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   │   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   │   ├── tor-memquota v0.49.0 (crates\tor-memquota) default,memquota (*)
+│   │   ├── tor-netdir v0.49.0 (crates\tor-netdir) default,digest,hex,hs-client,hs-common,time,tor-hscrypto (*)
+│   │   ├── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units (*)
+│   │   ├── tor-persist v0.49.0 (crates\tor-persist) lab-device-state (*)
+│   │   ├── tor-proto v0.49.0 (crates\tor-proto) default,hs-client,hs-common,send-control-msg,tokio,tokio-crate,tokio-util,tor-hscrypto (*)
+│   │   ├── tor-protover v0.49.0 (crates\tor-protover) default,serde,serde_with,tor-bytes (*)
+│   │   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   │   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   │   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+│   ├── tor-hscrypto v0.49.0 (crates\tor-hscrypto) default,memquota-memcost,tor-memquota (*)
+│   ├── tor-keymgr v0.49.0 (crates\tor-keymgr) data-encoding,default,keymgr (*)
+│   ├── tor-linkspec v0.49.0 (crates\tor-linkspec) __is_experimental,decode,default,verbatim (*)
+│   ├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+│   ├── tor-memquota v0.49.0 (crates\tor-memquota) default,memquota (*)
+│   ├── tor-netdir v0.49.0 (crates\tor-netdir) default,digest,hex,hs-client,hs-common,time,tor-hscrypto (*)
+│   ├── tor-netdoc v0.49.0 (crates\tor-netdoc) __is_experimental,default,encode,hs-client,hs-common,incomplete,tor-hscrypto,tor-linkspec,tor-units (*)
+│   ├── tor-persist v0.49.0 (crates\tor-persist) lab-device-state (*)
+│   ├── tor-proto v0.49.0 (crates\tor-proto) default,hs-client,hs-common,send-control-msg,tokio,tokio-crate,tokio-util,tor-hscrypto (*)
+│   ├── tor-protover v0.49.0 (crates\tor-protover) default,serde,serde_with,tor-bytes (*)
+│   ├── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)
+│   ├── tracing v0.1.44 attributes,default,std,tracing-attributes (*)
+│   ├── void v1.0.2 default,std
+│   └── web-time-compat v0.3.1 (crates\web-time-compat) default
+├── getrandom v0.2.17 std (*)
+├── getrandom v0.4.3 std,sys_rng (*)
+├── libsqlite3-sys v0.39.1 (p4-deps\libsqlite3-sys-0.39.1) bundled,bundled_bindings,cc,default,lab-device-vfs,min_sqlite_version_3_45_3,pkg-config,platform-services,vcpkg
+├── portable-atomic v1.15.0 default,fallback
+├── rand v0.8.8 (p4-deps\rand-0.8.8) alloc,default,getrandom,libc,rand_chacha,std,std_rng (*)
+├── rand v0.10.3 alloc,default,std,std_rng,sys_rng,thread_rng (*)
+├── serde_json v1.0.154 default,std (*)
+├── tokio v1.54.1 bytes,default,io-util,libc,macros,mio,net,rt,rt-multi-thread,socket2,sync,time,tokio-macros (*)
+├── tor-guardmgr v0.49.0 (crates\tor-guardmgr) default,guard-checkpoint (*)
+├── tor-llcrypto v0.49.0 (crates\tor-llcrypto) __is_experimental,cvt-x25519,default,hsv3-client,hsv3-service,keymgr,memquota-memcost,tor-memquota-cost (*)
+├── tor-persist v0.49.0 (crates\tor-persist) lab-device-state (*)
+└── tor-rtcompat v0.49.0 (crates\tor-rtcompat) __is_nonadditive,default,futures-rustls,lab-offline,rustls,rustls-pki-types,rustls-webpki,tokio,tokio-crate,tokio-util (*)

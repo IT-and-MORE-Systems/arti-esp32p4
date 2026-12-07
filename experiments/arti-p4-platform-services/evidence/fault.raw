@@ -1,0 +1,169 @@
+ESP-ROM:esp32p4-eco2-20240710
+Build:Jul 10 2024
+rst:0x1 (POWERON),boot:0x30f (SPI_FAST_FLASH_BOOT)
+SPI mode:DIO, clock div:2
+load:0x4ff33ce0,len:0x1520
+load:0x4ff28ed0,len:0xeec
+load:0x4ff2bbd0,len:0x36ec
+entry 0x4ff28eda
+I (28) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (28) boot: compile time Dec  7 2026 10:14:39
+I (30) boot: chip revision: v1.3
+I (30) qio_mode: Enabling default flash chip QIO
+I (32) boot.esp32p4: SPI Speed      : 40MHz
+I (36) boot.esp32p4: SPI Mode       : QIO
+I (40) boot.esp32p4: SPI Flash Size : 32MB
+I (44) boot: Partition Table:
+I (46) boot: ## Label            Usage          Type ST Offset   Length
+I (53) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (59) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (66) boot:  2 factory          factory app      00 00 00010000 00400000
+I (72) boot:  3 tor_state        WiFi data        01 02 00810000 00040000
+I (80) esp_image: segment 0: paddr=00010020 vaddr=48060020 size=19a4ch (105036) map
+I (103) esp_image: segment 1: paddr=00029a74 vaddr=30100000 size=000b4h (   180) load
+I (105) esp_image: segment 2: paddr=00029b30 vaddr=4ff00000 size=064e8h ( 25832) load
+I (113) esp_image: segment 3: paddr=00030020 vaddr=48000020 size=54ee0h (347872) map
+I (168) esp_image: segment 4: paddr=00084f08 vaddr=4ff064e8 size=0ba8ch ( 47756) load
+I (177) esp_image: segment 5: paddr=0009099c vaddr=4ff11f80 size=040b4h ( 16564) load
+I (186) boot: Loaded app from partition at offset 0x10000
+I (193) hex_psram: vendor id    : 0x0d (AP)
+I (193) hex_psram: Latency      : 0x01 (Fixed)
+I (194) hex_psram: DriveStr.    : 0x00 (25 Ohm)
+I (194) hex_psram: dev id       : 0x03 (generation 4)
+I (199) hex_psram: density      : 0x07 (256 Mbit)
+I (203) hex_psram: good-die     : 0x06 (Pass)
+I (207) hex_psram: SRF          : 0x02 (Slow Refresh)
+I (212) hex_psram: BurstType    : 0x00 ( Wrap)
+I (216) hex_psram: BurstLen     : 0x03 (2048 Byte)
+I (221) hex_psram: BitMode      : 0x01 (X16 Mode)
+I (225) hex_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (230) hex_psram: DriveStrength: 0x00 (1/1)
+I (234) MSPI Timing: Enter psram timing tuning
+I esp_psram: Found 32MB PSRAM device
+I esp_psram: Speed: 200MHz
+I (422) mmu_psram: .rodata xip on psram
+I (451) mmu_psram: .text xip on psram
+I (453) hex_psram: psram CS IO is dedicated
+I (453) cpu_start: Multicore app
+I (1002) esp_psram: SPI SRAM memory test OK
+I (1011) cpu_start: GPIO 38 and 37 are used as console UART I/O pins
+I (1012) cpu_start: Pro cpu start user code
+I (1012) cpu_start: cpu freq: 360000000 Hz
+I (1014) app_init: Application information:
+I (1018) app_init: Project name:     arti_runtime_probe
+I (1023) app_init: App version:      arti-v2.9.0-dirty
+I (1028) app_init: Compile time:     Dec  7 2026 15:02:34
+I (1033) app_init: ELF file SHA256:  54801427e...
+I (1037) app_init: ESP-IDF:          v6.1.1
+I (1041) efuse_init: Min chip rev:     v0.0
+I (1045) efuse_init: Max chip rev:     v1.99 
+I (1049) efuse_init: Chip rev:         v1.3
+I (1053) heap_init: Initializing. RAM available for dynamic allocation:
+I (1059) heap_init: At 4FF17AD0 len 000234F0 (141 KiB): RETENT_RAM
+I (1065) heap_init: At 4FF3AFC0 len 00004BF0 (18 KiB): RAM
+I (1070) heap_init: At 4FF40000 len 00040000 (256 KiB): RAM
+I (1076) heap_init: At 50108084 len 00007F7C (31 KiB): RTCRAM
+I (1081) heap_init: At 301000B4 len 00001F4C (7 KiB): SPM
+I (1086) esp_psram: Adding pool of 32256K of PSRAM memory to heap allocator
+I (1093) esp_psram: Adding pool of 44K of PSRAM memory gap generated due to end address alignment of irom to the heap allocator
+I (1104) esp_psram: Adding pool of 25K of PSRAM memory gap generated due to end address alignment of drom to the heap allocator
+I (1116) spi_flash: detected chip: gd
+I (1119) spi_flash: flash io: qio
+I (1122) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (1128) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (1136) sleep_clock: System sleep clock ICG setting initialization
+I (1141) main_task: Started on CPU0
+I (1141) main_task: Calling app_main()
+SG27 {"event":"boot","experiment":"049","board":"waveshare-p4-poe","profile":"C","elf_sha256":"54801427eb8801b3e0015b95e69a63464e51b70e51c128867be8b4bb8905d446","flash_bytes":33554432,"psram_bytes":33554432,"cpu_hz":360000000,"cores":2,"revision":103,"tick_hz":100,"irom_span":347872,"drom_span":105056,"page_bytes":65536}
+SG27 {"event":"entropy_init_us","value":8324}
+SG27 {"event":"entropy_ready","value":1}
+SG27 {"event":"phase","seq":1,"phase":1,"cycle":0,"us":97803,"core":0,"stack_free_bytes":16104,"internal_stack":1,"tasks":6,"internal":[431028,431012,253952,0],"psram":[33097224,33097224,32505856,0],"other_fail":0}
+SG27 {"event":"getrandom02","value":1}
+SG27 {"event":"first_fill_us","value":511}
+SG27 {"event":"getrandom04","value":1}
+SG27 {"event":"native_getentropy","value":1}
+SG27 {"event":"std_seed","value":1}
+SG27 {"event":"rand08_seed","value":1}
+SG27 {"event":"rand10_seed","value":1}
+SG27 {"event":"arti_ed25519_seed","value":1}
+SG48 ENTROPY_FATAL
+ESP-ROM:esp32p4-eco2-20240710
+Build:Jul 10 2024
+rst:0xc (SW_CPU_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x4ff04822
+Core1 Saved PC:0x4ff0496a
+SPI mode:DIO, clock div:2
+load:0x4ff33ce0,len:0x1520
+load:0x4ff28ed0,len:0xeec
+load:0x4ff2bbd0,len:0x36ec
+entry 0x4ff28eda
+I (33) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (33) boot: compile time Dec  7 2026 10:14:39
+I (34) boot: chip revision: v1.3
+I (35) qio_mode: Enabling default flash chip QIO
+I (37) boot.esp32p4: SPI Speed      : 40MHz
+I (41) boot.esp32p4: SPI Mode       : QIO
+I (45) boot.esp32p4: SPI Flash Size : 32MB
+I (49) boot: Partition Table:
+I (52) boot: ## Label            Usage          Type ST Offset   Length
+I (58) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (64) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (71) boot:  2 factory          factory app      00 00 00010000 00400000
+I (77) boot:  3 tor_state        WiFi data        01 02 00810000 00040000
+I (85) esp_image: segment 0: paddr=00010020 vaddr=48060020 size=19a4ch (105036) map
+I (108) esp_image: segment 1: paddr=00029a74 vaddr=30100000 size=000b4h (   180) load
+I (109) esp_image: segment 2: paddr=00029b30 vaddr=4ff00000 size=064e8h ( 25832) load
+I (117) esp_image: segment 3: paddr=00030020 vaddr=48000020 size=54ee0h (347872) map
+I (172) esp_image: segment 4: paddr=00084f08 vaddr=4ff064e8 size=0ba8ch ( 47756) load
+I (181) esp_image: segment 5: paddr=0009099c vaddr=4ff11f80 size=040b4h ( 16564) load
+I (189) boot: Loaded app from partition at offset 0x10000
+I (197) hex_psram: vendor id    : 0x0d (AP)
+I (197) hex_psram: Latency      : 0x01 (Fixed)
+I (197) hex_psram: DriveStr.    : 0x00 (25 Ohm)
+I (198) hex_psram: dev id       : 0x03 (generation 4)
+I (202) hex_psram: density      : 0x07 (256 Mbit)
+I (207) hex_psram: good-die     : 0x06 (Pass)
+I (211) hex_psram: SRF          : 0x02 (Slow Refresh)
+I (216) hex_psram: BurstType    : 0x00 ( Wrap)
+I (220) hex_psram: BurstLen     : 0x03 (2048 Byte)
+I (224) hex_psram: BitMode      : 0x01 (X16 Mode)
+I (229) hex_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (234) hex_psram: DriveStrength: 0x00 (1/1)
+I (238) MSPI Timing: Enter psram timing tuning
+I esp_psram: Found 32MB PSRAM device
+I esp_psram: Speed: 200MHz
+I (426) mmu_psram: .rodata xip on psram
+I (455) mmu_psram: .text xip on psram
+I (457) hex_psram: psram CS IO is dedicated
+I (458) cpu_start: Multicore app
+I (996) esp_psram: SPI SRAM memory test OK
+I (1005) cpu_start: GPIO 38 and 37 are used as console UART I/O pins
+I (1006) cpu_start: Pro cpu start user code
+I (1006) cpu_start: cpu freq: 360000000 Hz
+I (1008) app_init: Application information:
+I (1012) app_init: Project name:     arti_runtime_probe
+I (1017) app_init: App version:      arti-v2.9.0-dirty
+I (1022) app_init: Compile time:     Dec  7 2026 15:02:34
+I (1027) app_init: ELF file SHA256:  54801427e...
+I (1031) app_init: ESP-IDF:          v6.1.1
+I (1035) efuse_init: Min chip rev:     v0.0
+I (1039) efuse_init: Max chip rev:     v1.99 
+I (1043) efuse_init: Chip rev:         v1.3
+I (1047) heap_init: Initializing. RAM available for dynamic allocation:
+I (1053) heap_init: At 4FF17AD0 len 000234F0 (141 KiB): RETENT_RAM
+I (1059) heap_init: At 4FF3AFC0 len 00004BF0 (18 KiB): RAM
+I (1064) heap_init: At 4FF40000 len 00040000 (256 KiB): RAM
+I (1070) heap_init: At 50108084 len 00007F7C (31 KiB): RTCRAM
+I (1075) heap_init: At 301000B4 len 00001F4C (7 KiB): SPM
+I (1080) esp_psram: Adding pool of 32256K of PSRAM memory to heap allocator
+I (1087) esp_psram: Adding pool of 44K of PSRAM memory gap generated due to end address alignment of irom to the heap allocator
+I (1098) esp_psram: Adding pool of 25K of PSRAM memory gap generated due to end address alignment of drom to the heap allocator
+I (1110) spi_flash: detected chip: gd
+I (1113) spi_flash: flash io: qio
+I (1116) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (1122) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (1130) sleep_clock: System sleep clock ICG setting initialization
+I (1135) main_task: Started on CPU0
+I (1135) main_task: Calling app_main()
+SG48 FATAL_BOOT_HELD
+I (1145) main_task: Returned from app_main()

@@ -1,0 +1,12 @@
+PASS matched ordinary
+PASS matched fault
+PASS installed readback boot
+PASS rejected wrong ELF
+PASS rejected incomplete finish
+PASS rejected inserted panic
+PASS rejected second boot
+PASS rejected fabricated success
+PASS rejected missing consumer
+PASS rejected reboot without fatal
+PASS rejected missing hold
+PASS rejected plausible fabricated counter
