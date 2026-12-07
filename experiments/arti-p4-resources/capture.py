@@ -5,9 +5,12 @@ import json
 from pathlib import Path
 import time
 
+from boards import BOARD_CHOICES, matches_board
+
 
 class Capture:
-    def __init__(self, elf_sha, output):
+    def __init__(self, elf_sha, output, board="guition"):
+        self.board = board
         self.elf_sha = elf_sha
         self.output = output
         self.records = []
@@ -46,8 +49,8 @@ class Capture:
         boot = r[0]
         require([v["event"] for v in r].count("boot") == 1 and boot["event"] == "boot"
                 and boot["profile"] == "C" and boot["elf_sha256"] == self.elf_sha, "wrong or missing image identity")
-        require(boot["psram_bytes"] > 0 and boot["cores"] == 2 and boot["cpu_hz"] == 400000000
-                and boot["revision"] >= 301 and boot["tick_hz"] == 100, "board configuration")
+        require(boot["cores"] == 2 and boot["tick_hz"] == 100 and matches_board(self.board, boot),
+                "board configuration")
         require(r[-1].get("status") == "PASS" and r[-1]["alloc_fail"] == r[-1]["rc"] == 0, "target failed")
         phases = [v for v in r if v["event"] == "phase"]
         expected = [(1, 0), (20, 0), (2, 0)]
@@ -88,6 +91,7 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--port")
     source.add_argument("--replay", type=Path)
+    parser.add_argument("--board", choices=BOARD_CHOICES, default="guition")
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path, help="new private directory")
     args = parser.parse_args()
@@ -95,7 +99,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     try:
         with (args.out / "records.jsonl").open("x", encoding="utf-8") as records:
-            capture = Capture(digest, records)
+            capture = Capture(digest, records, args.board)
             if args.replay:
                 capture.feed(args.replay.read_bytes())
             else:

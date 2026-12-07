@@ -7,3 +7,7 @@ After Go, identify the expected ESP32-P4 on COM14 with esptool chip identificati
 No eFuse writes or settings operations, Secure Boot or flash-encryption changes. C needs no SD. If a later test writes SD, restrict writes to `/sdcard/simplego_tor/` and leave `/sdcard/simplego/` untouched. Limit logs and reports to required image/device identity, status and resource measurements. Exclude keys, Wi-Fi credentials and server addresses.
 
 Report completion or failure promptly to Sascha. His team restores Phone 15b using its own erase/reflash procedure. The laboratory does not restore it. Neither this handoff nor port availability releases the board.
+
+## Additional Waveshare board on COM8
+
+Sascha authorized the complete P4 lab image set for this test on COM8. Chip identification confirmed P4 v1.3. The 8 KiB main stack overflowed during SQLite initialization. The 16 KiB C build passed the on-device run and capture replay. The Waveshare now holds the 16 KiB lab build. COM14 remains reserved for Phone 15b. [Run evidence and build settings](experiments/arti-p4-resources/waveshare.md#recorded-heap-and-stack-measurements)

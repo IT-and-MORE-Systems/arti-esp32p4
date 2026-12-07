@@ -9,6 +9,7 @@ SimpleGo Native Tor is an experimental Arti port for ESP32-P4 and ESP-IDF. The c
 | Understand the project and its current capabilities | [Project overview](OVERVIEW.md) |
 | Prepare dependencies, build a profile and run the existing checks | [Build instructions](../README.md#prepare-and-build) and [host checks](../README.md#focused-windows-host-checks) |
 | Understand the boundary between the port and an application | [Integration notes](../INTEGRATION.md) |
+| Review the Waveshare v1.3 hardware result and per-phase resource measurements | [First hardware milestone](../experiments/arti-p4-resources/waveshare.md) |
 | Prepare a board and understand the hardware test procedure | [Hardware notes](../HARDWARE.md) |
 | See the next engineering milestones | [Roadmap](ROADMAP.md) |
 | Find license terms and third-party attribution | [License guide](LICENSING.md), [license](../LICENSE) and [notices](../NOTICES.md) |
@@ -21,7 +22,7 @@ The documentation distinguishes four kinds of evidence:
 - **Source and provenance checks** establish which inputs were transferred and how they relate to upstream Arti and SimpleGo.
 - **Host execution** exercises the constructor, state handling, cache behavior and selected failure paths on the development machine.
 - **P4 compilation and linking** establish that the selected code can become a complete target image.
-- **Hardware execution** must establish boot behavior, actual memory use, stack reserves and runtime behavior on a physical board.
+- **Hardware execution** established boot behavior, heap and stack reserves, and runtime behavior for Waveshare v1.3 profile C.
 
 Synthetic capture replays test the measurement parser. They are not hardware measurements. A linked client image is not evidence of a Tor connection.
 

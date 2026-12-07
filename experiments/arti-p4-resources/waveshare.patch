@@ -1,0 +1,67 @@
+diff --git a/p4-image/main/CMakeLists.txt b/p4-image/main/CMakeLists.txt
+index ff0ba2b..ba9e47f 100644
+--- a/p4-image/main/CMakeLists.txt
++++ b/p4-image/main/CMakeLists.txt
+@@ -1,6 +1,8 @@
+-idf_component_register(SRCS "main.c" PRIV_REQUIRES esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx)
+-if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR CONFIG_ESP32P4_REV_MIN_FULL LESS 301)
+-    message(FATAL_ERROR "The P4 probe requires ESP32-P4 rev >= 3.1 with picolibc")
++idf_component_register(SRCS "main.c" PRIV_REQUIRES spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx)
++if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
++   OR NOT CONFIG_SPIRAM_XIP_FROM_PSRAM OR NOT CONFIG_SPIRAM_USE_CAPS_ALLOC OR NOT CONFIG_SPIRAM_SPEED_200M
++   OR NOT CONFIG_ESP_CONSOLE_UART_DEFAULT OR NOT CONFIG_ESP_CONSOLE_UART_BAUDRATE EQUAL 115200)
++    message(FATAL_ERROR "Unexpected Waveshare P4 memory or UART configuration")
+ endif()
+ if(NOT IS_ABSOLUTE "${PROBE_ARCHIVE}")
+     message(FATAL_ERROR "Set PROBE_ARCHIVE to the cross-built libp4_runtime_probe.a")
+diff --git a/p4-image/main/main.c b/p4-image/main/main.c
+index 94021fa..cf6665a 100644
+--- a/p4-image/main/main.c
++++ b/p4-image/main/main.c
+@@ -8,6 +8,7 @@
+ #include "esp_app_desc.h"
+ #include "esp_chip_info.h"
+ #include "esp_heap_caps.h"
++#include "esp_flash.h"
+ #include "esp_memory_utils.h"
+ #include "esp_private/esp_clk.h"
+ #include "esp_psram.h"
+@@ -76,16 +77,23 @@ static void deadline(void *unused)
+     abort();
+ }
+ 
++static bool supported_revision(unsigned revision, unsigned minimum, unsigned maximum)
++{
++    return revision >= minimum && revision <= maximum;
++}
++
+ void app_main(void)
+ {
+     esp_chip_info_t chip;
+     esp_chip_info(&chip);
++    uint32_t flash_bytes = 0;
++    ESP_ERROR_CHECK(esp_flash_get_physical_size(NULL, &flash_bytes));
+     const esp_app_desc_t *app = esp_app_get_description();
+-    printf("SG27 {\"event\":\"boot\",\"base\":\"b289320b\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
++    printf("SG27 {\"event\":\"boot\",\"base\":\"38c058e\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
+     for (unsigned i = 0; i < sizeof(app->app_elf_sha256); ++i) printf("%02x", app->app_elf_sha256[i]);
+-    printf("\",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"cores\":%d,\"revision\":%u,\"tick_hz\":%d,"
++    printf("\",\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"cores\":%d,\"revision\":%u,\"tick_hz\":%d,"
+            "\"irom_span\":%u,\"drom_span\":%u,\"page_bytes\":%d}\n",
+-           esp_psram_get_size(), esp_clk_cpu_freq(), chip.cores, chip.revision, CONFIG_FREERTOS_HZ,
++           flash_bytes, esp_psram_get_size(), esp_clk_cpu_freq(), chip.cores, chip.revision, CONFIG_FREERTOS_HZ,
+            (unsigned)((uintptr_t)&_instruction_reserved_end - (uintptr_t)&_instruction_reserved_start),
+            (unsigned)((uintptr_t)&_rodata_reserved_end - (uintptr_t)&_rodata_reserved_start), CONFIG_MMU_PAGE_SIZE);
+     ESP_ERROR_CHECK(heap_caps_register_failed_alloc_callback(failed));
+@@ -100,7 +108,10 @@ void app_main(void)
+     cfg.stack_alloc_caps = caps[0];
+     ESP_ERROR_CHECK(esp_pthread_set_cfg(&cfg));
+     lab_phase(1, 0);
+-    int rc = esp_psram_get_size() && chip.cores == 2 && chip.revision >= 301 && lab_core() == 0
++    const size_t board_bytes = 32 * 1024 * 1024;
++    int rc = flash_bytes == board_bytes && esp_psram_get_size() == board_bytes && chip.cores == 2
++             && supported_revision(chip.revision, CONFIG_ESP32P4_REV_MIN_FULL, CONFIG_ESP32P4_REV_MAX_FULL)
++             && esp_clk_cpu_freq() == CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1000000 && lab_core() == 0
+            ? arti_runtime_probe() : -1;
+     ESP_ERROR_CHECK(esp_timer_stop(timer));
+     ESP_ERROR_CHECK(esp_timer_delete(timer));

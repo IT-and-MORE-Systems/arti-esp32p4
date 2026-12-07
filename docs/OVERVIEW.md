@@ -6,7 +6,7 @@ SimpleGo Native Tor explores running Arti directly on ESP32-P4 with ESP-IDF. Its
 
 The project is developed for SimpleGo and maintained as an independent port. Applications will retain responsibility for their own protocols, user interfaces and device lifecycle. The port provides the platform work needed to bring Arti into that environment.
 
-**Current scope: an experimental offline client constructor and resource laboratory.** Hardware execution, Tor bootstrap and usable relay streams have not yet been demonstrated in the accepted baseline.
+**Current scope: an experimental offline client constructor and resource laboratory.** The offline constructor and resource workload passed on Waveshare ESP32-P4 v1.3. Live Tor bootstrap and relay streams remain pending. [Hardware report](../experiments/arti-p4-resources/waveshare.md)
 
 ## What exists today
 
@@ -45,7 +45,7 @@ RAM client state enables this bounded experiment. Persistent Guard state and its
 | Application image | 2,624,320 bytes | 2,624,000 bytes |
 | Static internal RAM | 115,492 bytes | 115,492 bytes |
 
-The 320-byte image difference is attributed to embedded build paths and flash constants. It is not a measured runtime optimization. These figures describe the entire standalone laboratory image, not the additional memory required by the Messenger firmware. Heap peaks, stack usage and actual PSRAM placement still require device measurements.
+The 320-byte image difference is attributed to embedded build paths and flash constants. It is not a measured runtime optimization. These figures describe the entire standalone laboratory image, not the additional memory required by the Messenger firmware. The Waveshare hardware report records heap, stack and placement observations for its own ELF.
 
 Host tests cover state replacement, ownership, SQLite rollback and selected allocation failures. Synthetic replays validate capture processing. Neither substitutes for executing the image on a P4.
 
