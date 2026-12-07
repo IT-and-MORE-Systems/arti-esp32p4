@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 import argparse
 
-CASES = ("cold", "underlay", "positive", "identity", "fault", "pending-loss", "channel-loss",
+CASES = ("held", "linger", "cold", "underlay", "positive", "identity", "fault", "pending-loss", "channel-loss",
          "pending-loss-timeout", "channel-loss-timeout", "early-tls-deadline", "early-tcp-error",
          "early-pending-error", "early-link-deadline")
 
@@ -176,6 +176,24 @@ def validate(folder, capture, case):
                 take("pending_loss_requested",1)
             take("link_progress",1)
         retire(heartbeat=case != "early-tls-deadline")
+    elif case in ("held","linger"):
+        if case == "linger":
+            take("stress_native_bytes",positive=True,high=98304)
+            take("stress_native_deferred",1)
+            take("stress_close_rc",0)
+        if not rows or rows[0].get("event") != "rx_peak_bytes":
+            raise ValueError("stress queue measurements")
+        retire()
+        due = take("stress_due",positive=True)
+        call = take("stress_call",low=due)
+        returned = take("stress_return",low=call,high=due+500000)
+        release = take("stress_release",low=call+750000)
+        take("stress_ack",low=release)
+        take("stress_charged",1)
+        take("stress_short",34)
+        take("stress_denied",1)
+        take("stress_beats",positive=True)
+        take("stress_io",low=returned+1,high=release-1)
     elif case == "cold":
         take("cold_denied",1)
         phase(5)

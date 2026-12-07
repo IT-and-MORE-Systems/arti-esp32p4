@@ -51,12 +51,16 @@ def payload(args):
     if not 1 <= len(set(indices)) == len(indices) <= 3 or min(indices) < 0 or manifest["revision"] != REV or manifest["source"] != digest or manifest["records"] != [targets[i].hex() for i in indices]:
         raise ValueError("private target provenance")
     record = targets[indices[args.target]]
-    cfg = json.loads(args.credentials.read_bytes())
+    return uart_frame(args.credentials, record, CASES[args.case])
+
+
+def uart_frame(credentials, record, mode):
+    cfg = json.loads(credentials.read_bytes())
     ssid, password = cfg["ssid"].encode(), cfg["password"].encode()
     if not 1 <= len(ssid) <= 32 or len(password) > 64 or b"\0" in ssid + password:
         raise ValueError("private input length")
     frame = bytearray(struct.pack("<4sBB32s64s58sqB", b"SG52", len(ssid), len(password),
-                                 ssid, password, record, time.time_ns() // 1000000, CASES[args.case]))
+                                 ssid, password, record, time.time_ns() // 1000000, mode))
     frame.extend(struct.pack("<I", zlib.crc32(frame)))
     return frame
 
@@ -134,7 +138,8 @@ def safe_line(line):
     return None
 
 
-def run(args):
+def run(args, *, frame_builder=payload, before_write=None, deadline_seconds=120,
+        receive_filter=safe_line):
     import serial
     from esptool.reset import HardReset
     elf = hashlib.sha256(args.elf.read_bytes()).hexdigest()
@@ -145,7 +150,7 @@ def run(args):
     with args.output.open("x", encoding="ascii") as out, port:
         port.reset_input_buffer()
         HardReset(port)()
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + deadline_seconds
         linebuf = bytearray()
         while time.monotonic() < deadline:
             chunk = port.read_until(b"\n", 1024)
@@ -154,7 +159,7 @@ def run(args):
                 raise ValueError("oversized UART line")
             if not linebuf.endswith(b"\n"):
                 continue
-            line = safe_line(bytes(linebuf).strip())
+            line = receive_filter(bytes(linebuf).strip())
             linebuf.clear()
             if line is None:
                 continue
@@ -175,9 +180,11 @@ def run(args):
             if line == "SG52 INPUT":
                 if not armed or not remote_ack or not ram or sent:
                     raise ValueError("invalid provisioning phase")
-                data = payload(args)
+                data = frame_builder(args)
                 try:
-                    if args.case != "cold":
+                    if before_write is not None:
+                        before_write(args)
+                    elif args.case != "cold":
                         reserve(args)
                     sent = True
                     if port.write(data) != len(data):

@@ -92,3 +92,5 @@ Choose and document concrete monitoring intervals when implementing the maintena
 ## Further work
 
 Bridges and pluggable transports are later goals. Security review, compatibility maintenance and dependency updates continue throughout development. Production readiness requires a separate assessment supported by the completed behavior and measurements.
+
+The controlled LAN fixture, case budget, separate cancellation images and capture importer passed their available host/build checks. Corrected COM8 execution, both hardware cancellation gates, authenticated hardware reconnect and independent WLAN coverage await the serving-AP capture handoff. [Engineering Communication #059](engineering/059-local-hardware-results.md)

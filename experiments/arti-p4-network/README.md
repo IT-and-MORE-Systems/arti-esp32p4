@@ -40,3 +40,46 @@ The review-builds ZIP contains the three canonical review profiles under the cha
 The board caller receives the logical result from `network_diagnostic` and owns a separate retirement handle. Before admitting the next diagnostic or releasing the station, it acknowledges physical completion with `network_retire`. A timeout preserves the handle and the socket worker's capacity charge. The one-shot station owner reports the missed deadline and continues waiting with Hosted and the netif live.
 
 Offline replay uses the matched factory image to select its trace schema, including the DMA and per-task stack records. The ordered phase checks apply to ordinary runs, recorded failures, reconnect timeouts and the deliberate entropy stop. [Review results, commands and build evidence](../../docs/engineering/055-pr7-review-results.md)
+
+## Controlled LAN campaign #058
+
+Use the verified #055 `channel/` directory from `review-055/targets.zip` for the five ordinary cases. Extract `held/` and `linger/` from `local-targets.zip` into separate private matched directories for the two stress cases. The local driver checks the factory application, embedded ELF identity, ELF file and configuration before opening COM8. Use the IDF 6.1 Python with pyserial, esptool and cryptography, and make OpenSSL available on PATH.
+
+Keep a single private campaign directory outside Git. `local_campaign.py PRIVATE init` creates its SQLite ledger exclusively. The current lab already has this ledger and its verified Guard backup. Reuse it. Each invocation reserves its whole case before installation, including both reconnect legs, and consumes the reservation on failure. Cold reserves its case once at zero cost. The C6 stays on WLAN. The numerical peer uses the selected host address, an ephemeral port and the observed station address. Both reconnect legs share the signed certificates. The same Windows on-link route must still select that interface when sending the UART frame.
+
+Prepare a **private** inventory JSON from the controller, selected interface and parsed sample. Supply these fields.
+
+| Fields | Source |
+| --- | --- |
+| `host`, `interface_index`, `approved_lan` | Selected Windows interface address and index and the approved RFC 1918 network prefix |
+| `board`, `station_mac`, `bssid`, `dhcp_server` | Verified station, serving AP association and DHCP service for that network |
+| `capture_mode`, `ap_alias`, `capture_interface` | Use `ssh` with an enrolled AP alias and the inventoried AP capture interface, or `console` with an authenticated Network capture session |
+| `sample`, `sample_sha256` | Relative path and digest of an actual short private export from that observation point |
+| `boundary`, `direction_verified`, `unfiltered` | Record the actual scope. Use `serving-ap-decrypted-station` only for complete post-decryption station visibility including local forwarding. Use `uplink`, `gateway` or `endpoint` for those narrower scopes. Record the two observations as JSON booleans. |
+| `identity_log`, `guard_reference`, `recovery` | Absolute paths to the accepted COM8 identity record, complete private Guard reference and matched ordinary #049 recovery directory |
+
+Run from the experiment directory. The private credentials argument is the existing JSON file path. The case names are `cold`, `positive`, `identity`, `pending-loss`, `channel-loss`, `held` and `linger`.
+
+```text
+python -B local_campaign.py PRIVATE run CASE INVENTORY MATCHED CREDENTIALS
+python -B capture_analysis.py PRIVATE CASE INVENTORY MATCHED
+```
+
+The runner starts the peer, freezes the manifest and waits for capture readiness before the board procedure. It checks the board and backup, installs the matched factory application and provisions only after the boot ELF and remote RAM-storage acknowledgement. A 252-second UART window covers the 240-second board watchdog. The runner retains five seconds of tail and preserves failure evidence. It verifies the current image before recovery, restores ordinary #049, rereads the Guard partition and checks a matched stateless recovery boot. If the installed image is unknown, the board procedure stops before another write. A timeout alone supplies no retirement evidence.
+
+The SSH path uses the AP's own tcpdump without a capture filter, full snap length and a 495-second remote watchdog. It leaves an existing tcpdump session alone. In console mode the private case directory receives `capture-request`. After the operator sees the intended recorder running, write `ready.json` with the request's `token` and `continuous: true`. On `stop-request`, export the original capture to `ap.pcap` (pcapng is also accepted) and write `stopped.json` with the same token, actual integer `drops` and observed `continuous` status. Use an atomic rename for each reply. Readiness and export each have a 90-second handoff window. Unknown drops, lost coverage and early stops leave the traffic gate inconclusive.
+
+For the bounded traffic verdict, save the association review in the private case directory as `association.json`. Bind `capture_sha256` and `manifest_sha256` to the case receipt. Supply one `epochs` entry per observed association, two for a loss case. Each contains the observed `station_mac`, `bssid` and `bidirectional` boolean. Keep the underlying AP association history and any mapping of observer time to host time private. Record any observation gap as discontinuous. The importer uses tshark with name resolution disabled and inspects pcapng capture-filter and interface-drop options. [pcapng option definitions](https://www.ietf.org/archive/id/draft-ietf-opsawg-pcapng-05.html#section-4.6)
+
+### Reproducing the stress builds and host checks
+
+Prepare a fresh lab from the verified #049 source, then run `stress_profile.py LAB IDF` once. The script checks the pinned lwIP source before generating the instrumented copy in that lab. With the pinned build environment from #055, run `build.ps1 LAB held` and `build.ps1 LAB linger`. The effective build configuration includes the Rust feature and CMake profile alongside sdkconfig. Both run the ELF routing audit. The linger audit checks the caller of the deferred-close marker and the semaphore-wait call from the lwIP message dispatcher.
+
+```text
+python -B local_artifacts.py
+python -B test_local.py
+python -B test_host.py LAB
+python -B verify_evidence.py
+```
+
+The local controls use synthetic captures and loopback. Before publication run `local_privacy.py BASE CREDENTIALS PRIVATE_INVENTORY PRIVATE` against the staged blobs. Raw serial TX, private manifests, keys, station inventories and packet captures stay in the private workspace. [Hardware and capture results](../../docs/engineering/059-local-hardware-results.md)

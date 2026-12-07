@@ -1,6 +1,6 @@
 # Run in the pinned IDF PowerShell with the pinned Rust nightly and rust-src.
 param([Parameter(Mandatory)] [string]$Lab,
-      [ValidateSet('channel','underlay','fault')] [string]$Profile = 'channel')
+      [ValidateSet('channel','underlay','fault','held','linger')] [string]$Profile = 'channel')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path $Lab).Path.Replace('\','/')
 $buildDir = "$root/idf-$Profile"
@@ -10,6 +10,7 @@ if ((git -C $env:IDF_PATH rev-parse HEAD) -ne '051e4c4eb20346e043cdd47bc388fde75
 $fault = if ($Profile -eq 'fault') { 'ON' } else { 'OFF' }
 $idfArgs = @('-C',"$root/p4-image",'-B',$buildDir,'-D',"SDKCONFIG=$cfg",'-D','IDF_TARGET=esp32p4',
              '-D',"PROBE_ARCHIVE=$archive",'-D',"PLATFORM_FAULT_PROBE=$fault")
+if ($Profile -in 'held','linger') { $idfArgs += @('-D',"SG58_PROFILE=$Profile") }
 idf.py @idfArgs reconfigure
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 python -B "$PSScriptRoot/verify_config.py" $cfg "$root/p4-image/dependencies.lock"

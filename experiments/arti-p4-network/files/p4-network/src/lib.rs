@@ -90,14 +90,14 @@ pub struct Retirement {
     task: std::thread::JoinHandle<()>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "held", feature = "linger"))]
 #[derive(Clone)]
 struct OuterFixture {
     provider: stream::Provider,
     token: cancel::Cancellation,
     beats: Arc<std::sync::atomic::AtomicUsize>,
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "held", feature = "linger"))]
 std::thread_local! {
     static OUTER_FIXTURE: std::cell::RefCell<Option<OuterFixture>> = const { std::cell::RefCell::new(None) };
 }
@@ -119,11 +119,11 @@ pub unsafe extern "C" fn network_diagnostic(record: *const u8, ms: i64, mode: u3
     let builder = std::thread::Builder::new().name("network-diag".into());
     #[cfg(target_os = "espidf")]
     let builder = builder.stack_size(64 * 1024);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "held", feature = "linger"))]
     let fixture = OUTER_FIXTURE.take();
     let task = builder.spawn(move || {
         let mut completion = Some(result_tx);
-        let rc = diagnostic(&record, ms, mode, &mut completion, #[cfg(test)] fixture).err().unwrap_or(0);
+        let rc = diagnostic(&record, ms, mode, &mut completion, #[cfg(any(test, feature = "held", feature = "linger"))] fixture).err().unwrap_or(0);
         // Pre-admission errors and the cold-clock case never enter the run loop.
         let physical = if let Some(result) = completion.take() {
             let _ = result.send(rc);
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn network_retire(retirement: &mut *mut Retirement, timeou
 #[inline(never)]
 fn diagnostic(record: &[u8; 58], ms: i64, mode: u32,
     completion: &mut Option<std::sync::mpsc::Sender<i32>>,
-    #[cfg(test)] fixture: Option<OuterFixture>) -> Result<(), i32> {
+    #[cfg(any(test, feature = "held", feature = "linger"))] fixture: Option<OuterFixture>) -> Result<(), i32> {
     let clock = Arc::new(PlatformTime::cold(true));
     if mode == 3 && !cfg!(feature = "fault") { return Err(46); }
     if mode != 2 { clock.update(ms, Source::Manual, false).map_err(|_| 30)?; }
@@ -176,7 +176,7 @@ fn diagnostic(record: &[u8; 58], ms: i64, mode: u32,
     let ip: [u8; 4] = record[..4].try_into().unwrap();
     let endpoint = SocketAddr::from((ip, u16::from_be_bytes(record[4..6].try_into().unwrap())));
     let provider = stream::Provider::new(endpoint);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "held", feature = "linger"))]
     let (provider, gate, beats) = match fixture {
         Some(f) => (f.provider, Admission { token: f.token, ..gate }, Some(f.beats)),
         None => (provider, gate, None),
@@ -190,7 +190,7 @@ fn diagnostic(record: &[u8; 58], ms: i64, mode: u32,
                 tokio::select! {
                     _ = &mut stopped => break,
                     _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                        #[cfg(test)]
+                        #[cfg(any(test, feature = "held", feature = "linger"))]
                         if let Some(count) = &beats { count.fetch_add(1, std::sync::atomic::Ordering::Release); }
                         let now = Instant::now();
                         max = max.max(now - last);
@@ -384,3 +384,6 @@ mod tests {
 
 #[cfg(test)]
 mod outer_test;
+
+#[cfg(any(feature = "held", feature = "linger"))]
+mod hardware_stress;

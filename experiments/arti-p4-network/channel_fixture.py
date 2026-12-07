@@ -1,4 +1,6 @@
-"""Ephemeral loopback relay for the host channel adapter test."""
+"""Controlled Tor link peer. All identities and endpoint records are private."""
+import ipaddress
+import select
 from datetime import datetime, timedelta, timezone
 import hashlib
 import socket
@@ -11,12 +13,20 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization as ser
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 
-def create(path, tag="peer", stall=False, reconnect=False):
+def tls_material(path):
+    subprocess.run(["openssl", "req", "-new", "-x509", "-newkey", "ec",
+                    "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1",
+                    "-subj", "/CN=fixture.invalid", "-keyout", "private.pem",
+                    "-outform", "DER", "-out", "cert.der"], cwd=path, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def certificates(path):
     identity = ed25519.Ed25519PrivateKey.generate()
     signing = ed25519.Ed25519PrivateKey.generate()
     legacy = rsa.generate_private_key(65537, 1024)
     ed = identity.public_key().public_bytes_raw()
-    expires = int(time.time() // 3600) + 1
+    expires = int(time.time() // 3600) + 24
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "fixture.invalid")])
     now = datetime.now(timezone.utc)
     x509id = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
@@ -35,48 +45,158 @@ def create(path, tag="peer", stall=False, reconnect=False):
     certs = [(2,x509id), (4,ed_cert(4,1,signing.public_key().public_bytes_raw(),identity)),
              (5,ed_cert(5,3,hashlib.sha256(tls_der).digest(),signing)), (7,cross + bytes([len(sig)]) + sig)]
     cert_cell = bytes([len(certs)]) + b"".join(struct.pack(">BH", k, len(v)) + v for k,v in certs)
-    def variable(kind, data):
-        return struct.pack(">IBH",0,kind,len(data)) + data
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     (path / "cert.pem").write_text(ssl.DER_cert_to_PEM_cert(tls_der))
     context.load_cert_chain(path / "cert.pem", path / "private.pem")
-    listener = socket.create_server(("127.0.0.1",0))
-    listener.settimeout(45)
-    port = listener.getsockname()[1]
     rsa_id = hashlib.sha1(legacy.public_key().public_bytes(ser.Encoding.DER,ser.PublicFormat.PKCS1)).digest()
-    (path / (tag + ".bin")).write_bytes(socket.inet_aton("127.0.0.1") + struct.pack(">H",port) + ed + rsa_id)
-    errors = []
-    def read_exact(conn, n):
+    return context, cert_cell, ed + rsa_id
+
+
+class Peer:
+    def __init__(self, path, scenario="positive", *, bind="127.0.0.1", board="127.0.0.1",
+                 tag="peer", duration=65):
+        if scenario not in ("positive", "identity", "cold", "pending-loss", "channel-loss",
+                            "stalled-link", "held", "linger"):
+            raise ValueError("unknown fixture scenario")
+        self.scenario = scenario
+        self.board = ipaddress.IPv4Address(board)
+        addr = ipaddress.IPv4Address(bind)
+        if addr.is_unspecified or not addr.is_private:
+            raise ValueError("fixture needs a specific private interface")
+        self.context, self.certs, ids = certificates(path)
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if scenario == "linger":
+                self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
+            self.listener.bind((str(addr), 0))
+            self.listener.listen(2)
+            host, port = self.listener.getsockname()
+            self.record = socket.inet_aton(host) + struct.pack(">H", port) + ids
+            (path / (tag + ".bin")).write_bytes(self.record)
+        except BaseException:
+            self.listener.close()
+            raise
+        self.ready = path / (tag + ".ready")
+        self.deadline = time.monotonic() + duration
+        self.stop = threading.Event()
+        self.events = []
+        self.errors = []
+        self.worker = threading.Thread(target=self.serve)
+        self.worker.start()
+
+    def remaining(self, end):
+        t = min(end, self.deadline) - time.monotonic()
+        if t <= 0:
+            raise TimeoutError("fixture deadline")
+        return t
+
+    def recv(self, conn, n, end):
+        conn.settimeout(self.remaining(end))
+        data = conn.recv(n)
+        if not data:
+            raise EOFError
+        return data
+
+    def exact(self, conn, n, end):
         out = bytearray()
         while len(out) < n:
-            block = conn.recv(n - len(out))
-            if not block: raise ValueError("fixture EOF")
-            out.extend(block)
+            out.extend(self.recv(conn, n - len(out), end))
         return out
-    def serve():
+
+    def leg(self, conn, addr, index):
+        end = min(self.deadline, time.monotonic() + 40)
+        recv = lambda n: self.exact(conn, n, end)
+        circ, cmd, size = struct.unpack(">HBH", recv(5))
+        if (circ, cmd) != (0, 7) or not 2 <= size <= 64 or size % 2:
+            raise ValueError("invalid VERSIONS")
+        if (5,) not in struct.iter_unpack(">H", recv(size)):
+            raise ValueError("no version 5")
+        if self.scenario == "stalled-link" or self.scenario == "pending-loss" and index == 0:
+            self.ready.touch()
+            while self.recv(conn, 512, end):
+                pass
+        def variable(kind, data):
+            return struct.pack(">IBH", 0, kind, len(data)) + data
+        netinfo = struct.pack(">IBB", int(time.time()), 4, 4) + addr.packed + b"\0"
+        conn.sendall(struct.pack(">HBHH", 0, 7, 2, 5) + variable(129, self.certs)
+                     + variable(130, bytes(34)) + struct.pack(">IB", 0, 8) + netinfo.ljust(509,b"\0"))
+        self.events.append("offered")
+        if self.scenario == "identity":
+            self.recv(conn, 1, end)
+            raise ValueError("client data after identity mismatch")
+        client = recv(514)
+        expected = struct.pack(">IBIBB", 0, 8, 0, 4, 4) + self.record[:4] + b"\0"
+        if not client.startswith(expected):
+            raise ValueError("expected client NETINFO")
+        self.events.append("netinfo")
+        while self.recv(conn, 512, end):
+            pass
+
+    def serve(self):
         try:
-            with listener:
-                for leg in range(2 if reconnect else 1):
-                    raw,_ = listener.accept()
-                    with context.wrap_socket(raw, server_side=True) as conn:
-                        conn.settimeout(10)
-                        circ,cmd,n = struct.unpack(">HBH",read_exact(conn,5))
-                        assert circ == 0 and cmd == 7 and 2 <= n <= 64
-                        assert (5,) in struct.iter_unpack(">H",read_exact(conn,n))
-                        if stall or (reconnect and leg == 0):
-                            (path / (tag + ".ready")).touch()
-                            while conn.recv(512):
-                                pass
-                            continue
-                        netinfo = struct.pack(">I",int(time.time())) + b"\x04\x04\x7f\x00\x00\x01\x00"
-                        conn.sendall(struct.pack(">HBHH",0,7,2,5) + variable(129,cert_cell)
-                                     + variable(130, bytes(34)) + struct.pack(">IB",0,8) + netinfo.ljust(509,b"\0"))
-                        assert read_exact(conn,514)[:5] == struct.pack(">IB",0,8)
-                        # Keep the peer alive until the client terminates its reactor.
-                        while conn.recv(512):
-                            pass
+            expected = 2 if self.scenario in ("held","linger","channel-loss","pending-loss") else 1
+            index = 0
+            held = None
+            while True:
+                if self.stop.is_set() and not select.select([self.listener], [], [], 0)[0]:
+                    break
+                if not select.select([self.listener], [], [], min(.1, self.remaining(self.deadline)))[0]:
+                    continue
+                raw, remote = self.listener.accept()
+                with raw:
+                    addr = ipaddress.IPv4Address(remote[0])
+                    if addr != self.board or self.scenario == "cold" or index >= expected:
+                        raise ValueError("unexpected fixture connection")
+                    self.events.append("accept")
+                    raw.settimeout(min(10, self.remaining(self.deadline)))
+                    if self.scenario in ("held", "linger"):
+                        if index == 0:
+                            held = raw.dup()  # No reads until the unrelated exchange completes and close exits.
+                        elif raw.recv(1) == b"x":
+                            raw.sendall(b"x")
+                            self.events.append("echo")
+                        else:
+                            raise ValueError("unexpected stress byte")
+                    else:
+                        start = len(self.events)
+                        try:
+                            with self.context.wrap_socket(raw, server_side=True) as conn:
+                                self.leg(conn, addr, index)
+                        except (EOFError, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError):
+                            leg = self.events[start:]
+                            pending = self.scenario == "pending-loss" and index == 0
+                            if not (pending or self.scenario == "stalled-link" or "netinfo" in leg
+                                    or self.scenario == "identity" and "offered" in leg):
+                                raise
+                            self.events.append("closed")
+                    index += 1
+                if index == expected and self.board.is_loopback:
+                    break
         except Exception as exc:
-            errors.append(type(exc).__name__)
-    worker = threading.Thread(target=serve,daemon=True)
-    worker.start()
-    return worker, errors
+            self.errors.append(type(exc).__name__)
+        finally:
+            if held is not None:
+                held.close()
+            self.listener.close()
+
+    def finish(self):
+        self.stop.set()
+        self.worker.join(42)
+        if self.worker.is_alive() or self.errors:
+            raise ValueError("fixture failed: " + ",".join(self.errors))
+        wanted = {
+            "cold": [], "positive": ["accept","offered","netinfo","closed"],
+            "identity": ["accept","offered","closed"], "stalled-link": ["accept","closed"],
+            "held": ["accept","accept","echo"], "linger": ["accept","accept","echo"],
+        }
+        wanted["pending-loss"] = ["accept","closed"] + wanted["positive"]
+        wanted["channel-loss"] = wanted["positive"] * 2
+        if self.events != wanted[self.scenario]:
+            raise ValueError("incomplete peer observations")
+
+
+def create(path, tag="peer", stall=False, reconnect=False):
+    """Compatibility entry point for the accepted Rust tests."""
+    scenario = "stalled-link" if stall else "pending-loss" if reconnect else "positive"
+    peer = Peer(path, scenario, tag=tag)
+    return peer.worker, peer.errors

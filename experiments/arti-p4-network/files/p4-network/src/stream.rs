@@ -19,6 +19,8 @@ const TICK: Duration = Duration::from_millis(5);
 
 #[derive(Clone)]
 pub struct Provider {
+    #[cfg(any(feature = "held", feature = "linger"))]
+    pub(crate) stress: Option<Arc<dyn Fn(TcpStream) -> io::Result<()> + Send + Sync>>,
     endpoint: SocketAddr,
     active: Arc<AtomicUsize>,
     peaks: Arc<QueuePeaks>,
@@ -28,7 +30,7 @@ pub struct Provider {
 
 impl Provider {
     pub fn new(endpoint: SocketAddr) -> Self {
-        Self { endpoint, active: Arc::default(), peaks: Arc::default(), #[cfg(test)] connect_barrier: None }
+        Self { #[cfg(any(feature = "held", feature = "linger"))] stress: None, endpoint, active: Arc::default(), peaks: Arc::default(), #[cfg(test)] connect_barrier: None }
     }
     pub fn queue_peaks(&self) -> (usize, usize) {
         (self.peaks.rx.load(Ordering::Relaxed), self.peaks.tx.load(Ordering::Relaxed))
@@ -109,7 +111,8 @@ impl AsyncWrite for Stream {
 }
 
 fn service(shared: &Shared, endpoint: SocketAddr,
-           #[cfg(test)] barrier: Option<Arc<dyn Fn() + Send + Sync>>) -> io::Result<()> {
+           #[cfg(test)] barrier: Option<Arc<dyn Fn() + Send + Sync>>,
+           #[cfg(any(feature = "held", feature = "linger"))] stress: Option<Arc<dyn Fn(TcpStream) -> io::Result<()> + Send + Sync>>) -> io::Result<()> {
     let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
     #[cfg(test)]
     if let Some(hold) = barrier { hold(); }
@@ -117,6 +120,8 @@ fn service(shared: &Shared, endpoint: SocketAddr,
     if let Some(e) = socket.take_error()? { return Err(e); }
     socket.set_nonblocking(true)?;
     let mut socket = TcpStream::from(socket);
+    #[cfg(any(feature = "held", feature = "linger"))]
+    if let Some(run) = stress { return run(socket); }
     shared.state.lock().unwrap().connected = true;
     shared.writer.wake();
     let mut scratch = [0; 1024];
@@ -192,9 +197,11 @@ impl NetStreamProvider for Provider {
         let endpoint = *addr;
         #[cfg(test)]
         let barrier = self.connect_barrier.clone();
+        #[cfg(any(feature = "held", feature = "linger"))]
+        let stress = self.stress.clone();
         let result = thread::Builder::new().name("network-io".into()).stack_size(12 * 1024).spawn(move || {
             // service owns the descriptor through physical close, including slow lwIP teardown.
-            if let Err(e) = service(&worker, endpoint, #[cfg(test)] barrier) {
+            if let Err(e) = service(&worker, endpoint, #[cfg(test)] barrier, #[cfg(any(feature = "held", feature = "linger"))] stress) {
                 worker.state.lock().unwrap().error = Some(e.kind());
                 worker.wake();
             }
