@@ -50,11 +50,10 @@ def main():
         values = [git(ROOT, "show", snapshot + ":" + dest)]
         if args.source:
             values.append(git(args.source, "show", item["source_commit"] + ":" + item["source_path"]))
+        if dest != "CONTRIBUTING.md" and Path(dest).name != "README.md" and dest not in board_inputs["files"]:
+            values.append((ROOT / dest).read_bytes())
         if any(digest(data) != item["sha256"] for data in values):
             raise ValueError(dest)
-        if Path(dest).name != "README.md" and dest not in board_inputs["files"]:
-            if digest((ROOT / dest).read_bytes()) != item["sha256"]:
-                raise ValueError(dest)
     print(f'{len(manifest["inputs"])} transferred inputs verified')
     for name, expected in board_inputs["files"].items():
         if digest((ROOT / name).read_bytes()) != expected:

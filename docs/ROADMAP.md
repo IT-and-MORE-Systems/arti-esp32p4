@@ -1,0 +1,51 @@
+# Roadmap
+
+## Milestones with observable results
+
+This roadmap describes the intended development sequence. It is not a release schedule or a promise that the original resource targets have been met. Each milestone needs evidence tied to a source revision, build configuration and test environment.
+
+The accepted starting point is [report #029](https://github.com/IT-and-MORE-Systems/SimpleGo/blob/53254c0d3b382cdb2afce19cfbcf25af1f481474/docs/engineering/outgoing/029-standalone-arti-repository.md): an independently prepared and linked offline constructor, with host checks and reproducible provenance.
+
+## 1. Execute the laboratory on a P4
+
+Run the prepared platform, runtime and constructor profiles on an identified board using a matching configuration. Follow [HARDWARE.md](../HARDWARE.md) for the device procedure and authorization requirements.
+
+Record successful boot, chip revision, clock settings, image identity, PSRAM configuration and measurement phases. Measure internal and external heap use, largest free blocks, allocation failures, stack reserves and behavior across repeated workload cycles. Verify the prepared timer and two-core concurrency checks on the device.
+
+**Completion evidence:** captured device output and resource results for the tested image set. Results from a separate development board remain distinct from later measurements in the complete phone.
+
+## 2. Reduce the measured footprint
+
+Investigate optional SQLite features such as FTS3, FTS5 and RTree in a separate experiment. Compare the resulting code and data sections against the preserved baseline. Exercise the directory-cache workload, rollback, private VFS and error behavior after any configuration change.
+
+Revisit allocation thresholds and runtime configuration when hardware measurements identify a specific constraint. Keep host preparation, source changes and board settings distinguishable in comparisons.
+
+**Completion evidence:** a measured reduction with unchanged required behavior. Removing optional features does not imply that the entire SQLite footprint can be removed.
+
+## 3. Establish persistent state and trusted platform services
+
+Replace the offline experiment's temporary client state with a device-appropriate persistent backend. Preserve Guard continuity and define behavior for interrupted writes, restart, locking failures and storage corruption. Do not rely on filesystem operations that report success without enforcing the required guarantees.
+
+Connect the device's entropy source and define the time-trust policy needed for directory validity. Distinguish monotonic deadlines from wall-clock estimates, including initial boot without a battery-backed real-time clock.
+
+**Completion evidence:** targeted failure and restart tests, documented ownership rules, and explicit behavior when storage, entropy or trusted time is unavailable.
+
+## 4. Bring up Tor networking
+
+Integrate and exercise the real socket and TLS providers. Verify directory acquisition, signature checks, Guard handling and circuit establishment. Keep the port aligned with Arti's path-selection and protocol behavior.
+
+Then demonstrate both intended stream types: a v3 onion-service connection and an ordinary hostname connection through a Tor exit. Account for memory and latency during bootstrap, directory updates and circuit construction.
+
+**Completion evidence:** repeatable live bootstrap and stream tests, with measured resource use and no direct application connection or local DNS fallback.
+
+## 5. Integrate with SimpleGo and exercise failures
+
+Implement the application adapter against SimpleGo's frozen transport, entropy and time contracts. Preserve stream isolation between relays, bounded cancellation and explicit connection lifecycle handling.
+
+Exercise WLAN loss, reconnect, cancellation and repeated opening and closing of streams. Measure the combined firmware while the interface and Messenger workloads are active. Complete an invitation, handshake and bidirectional message exchange through both an onion-only relay and an ordinary relay reached through Tor.
+
+**Completion evidence:** application-level acceptance tests, packet-capture evidence for strict routing, and measured memory, flash and startup costs in the actual phone configuration.
+
+## Further work
+
+Bridges and pluggable transports are later goals. Security review, compatibility maintenance and dependency updates continue throughout development. Production readiness requires a separate assessment supported by the completed behavior and measurements.
