@@ -120,7 +120,9 @@ if ($a.Status -ne 'Up' -or @($r).Count -ne 2 -or
     $r[0].IPAddress -ne '{bind}' -or $r[0].InterfaceIndex -ne {index} -or
     $r[1].InterfaceIndex -ne {index} -or $r[1].NextHop -ne '0.0.0.0') {{exit 1}}
 """
-        result = subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command",script], capture_output=True, timeout=8)
+        result = subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command",
+            ". ([scriptblock]::Create([Console]::In.ReadToEnd())); exit $LASTEXITCODE"],
+            input=script.encode("ascii"), capture_output=True, timeout=8)
         if result.returncode:
             raise ValueError("selected host interface or station route changed")
     return bind, board

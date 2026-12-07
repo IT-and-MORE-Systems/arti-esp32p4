@@ -19,6 +19,17 @@ def process_interval(proc):
             for t in times[:2]]
 
 
+def capture_index(binary, guid):
+    """Resolve the current ordinal without exposing the adapter GUID in argv."""
+    inventory = subprocess.check_output([str(binary), "-D"], timeout=8)
+    expected = (r"\Device\NPF_" + "{" + str(guid) + "}").lower().encode()
+    matches = [number for number, name in re.findall(rb"(?m)^(\d+)\. (\S+)", inventory)
+               if name.lower() == expected]
+    if len(matches) != 1:
+        raise ValueError("ambiguous capture interface")
+    return matches[0].decode("ascii")
+
+
 class HotspotCapture:
     def __init__(self, guid, folder):
         self.guid = uuid.UUID(guid.strip("{}"))
@@ -29,7 +40,7 @@ class HotspotCapture:
 
     def __enter__(self):
         binary = Path("C:/Program Files/Wireshark/dumpcap.exe")
-        interface = r"\Device\NPF_" + "{" + str(self.guid).upper() + "}"
+        interface = capture_index(binary, self.guid)
         with self.log.open("xb") as err:
             self.clocks = {}
             self.stamp("recorder_start")

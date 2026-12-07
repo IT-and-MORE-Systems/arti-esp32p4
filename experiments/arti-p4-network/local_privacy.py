@@ -17,6 +17,8 @@ def check(base, credentials, inventory, root):
                 needles.add(value.replace(":","-").encode())
     for path in [*root.glob("*/manifest.json"), *root.glob("hotspot/*/manifest.json")]:
         m = json.loads(path.read_bytes())
+        if m.get("case") in ("rx-c","rx-rust") and m.get("campaign","").startswith("066-"):
+            continue  # The one-shot echo fixture has no relay keys.
         for key in ("ed","rsa"):
             raw = bytes.fromhex(m[key])
             needles.update((raw,raw.hex().encode(),base64.b64encode(raw).rstrip(b"=")))

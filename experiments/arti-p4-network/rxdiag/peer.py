@@ -7,22 +7,28 @@ import sys
 import time
 import ipaddress
 
-def serve(listener, station_check, deadline=12):
+def serve(listener, station_check, deadline=12, record=lambda name: None):
     listener.settimeout(deadline)
     with listener.accept()[0] as conn:
+        record("accept")
         station_check(ipaddress.IPv4Address(conn.getpeername()[0]))
+        record("validated")
         conn.settimeout(4)
         if conn.recv(1)!=b"P":
             raise ValueError("unexpected preparation byte")
+        record("request")
         start=time.monotonic_ns()
         conn.sendall(b"P")
         elapsed=(time.monotonic_ns()-start)//1000
+        record("echo")
         conn.settimeout(12)
         try:
             if conn.recv(1):
                 raise ValueError("unexpected second request")
         except ConnectionResetError:
-            pass
+            record("reset")
+        else:
+            record("eof")
         return {"role":"preparation","echo_submit_us":elapsed}
 
 if __name__=="__main__":

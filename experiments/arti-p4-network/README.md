@@ -68,7 +68,7 @@ The source generator checks the input files before instrumenting private copies.
 
 The current runner uses the separate #062 private directory and `062.sqlite`. Initialization creates the ledger exclusively. The immutable allocation allows cold (0), identity (1), channel-loss (2), held (2) and linger (2), each once. The runner qualifies the zero-admission cold capture and application replay before releasing the application cases. Case reservations use a single transaction and remain spent through interruption or failure. The #058 ledger is available to historical analysis in read-only mode.
 
-The three canonical cases use the verified #055 channel profile. Both stress cases use the matching profiles from `review-060/targets.zip`. [Assignment #062](../../docs/engineering/062-seven-admission-hardware.md) · [Qualification results](../../docs/engineering/063-seven-admission-results.md)
+The three canonical cases use the verified #055 channel profile. Both stress cases use the matching profiles from `review-060/targets.zip`. [Assignment #062](../../docs/engineering/062-seven-admission-hardware.md) Â· [Qualification results](../../docs/engineering/063-seven-admission-results.md)
 
 ### Historical #058 procedure
 

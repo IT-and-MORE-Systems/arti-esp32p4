@@ -1,0 +1,55 @@
+# Windows PowerShell. Inventory and credentials are written only under the private root.
+param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Previous,
+      [Parameter(Mandatory)][ValidateSet("start","stop")][string]$Action)
+$ErrorActionPreference = 'Stop'
+$folder = Join-Path $Root 'hotspot'
+$manager = Join-Path (Split-Path $PSScriptRoot) 'hotspot.ps1'
+if ($Action -eq 'stop') {
+    & $manager stop $folder
+    Remove-Item -LiteralPath (Join-Path $folder 'temporary.json')
+    return
+}
+& $manager start $folder
+& $manager inventory $folder
+$clients = Get-Content -Raw (Join-Path $folder 'clients.json') | ConvertFrom-Json
+if ($clients.state -ne 'On' -or @($clients.clients).Count -ne 0) { throw 'Unexpected client before capture' }
+$found = @()
+for ($i=0; $i -lt 12 -and $found.Count -eq 0; $i++) {
+    $found = @(Get-NetAdapter -IncludeHidden | Where-Object {
+        $_.Status -eq 'Up' -and $_.InterfaceDescription -like 'Microsoft Wi-Fi Direct Virtual Adapter*'
+    })
+    if ($found.Count -eq 0) { Start-Sleep -Seconds 1 }
+}
+if ($found.Count -ne 1) { throw 'Ambiguous hotspot adapter' }
+$adapter = $found[0]
+$ip = @(Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $adapter.ifIndex | Where-Object AddressState -eq 'Preferred')
+if ($ip.Count -ne 1) { throw 'Ambiguous hotspot address' }
+$cfg = Get-Content -Raw (Join-Path $Previous 'hotspot/app.json') | ConvertFrom-Json
+$cfg.interface_index = $adapter.ifIndex
+$cfg.interface_guid = $adapter.InterfaceGuid.ToString()
+$cfg.host = $ip[0].IPAddress
+$cfg.dhcp_server = $cfg.host
+$cfg.bssid = $adapter.MacAddress.Replace('-',':').ToLowerInvariant()
+$bytes = [Net.IPAddress]::Parse($cfg.host).GetAddressBytes()
+for ($i=0; $i -lt 4; $i++) {
+    $bits = [Math]::Max(0,[Math]::Min(8,[int]$ip[0].PrefixLength - 8*$i))
+    $bytes[$i] = $bytes[$i] -band ((255 -shl (8-$bits)) -band 255)
+}
+$cfg.approved_lan = ([Net.IPAddress]::new($bytes)).ToString() + '/' + $ip[0].PrefixLength
+$old = Get-Content -Raw (Join-Path $Previous 'hotspot/held/manifest.json') | ConvertFrom-Json
+$cfg | Add-Member -NotePropertyName port -NotePropertyValue $old.port
+$dump = 'C:/Program Files/Wireshark/dumpcap.exe'
+$devices = @(& $dump -D)
+$devices | Set-Content (Join-Path $folder 'components.txt')
+$guid = ([guid]$adapter.InterfaceGuid).ToString('B')
+$match = @($devices | Where-Object { $_ -match [regex]::Escape(('\Device\NPF_'+$guid)) })
+if ($match.Count -ne 1 -or $match[0] -notmatch '^(\d+)\. ') { throw 'Capture ordinal unavailable' }
+$ordinal = $Matches[1]
+$sample = Join-Path $folder 'sample.pcapng'
+# Redirect native stderr outside the Windows PowerShell error stream.
+$p = Start-Process -FilePath $dump -ArgumentList @('-i',$ordinal,'-s','0','-a','duration:8','-w',('"{0}"' -f $sample)) -WindowStyle Hidden -Wait -PassThru -RedirectStandardError (Join-Path $folder 'sample.stderr')
+if ($p.ExitCode -ne 0) { throw 'Sample capture failed' }
+$cfg.sample = 'hotspot/sample.pcapng'
+$cfg.sample_sha256 = (Get-FileHash $sample).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText((Join-Path $folder 'app.json'), ($cfg | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+Write-Output 'Private hotspot inventory and sample ready'
