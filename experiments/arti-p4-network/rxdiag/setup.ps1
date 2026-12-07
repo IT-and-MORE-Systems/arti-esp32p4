@@ -56,8 +56,26 @@ $ordinal = $Matches[1]
 $sampleName = 'sample-' + [DateTime]::UtcNow.Ticks + '.pcapng'
 $sample = Join-Path $folder $sampleName
 # Redirect native stderr outside the Windows PowerShell error stream.
-$p = Start-Process -FilePath $dump -ArgumentList @('-i',$ordinal,'-s','0','-a','duration:8','-w',('"{0}"' -f $sample)) -WindowStyle Hidden -Wait -PassThru -RedirectStandardError ($sample + '.stderr')
-if ($p.ExitCode -ne 0) { throw 'Sample capture failed' }
+$p = Start-Process -FilePath $dump -ArgumentList @('-i',$ordinal,'-s','0','-a','duration:8','-w',('"{0}"' -f $sample)) -WindowStyle Hidden -PassThru -RedirectStandardError ($sample + '.stderr')
+# A single host-originated subnet broadcast supplies a known packet on an idle
+# interface. This is before any diagnostic boot and is separate from case evidence.
+for ($i=0; $i -lt 40 -and !(Test-Path $sample) -and !$p.HasExited; $i++) {
+    Start-Sleep -Milliseconds 100
+}
+if ((Test-Path $sample) -and !$p.HasExited) {
+    $broadcast = $bytes.Clone()
+    for ($i=0; $i -lt 4; $i++) {
+        $bits = [Math]::Max(0,[Math]::Min(8,[int]$ip[0].PrefixLength - 8*$i))
+        $broadcast[$i] = $bytes[$i] -bor (255 -shr $bits)
+    }
+    $udp = [Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Parse($cfg.host),0))
+    try {
+        $udp.EnableBroadcast = $true
+        $udp.Ttl = 1
+        $null = $udp.Send([byte[]]@(0),1,[Net.IPEndPoint]::new([Net.IPAddress]::new($broadcast),9))
+    } finally { $udp.Dispose() }
+}
+if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Sample capture failed' }
 $cfg.sample = 'hotspot/' + $sampleName
 $cfg.sample_sha256 = (Get-FileHash $sample).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $folder 'app.json'), ($cfg | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
