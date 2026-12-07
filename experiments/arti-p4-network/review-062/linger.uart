@@ -1,0 +1,70 @@
+{"boot_elf": "60a3636c7e0ba2a7c72d200e7eeb43d509b008be14499cb5fad438c6cbb58a91", "revision": 103, "flash_bytes": 33554432, "psram_bytes": 33554432, "cpu_hz": 360000000}
+SG27 {"event":"entropy_init_us","value":8319}
+SG27 {"event":"entropy_ready","value":1}
+{"event": "phase", "seq": 1, "phase": 1, "cycle": 0, "us": 28401, "core": 0, "stack_free_bytes": 16008, "internal_stack": 1, "tasks": 7, "other_fail": 0, "psram": [31590468, 31590468, 31457280, 0], "internal": [419592, 419576, 253952, 0]}
+SG27 {"event":"resource_phase","value":1}
+SG27 {"event":"dma_free","value":380024}
+SG27 {"event":"dma_largest","value":253952}
+SG27 {"event":"dma_min","value":380008}
+SG52 STACK 1 ea90e208 15848
+SG52 STACK 1 608eb806 1232
+SG52 STACK 1 618eb999 1300
+SG52 STACK 1 9e8156cd 3808
+SG52 STACK 1 29909f14 732
+SG52 STACK 1 81a8c892 1692
+SG52 STACK 1 2a90a0a7 720
+SG27 {"event":"resolver_rejected","value":2}
+SG27 {"event":"cp_boot_version","value":0}
+SG27 {"event":"cp_chip","value":13}
+SG27 {"event":"cp_rpc_tag","value":0}
+SG27 {"event":"cp_transfer_size","value":0}
+SG27 {"event":"cp_version_rc","value":-1}
+SG27 {"event":"cp_major","value":0}
+SG27 {"event":"cp_minor","value":0}
+SG27 {"event":"cp_patch","value":0}
+SG27 {"event":"cp_caps","value":13}
+SG27 {"event":"cp_ext_caps","value":0}
+SG27 {"event":"ram_storage_rc","value":0}
+SG27 {"event":"ram_storage_ack","value":1}
+SG52 INPUT
+SG27 {"event":"station_ip_us","value":5097651}
+{"event": "phase", "seq": 2, "phase": 2, "cycle": 0, "us": 13507652, "core": 0, "stack_free_bytes": 15224, "internal_stack": 1, "tasks": 15, "other_fail": 0, "psram": [31587032, 31587032, 31457280, 0], "internal": [372656, 369888, 229376, 0]}
+SG27 {"event":"resource_phase","value":2}
+SG27 {"event":"dma_free","value":333132}
+SG27 {"event":"dma_largest","value":229376}
+SG27 {"event":"dma_min","value":330364}
+SG52 STACK 2 ea90e208 15224
+SG52 STACK 2 608eb806 1200
+SG52 STACK 2 618eb999 1236
+SG52 STACK 2 da9aa9d1 2592
+SG52 STACK 2 81a8c892 1692
+SG52 STACK 2 9e8156cd 3808
+SG52 STACK 2 466b6a05 3324
+SG52 STACK 2 3a66d9f3 1760
+SG52 STACK 2 5fc4f853 3368
+SG52 STACK 2 be3a9cb7 3628
+SG52 STACK 2 5ede86eb 3380
+SG52 STACK 2 3d4205f2 3280
+SG52 STACK 2 17ecfe40 2040
+SG52 STACK 2 2a90a0a7 720
+SG52 STACK 2 29909f14 732
+SG27 {"event":"stress_setup_start","value":13571489}
+SG27 {"event":"stress_setup_end","value":15105862}
+SG27 {"event":"stress_setup_rc","value":0}
+SG27 {"event":"stress_ready_rc","value":1}
+SG27 {"event":"stress_ready_at","value":19117574}
+SG27 {"event":"resource_phase","value":6}
+SG27 {"event":"dma_free","value":373952}
+SG27 {"event":"dma_largest","value":212992}
+SG27 {"event":"dma_min","value":312972}
+SG52 STACK 6 ea90e208 13240
+SG52 STACK 6 608eb806 1200
+SG52 STACK 6 618eb999 1236
+SG52 STACK 6 da9aa9d1 2448
+SG52 STACK 6 9e8156cd 3808
+SG52 STACK 6 2a90a0a7 720
+SG52 STACK 6 29909f14 732
+SG52 STACK 6 81a8c892 1692
+{"event": "phase", "seq": 3, "phase": 6, "cycle": 0, "us": 19300991, "core": 0, "stack_free_bytes": 13240, "internal_stack": 1, "tasks": 8, "other_fail": 0, "psram": [31590440, 31583724, 31457280, 0], "internal": [413512, 352496, 212992, 0]}
+SG27 {"event":"storage_calls","value":0}
+{"event": "result", "status": "FAIL", "rc": 66, "alloc_fail": 0}

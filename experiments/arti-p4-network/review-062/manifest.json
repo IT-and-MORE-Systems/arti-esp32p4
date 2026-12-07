@@ -1,0 +1,978 @@
+{
+  "approved": {
+    "channel-loss": 2,
+    "cold": 0,
+    "held": 2,
+    "identity": 1,
+    "linger": 2
+  },
+  "archives": {
+    "055": "55c4c60fb0d70bc3e3db02818331f7382841a220a3becdc81002fe076775ada5",
+    "060": "dfc737490420a527ad73dc404a2518c931da91c0ae6e4b239b29d6b8a3e75dba"
+  },
+  "cases": {
+    "channel-loss": {
+      "allocation_failures": {
+        "internal": 0,
+        "psram": 0
+      },
+      "artifacts": {
+        "arti_runtime_probe.bin": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+        "arti_runtime_probe.elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+        "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+      },
+      "capture": {
+        "arp": 20,
+        "decode_errors": 0,
+        "dhcp_rx": 5,
+        "dhcp_tx": 5,
+        "duration_s": 57.377,
+        "flows_complete": true,
+        "frames": 228,
+        "mapped": 79,
+        "snaplen": [
+          262144
+        ],
+        "truncated": 0
+      },
+      "controlled_flows": [
+        {
+          "data_markers": [],
+          "fin_roles": [
+            "peer"
+          ],
+          "open_to_first_board_ack_ms": 1014.855,
+          "reset_roles": [
+            "board"
+          ]
+        },
+        {
+          "data_markers": [],
+          "fin_roles": [
+            "peer"
+          ],
+          "open_to_first_board_ack_ms": 1168.483,
+          "reset_roles": [
+            "peer"
+          ]
+        }
+      ],
+      "device": {
+        "alloc_fail": 0,
+        "event": "result",
+        "rc": 39,
+        "status": "FAIL"
+      },
+      "dimensions": {
+        "accepts": 2,
+        "admissions": "MATCH",
+        "application": "FAIL",
+        "association": "PASS",
+        "coverage": "PASS",
+        "device_replay": "FAIL",
+        "interval_bound": true,
+        "observed": 2,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "FAIL",
+        "policy": "PASS",
+        "prohibited_observations": 0,
+        "recording": "PASS",
+        "reserved": 2
+      },
+      "hashes": {
+        "capture_sha256": "af5294dfaa645b09a01124bbd2eabdd5dd739bf8893b4f53195bb5ab86a8ab8c",
+        "manifest_sha256": "99443f87e2261cce49ea10ab2d63771886fb55d397b3a7450d7754b29cd5329d",
+        "peer_sha256": "75b139ac3749080ab1970c305f5b7801c804e60290635b41f97b50b157d1ca47",
+        "tether_sha256": "22e36eebf539eb55c8968f973818d76d5b90aabf0e1068f05274dbe23f65e520",
+        "uart_sha256": "8cffc4df86f3a38b71cd334085ca7046229494d518b8220ce72f64fbc163c37a"
+      },
+      "measurements": {
+        "CHANNEL_AUTHENTICATED": [
+          3410344
+        ],
+        "dma_min": [
+          380056,
+          330412,
+          207476
+        ],
+        "heartbeat_max_us": [
+          39962,
+          37064
+        ],
+        "loss_call_to_return_us": [
+          43369
+        ],
+        "loss_event_to_return_us": [
+          21868
+        ],
+        "owned_workers": [
+          0,
+          0
+        ],
+        "retire_us": [
+          897,
+          9044
+        ],
+        "rx_peak_bytes": [
+          1024,
+          768
+        ],
+        "station_loss_observed": [
+          1
+        ],
+        "station_reconnected": [
+          1
+        ],
+        "storage_calls": [
+          0
+        ],
+        "tx_peak_bytes": [
+          536,
+          243
+        ]
+      },
+      "peer_elapsed": [
+        {
+          "elapsed_us": 63216785,
+          "phase": "accept",
+          "role": "link"
+        },
+        {
+          "elapsed_us": 63217773,
+          "phase": "validated",
+          "role": "link"
+        },
+        {
+          "elapsed_us": 69578686,
+          "phase": "tls-ready",
+          "role": "link"
+        },
+        {
+          "elapsed_us": 70784031,
+          "phase": "certificates-offered",
+          "role": "link"
+        },
+        {
+          "elapsed_us": 93502541,
+          "phase": "accept",
+          "role": "link"
+        },
+        {
+          "elapsed_us": 93503262,
+          "phase": "validated",
+          "role": "link"
+        }
+      ],
+      "peer_error_count": 1,
+      "peer_events": [
+        "accept",
+        "offered",
+        "netinfo",
+        "closed-after-station-loss",
+        "accept"
+      ],
+      "ready_to_tail_s": 122.778044,
+      "receipt_sha256": "acc0e32aca4864089e43f04030829af289ba9d49ca18205d55bc63c614512ecf",
+      "recorder_drops": 0,
+      "recorder_lifetime_s": 123.320875,
+      "recovery": {
+        "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+        "status": "PASS",
+        "storage_calls": 0
+      },
+      "reserved": 2,
+      "resources": {
+        "internal_minimum_bytes": 247000,
+        "psram_minimum_bytes": 31586304
+      },
+      "tail_s": 5.000474,
+      "terminal_basis": "device-result"
+    },
+    "cold": {
+      "allocation_failures": {
+        "internal": 0,
+        "psram": 0
+      },
+      "artifacts": {
+        "arti_runtime_probe.bin": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+        "arti_runtime_probe.elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+        "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+      },
+      "capture": {
+        "arp": 5,
+        "decode_errors": 0,
+        "dhcp_rx": 3,
+        "dhcp_tx": 3,
+        "duration_s": 1.582,
+        "flows_complete": true,
+        "frames": 11,
+        "mapped": 11,
+        "snaplen": [
+          262144
+        ],
+        "truncated": 0
+      },
+      "device": {
+        "alloc_fail": 0,
+        "event": "result",
+        "rc": 0,
+        "status": "PASS"
+      },
+      "dimensions": {
+        "accepts": 0,
+        "admissions": "MATCH",
+        "application": "PASS",
+        "association": "PASS",
+        "coverage": "PASS",
+        "device_replay": "PASS",
+        "interval_bound": true,
+        "observed": 0,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "PASS",
+        "policy": "PASS",
+        "prohibited_observations": 0,
+        "recording": "PASS",
+        "reserved": 0
+      },
+      "hashes": {
+        "capture_sha256": "1602885742ad2760575d6927452c97ac2ee3c09c3be4e70812522af0ac001e72",
+        "manifest_sha256": "7c1a57cf1579788c71190d6d9cb8ecd318fb0064758c79534f90da64099e40ea",
+        "peer_sha256": "76bb175c54d2667da51d2ecafc0b4a6b7bf856df86a678781e4d54048b55ff7e",
+        "tether_sha256": "06c70fb41b7a6b6fd1aec8c706f5bcb6b67860cb895fe13a007d67c841c1e9fe",
+        "uart_sha256": "8322011e09bd619f83ab52150b3ac9a17887b1399a77b3c9af68c30cc914f605"
+      },
+      "measurements": {
+        "cold_denied": [
+          1
+        ],
+        "dma_min": [
+          380056,
+          330412,
+          265272
+        ],
+        "storage_calls": [
+          0
+        ]
+      },
+      "peer_elapsed": [],
+      "peer_error_count": 0,
+      "peer_events": [],
+      "ready_to_tail_s": 66.848239,
+      "receipt_sha256": "1d3ea8ceefd9ae6677e1be7152df320f8d53895045943cd65d63035fdf21288f",
+      "recorder_drops": 0,
+      "recorder_lifetime_s": 67.273737,
+      "recovery": {
+        "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+        "status": "PASS",
+        "storage_calls": 0
+      },
+      "reserved": 0,
+      "resources": {
+        "internal_minimum_bytes": 304796,
+        "psram_minimum_bytes": 31625344
+      },
+      "tail_s": 5.000274,
+      "terminal_basis": "device-result"
+    },
+    "held": {
+      "allocation_failures": {
+        "internal": 0,
+        "psram": 0
+      },
+      "artifacts": {
+        "arti_runtime_probe.bin": "aba38b79fbc535d471b78e4fe1dfe2daab47c408ea61bd6b21a15212c45d6aad",
+        "arti_runtime_probe.elf": "ffe9e0f7aec412ad769af0b3762c6e0a57f834faa5c7aaf44d5db624c1c6be8f",
+        "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+      },
+      "capture": {
+        "arp": 9,
+        "decode_errors": 0,
+        "dhcp_rx": 3,
+        "dhcp_tx": 3,
+        "duration_s": 62.35,
+        "flows_complete": true,
+        "frames": 34,
+        "mapped": 28,
+        "snaplen": [
+          262144
+        ],
+        "truncated": 0
+      },
+      "controlled_flows": [
+        {
+          "data_markers": [
+            {
+              "direction": "board",
+              "exchange": "preparation",
+              "since_syn_ms": 1153.907
+            },
+            {
+              "direction": "peer",
+              "exchange": "preparation",
+              "since_syn_ms": 1154.001
+            }
+          ],
+          "fin_roles": [
+            "board"
+          ],
+          "open_to_first_board_ack_ms": 1147.802,
+          "reset_roles": [
+            "board"
+          ]
+        }
+      ],
+      "device": {
+        "alloc_fail": 0,
+        "event": "result",
+        "rc": 66,
+        "status": "FAIL"
+      },
+      "dimensions": {
+        "accepts": 1,
+        "admissions": "FEWER",
+        "application": "FAIL",
+        "association": "PASS",
+        "coverage": "PASS",
+        "device_replay": "FAIL",
+        "interval_bound": true,
+        "observed": 1,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "FAIL",
+        "policy": "PASS",
+        "prohibited_observations": 0,
+        "recording": "PASS",
+        "reserved": 2
+      },
+      "hashes": {
+        "capture_sha256": "8aa95e1cbcf167067891e29081c8e76b1c9d67680275a3b120368fa3c77fb773",
+        "manifest_sha256": "a6b48560df7b3f42492758ce0b455f9767cd1ba11642cffec345eaaf03dc50fd",
+        "peer_sha256": "6edbb397625d4a0cbe4bb77406f3e54de6558704ae452ac5db1f709153c1da30",
+        "tether_sha256": "4075042712206f0a7a0319bde9d40e800451d6e4b7f2bd9f2fa9bf564af8f5ec",
+        "uart_sha256": "824ce1d706f329e0317332ba832dce6c8d16122fee85153988ef501a6f2a6349"
+      },
+      "measurements": {
+        "dma_min": [
+          380056,
+          330412,
+          312652
+        ],
+        "storage_calls": [
+          0
+        ],
+        "stress_ready_at": [
+          18287573
+        ],
+        "stress_ready_rc": [
+          1
+        ],
+        "stress_setup_end": [
+          14275857
+        ],
+        "stress_setup_rc": [
+          0
+        ],
+        "stress_setup_start": [
+          13121490
+        ]
+      },
+      "peer_elapsed": [
+        {
+          "elapsed_us": 63638719,
+          "phase": "accept",
+          "role": "progress"
+        },
+        {
+          "elapsed_us": 63639698,
+          "phase": "validated",
+          "role": "progress"
+        },
+        {
+          "elapsed_us": 63644676,
+          "phase": "setup-received",
+          "role": "progress"
+        },
+        {
+          "elapsed_us": 63644730,
+          "phase": "setup-sent",
+          "role": "progress"
+        }
+      ],
+      "peer_error_count": 0,
+      "peer_events": [
+        "accept",
+        "prepared"
+      ],
+      "progress_wire": [
+        {
+          "ack": 0,
+          "flags": 2,
+          "length": 0,
+          "ms": 0.0,
+          "role": "board",
+          "seq": 0
+        },
+        {
+          "ack": 1,
+          "flags": 18,
+          "length": 0,
+          "ms": 0.089,
+          "role": "peer",
+          "seq": 0
+        },
+        {
+          "ack": 1,
+          "flags": 18,
+          "length": 0,
+          "ms": 1010.167,
+          "role": "peer",
+          "seq": 0
+        },
+        {
+          "ack": 1,
+          "flags": 16,
+          "length": 0,
+          "ms": 1147.802,
+          "role": "board",
+          "seq": 1
+        },
+        {
+          "ack": 1,
+          "flags": 24,
+          "length": 1,
+          "ms": 1153.907,
+          "role": "board",
+          "seq": 1
+        },
+        {
+          "ack": 2,
+          "flags": 24,
+          "length": 1,
+          "ms": 1154.001,
+          "role": "peer",
+          "seq": 1
+        },
+        {
+          "ack": 1,
+          "flags": 24,
+          "length": 1,
+          "ms": 2239.621,
+          "role": "board",
+          "seq": 1
+        },
+        {
+          "ack": 2,
+          "flags": 16,
+          "length": 0,
+          "ms": 2239.666,
+          "role": "peer",
+          "seq": 2
+        },
+        {
+          "ack": 2,
+          "flags": 24,
+          "length": 1,
+          "ms": 4218.411,
+          "role": "peer",
+          "seq": 1
+        },
+        {
+          "ack": 1,
+          "flags": 17,
+          "length": 0,
+          "ms": 5161.469,
+          "role": "board",
+          "seq": 2
+        },
+        {
+          "ack": 3,
+          "flags": 16,
+          "length": 0,
+          "ms": 5161.528,
+          "role": "peer",
+          "seq": 2
+        },
+        {
+          "ack": 1,
+          "flags": 20,
+          "length": 0,
+          "ms": 5166.074,
+          "role": "board",
+          "seq": 3
+        }
+      ],
+      "ready_to_tail_s": 72.559722,
+      "receipt_sha256": "ebe7b23eacefd45a237c3555f01cf9f677ab312b691bdc76e93df120638b3e33",
+      "recorder_drops": 0,
+      "recorder_lifetime_s": 73.083336,
+      "recovery": {
+        "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+        "status": "PASS",
+        "storage_calls": 0
+      },
+      "reserved": 2,
+      "resources": {
+        "internal_minimum_bytes": 352176,
+        "psram_minimum_bytes": 31588460
+      },
+      "tail_s": 5.000254,
+      "terminal_basis": "device-result"
+    },
+    "identity": {
+      "allocation_failures": {
+        "internal": 0,
+        "psram": 0
+      },
+      "artifacts": {
+        "arti_runtime_probe.bin": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+        "arti_runtime_probe.elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+        "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+      },
+      "capture": {
+        "arp": 9,
+        "decode_errors": 0,
+        "dhcp_rx": 3,
+        "dhcp_tx": 3,
+        "duration_s": 71.135,
+        "flows_complete": true,
+        "frames": 75,
+        "mapped": 46,
+        "snaplen": [
+          262144
+        ],
+        "truncated": 0
+      },
+      "device": {
+        "alloc_fail": 0,
+        "event": "result",
+        "rc": 0,
+        "status": "PASS"
+      },
+      "dimensions": {
+        "accepts": 1,
+        "admissions": "MATCH",
+        "application": "PASS",
+        "association": "PASS",
+        "coverage": "PASS",
+        "device_replay": "PASS",
+        "interval_bound": true,
+        "observed": 1,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "PASS",
+        "policy": "PASS",
+        "prohibited_observations": 0,
+        "recording": "PASS",
+        "reserved": 1
+      },
+      "hashes": {
+        "capture_sha256": "71ad52712b8794169380f37d1132c8c89ec61d8fdda9de3b2cf143e0207dca63",
+        "manifest_sha256": "f5c8102b9a880164d9a7bc01a14ce857bb4499c69e511eaea9585de50d9ecf2f",
+        "peer_sha256": "1977c516ba61e2a19030b9bf4f213ff92867ef25da5f95e84c9773cf41cc4591",
+        "tether_sha256": "e5bf6284d3a88e0ac2d3e9a843ec38f4ce39bd5dec01cea2af264c0b4530e037",
+        "uart_sha256": "e52fe337df0ec549f3957868ab2c8bf14d69319cc2ce1870cade9fb4b0dd8535"
+      },
+      "measurements": {
+        "dma_min": [
+          380056,
+          330412,
+          209844
+        ],
+        "heartbeat_max_us": [
+          35092
+        ],
+        "identity_rejected": [
+          1
+        ],
+        "owned_workers": [
+          0
+        ],
+        "retire_us": [
+          19704
+        ],
+        "rx_peak_bytes": [
+          1987
+        ],
+        "storage_calls": [
+          0
+        ],
+        "tx_peak_bytes": [
+          241
+        ]
+      },
+      "peer_elapsed": [
+        {
+          "elapsed_us": 63421631,
+          "phase": "accept",
+          "role": "link"
+        },
+        {
+          "elapsed_us": 63422635,
+          "phase": "validated",
+          "role": "link"
+        },
+        {
+          "elapsed_us": 69752255,
+          "phase": "tls-ready",
+          "role": "link"
+        },
+        {
+          "elapsed_us": 71152915,
+          "phase": "certificates-offered",
+          "role": "link"
+        }
+      ],
+      "peer_error_count": 0,
+      "peer_events": [
+        "accept",
+        "offered",
+        "closed"
+      ],
+      "ready_to_tail_s": 77.984799,
+      "receipt_sha256": "37b028abb4f3092023be8d161a9acca89f6cbcc40170072a3846ce3f25269641",
+      "recorder_drops": 0,
+      "recorder_lifetime_s": 78.591494,
+      "recovery": {
+        "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+        "status": "PASS",
+        "storage_calls": 0
+      },
+      "reserved": 1,
+      "resources": {
+        "internal_minimum_bytes": 249368,
+        "psram_minimum_bytes": 31595332
+      },
+      "tail_s": 5.000462,
+      "terminal_basis": "device-result"
+    },
+    "linger": {
+      "allocation_failures": {
+        "internal": 0,
+        "psram": 0
+      },
+      "artifacts": {
+        "arti_runtime_probe.bin": "3b6eaddc171d58395d3a589dc5784ccacf31c426e2d6a8dffc4382aabc48b7f8",
+        "arti_runtime_probe.elf": "60a3636c7e0ba2a7c72d200e7eeb43d509b008be14499cb5fad438c6cbb58a91",
+        "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+      },
+      "capture": {
+        "arp": 10,
+        "decode_errors": 0,
+        "dhcp_rx": 4,
+        "dhcp_tx": 4,
+        "duration_s": 63.011,
+        "flows_complete": true,
+        "frames": 168,
+        "mapped": 32,
+        "snaplen": [
+          262144
+        ],
+        "truncated": 0
+      },
+      "controlled_flows": [
+        {
+          "data_markers": [
+            {
+              "direction": "board",
+              "exchange": "preparation",
+              "since_syn_ms": 1023.582
+            },
+            {
+              "direction": "peer",
+              "exchange": "preparation",
+              "since_syn_ms": 1023.839
+            }
+          ],
+          "fin_roles": [
+            "board"
+          ],
+          "open_to_first_board_ack_ms": 1018.597,
+          "reset_roles": [
+            "board"
+          ]
+        }
+      ],
+      "device": {
+        "alloc_fail": 0,
+        "event": "result",
+        "rc": 66,
+        "status": "FAIL"
+      },
+      "dimensions": {
+        "accepts": 1,
+        "admissions": "FEWER",
+        "application": "FAIL",
+        "association": "PASS",
+        "coverage": "PASS",
+        "device_replay": "FAIL",
+        "interval_bound": true,
+        "observed": 1,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "FAIL",
+        "policy": "PASS",
+        "prohibited_observations": 0,
+        "recording": "PASS",
+        "reserved": 2
+      },
+      "hashes": {
+        "capture_sha256": "323a39cf28c6118e534ef6e213cfd94cf309bf48386d37e0cd2efde9f44360b7",
+        "manifest_sha256": "083ef2489bb59c367f91ef77084f9b305edeaf05ed44e1101a95201c14d1e281",
+        "peer_sha256": "b84ea64304d734780aaeead0705be69ce50d5b8150325b9e134c2cc48eb4e034",
+        "tether_sha256": "bc5da30376008ff040f1a4f90d49cbc33f2fb0e78056d9b4d4a296c3d9c8b3e2",
+        "uart_sha256": "ff5746ad3fbde5034ae358232510c54660cb87946befc39a10bd9d6458180ac5"
+      },
+      "measurements": {
+        "dma_min": [
+          380008,
+          330364,
+          312972
+        ],
+        "storage_calls": [
+          0
+        ],
+        "stress_ready_at": [
+          19117574
+        ],
+        "stress_ready_rc": [
+          1
+        ],
+        "stress_setup_end": [
+          15105862
+        ],
+        "stress_setup_rc": [
+          0
+        ],
+        "stress_setup_start": [
+          13571489
+        ]
+      },
+      "peer_elapsed": [
+        {
+          "elapsed_us": 64042493,
+          "phase": "accept",
+          "role": "progress"
+        },
+        {
+          "elapsed_us": 64043462,
+          "phase": "validated",
+          "role": "progress"
+        },
+        {
+          "elapsed_us": 64047423,
+          "phase": "setup-received",
+          "role": "progress"
+        },
+        {
+          "elapsed_us": 64047575,
+          "phase": "setup-sent",
+          "role": "progress"
+        }
+      ],
+      "peer_error_count": 0,
+      "peer_events": [
+        "accept",
+        "prepared"
+      ],
+      "progress_wire": [
+        {
+          "ack": 0,
+          "flags": 2,
+          "length": 0,
+          "ms": 0.0,
+          "role": "board",
+          "seq": 0
+        },
+        {
+          "ack": 1,
+          "flags": 18,
+          "length": 0,
+          "ms": 0.106,
+          "role": "peer",
+          "seq": 0
+        },
+        {
+          "ack": 0,
+          "flags": 2,
+          "length": 0,
+          "ms": 730.559,
+          "role": "board",
+          "seq": 0
+        },
+        {
+          "ack": 1,
+          "flags": 18,
+          "length": 0,
+          "ms": 1003.949,
+          "role": "peer",
+          "seq": 0
+        },
+        {
+          "ack": 1,
+          "flags": 16,
+          "length": 0,
+          "ms": 1018.597,
+          "role": "board",
+          "seq": 1
+        },
+        {
+          "ack": 1,
+          "flags": 24,
+          "length": 1,
+          "ms": 1023.582,
+          "role": "board",
+          "seq": 1
+        },
+        {
+          "ack": 2,
+          "flags": 24,
+          "length": 1,
+          "ms": 1023.839,
+          "role": "peer",
+          "seq": 1
+        },
+        {
+          "ack": 1,
+          "flags": 24,
+          "length": 1,
+          "ms": 2230.468,
+          "role": "board",
+          "seq": 1
+        },
+        {
+          "ack": 2,
+          "flags": 16,
+          "length": 0,
+          "ms": 2230.514,
+          "role": "peer",
+          "seq": 2
+        },
+        {
+          "ack": 2,
+          "flags": 24,
+          "length": 1,
+          "ms": 4090.303,
+          "role": "peer",
+          "seq": 1
+        },
+        {
+          "ack": 1,
+          "flags": 17,
+          "length": 0,
+          "ms": 5032.992,
+          "role": "board",
+          "seq": 2
+        },
+        {
+          "ack": 3,
+          "flags": 16,
+          "length": 0,
+          "ms": 5033.038,
+          "role": "peer",
+          "seq": 2
+        },
+        {
+          "ack": 1,
+          "flags": 20,
+          "length": 0,
+          "ms": 5038.942,
+          "role": "board",
+          "seq": 3
+        }
+      ],
+      "ready_to_tail_s": 73.00232,
+      "receipt_sha256": "a0600a8c3ad5bc6d1c3f467856282ca27f07e7767489228781af9e1d853e3183",
+      "recorder_drops": 0,
+      "recorder_lifetime_s": 73.43355,
+      "recovery": {
+        "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+        "status": "PASS",
+        "storage_calls": 0
+      },
+      "reserved": 2,
+      "resources": {
+        "internal_minimum_bytes": 352496,
+        "psram_minimum_bytes": 31583724
+      },
+      "tail_s": 5.000485,
+      "terminal_basis": "device-result"
+    }
+  },
+  "ceiling": 7,
+  "historical_ledger_sha256": "2d23279592a4ccad6b1b107bc02e86c2bd89a46cebf71dcdfa4ce09c266baaf2",
+  "host_files": {
+    "../arti-p4-state/hardware.py": {
+      "crlf": 0,
+      "lf_only": 174,
+      "sha256": "7b2a65c34c16fe83b65f2b3abeb7d2e60dee2b44028f6d84e62af15888169834"
+    },
+    "ap_capture.py": {
+      "crlf": 0,
+      "lf_only": 116,
+      "sha256": "34461781cff11063f52925d55a31952781086dc7b4d1b187aeeb6fc241049ab4"
+    },
+    "board.py": {
+      "crlf": 0,
+      "lf_only": 79,
+      "sha256": "d2a643f5cdf15c3370001cc119068e4201c1fe9e6deb7dbd2bf365a6ae829a52"
+    },
+    "capture_analysis.py": {
+      "crlf": 383,
+      "lf_only": 0,
+      "sha256": "43359ed15645a074d3db2e0095bdac75e771493bbbc03023cff0831523f969cb"
+    },
+    "channel_fixture.py": {
+      "crlf": 252,
+      "lf_only": 0,
+      "sha256": "863b7cfe701fdc60f16f2fb5c32c993f29ca54d5c63d1ad800fcd4cbec4986fc"
+    },
+    "hotspot.ps1": {
+      "crlf": 84,
+      "lf_only": 0,
+      "sha256": "50d20c6309fe50f39adced45cd3b7e5b41737e734ec706247f7b7409946b135b"
+    },
+    "hotspot_capture.py": {
+      "crlf": 93,
+      "lf_only": 0,
+      "sha256": "5214cc19d494c21b12c79d927d3e6107935f1bfa20bf14aefdce455f69741189"
+    },
+    "hotspot_evidence.py": {
+      "crlf": 83,
+      "lf_only": 0,
+      "sha256": "123525e53a54df1d63eb9cb9089389fcdc73318ace78b3047cb03b6777c0133a"
+    },
+    "hotspot_observe.ps1": {
+      "crlf": 1,
+      "lf_only": 20,
+      "sha256": "ba95f2e9d9b01b22e1542a7a4884d1c23a25a5e22cbdaf5a3e64f346db274bcb"
+    },
+    "hotspot_station.py": {
+      "crlf": 1,
+      "lf_only": 46,
+      "sha256": "181bf06ca60459ebb01df50d259f4c0e09ba69a42c882c68d938cdc8f7544856"
+    },
+    "local_campaign.py": {
+      "crlf": 408,
+      "lf_only": 0,
+      "sha256": "9d51736e99240e5acd77fbf5a58d8062d18bda8bc3a439edf47bb8daa1d621a4"
+    },
+    "provision.py": {
+      "crlf": 0,
+      "lf_only": 263,
+      "sha256": "a755965dc7cbcc15a41efb250f69495c2f9c01af3f91ab4826b87343fafa185f"
+    },
+    "replay.py": {
+      "crlf": 288,
+      "lf_only": 0,
+      "sha256": "d305c5e7cf8473aec23cda5f197036fe31648b1477f88fbf8ef6d6e27989f239"
+    }
+  },
+  "preflight_sample_sha256": "932145f6409e5a13f69b6695ade77723951d7a574b3231f153f8728a867a74be",
+  "private_driver_hashes": {
+    "after-cold.ps1": "ec70952167bbc74cdccf0bd5ff46711e510441611b364f6bd5efc6f9b2c80e81",
+    "hotspot/execute.ps1": "a5117728abc5beb74beb843137822f0451343cf960eac67e495c44b009b8cad3",
+    "remaining.ps1": "6e18ef6d8186d546954dbe79819b528afa641191d85f27c0184b3db3a21384b1",
+    "review.py": "3a7d4fb4c16e842d55900f5b88cb9014d9a9902b3fbd8a7d8e901085de6acf1d"
+  },
+  "remaining": 0,
+  "source_archive_sha256": "45b2e9f02c31612828bf5ff43dcbe721a5c83ea28165787aa8103546cad5b02e",
+  "source_revision": "57673c2d581bcc80efd0f138d56f4b01b8eea07a",
+  "spent": 7
+}
