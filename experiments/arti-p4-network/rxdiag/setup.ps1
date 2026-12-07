@@ -13,17 +13,21 @@ if ($Action -eq 'stop') {
 & $manager inventory $folder
 $clients = Get-Content -Raw (Join-Path $folder 'clients.json') | ConvertFrom-Json
 if ($clients.state -ne 'On' -or @($clients.clients).Count -ne 0) { throw 'Unexpected client before capture' }
-$found = @()
-for ($i=0; $i -lt 12 -and $found.Count -eq 0; $i++) {
+$ip = @()
+for ($i=0; $i -lt 45; $i++) {
     $found = @(Get-NetAdapter -IncludeHidden | Where-Object {
         $_.Status -eq 'Up' -and $_.InterfaceDescription -like 'Microsoft Wi-Fi Direct Virtual Adapter*'
     })
-    if ($found.Count -eq 0) { Start-Sleep -Seconds 1 }
+    if ($found.Count -gt 1) { throw 'Ambiguous hotspot adapter' }
+    if ($found.Count -eq 1) {
+        $adapter = $found[0]
+        $ip = @(Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $adapter.ifIndex -ErrorAction SilentlyContinue |
+            Where-Object { $_.AddressState -eq 'Preferred' -and $_.IPAddress -notlike '169.254.*' })
+        if ($ip.Count -eq 1) { break }
+    }
+    Start-Sleep -Seconds 1
 }
-if ($found.Count -ne 1) { throw 'Ambiguous hotspot adapter' }
-$adapter = $found[0]
-$ip = @(Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $adapter.ifIndex | Where-Object AddressState -eq 'Preferred')
-if ($ip.Count -ne 1) { throw 'Ambiguous hotspot address' }
+if ($ip.Count -ne 1) { throw 'No unique preferred hotspot IPv4 address before deadline' }
 $cfg = Get-Content -Raw (Join-Path $Previous 'hotspot/app.json') | ConvertFrom-Json
 $cfg.interface_index = $adapter.ifIndex
 $cfg.interface_guid = $adapter.InterfaceGuid.ToString()
