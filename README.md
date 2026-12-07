@@ -22,7 +22,7 @@
 
 An experimental port of [Arti](https://gitlab.torproject.org/tpo/core/arti), the Tor Project's Rust implementation, to ESP32-P4 microcontrollers running ESP-IDF. IT & MORE Systems develops the port for [SimpleGo](https://github.com/IT-and-MORE-Systems/SimpleGo). The goal is to support Tor client connections directly on embedded devices.
 
-**Current milestone.** The offline constructor and resource workload passed on Waveshare ESP32-P4 v1.3. The 16 KiB main-stack build completed the warm-up, ten measured cycles and shutdown. Windows host tests cover allocator failure, state ownership, replacement, readback and SQLite rollback. Synthetic capture replays passed. Live Tor bootstrap and relay streams remain pending. [Hardware report](experiments/arti-p4-resources/waveshare.md)
+**Current milestone.** The offline durable-state laboratory recovered a confirmed Guard across host processes and a near-limit NVS snapshot across a Waveshare P4 reset. COM8 runs the ordinary reader. Live bootstrap and relay streams remain pending. [Durable-state results](docs/engineering/035-durable-state-results.md) · [Accepted SQLite workload](docs/engineering/033-sqlite-hardware-results.md)
 
 The opt-in SQLite variant also passed on Waveshare v1.3. Its 2,277,248-byte image saves 363,872 bytes with the same 16 KiB main stack. All ten measured cycles had identical post-drop free heaps, and shutdown restored the starting task count. [Hardware comparison and replay](docs/engineering/033-sqlite-hardware-results.md) · [Build and host measurements](docs/engineering/031-sqlite-footprint-results.md)
 

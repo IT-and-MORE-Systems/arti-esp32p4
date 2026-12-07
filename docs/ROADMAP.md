@@ -18,7 +18,7 @@ Record successful boot, chip revision, clock settings, image identity, PSRAM con
 
 ## 2. Reduce the measured footprint
 
-**Completed for the opt-in Waveshare SQLite variant.** Removing FTS3/4, FTS5 and RTree saved 363,872 application bytes. The host storage checks, device workload and independent replay passed. Durable client and Guard state with defined failure behavior is the next functional milestone. [Hardware measurements](engineering/033-sqlite-hardware-results.md)
+**Completed for the opt-in Waveshare SQLite variant.** Removing FTS3/4, FTS5 and RTree saved 363,872 application bytes. The host storage checks, device workload and independent replay passed. [Hardware measurements](engineering/033-sqlite-hardware-results.md)
 
 Revisit allocation thresholds and runtime configuration when hardware measurements identify a specific constraint. Keep host preparation, source changes and board settings distinguishable in comparisons.
 
@@ -26,7 +26,7 @@ Revisit allocation thresholds and runtime configuration when hardware measuremen
 
 ## 3. Establish persistent state and trusted platform services
 
-Replace the offline experiment's temporary client state with a device-appropriate persistent backend. Preserve Guard continuity and define behavior for interrupted writes, restart, locking failures and storage corruption. Do not rely on filesystem operations that report success without enforcing the required guarantees.
+The offline Waveshare laboratory now stores client state in a dedicated NVS partition. A host process restart recovered a confirmed Guard through Arti, and a COM8 reset recovered a near-limit synthetic snapshot. Online activation still needs a synchronous initial Guard commit, a storage-health gate and a traffic shutdown policy for later failures. [Restart results and failure limits](engineering/035-durable-state-results.md)
 
 Connect the device's entropy source and define the time-trust policy needed for directory validity. Distinguish monotonic deadlines from wall-clock estimates, including initial boot without a battery-backed real-time clock.
 
