@@ -1,0 +1,342 @@
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -72,7 +72,7 @@
+ use tracing::{debug, info, instrument, warn};
+ 
+ #[cfg(feature = "lab-device-state")]
+-use tor_persist::DeviceStateMgr as UsingStateMgr;
++use tor_persist::DurableStateMgr as UsingStateMgr;
+ 
+ #[cfg(not(feature = "lab-device-state"))]
+ #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+@@ -1027,7 +1027,10 @@
+         self.client.dirmgr_store.lab_cache_cycle(peak).map_err(Error::other)
+     }
+ 
+-    /// Construct a lab client using private volatile device storage. There is
++    /// Borrow the active durable owner in the offline restart probe.
++    pub fn lab_state(&self) -> &tor_persist::DurableStateMgr { &self.client.statemgr }
++
++    /// Construct a lab client using durable state and a private volatile cache. There is
+     /// no path, identity policy or network provider argument on this boundary.
+     pub fn create_device_offline(runtime: tor_rtcompat::tokio::OfflineRuntime) -> crate::Result<Arc<Self>> {
+         Self::create_impl(runtime).map_err(ErrorDetail::into)
+@@ -1168,7 +1171,7 @@
+     /// Construct a state manager from the client configuration.
+     #[cfg(feature = "lab-device-state")]
+     fn device_statemgr() -> Result<UsingStateMgr, ErrorDetail> {
+-        let mgr = UsingStateMgr::open();
++        let mgr = UsingStateMgr::open_existing().map_err(ErrorDetail::StateMgrSetup)?;
+         mgr.acquire().map_err(ErrorDetail::StateMgrSetup)?;
+         Ok(mgr)
+     }
+--- a/crates/tor-guardmgr/Cargo.toml
++++ b/crates/tor-guardmgr/Cargo.toml
+@@ -12,6 +12,7 @@
+ repository = "https://gitlab.torproject.org/tpo/core/arti.git/"
+ 
+ [features]
++durable-restart-test = ["tor-persist/lab-device-state", "tor-rtcompat/lab-offline"]
+ default = []
+ full = [
+     "bridge-client",
+--- a/crates/tor-guardmgr/src/guard.rs
++++ b/crates/tor-guardmgr/src/guard.rs
+@@ -4,7 +4,6 @@
+ 
+ use itertools::Itertools;
+ use serde::{Deserialize, Serialize};
+-use std::collections::HashMap;
+ use std::net::SocketAddr;
+ use tracing::{info, trace, warn};
+ use web_time_compat::{Duration, Instant, InstantExt, SystemTime};
+@@ -237,7 +236,7 @@
+     /// Fields from the state file that was used to make this `Guard` that
+     /// this version of Arti doesn't understand.
+     #[serde(flatten)]
+-    unknown_fields: HashMap<String, JsonValue>,
++    unknown_fields: std::collections::BTreeMap<String, JsonValue>,
+ }
+ 
+ /// Lower bound for delay after get a failure using a guard as a directory
+--- a/crates/tor-guardmgr/src/lib.rs
++++ b/crates/tor-guardmgr/src/lib.rs
+@@ -299,7 +299,7 @@
+ 
+     /// Unrecognized fields, including (possibly) other guard sets.
+     #[serde(flatten)]
+-    remaining: HashMap<String, tor_persist::JsonValue>,
++    remaining: std::collections::BTreeMap<String, tor_persist::JsonValue>,
+ }
+ 
+ /// The key (filename) we use for storing our persistent guard state in the
+@@ -2168,3 +2168,6 @@
+         assert!(VanguardMode::Lite < VanguardMode::Full);
+     }
+ }
++
++#[cfg(all(test, feature = "durable-restart-test"))]
++mod durable_restart;
+--- a/crates/tor-guardmgr/src/sample.rs
++++ b/crates/tor-guardmgr/src/sample.rs
+@@ -20,7 +20,7 @@
+ use rand::seq::IndexedRandom;
+ use serde::{Deserialize, Serialize};
+ use std::borrow::Cow;
+-use std::collections::{HashMap, HashSet};
++use std::collections::HashSet;
+ use tracing::{debug, info, trace};
+ use web_time_compat::{Instant, SystemTime};
+ 
+@@ -141,7 +141,7 @@
+ 
+     /// Fields from the state file that was used to make this `GuardSet` that
+     /// this version of Arti doesn't understand.
+-    unknown_fields: HashMap<String, JsonValue>,
++    unknown_fields: std::collections::BTreeMap<String, JsonValue>,
+ }
+ 
+ /// Which of our lists did a given guard come from?
+@@ -1027,7 +1027,7 @@
+     confirmed: Cow<'a, [GuardId]>,
+     /// Other data from the state file that this version of Arti doesn't recognize.
+     #[serde(flatten)]
+-    remaining: HashMap<String, JsonValue>,
++    remaining: std::collections::BTreeMap<String, JsonValue>,
+ }
+ 
+ impl Serialize for GuardSet {
+--- a/crates/tor-persist/src/device.rs
++++ b/crates/tor-persist/src/device.rs
+@@ -1,5 +1,7 @@
+ //! Path-free volatile state for the offline constructor laboratory.
+ #![forbid(unsafe_code)]
++
++pub(super) mod durable;
+ 
+ use crate::err::{Action, Resource};
+ use crate::{Error, ErrorSource, LockStatus, Result, StateMgr};
+@@ -207,7 +209,9 @@
+         if buf.len() > MAX_OBJECT - self.bytes.len() {
+             self.failed = Some(io::ErrorKind::StorageFull);
+         }
+-        if self.failed.is_none() && self.bytes.try_reserve(buf.len()).is_err() {
++        let needed = self.bytes.len().saturating_add(buf.len());
++        if self.failed.is_none() && needed > self.bytes.capacity()
++            && self.bytes.try_reserve_exact(needed.next_power_of_two().min(MAX_OBJECT) - self.bytes.len()).is_err() {
+             self.failed = Some(io::ErrorKind::OutOfMemory);
+         }
+         if let Some(kind) = self.failed {
+--- a/crates/tor-persist/src/lib.rs
++++ b/crates/tor-persist/src/lib.rs
+@@ -74,7 +74,9 @@
+ type Result<T> = std::result::Result<T, crate::Error>;
+ 
+ #[cfg(feature = "lab-device-state")]
+-pub use device::DeviceStateMgr;
++pub use device::{DeviceStateMgr, durable::DurableStateMgr};
++#[cfg(feature = "lab-device-state")]
++mod state_blob;
+ pub use err::{Error, ErrorSource};
+ #[cfg(not(target_arch = "wasm32"))]
+ pub use fs::FsStateMgr;
+--- a/p4-image/main/CMakeLists.txt
++++ b/p4-image/main/CMakeLists.txt
+@@ -1,4 +1,4 @@
+-idf_component_register(SRCS "main.c" PRIV_REQUIRES spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx)
++idf_component_register(SRCS "main.c" "state_nvs.c" PRIV_REQUIRES nvs_flash spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx WHOLE_ARCHIVE)
+ if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
+    OR NOT CONFIG_SPIRAM_XIP_FROM_PSRAM OR NOT CONFIG_SPIRAM_USE_CAPS_ALLOC OR NOT CONFIG_SPIRAM_SPEED_200M
+    OR NOT CONFIG_ESP_CONSOLE_UART_DEFAULT OR NOT CONFIG_ESP_CONSOLE_UART_BAUDRATE EQUAL 115200)
+@@ -7,5 +7,7 @@
+ if(NOT IS_ABSOLUTE "${PROBE_ARCHIVE}")
+     message(FATAL_ERROR "Set PROBE_ARCHIVE to the cross-built libp4_runtime_probe.a")
+ endif()
++option(STATE_PROVISION_IMAGE "Build the one-time laboratory writer" OFF)
++target_compile_definitions(${COMPONENT_LIB} PRIVATE STATE_PROVISION_IMAGE=$<BOOL:${STATE_PROVISION_IMAGE}>)
+ add_prebuilt_library(arti_probe "${PROBE_ARCHIVE}" PRIV_REQUIRES bootloader_support esp_libc vfs pthread lwip esp_timer esp_hw_support cxx)
+ target_link_libraries(${COMPONENT_LIB} PRIVATE arti_probe)
+--- a/p4-image/main/main.c
++++ b/p4-image/main/main.c
+@@ -89,7 +89,7 @@
+     uint32_t flash_bytes = 0;
+     ESP_ERROR_CHECK(esp_flash_get_physical_size(NULL, &flash_bytes));
+     const esp_app_desc_t *app = esp_app_get_description();
+-    printf("SG27 {\"event\":\"boot\",\"base\":\"38c058e\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
++    printf("SG27 {\"event\":\"boot\",\"experiment\":\"035\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
+     for (unsigned i = 0; i < sizeof(app->app_elf_sha256); ++i) printf("%02x", app->app_elf_sha256[i]);
+     printf("\",\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"cores\":%d,\"revision\":%u,\"tick_hz\":%d,"
+            "\"irom_span\":%u,\"drom_span\":%u,\"page_bytes\":%d}\n",
+--- a/p4-image/partitions.csv
++++ b/p4-image/partitions.csv
+@@ -2,3 +2,4 @@
+ nvs, data, nvs, 0x9000, 0x6000,
+ phy_init, data, phy, 0xf000, 0x1000,
+ factory, app, factory, 0x10000, 4M,
++tor_state, data, nvs, 0x810000, 256K,
+--- a/p4-image/sdkconfig.defaults
++++ b/p4-image/sdkconfig.defaults
+@@ -1,5 +1,6 @@
+ CONFIG_LIBC_PICOLIBC=y
+-CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
++CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
++CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
+ CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=4096
+ CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+ CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+--- a/p4-runtime-probe/src/device.rs
++++ b/p4-runtime-probe/src/device.rs
+@@ -1,15 +1,13 @@
+-use super::{check, event, lab_core, lab_external, phase};
++use super::{check, event, lab_external, phase};
+ use arti_client::{ErrorKind, HasKind, TorClient};
+ use libsqlite3_sys as sql;
+-use portable_atomic::{AtomicU64, Ordering::SeqCst};
++
+ use std::ffi::{CStr, c_void};
+ use std::io;
+ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+ use std::sync::atomic::{AtomicU32, Ordering};
+-use tor_persist::{DeviceStateMgr, LockStatus, StateMgr};
++use tor_persist::{DurableStateMgr, LockStatus, StateMgr};
+ use tor_rtcompat::{NetStreamProvider, ToplevelBlockOn, UdpProvider, tokio::OfflineRuntime};
+-
+-static CYCLE: AtomicU32 = AtomicU32::new(0);
+ 
+ static SQL_NOMEM: AtomicU32 = AtomicU32::new(0);
+ 
+@@ -18,13 +16,6 @@
+     if code & 0xff == sql::SQLITE_NOMEM {
+         SQL_NOMEM.fetch_add(1, Ordering::Relaxed);
+     }
+-}
+-
+-fn peak() {
+-    // SQLite's high-water is inside the fixed arena already charged to PSRAM.
+-    event(c"sqlite_used", unsafe { sql::sqlite3_memory_used() });
+-    event(c"sqlite_highwater", unsafe { sql::sqlite3_memory_highwater(0) });
+-    phase(4, CYCLE.load(Ordering::Relaxed));
+ }
+ 
+ fn offline_rejection<T>(result: Result<T, arti_client::Error>) -> bool {
+@@ -50,66 +41,7 @@
+     Ok(())
+ }
+ 
+-fn contention(runtime: &OfflineRuntime) -> io::Result<()> {
+-    static COUNT: AtomicU64 = AtomicU64::new(1 << 32);
+-    // One dynamic, nonrecursive SQLite mutex. The main task owns it through
+-    // the worker join. Both threads finish accessing it before it is freed.
+-    let mutex = unsafe { sql::sqlite3_mutex_alloc(sql::SQLITE_MUTEX_FAST) };
+-    check(!mutex.is_null(), "sqlite mutex allocation")?;
+-    unsafe { sql::sqlite3_mutex_enter(mutex) };
+-    let address = mutex as usize;
+-    let outcome = runtime.block_on(async {
+-        let worker = tokio::spawn(async move {
+-            let mutex = address as *mut sql::sqlite3_mutex;
+-            let busy = unsafe { sql::sqlite3_mutex_try(mutex) };
+-            if busy == sql::SQLITE_OK { unsafe { sql::sqlite3_mutex_leave(mutex) }; }
+-            let owner = DeviceStateMgr::open().try_lock().map_err(io::Error::other)?;
+-            for _ in 0..256 { COUNT.fetch_add(1, SeqCst); }
+-            phase(21, 0);
+-            Ok::<_, io::Error>((unsafe { lab_core() }, busy, owner))
+-        });
+-        for _ in 0..256 { COUNT.fetch_add(1, SeqCst); }
+-        worker.await.map_err(io::Error::other)?
+-    });
+-    unsafe { sql::sqlite3_mutex_leave(mutex) };
+-    let released = unsafe { sql::sqlite3_mutex_try(mutex) };
+-    if released == sql::SQLITE_OK { unsafe { sql::sqlite3_mutex_leave(mutex) }; }
+-    unsafe { sql::sqlite3_mutex_free(mutex) };
+-    let (core, busy, owner) = outcome?;
+-    check(unsafe { lab_core() } == 0 && core == 1 && busy == sql::SQLITE_BUSY
+-          && released == sql::SQLITE_OK && matches!(owner, LockStatus::NoLock), "cross-core contention")?;
+-    let expected = (1_u64 << 32) + 512;
+-    check(COUNT.compare_exchange(expected, 0, SeqCst, SeqCst).is_ok(), "RV32 atomic count")?;
+-    event(c"atomic_final_before_cas", expected as i64);
+-    event(c"sqlite_mutex_busy", i64::from(busy));
+-    Ok(())
+-}
+-
+-fn cycle(runtime: &OfflineRuntime, n: u32) -> io::Result<()> {
+-    CYCLE.store(n, Ordering::Relaxed);
+-    let observer = DeviceStateMgr::open();
+-    let client = TorClient::create_device_offline(runtime.clone()).map_err(io::Error::other)?;
+-    check(matches!(observer.try_lock().map_err(io::Error::other)?, LockStatus::NoLock), "writer claim")?;
+-    phase(3, n);
+-    if n == 0 {
+-        let second = TorClient::create_device_offline(runtime.clone());
+-        check(second.err().is_some_and(|e| e.kind() == ErrorKind::LocalResourceAlreadyInUse),
+-              "second constructor did not report ownership")?;
+-        check(observer.store("offline-probe", &0_u32).is_err(), "observer wrote without ownership")?;
+-        boundaries(runtime, &client)?;
+-        contention(runtime)?;
+-    }
+-    client.lab_workload(peak)?;
+-    drop(client);
+-    check(matches!(observer.try_lock().map_err(io::Error::other)?, LockStatus::NewlyAcquired), "writer release")?;
+-    observer.store("offline-probe", &n).map_err(io::Error::other)?;
+-    check(DeviceStateMgr::open().load::<u32>("offline-probe").map_err(io::Error::other)? == Some(n),
+-          "independent state read")?;
+-    observer.unlock().map_err(io::Error::other)?;
+-    drop(observer);
+-    phase(5, n);
+-    Ok(())
+-}
++include!("restart.rs");
+ 
+ pub fn cycles(runtime: &OfflineRuntime) -> io::Result<()> {
+     // The aligned backing allocation stays live through the last SQLite call.
+@@ -132,7 +64,7 @@
+         unsafe { sql::sqlite3_free(sample) };
+         check(within, "SQLite allocation escaped arena")?;
+         event(c"sqlite_external_arena", BYTES as i64);
+-        for n in 0..=10 { cycle(runtime, n)?; }
++        restart(runtime)?;
+         Ok(())
+     })();
+     let shutdown = unsafe { sql::sqlite3_shutdown() };
+--- a/p4-runtime-probe/src/lib.rs
++++ b/p4-runtime-probe/src/lib.rs
+@@ -54,7 +54,7 @@
+         drop(runtime);
+         std::thread::sleep(Duration::from_millis(30));
+     }
+-    phase(6, if cfg!(feature="constructor") { 10 } else { 0 });
++    phase(6, 0);
+     Ok(())
+ }
+ 
+--- a/p4-runtime-probe/tests/device_policy.rs
++++ b/p4-runtime-probe/tests/device_policy.rs
+@@ -1,4 +1,4 @@
+-#![cfg(all(windows, feature = "device-offline"))]
++#![cfg(all(windows, feature = "constructor"))]
+ 
+ use arti_client::{ErrorKind, HasKind, TorClient, config::{CfgPath, TorClientConfigBuilder}};
+ use tor_rtcompat::tokio::OfflineRuntime;
+--- a/p4-runtime-probe/tests/workload_host.rs
++++ b/p4-runtime-probe/tests/workload_host.rs
+@@ -1,15 +1,19 @@
+ //! Focused Windows integration check of the new owner/cache workload.
+ use arti_client::TorClient;
+ use std::sync::atomic::{AtomicUsize, Ordering};
+-use tor_persist::{DeviceStateMgr, LockStatus, StateMgr};
++use tor_persist::{DurableStateMgr, LockStatus, StateMgr};
+ use tor_rtcompat::tokio::OfflineRuntime;
+ 
+ #[test]
+ fn active_owner_replaces_state_and_rolls_back_private_cache() {
+     static PEAKS: AtomicUsize = AtomicUsize::new(0);
+     let runtime = OfflineRuntime::create().unwrap();
+-    let client = TorClient::create_device_offline(runtime).unwrap();
+-    let observer = DeviceStateMgr::open();
++    assert!(TorClient::create_device_offline(runtime.clone()).is_err());
++    drop(DurableStateMgr::provision().unwrap());
++    let client = TorClient::create_device_offline(runtime.clone()).unwrap();
++    assert!(TorClient::create_device_offline(runtime).is_err());
++    assert!(DurableStateMgr::provision().is_err());
++    let observer = DurableStateMgr::open_existing().unwrap();
+     assert!(matches!(observer.try_lock().unwrap(), LockStatus::NoLock));
+     client.lab_workload(|| { PEAKS.fetch_add(1, Ordering::Relaxed); }).unwrap();
+     assert_eq!(PEAKS.load(Ordering::Relaxed), 1);

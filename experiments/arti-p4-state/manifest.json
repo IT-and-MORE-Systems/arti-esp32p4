@@ -1,0 +1,16 @@
+{
+  "baseline": "24f11fee7ac1561dfcc9a9e8e2d3ca45d15a67d0",
+  "prepared": {
+    "files": 2136,
+    "sha256": "6ec68d380cdf4fb38da3f436440f33647e5028ded773e087a9d82e7e6de9dbbb"
+  },
+  "overlay": {
+    "files/crates/tor-guardmgr/src/durable_restart.rs": "78ceb8f33891daade7cba965320ba70d59a262bc54350bb67f6b15440d5506d9",
+    "files/crates/tor-persist/src/device/durable/tests.rs": "b52607bbe8ad4fcd18eb9af4219f2b9d0e795f0ff971ded002f0ff05b24b31ab",
+    "files/crates/tor-persist/src/device/durable.rs": "17f32b51c2ffb9b32cf9965abb04f7fb89f5631f4d114e72de79290cf8934ed4",
+    "files/crates/tor-persist/src/state_blob.rs": "0bcfb4f923721297ec1d88abcc364fb7ec4528520880de967b6beb638bd573e3",
+    "files/p4-image/main/state_nvs.c": "bb1474420b3dbd1779da3d22608b2849611ee0b93bdec71fd4d279610c22df05",
+    "files/p4-runtime-probe/src/restart.rs": "cfa8cea62299d52d79a65c5e1111ddbf6107dd049a044be38b344e91b193c493",
+    "state.patch": "ac801899009911ca3e20d7cdc0544ed50b12e978831aaf305f80e8007aecb2a8"
+  }
+}
