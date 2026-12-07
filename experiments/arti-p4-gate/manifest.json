@@ -1,0 +1,16 @@
+{
+  "baseline": "acd12f457f47af4312d04beba353f182f8d6be9f",
+  "prepared": {
+    "files": 2141,
+    "sha256": "d018bfc6f83ba5984fb36fb91853537255a9aeb38ca57e3516bfeda363120085"
+  },
+  "overlay": {
+    "files/crates/tor-guardmgr/src/checkpoint/tests.rs": "55bdbd9764b2897828c487697932ac2f591e205af1eff03bae80ead2f8c674e5",
+    "files/crates/tor-guardmgr/src/checkpoint.rs": "b93f51c7e30f93c125194aa4ef98ba59038a5fa4a1377f8f737440d416295907",
+    "files/crates/tor-persist/src/device/durable/gate.rs": "a9332ff7134c65fda7b4a5ff97cc000303b9bad9c281d663895cd9ef1b848224",
+    "files/crates/tor-persist/src/gate_test_medium.rs": "61eba575c13a90087be78ee73e2af4304e7f95ae39c71faf06a9639854790ffe",
+    "files/p4-image/main/gate_timing.c": "28d715a4ff4697c2485623f570f672fe48325278e3610c6f4702759c13daaf30",
+    "files/p4-runtime-probe/src/restart.rs": "a4b9ee5d27ca1ee3b6854c87be8d659752ae9336de850da17f898d203fe9c177",
+    "gate.patch": "940f81b0ef8320be387ee6bfa8a698d7c7c6b14d5aa693a5e55b504683c08a32"
+  }
+}

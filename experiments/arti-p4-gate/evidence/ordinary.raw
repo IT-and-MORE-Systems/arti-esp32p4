@@ -1,0 +1,110 @@
+ESP-ROM:esp32p4-eco2-20240710
+Build:Jul 10 2024
+rst:0x1 (POWERON),boot:0x30f (SPI_FAST_FLASH_BOOT)
+SPI mode:DIO, clock div:2
+load:0x4ff33ce0,len:0x1520
+load:0x4ff28ed0,len:0xeec
+load:0x4ff2bbd0,len:0x36ec
+entry 0x4ff28eda
+I (28) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (28) boot: compile time Dec  7 2026 10:14:39
+I (30) boot: chip revision: v1.3
+I (30) qio_mode: Enabling default flash chip QIO
+I (32) boot.esp32p4: SPI Speed      : 40MHz
+I (36) boot.esp32p4: SPI Mode       : QIO
+I (40) boot.esp32p4: SPI Flash Size : 32MB
+I (44) boot: Partition Table:
+I (46) boot: ## Label            Usage          Type ST Offset   Length
+I (53) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (59) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (66) boot:  2 factory          factory app      00 00 00010000 00400000
+I (72) boot:  3 tor_state        WiFi data        01 02 00810000 00040000
+I (80) esp_image: segment 0: paddr=00010020 vaddr=48210020 size=430a4h (274596) map
+I (128) esp_image: segment 1: paddr=000530cc vaddr=30100000 size=000b4h (   180) load
+I (130) esp_image: segment 2: paddr=00053188 vaddr=4ff00000 size=0ce90h ( 52880) load
+I (142) esp_image: segment 3: paddr=00060020 vaddr=48000020 size=200660h (2098784) map
+I (457) esp_image: segment 4: paddr=00260688 vaddr=4ff0ce90 size=05c50h ( 23632) load
+I (462) esp_image: segment 5: paddr=002662e0 vaddr=4ff12b00 size=06fc4h ( 28612) load
+I (474) boot: Loaded app from partition at offset 0x10000
+I (481) hex_psram: vendor id    : 0x0d (AP)
+I (481) hex_psram: Latency      : 0x01 (Fixed)
+I (481) hex_psram: DriveStr.    : 0x00 (25 Ohm)
+I (482) hex_psram: dev id       : 0x03 (generation 4)
+I (486) hex_psram: density      : 0x07 (256 Mbit)
+I (491) hex_psram: good-die     : 0x06 (Pass)
+I (495) hex_psram: SRF          : 0x02 (Slow Refresh)
+I (500) hex_psram: BurstType    : 0x00 ( Wrap)
+I (504) hex_psram: BurstLen     : 0x03 (2048 Byte)
+I (508) hex_psram: BitMode      : 0x01 (X16 Mode)
+I (513) hex_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (518) hex_psram: DriveStrength: 0x00 (1/1)
+I (522) MSPI Timing: Enter psram timing tuning
+I esp_psram: Found 32MB PSRAM device
+I esp_psram: Speed: 200MHz
+I (724) mmu_psram: .rodata xip on psram
+I (884) mmu_psram: .text xip on psram
+I (886) hex_psram: psram CS IO is dedicated
+I (886) cpu_start: Multicore app
+I (1405) esp_psram: SPI SRAM memory test OK
+I (1414) cpu_start: GPIO 38 and 37 are used as console UART I/O pins
+I (1414) cpu_start: Pro cpu start user code
+I (1414) cpu_start: cpu freq: 360000000 Hz
+I (1417) app_init: Application information:
+I (1420) app_init: Project name:     arti_runtime_probe
+I (1425) app_init: App version:      arti-v2.9.0-dirty
+I (1430) app_init: Compile time:     Dec  7 2026 11:57:10
+I (1435) app_init: ELF file SHA256:  7a204bbc8...
+I (1440) app_init: ESP-IDF:          v6.1.1
+I (1444) efuse_init: Min chip rev:     v0.0
+I (1448) efuse_init: Max chip rev:     v1.99 
+I (1452) efuse_init: Chip rev:         v1.3
+I (1456) heap_init: Initializing. RAM available for dynamic allocation:
+I (1462) heap_init: At 4FF1C9A0 len 0001E620 (121 KiB): RETENT_RAM
+I (1468) heap_init: At 4FF3AFC0 len 00004BF0 (18 KiB): RAM
+I (1473) heap_init: At 4FF40000 len 00040000 (256 KiB): RAM
+I (1479) heap_init: At 50108080 len 00007F80 (31 KiB): RTCRAM
+I (1484) heap_init: At 301000B4 len 00001F4C (7 KiB): SPM
+I (1489) esp_psram: Adding pool of 30336K of PSRAM memory to heap allocator
+I (1496) esp_psram: Adding pool of 62K of PSRAM memory gap generated due to end address alignment of irom to the heap allocator
+I (1507) esp_psram: Adding pool of 51K of PSRAM memory gap generated due to end address alignment of drom to the heap allocator
+I (1518) spi_flash: detected chip: gd
+I (1521) spi_flash: flash io: qio
+I (1525) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (1531) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (1538) sleep_clock: System sleep clock ICG setting initialization
+I (1544) main_task: Started on CPU0
+I (1544) main_task: Calling app_main()
+SG27 {"event":"boot","experiment":"039","board":"waveshare-p4-poe","profile":"C","elf_sha256":"7a204bbc85dbb5ed6811d83fda640291ef8ce487b946d2985101e3a1637eb4ce","flash_bytes":33554432,"psram_bytes":33554432,"cpu_hz":360000000,"cores":2,"revision":103,"tick_hz":100,"irom_span":2098784,"drom_span":274656,"page_bytes":65536}
+SG27 {"event":"phase","seq":1,"phase":1,"cycle":0,"us":89596,"core":0,"stack_free_bytes":16076,"internal_stack":1,"tasks":6,"internal":[410924,410908,253952,0],"psram":[31176644,31176644,30932992,0],"other_fail":0}
+SG27 {"event":"aligned_zeroed_realloc_placement","value":1}
+SG27 {"event":"phase","seq":2,"phase":20,"cycle":0,"us":185167,"core":1,"stack_free_bytes":2796,"internal_stack":1,"tasks":7,"internal":[401628,401372,253952,0],"psram":[31172444,31172444,30932992,0],"other_fail":0}
+SG27 {"event":"timer_us","value":70600}
+SG27 {"event":"phase","seq":3,"phase":2,"cycle":0,"us":196552,"core":0,"stack_free_bytes":14716,"internal_stack":1,"tasks":7,"internal":[401824,401372,253952,0],"psram":[31172444,31172444,30932992,0],"other_fail":0}
+SG27 {"event":"sqlite_external_arena","value":1572864}
+SG27 {"event":"provision_mode","value":0}
+SG27 {"event":"phase","seq":4,"phase":30,"cycle":0,"us":223980,"core":0,"stack_free_bytes":13020,"internal_stack":1,"tasks":7,"internal":[401616,401372,253952,0],"psram":[29599576,29599576,29360128,0],"other_fail":0}
+SG27 {"event":"phase","seq":5,"phase":34,"cycle":0,"us":312686,"core":0,"stack_free_bytes":12348,"internal_stack":1,"tasks":7,"internal":[400680,400380,253952,0],"psram":[29525772,29525772,29360128,0],"other_fail":0}
+SG27 {"event":"provider_denials","value":2}
+SG27 {"event":"phase","seq":6,"phase":31,"cycle":0,"us":362503,"core":0,"stack_free_bytes":7220,"internal_stack":1,"tasks":8,"internal":[376048,373548,237568,0],"psram":[29525772,29427456,29360128,0],"other_fail":0}
+SG27 {"admitted":false,"call":425117,"cancelled":true,"completed":425156,"count":1,"due":415898,"event":"trial","generation":2,"healthy":true,"overlap":true,"query_us":1,"returned":425121,"revision":13,"set_enter":385898,"set_exit":1233480,"trial":1,"wait_cancelled":true,"worker":[0,3,14592,1,374492,29394692],"write_ok":true}
+SG27 {"admitted":false,"call":1365113,"cancelled":true,"completed":1365148,"count":1,"due":1347706,"event":"trial","generation":3,"healthy":true,"overlap":true,"query_us":1,"returned":1365116,"revision":14,"set_enter":1317706,"set_exit":2159242,"trial":2,"wait_cancelled":true,"worker":[0,3,14576,1,374292,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":2285113,"cancelled":true,"completed":2285149,"count":1,"due":2274345,"event":"trial","generation":4,"healthy":true,"overlap":true,"query_us":1,"returned":2285117,"revision":15,"set_enter":2244345,"set_exit":3117335,"trial":3,"wait_cancelled":true,"worker":[0,3,14576,1,374300,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":3245114,"cancelled":true,"completed":3245148,"count":1,"due":3232362,"event":"trial","generation":5,"healthy":true,"overlap":true,"query_us":1,"returned":3245117,"revision":16,"set_enter":3202362,"set_exit":4053279,"trial":4,"wait_cancelled":true,"worker":[0,3,14576,1,374288,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":4185111,"cancelled":true,"completed":4185147,"count":1,"due":4168299,"event":"trial","generation":6,"healthy":true,"overlap":true,"query_us":1,"returned":4185115,"revision":17,"set_enter":4138299,"set_exit":4979367,"trial":5,"wait_cancelled":true,"worker":[0,3,14576,1,374300,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":5105113,"cancelled":true,"completed":5105148,"count":1,"due":5094409,"event":"trial","generation":7,"healthy":true,"overlap":true,"query_us":1,"returned":5105117,"revision":18,"set_enter":5064409,"set_exit":5947327,"trial":6,"wait_cancelled":true,"worker":[0,3,14576,1,374296,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":6075114,"cancelled":true,"completed":6075150,"count":1,"due":6061981,"event":"trial","generation":8,"healthy":true,"overlap":true,"query_us":0,"returned":6075118,"revision":19,"set_enter":6031981,"set_exit":6883508,"trial":7,"wait_cancelled":true,"worker":[0,3,14576,1,374296,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":7005113,"cancelled":true,"completed":7005150,"count":1,"due":6998663,"event":"trial","generation":9,"healthy":true,"overlap":true,"query_us":0,"returned":7005117,"revision":20,"set_enter":6968663,"set_exit":7809322,"trial":8,"wait_cancelled":true,"worker":[0,3,14576,1,374300,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":7935131,"cancelled":true,"completed":7935165,"count":1,"due":7924433,"event":"trial","generation":10,"healthy":true,"overlap":true,"query_us":1,"returned":7935134,"revision":21,"set_enter":7894433,"set_exit":8767341,"trial":9,"wait_cancelled":true,"worker":[0,3,14576,1,374276,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":8895130,"cancelled":true,"completed":8895165,"count":1,"due":8882568,"event":"trial","generation":11,"healthy":true,"overlap":true,"query_us":1,"returned":8895134,"revision":22,"set_enter":8852568,"set_exit":9703390,"trial":10,"wait_cancelled":true,"worker":[0,3,14576,1,374296,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":9825115,"cancelled":true,"completed":9825151,"count":1,"due":9818575,"event":"trial","generation":12,"healthy":true,"overlap":true,"query_us":1,"returned":9825118,"revision":23,"set_enter":9788575,"set_exit":10629497,"trial":11,"wait_cancelled":true,"worker":[0,3,14576,1,374284,29393664],"write_ok":true}
+SG27 {"admitted":false,"call":10755129,"cancelled":true,"completed":10755164,"count":1,"due":10744736,"event":"trial","generation":13,"healthy":true,"overlap":true,"query_us":1,"returned":10755132,"revision":24,"set_enter":10714736,"set_exit":11587337,"trial":12,"wait_cancelled":true,"worker":[0,3,14576,1,374300,29393664],"write_ok":true}
+SG27 {"event":"peak_jobs","value":1}
+SG27 {"event":"peak_payload_bytes","value":512}
+SG27 {"event":"join_us","value":309}
+SG27 {"event":"nvs_set_calls","value":12}
+SG27 {"event":"external_set_buffers","value":12}
+SG27 {"event":"phase","seq":7,"phase":32,"cycle":0,"us":11676553,"core":0,"stack_free_bytes":7220,"internal_stack":1,"tasks":7,"internal":[395316,371812,237568,0],"psram":[29524744,29361916,29360128,0],"other_fail":0}
+SG27 {"event":"sqlite_nomem","value":0}
+SG27 {"event":"phase","seq":8,"phase":6,"cycle":0,"us":11730043,"core":0,"stack_free_bytes":7220,"internal_stack":1,"tasks":6,"internal":[407936,371812,237568,0],"psram":[31167352,29361916,30932992,0],"other_fail":0}
+SG27 {"event":"result","status":"PASS","rc":0,"alloc_fail":0}
+I (13234) main_task: Returned from app_main()

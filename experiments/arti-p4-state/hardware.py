@@ -85,8 +85,7 @@ def install(mode, image, out):
     capture(out / "serial.raw")
 
 
-def replay(mode, image, serial, writer):
-    raw = serial.read_bytes()
+def parse_run(image, raw, experiment):
     require(raw.endswith(b"\n"), "incomplete final UART line")
     require(not any(marker in raw for marker in (b"Guru Meditation", b"panic'ed", b"panicked at",
                                                 b"abort() was called", b"Stack canary watchpoint")),
@@ -94,30 +93,24 @@ def replay(mode, image, serial, writer):
     require(raw.count(b"ESP-ROM:") == 1 and b"ESP-ROM:esp32p4" in raw and b"rst:0x" in raw,
             "missing or repeated reset")
     require(0 <= raw.find(b"ESP-ROM:esp32p4") < raw.find(b"SG27 {"), "missing initial ROM banner")
+    require(all(b"SG27 " not in line or line.count(b"SG27 ") == 1 and b"SG27 {" in line
+                for line in raw.splitlines()), "malformed UART record")
     rows = [json.loads(line.split(b"SG27 ",1)[1]) for line in raw.splitlines() if b"SG27 {" in line]
     require(len(rows) >= 2, "missing boot/result records")
     boot, result = rows[0], rows[-1]
     require(sum(r["event"] == "boot" for r in rows) == 1 and
             sum(r["event"] == "result" for r in rows) == 1, "ambiguous boot/result")
-    require(boot["event"] == "boot" and boot["experiment"] == "035" and boot["revision"] == 103 and
+    require(boot["event"] == "boot" and boot["experiment"] == experiment and boot["revision"] == 103 and
             boot["board"] == "waveshare-p4-poe" and boot["profile"] == "C" and
             boot["cores"] == 2 and boot["cpu_hz"] == 360000000 and boot["tick_hz"] == 100 and
             boot["flash_bytes"] == boot["psram_bytes"] == 32*1024*1024 and
             boot["elf_sha256"] == hashlib.sha256((image/"arti_runtime_probe.elf").read_bytes()).hexdigest(),
             "boot identity")
     require(result == {"event":"result","status":"PASS","rc":0,"alloc_fail":0}, "firmware failure")
-    events = {r["event"]:r["value"] for r in rows if "value" in r}
-    require(len(events) == sum("value" in r for r in rows), "duplicate measurement")
-    is_writer = mode == "writer"
-    expected = {"provision_mode": int(is_writer), "storage_healthy": 1, "provider_denials": 2,
-                "aligned_zeroed_realloc_placement": 1,
-                "sqlite_nomem": 0, "sqlite_external_arena": 1572864, "nvs_set_calls": 19 if is_writer else 0,
-                "external_set_buffers": 16 if is_writer else 0}
-    require(all(events.get(k) == v for k,v in expected.items()), "state/placement verdict")
-    require(40000 <= events.get("timer_us", -1) <= 2000000, "timer progress")
-    phases = [r for r in rows if r["event"] == "phase"]
-    expected_phases = [(1,0),(20,0),(2,0),(30,0),(34,0),(31,0)]
-    expected_phases += ([(33,7),(33,19)] if is_writer else []) + [(32,0),(6,0)]
+    return rows
+
+
+def validate_phases(phases, expected_phases):
     require([(r["phase"],r["cycle"]) for r in phases] == expected_phases,
             "phase order")
     for seq, row in enumerate(phases, 1):
@@ -130,6 +123,25 @@ def replay(mode, image, serial, writer):
     require(phases[0]["us"] >= 0 and all(a["us"] <= b["us"] for a,b in zip(phases,phases[1:])),
             "non-monotonic phases")
     require(phases[-1]["tasks"] == phases[0]["tasks"], "runtime tasks remain after shutdown")
+
+
+def replay(mode, image, serial, writer):
+    raw = serial.read_bytes()
+    rows = parse_run(image, raw, "035")
+    boot = rows[0]
+    events = {r["event"]:r["value"] for r in rows if "value" in r}
+    require(len(events) == sum("value" in r for r in rows), "duplicate measurement")
+    is_writer = mode == "writer"
+    expected = {"provision_mode": int(is_writer), "storage_healthy": 1, "provider_denials": 2,
+                "aligned_zeroed_realloc_placement": 1,
+                "sqlite_nomem": 0, "sqlite_external_arena": 1572864, "nvs_set_calls": 19 if is_writer else 0,
+                "external_set_buffers": 16 if is_writer else 0}
+    require(all(events.get(k) == v for k,v in expected.items()), "state/placement verdict")
+    require(40000 <= events.get("timer_us", -1) <= 2000000, "timer progress")
+    phases = [r for r in rows if r["event"] == "phase"]
+    expected_phases = [(1,0),(20,0),(2,0),(30,0),(34,0),(31,0)]
+    expected_phases += ([(33,7),(33,19)] if is_writer else []) + [(32,0),(6,0)]
+    validate_phases(phases, expected_phases)
     if not is_writer:
         prior = json.loads(writer.read_text())
         require(prior["mode"] == "writer" and prior["status"] == "PASS" and

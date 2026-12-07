@@ -1,0 +1,396 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4707,7 +4707,9 @@
+  "arti-client",
+  "libsqlite3-sys",
+  "portable-atomic",
++ "serde_json",
+  "tokio",
++ "tor-guardmgr",
+  "tor-persist",
+  "tor-rtcompat",
+ ]
+--- a/crates/tor-guardmgr/Cargo.toml
++++ b/crates/tor-guardmgr/Cargo.toml
+@@ -12,7 +12,8 @@
+ repository = "https://gitlab.torproject.org/tpo/core/arti.git/"
+ 
+ [features]
+-durable-restart-test = ["tor-persist/lab-device-state", "tor-rtcompat/lab-offline"]
++guard-checkpoint = ["tor-persist/lab-device-state", "dep:serde_json"]
++durable-restart-test = ["guard-checkpoint", "tor-persist/gate-test-medium", "tor-persist/lab-device-state", "tor-rtcompat/lab-offline"]
+ default = []
+ full = [
+     "bridge-client",
+@@ -62,6 +63,7 @@
+ __is_experimental = []
+ 
+ [dependencies]
++serde_json = { version = "1.0.154", optional = true }
+ portable-atomic = "=1.15.0"
+ amplify = { version = "4", default-features = false, features = ["derive"] }
+ base64ct = "1.8.3"
+--- a/crates/tor-guardmgr/src/lib.rs
++++ b/crates/tor-guardmgr/src/lib.rs
+@@ -147,6 +147,8 @@
+ /// This would just be a [`GuardMgr`], except that it needs to sit inside
+ /// a `Mutex` and get accessed by daemon tasks.
+ struct GuardMgrInner {
++    #[cfg(test)]
++    abandoned_reports: usize,
+     /// Last time when marked all of our primary guards as retriable.
+     ///
+     /// We keep track of this time so that we can rate-limit
+@@ -207,6 +209,8 @@
+ 
+     /// Location in which to store persistent state.
+     storage: DynStorageHandle<GuardSets>,
++    #[cfg(feature = "guard-checkpoint")]
++    gate: Option<Arc<tor_persist::gate::GuardGate>>,
+ 
+     /// A sender object to publish changes in our estimated clock skew.
+     send_skew: postage::watch::Sender<Option<SkewEstimate>>,
+@@ -349,6 +353,8 @@
+         let recv_skew = ClockSkewEvents { inner: recv_skew };
+ 
+         let inner = Arc::new(Mutex::new(GuardMgrInner {
++            #[cfg(test)]
++            abandoned_reports: 0,
+             guards: state,
+             filter: GuardFilter::unfiltered(),
+             last_primary_retry_time: runtime.now(),
+@@ -358,6 +364,8 @@
+             waiting: Vec::new(),
+             fallbacks: config.fallbacks().into(),
+             storage,
++            #[cfg(feature = "guard-checkpoint")]
++            gate: None,
+             send_skew,
+             recv_skew,
+             netdir_provider: None,
+@@ -470,6 +478,13 @@
+     /// is any unsaved state.
+     pub fn store_persistent_state(&self) -> Result<(), GuardMgrError> {
+         let inner = self.inner.lock().expect("Poisoned lock");
++        #[cfg(feature = "guard-checkpoint")]
++        if let Some(gate) = &inner.gate {
++            let (_, done) = gate.submit(gate.revision().map_err(checkpoint_error)?, &inner.guards, None).map_err(checkpoint_error)?;
++            drop(inner);
++            futures::executor::block_on(done).map_err(checkpoint_error)?.map_err(checkpoint_error)?;
++            return Ok(());
++        }
+         trace!("Flushing guard state to disk.");
+         inner.storage.store(&inner.guards)?;
+         Ok(())
+@@ -482,6 +497,8 @@
+     #[instrument(level = "trace", skip_all)]
+     pub fn reload_persistent_state(&self) -> Result<(), GuardMgrError> {
+         let mut inner = self.inner.lock().expect("Poisoned lock");
++        #[cfg(feature = "guard-checkpoint")]
++        if inner.gate.is_some() { return Err(checkpoint_error("reload requires a read-only Guard manager")); }
+         if let Some(new_guards) = inner.storage.load()? {
+             inner.replace_guards_with(new_guards, self.runtime.wallclock(), self.runtime.now());
+         }
+@@ -494,6 +511,10 @@
+     #[instrument(level = "trace", skip_all)]
+     pub fn upgrade_to_owned_persistent_state(&self) -> Result<(), GuardMgrError> {
+         let mut inner = self.inner.lock().expect("Poisoned lock");
++        #[cfg(feature = "guard-checkpoint")]
++        if let Some(gate) = &inner.gate {
++            return if gate.status().eligible() { Ok(()) } else { Err(checkpoint_error("retired Guard owner")) };
++        }
+         debug_assert!(inner.storage.can_store());
+         let new_guards = inner.storage.load()?.unwrap_or_default();
+         let wallclock = self.runtime.wallclock();
+@@ -599,10 +620,14 @@
+         &self,
+         usage: GuardUsage,
+     ) -> Result<(FirstHop, GuardMonitor, GuardUsable), PickGuardError> {
++        let mut inner = self.inner.lock().expect("Poisoned lock");
++        self.select_guard_locked(usage, &mut inner)
++    }
++
++    fn select_guard_locked(&self, usage: GuardUsage, inner: &mut GuardMgrInner)
++        -> Result<(FirstHop, GuardMonitor, GuardUsable), PickGuardError> {
+         let now = self.runtime.now();
+         let wallclock = self.runtime.wallclock();
+-
+-        let mut inner = self.inner.lock().expect("Poisoned lock");
+ 
+         // (I am not 100% sure that we need to consider_all_retries here, but
+         // it should _probably_ not hurt.)
+@@ -1259,6 +1284,8 @@
+                     pending.reply(false);
+                 }
+                 (GuardStatus::AttemptAbandoned, FirstHopIdInner::Guard(sample, id)) => {
++                    #[cfg(test)]
++                    { self.abandoned_reports += 1; }
+                     self.guards.guards_mut(sample).record_attempt_abandoned(id);
+                     pending.reply(false);
+                 }
+@@ -2171,3 +2198,10 @@
+ 
+ #[cfg(all(test, feature = "durable-restart-test"))]
+ mod durable_restart;
++
++#[cfg(feature = "guard-checkpoint")]
++mod checkpoint;
++#[cfg(feature = "guard-checkpoint")]
++pub use checkpoint::{GuardActivation,validate_fixture};
++#[cfg(feature = "guard-checkpoint")]
++use checkpoint::checkpoint_error;
+--- a/crates/tor-persist/Cargo.toml
++++ b/crates/tor-persist/Cargo.toml
+@@ -13,6 +13,7 @@
+ 
+ [features]
+ # Volatile state for the explicitly contained constructor experiment.
++gate-test-medium = ["lab-device-state"]
+ lab-device-state = ["fs-mistrust/lab-path-free-diagnostics"]
+ # Enable the state_dir module
+ state-dir = ["__is_experimental", "amplify"]
+--- a/crates/tor-persist/src/device/durable/tests.rs
++++ b/crates/tor-persist/src/device/durable/tests.rs
+@@ -90,6 +90,8 @@
+             committed,
+             owner: Weak::new(),
+             epoch: 0,
++            gate: None,
++            guard_revision: 0,
+             failed: Arc::clone(&failed),
+         };
+         Ok(DurableStateMgr {
+@@ -240,3 +242,35 @@
+     assert_eq!(b, c);
+     assert!(validate(&vec![0; MAX_BLOB + 1]).is_err());
+ }
++
++#[test]
++fn generation_exhaustion() {
++    let lab = Lab::new();
++    let owner = lab.open().unwrap();
++    owner.acquire().unwrap();
++    let gate = gate::GuardGate::start(&owner).unwrap();
++    gate.exhaust_revisions();
++    assert!(gate.revision().is_err());
++    assert!(gate.revision().is_err());
++    assert_eq!(lab.writes.load(SeqCst),0);
++}
++
++#[test]
++fn gate_rejects_failed_set_commit_and_readback() {
++    use futures::executor::block_on;
++    use serde_json::json;
++    for fault in [Fault::Old, Fault::Commit, Fault::Read, Fault::Mismatch] {
++        let lab = Lab::new();
++        let owner = lab.open().unwrap();
++        owner.acquire().unwrap();
++        let gate = gate::GuardGate::start(&owner).unwrap();
++        let id = json!({"ed25519":"A".repeat(43), "rsa":"0".repeat(40)});
++        let sample = json!({"default":{"guards":[{"id":id}]}});
++        *lab.fault.lock().unwrap() = fault;
++        let (req, done) = gate.submit(gate.revision().unwrap(), &sample, Some(("default", id.clone()))).unwrap();
++        assert!(block_on(done).unwrap().is_err());
++        assert!(block_on(req.wait()).is_err());
++        assert!(!req.admit(&id, &gate::AttemptSink::default()));
++        assert!(gate.status().uncertain() && gate.revision().is_err());
++    }
++}
+--- a/crates/tor-persist/src/device/durable.rs
++++ b/crates/tor-persist/src/device/durable.rs
+@@ -165,7 +165,11 @@
+     Ok(out)
+ }
+ 
++pub mod gate;
++
+ struct Namespace {
++    gate: Option<Arc<gate::Control>>,
++    guard_revision: u32,
+     medium: Box<dyn Medium>,
+     committed: Vec<u8>,
+     owner: Weak<AtomicBool>,
+@@ -181,12 +185,17 @@
+         }
+     }
+ 
++    fn fail(&self) {
++        if let Some(gate) = &self.gate { gate.retire(true); }
++        self.failed.store(true, Ordering::Release);
++    }
++
+     fn persist(&mut self, staged: Vec<u8>) -> io::Result<()> {
+         // Reserve readback before the first potentially mutating call.
+         let mut verified = reserve(staged.len())?;
+         verified.resize(staged.len(), 0);
+         if let Err(failure) = self.medium.set(&staged) {
+-            self.failed.store(failure.uncertain, Ordering::Release);
++            if failure.uncertain { self.fail(); }
+             return Err(failure.error);
+         }
+         let verified_write = (|| {
+@@ -201,7 +210,7 @@
+             Ok(())
+         })();
+         if let Err(e) = verified_write {
+-            self.failed.store(true, Ordering::Release);
++            self.fail();
+             return Err(e);
+         }
+         self.committed = staged;
+@@ -252,6 +261,8 @@
+                 committed: Vec::new(),
+                 owner: Weak::new(),
+                 epoch: 0,
++                gate: None,
++                guard_revision: 0,
+                 failed: Arc::default(),
+             };
+             if provision {
+@@ -330,7 +341,7 @@
+             .transpose()
+             .map_err(|e| {
+                 if let Ok(ns) = self.shared.lock() {
+-                    ns.failed.store(true, Ordering::Release);
++                    ns.fail();
+                 }
+                 error(e.into())
+             })
+@@ -348,7 +359,7 @@
+         result.map_err(|e| error(e.into()))?;
+         serde_json::from_slice::<IgnoredAny>(&candidate.bytes).map_err(|e| error(e.into()))?;
+         let mut ns = self.lock().map_err(|e| error(e.into()))?;
+-        if self.owner_epoch(&ns)? != epoch {
++        if (key == "guards" && ns.gate.is_some()) || self.owner_epoch(&ns)? != epoch {
+             return Err(error(ErrorSource::NoLock));
+         }
+         let staged = stage(Some(&ns.committed), Some((key, &candidate.bytes)))
+@@ -394,6 +405,7 @@
+     fn unlock(&self) -> Result<()> {
+         let mut ns = self.lock().map_err(|e| err(Action::Locking, e))?;
+         if ns.owner.ptr_eq(&Arc::downgrade(&self.token)) {
++            if let Some(gate) = &ns.gate { gate.retire(false); }
+             ns.owner = Weak::new();
+             self.token.store(false, Ordering::Release);
+         }
+--- a/crates/tor-persist/src/lib.rs
++++ b/crates/tor-persist/src/lib.rs
+@@ -74,7 +74,7 @@
+ type Result<T> = std::result::Result<T, crate::Error>;
+ 
+ #[cfg(feature = "lab-device-state")]
+-pub use device::{DeviceStateMgr, durable::DurableStateMgr};
++pub use device::{DeviceStateMgr, durable::{gate, DurableStateMgr}};
+ #[cfg(feature = "lab-device-state")]
+ mod state_blob;
+ pub use err::{Error, ErrorSource};
+@@ -188,3 +188,6 @@
+         Self::Understandable(inner)
+     }
+ }
++
++#[cfg(all(feature="gate-test-medium", not(target_os="espidf")))]
++pub mod gate_test_medium;
+--- a/crates/tor-persist/src/state_blob.rs
++++ b/crates/tor-persist/src/state_blob.rs
+@@ -62,6 +62,18 @@
+     }
+ }
+ 
++#[cfg(target_os = "espidf")]
++pub(crate) fn configure_worker() -> io::Result<()> {
++    unsafe extern "C" { fn gate_worker_config() -> i32; }
++    // Configures only the calling task's next pthread. No pointer crosses FFI.
++    if unsafe { gate_worker_config() } == 0 { Ok(()) } else { Err(io::Error::other("worker configuration")) }
++}
++#[cfg(target_os = "espidf")]
++pub(crate) fn restore_worker() {
++    unsafe extern "C" { fn gate_worker_restore(); }
++    unsafe { gate_worker_restore(); }
++}
++
+ /// Single-process host laboratory adapter. The test driver serializes subprocesses.
+ #[cfg(not(target_os = "espidf"))]
+ mod platform {
+@@ -91,6 +103,8 @@
+                 .map_err(|_| io::ErrorKind::InvalidData.into())
+         }
+         fn read(&self, out: &mut [u8]) -> io::Result<()> {
++            #[cfg(feature="gate-test-medium")]
++            crate::gate_test_medium::pause("read")?;
+             let mut f = File::open(&self.path)?;
+             f.read_exact(out)?;
+             if f.read(&mut [0])? != 0 {
+@@ -99,6 +113,8 @@
+             Ok(())
+         }
+         fn set(&mut self, bytes: &[u8]) -> Result<(), Failure> {
++            #[cfg(feature="gate-test-medium")]
++            crate::gate_test_medium::pause("set").map_err(|error| Failure { error, uncertain: true })?;
+             let mut f = OpenOptions::new()
+                 .create(true)
+                 .write(true)
+@@ -116,6 +132,8 @@
+             Ok(())
+         }
+         fn commit(&mut self) -> io::Result<()> {
++            #[cfg(feature="gate-test-medium")]
++            crate::gate_test_medium::pause("commit")?;
+             self.pending
+                 .take()
+                 .ok_or_else(|| io::Error::other("no pending write"))?
+--- a/p4-image/main/CMakeLists.txt
++++ b/p4-image/main/CMakeLists.txt
+@@ -1,4 +1,4 @@
+-idf_component_register(SRCS "main.c" "state_nvs.c" PRIV_REQUIRES nvs_flash spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx WHOLE_ARCHIVE)
++idf_component_register(SRCS "main.c" "state_nvs.c" "gate_timing.c" PRIV_REQUIRES nvs_flash spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx WHOLE_ARCHIVE)
+ if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
+    OR NOT CONFIG_SPIRAM_XIP_FROM_PSRAM OR NOT CONFIG_SPIRAM_USE_CAPS_ALLOC OR NOT CONFIG_SPIRAM_SPEED_200M
+    OR NOT CONFIG_ESP_CONSOLE_UART_DEFAULT OR NOT CONFIG_ESP_CONSOLE_UART_BAUDRATE EQUAL 115200)
+--- a/p4-image/main/main.c
++++ b/p4-image/main/main.c
+@@ -89,7 +89,7 @@
+     uint32_t flash_bytes = 0;
+     ESP_ERROR_CHECK(esp_flash_get_physical_size(NULL, &flash_bytes));
+     const esp_app_desc_t *app = esp_app_get_description();
+-    printf("SG27 {\"event\":\"boot\",\"experiment\":\"035\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
++    printf("SG27 {\"event\":\"boot\",\"experiment\":\"039\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
+     for (unsigned i = 0; i < sizeof(app->app_elf_sha256); ++i) printf("%02x", app->app_elf_sha256[i]);
+     printf("\",\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"cores\":%d,\"revision\":%u,\"tick_hz\":%d,"
+            "\"irom_span\":%u,\"drom_span\":%u,\"page_bytes\":%d}\n",
+--- a/p4-image/main/state_nvs.c
++++ b/p4-image/main/state_nvs.c
+@@ -11,7 +11,8 @@
+ // mount are serialized by its namespace mutex. No handle escapes to other clients.
+ static nvs_handle_t handle;
+ static bool mounted;
+-extern void lab_phase(unsigned, unsigned);
++extern void gate_set_begin(void);
++extern void gate_set_end(void);
+ static unsigned sets;
+ static unsigned external_sets;
+ 
+@@ -43,8 +44,10 @@
+ {
+     ++sets;
+     if (esp_ptr_external_ram(bytes)) ++external_sets;
+-    if (sets == 7 || sets == 19) lab_phase(33, sets);
+-    return nvs_set_blob(handle, "snapshot", bytes, len);
++    gate_set_begin();
++    esp_err_t result = nvs_set_blob(handle, "snapshot", bytes, len);
++    gate_set_end();
++    return result;
+ }
+ esp_err_t state_commit(void) { return nvs_commit(handle); }
+ 
+--- a/p4-runtime-probe/Cargo.toml
++++ b/p4-runtime-probe/Cargo.toml
+@@ -14,6 +14,8 @@
+ constructor = ["executor", "dep:arti-client", "dep:tor-persist", "dep:portable-atomic", "dep:libsqlite3-sys"]
+ 
+ [dependencies]
++tor-guardmgr = {path="../crates/tor-guardmgr",features=["guard-checkpoint"]}
++serde_json = "1.0.154"
+ tokio = { version = "=1.54.1", optional = true, features = ["rt", "time"] }
+ portable-atomic = { version = "=1.15.0", optional = true }
+ libsqlite3-sys = { version = "=0.39.1", optional = true, features = ["lab-device-vfs"] }

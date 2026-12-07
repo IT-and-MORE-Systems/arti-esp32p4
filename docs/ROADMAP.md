@@ -26,7 +26,7 @@ Revisit allocation thresholds and runtime configuration when hardware measuremen
 
 ## 3. Establish persistent state and trusted platform services
 
-The offline Waveshare laboratory now stores client state in a dedicated NVS partition. A host process restart recovered a confirmed Guard through Arti, and a COM8 reset recovered a near-limit synthetic snapshot. Online activation still needs a synchronous initial Guard commit, a storage-health gate and a traffic shutdown policy for later failures. [Restart results and failure limits](engineering/035-durable-state-results.md)
+The offline Waveshare laboratory persists client state in a dedicated NVS partition. The host selected a real Arti Guard from a synthetic directory, committed its sample before admitting one counted attempt and awaited its independent usability decision. On COM8, all 24 cancellations overlapped real near-limit NVS sets. The slowest activation waiter completed 23,351 µs after its planned cancellation time. Future online integration must bind admitted channels to revocation, interrupt active I/O and establish live-stream cancellation behavior. [Guard checkpoint and hardware evidence](engineering/039-guard-commit-results.md) · [Earlier restart tests](engineering/035-durable-state-results.md)
 
 Connect the device's entropy source and define the time-trust policy needed for directory validity. Distinguish monotonic deadlines from wall-clock estimates, including initial boot without a battery-backed real-time clock.
 
