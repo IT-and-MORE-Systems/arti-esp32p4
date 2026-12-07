@@ -18,7 +18,7 @@ Record successful boot, chip revision, clock settings, image identity, PSRAM con
 
 ## 2. Reduce the measured footprint
 
-Investigate optional SQLite features such as FTS3, FTS5 and RTree in a separate experiment. Compare the resulting code and data sections against the preserved baseline. Exercise the directory-cache workload, rollback, private VFS and error behavior after any configuration change.
+**Completed for the opt-in Waveshare SQLite variant.** Removing FTS3/4, FTS5 and RTree saved 363,872 application bytes. The host storage checks, device workload and independent replay passed. Durable client and Guard state with defined failure behavior is the next functional milestone. [Hardware measurements](engineering/033-sqlite-hardware-results.md)
 
 Revisit allocation thresholds and runtime configuration when hardware measurements identify a specific constraint. Keep host preparation, source changes and board settings distinguishable in comparisons.
 

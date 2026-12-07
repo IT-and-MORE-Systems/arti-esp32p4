@@ -1,0 +1,8 @@
+{
+  "overlay": "experiments/sqlite-footprint/no-fts-rtree.patch",
+  "overlay_sha256": "83f34151aa158eb19819020f915a2c24c9409696c602659d3d5d02e1073836d6",
+  "prepared": {
+    "files": 2130,
+    "sha256": "a66ac608044e8913655ac79f0331f04234215cc1690c8ff776da525bbf3fec62"
+  }
+}

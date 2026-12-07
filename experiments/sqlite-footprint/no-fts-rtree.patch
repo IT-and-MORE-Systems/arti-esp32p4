@@ -1,0 +1,15 @@
+--- a/p4-deps/libsqlite3-sys-0.39.1/build.rs
++++ b/p4-deps/libsqlite3-sys-0.39.1/build.rs
+@@ -172,12 +172,8 @@
+             .flag("-DSQLITE_ENABLE_API_ARMOR")
+             .flag("-DSQLITE_ENABLE_COLUMN_METADATA")
+             .flag("-DSQLITE_ENABLE_DBSTAT_VTAB")
+-            .flag("-DSQLITE_ENABLE_FTS3")
+-            .flag("-DSQLITE_ENABLE_FTS3_PARENTHESIS")
+-            .flag("-DSQLITE_ENABLE_FTS5")
+             .flag("-DSQLITE_ENABLE_JSON1")
+             .flag("-DSQLITE_ENABLE_LOAD_EXTENSION=1")
+-            .flag("-DSQLITE_ENABLE_RTREE")
+             .flag("-DSQLITE_ENABLE_STAT4")
+             .flag("-DSQLITE_SOUNDEX")
+             .flag("-DSQLITE_THREADSAFE=1")

@@ -24,6 +24,8 @@ An experimental port of [Arti](https://gitlab.torproject.org/tpo/core/arti), the
 
 **Current milestone.** The offline constructor and resource workload passed on Waveshare ESP32-P4 v1.3. The 16 KiB main-stack build completed the warm-up, ten measured cycles and shutdown. Windows host tests cover allocator failure, state ownership, replacement, readback and SQLite rollback. Synthetic capture replays passed. Live Tor bootstrap and relay streams remain pending. [Hardware report](experiments/arti-p4-resources/waveshare.md)
 
+The opt-in SQLite variant also passed on Waveshare v1.3. Its 2,277,248-byte image saves 363,872 bytes with the same 16 KiB main stack. All ten measured cycles had identical post-drop free heaps, and shutdown restored the starting task count. [Hardware comparison and replay](docs/engineering/033-sqlite-hardware-results.md) · [Build and host measurements](docs/engineering/031-sqlite-footprint-results.md)
+
 ## Historical Guition link measurements (#027)
 
 | Profile | What is linked | App bytes (#027) | Static internal bytes (#027) |

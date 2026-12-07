@@ -41,8 +41,12 @@ def main():
     parser.add_argument("--board", choices=["guition", *board_inputs["prepared"]], default="guition",
                         help="expected board layout of the prepared lab")
     parser.add_argument("--lab", type=Path)
+    parser.add_argument("--sqlite-footprint", action="store_true",
+                        help="verify the #030 overlay and exact waveshare-pre3 candidate tree")
     parser.add_argument("--source", type=Path, help="optional original SimpleGo Git checkout")
     args = parser.parse_args()
+    if args.sqlite_footprint and (args.board != "waveshare-pre3" or not args.lab):
+        parser.error("--sqlite-footprint requires --board waveshare-pre3 and --lab")
     manifest = json.loads((META / "transfer.json").read_text())
     for item in manifest["inputs"]:
         dest = item["destination_path"]
@@ -67,6 +71,11 @@ def main():
     if args.lab:
         expected = (json.loads((META / "prepared.json").read_text()) if args.board == "guition"
                     else board_inputs["prepared"][args.board])
+        if args.sqlite_footprint:
+            trial = json.loads((META / "sqlite-footprint.json").read_text())
+            if digest((ROOT / trial["overlay"]).read_bytes()) != trial["overlay_sha256"]:
+                raise ValueError(trial["overlay"])
+            expected = trial["prepared"]
         actual = prepared_digest(args.lab.resolve())
         if expected != actual:
             raise ValueError(f"prepared tree differs: {actual}")
