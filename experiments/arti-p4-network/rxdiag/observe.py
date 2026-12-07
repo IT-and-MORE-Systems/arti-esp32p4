@@ -11,6 +11,8 @@ def receive(raw):
     """Allowlisted receive filter for a separately authorized UART runner."""
     if ROW.fullmatch(raw) or END.fullmatch(raw):
         return raw.decode("ascii")
+    if re.fullmatch(rb'SG27 \{"event":"rx68_(requested|initial_rc|initial_mode|set_rc|check_rc|check_mode|exchange_rc|probe_rc|retired|restore_set_rc|restore_get_rc|restore_mode|restore)","value":-?[0-9]{1,10}\}',raw):
+        return raw.decode("ascii")
     if re.fullmatch(rb'SG27 \{"event":"rx_ps_(known|rc|mode)","value":[0-9]{1,3}\}',raw):
         return raw.decode("ascii")
     parent=str(Path(__file__).resolve().parents[1])
@@ -49,7 +51,7 @@ def decode(raw,profile):
         ("native byte",19,one),
     ]
     if profile=="rx-rust":points.append(("adapter enqueue",20,one))
-    elif profile!="rx-c":raise ValueError("unknown probe")
+    elif profile not in ("rx-c","ps-min","ps-none"):raise ValueError("unknown probe")
     points.extend([("consumer byte",21,one),("successful probe",22,lambda a,b:a==0)])
     missing=[];previous=-1
     for name,stage,predicate in points:

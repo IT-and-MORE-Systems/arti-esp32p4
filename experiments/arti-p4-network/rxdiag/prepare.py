@@ -64,7 +64,7 @@ def configure(lab,idf):
     main=image/"main"
     dst=main/"rx64"
     dst.mkdir()
-    for name in ("rxdiag.h","rxdiag.c","echo.c","profile.cmake"):
+    for name in ("rxdiag.h","rxdiag.c","echo.c","ps_control.c","profile.cmake"):
         copy_text(HERE/name,dst/name)
     tcp=idf/"components/lwip/lwip/src/core"
     s=pinned(tcp/"tcp.c")
@@ -126,7 +126,11 @@ static err_t tcp_process(''')
     s=sub(s,"if (checksum != rx_checksum) {","if (checksum != rx_checksum) {\n            rx64_note(RX_SDIO_CHECKSUM,1,0);")
     s=sub(s,"if (len) {\n\t\t\tESP_LOGE", "rx64_note(RX_SDIO_INVALID,1,0);\n        if (len) {\n\t\t\tESP_LOGE")
     s=s.replace("sdio_rx_stream_drops++;","rx64_note(RX_SDIO_STAGING,1,0);\n            sdio_rx_stream_drops++;")
-    s=sub(s,'ESP_LOGE(TAG, "Rx slot busy','rx64_note(RX_SDIO_STAGING,2,0);\n                ESP_LOGE(TAG, "Rx slot busy')
+    slot_log = ('ESP_LOGE(TAG, "Rx slot busy, dropped #%lu (drain stalled)",\n'
+                '\t\t\t\t         (unsigned long)(++sdio_rx_slot_drops));')
+    s=sub(s, 'if (s_running)\n\t\t\t\t' + slot_log,
+          'if (s_running) {\n\t\t\t\trx64_note(RX_SDIO_STAGING,2,0);\n\t\t\t\t'
+          + slot_log + '\n\t\t\t}')
     s=sub(s,"if( (!from_slave_queue",'''int payload=-1; bool observed=buf_handle.if_type==ESP_STA_IF && rx64_frame(buf_handle.payload,len,RX_SDIO_SEGMENT,&payload);
     if (observed) {
         rx64_note(RX_SDIO_FRAME,len,0);
@@ -146,12 +150,21 @@ static err_t tcp_process(''')
         out.write('\ninclude("${CMAKE_CURRENT_SOURCE_DIR}/main/rx64/profile.cmake")\n')
     with (main/"CMakeLists.txt").open("a") as out:
         out.write('''
-if(SG64_PROFILE MATCHES "^(rx-c|rx-rust)$")
+if(SG64_PROFILE MATCHES "^(rx-c|rx-rust|ps-min|ps-none)$")
     target_sources(${COMPONENT_LIB} PRIVATE rx64/rxdiag.c)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SG64_DIAG=1)
-    if(SG64_PROFILE STREQUAL "rx-c")
+    if(NOT SG64_PROFILE STREQUAL "rx-rust")
         target_sources(${COMPONENT_LIB} PRIVATE rx64/echo.c)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE SG64_C=1)
+    endif()
+    if(SG64_PROFILE MATCHES "^ps-(min|none)$")
+        if(SG64_PROFILE STREQUAL "ps-min")
+            set(ps_mode WIFI_PS_MIN_MODEM)
+        else()
+            set(ps_mode WIFI_PS_NONE)
+        endif()
+        target_sources(${COMPONENT_LIB} PRIVATE rx64/ps_control.c)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE SG68_MODE=${ps_mode})
     endif()
 endif()
 ''')
@@ -162,6 +175,11 @@ endif()
     extern void rx64_note(unsigned,int,int);
     esp_netif_ip_info_t ips;
     if (input[168] || esp_netif_get_ip_info(netif,&ips)!=ESP_OK) { rc=74; goto cleanup; }
+#ifdef SG68_MODE
+    extern int rx68_compare(const uint8_t *,uint32_t);
+    rc=rx68_compare(input+102,ips.ip.addr);
+    if (rc==65 || rc==77) goto retain_network;
+#else
     wifi_ps_type_t ps;
     esp_err_t ps_rc=eh_host_wifi_get_ps(&ps);
     lab_event("rx_ps_known",ps_rc==ESP_OK);
@@ -177,6 +195,7 @@ endif()
     rx64_note(22,rc,0);
     rx64_dump();
     if (rc==65) goto retain_network;
+#endif
 #else
     int64_t ms;''')
     p.write_text(sub(s,"\ncleanup:", "\n#endif\ncleanup:"))

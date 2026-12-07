@@ -21,6 +21,14 @@ static void poll_delay(void) { struct timespec ts={0,5000000}; nanosleep(&ts,NUL
 static void poll_delay(void) { vTaskDelay(pdMS_TO_TICKS(5) ? pdMS_TO_TICKS(5) : 1); }
 #endif
 
+#ifdef SG68_MODE
+/* Single fresh boot. Retain the exchange outcome even if close stalls. */
+static atomic_int exchange_before_close = -1;
+int rx68_exchange_snapshot(void) {
+    return atomic_load_explicit(&exchange_before_close, memory_order_acquire);
+}
+#endif
+
 /* One descriptor, one preparation byte, one deadline for send + reply. */
 static int socket_exchange(const uint8_t ep[6]) {
     struct sockaddr_in addr = {.sin_family=AF_INET};
@@ -63,6 +71,9 @@ static int socket_exchange(const uint8_t ep[6]) {
         poll_delay();
     }
 done:
+#ifdef SG68_MODE
+    atomic_store_explicit(&exchange_before_close, rc, memory_order_release);
+#endif
     close(fd);
     return rc;
 }

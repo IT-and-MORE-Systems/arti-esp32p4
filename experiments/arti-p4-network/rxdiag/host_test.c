@@ -20,6 +20,10 @@ int main(int argc,char **argv) {
         ep[4]=port>>8; ep[5]=port;
         rx64_arm(ep,local);
         int rc=rx64_c_echo(ep);
+#ifdef SG68_MODE
+        extern int rx68_exchange_snapshot(void);
+        assert(rx68_exchange_snapshot()==rc);
+#endif
         rx64_dump();
         return rc;
     }

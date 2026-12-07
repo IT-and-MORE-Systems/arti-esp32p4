@@ -1,4 +1,4 @@
-if(SG64_PROFILE MATCHES "^(rx-c|rx-rust)$")
+if(SG64_PROFILE MATCHES "^(rx-c|rx-rust|ps-min|ps-none)$")
     set(rxdir "${CMAKE_CURRENT_SOURCE_DIR}/main/rx64")
     function(rx64_replace target filename)
         get_target_property(src ${target} SOURCES)

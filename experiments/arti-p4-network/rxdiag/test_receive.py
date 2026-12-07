@@ -16,7 +16,7 @@ class Receive(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp=tempfile.TemporaryDirectory()
         cls.exe=Path(cls.tmp.name)/"probe"
-        subprocess.run(["cc","-Wall","-Werror","-DRX64_TEST","-o",cls.exe,
+        subprocess.run(["cc","-Wall","-Werror","-DRX64_TEST","-DSG68_MODE=1","-o",cls.exe,
                         *[HERE/n for n in ("rxdiag.c","echo.c","host_test.c")]],check=True)
 
     @classmethod
