@@ -50,6 +50,20 @@ The #060 stress peer first validates a preparation echo on the unrelated stream.
 For offline reproduction, run `python -B review-060/reanalyze.py PRIVATE_058 OUTPUT` and `python -B local_artifacts.py --candidate-060` from the experiment directory. The former reads the prior immutable evidence and writes sanitized summaries to the supplied output directory.
 
 
+### Receive diagnosis (#064)
+
+Both isolated profiles are prepared for offline review. The [#065 report](../../docs/engineering/065-tcp-receive-diagnosis-results.md) links the matched images, generated sources, resource measurements and packet timelines. To reproduce the target builds on the pinned Windows toolchain, start with a fresh #052 workspace from the accepted #049 base. Copy the already verified Hosted managed component from an accepted build into the new project's `managed_components` directory. Run from this experiment directory in the configured IDF/Rust environment.
+
+```powershell
+python -B prepare.py $Accepted049 $FreshLab
+Copy-Item -Recurse "$AcceptedBuild/p4-image/managed_components" "$FreshLab/p4-image/managed_components"
+python -B rxdiag/prepare.py $FreshLab $env:IDF_PATH
+./build.ps1 $FreshLab rx-c
+./build.ps1 $FreshLab rx-rust
+```
+
+The source generator checks the input files before instrumenting private copies. The CMake profile selects those copies only in the two receive builds. The Rust instrumentation lives in the isolated lab behind `rx-rust`. For offline capture replay use `python -B review-064/trace.py PRIVATE_062 OUTPUT_JSON`. The two closed hardware ledgers have no receive-probe cases.
+
 ### Seven-admission COM8 qualification (#062)
 
 The current runner uses the separate #062 private directory and `062.sqlite`. Initialization creates the ledger exclusively. The immutable allocation allows cold (0), identity (1), channel-loss (2), held (2) and linger (2), each once. The runner qualifies the zero-admission cold capture and application replay before releasing the application cases. Case reservations use a single transaction and remain spent through interruption or failure. The #058 ledger is available to historical analysis in read-only mode.
