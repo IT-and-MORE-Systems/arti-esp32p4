@@ -1,5 +1,6 @@
 """Synthetic Ethernet exports and loopback controls. No UART, SSH or LAN sockets."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import ipaddress
 import json
 from pathlib import Path
@@ -13,7 +14,7 @@ from unittest.mock import patch
 
 from capture_analysis import inspect_export, verdict, metadata, analyze
 from channel_fixture import Peer, tls_material
-from local_campaign import init, ledger, reserve, endpoint, sha, encoded
+from local_campaign import ALLOCATION, init, ledger, reserve, endpoint, sha, encoded
 from provision import uart_frame
 import zlib
 
@@ -236,39 +237,76 @@ class LocalControls(unittest.TestCase):
 
     def test_identity_binding(self):
         init(self.root)
-        case = self.root/"positive"
+        case = self.root/"cold"
         case.mkdir()
         with ledger(self.root) as db:
             cid = db.execute("SELECT id FROM campaign").fetchone()[0]
-        manifest = dict(case="positive", permitted_cases={"positive":1},campaign=cid, artifacts={"image":"demo"},
+        manifest = dict(ALLOCATION, case="cold", permitted_cases={"cold":0},campaign=cid, artifacts={"image":"demo"},
                         inventory_sha256=sha(encoded(CFG)))
         reserve(self.root,manifest)
         (case/"manifest.json").write_bytes(encoded(manifest))
-        (case/"receipt.json").write_bytes(encoded(dict(case="positive",manifest_sha256=sha(encoded(manifest)))))
+        (case/"receipt.json").write_bytes(encoded(dict(case="cold",manifest_sha256=sha(encoded(manifest)))))
         with patch("local_campaign.endpoint"), patch("local_campaign.artifacts",return_value={"image":"other"}):
             with self.assertRaisesRegex(ValueError,"binding"):
-                analyze(self.root,"positive",CFG,self.root)
+                analyze(self.root,"cold",CFG,self.root)
         manifest["campaign"] = "other"
         (case/"manifest.json").write_bytes(encoded(manifest))
         with patch("local_campaign.endpoint"), self.assertRaisesRegex(ValueError,"binding"):
-            analyze(self.root,"positive",CFG,self.root)
+            analyze(self.root,"cold",CFG,self.root)
 
     def test_ledger(self):
         init(self.root)
+        campaign = json.loads((self.root / "campaign.json").read_bytes())
+        def manifest(case, cost):
+            return dict(campaign, case=case, permitted_cases={case: cost})
+        with self.assertRaises(FileExistsError):
+            init(self.root)
+        for case, cost in (("positive",1), ("pending-loss",2), ("held",1)):
+            with self.assertRaisesRegex(ValueError, "unallocated"):
+                reserve(self.root,manifest(case,cost))
+        with self.assertRaisesRegex(ValueError,"cold qualification"):
+            reserve(self.root,manifest("held",2))
+        reserve(self.root,manifest("cold",0))
         with ledger(self.root) as db:
-            cid = db.execute("SELECT id FROM campaign").fetchone()[0]
-        def attempt():
+            db.execute("UPDATE cases SET started=0")
+            db.execute("UPDATE campaign SET qualified_cold='synthetic-receipt'")
+        def attempt(_):
             try:
-                reserve(self.root,dict(campaign=cid,case="pending-loss",permitted_cases={"pending-loss":2}))
+                reserve(self.root,manifest("held",2))
                 return True
             except (ValueError,sqlite3.IntegrityError):
                 return False
         with ThreadPoolExecutor(max_workers=2) as pool:
-            self.assertEqual(sum(pool.map(lambda _:attempt(), range(2))),1)
+            self.assertEqual(sum(pool.map(attempt,range(2))),1)
+        with self.assertRaisesRegex(ValueError,"backoff"):
+            reserve(self.root,manifest("linger",2))
         with ledger(self.root) as db:
+            db.execute("UPDATE cases SET started=0")
             self.assertEqual(db.execute("SELECT SUM(legs) FROM cases").fetchone(),(2,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            reserve(self.root,manifest("held",2))
+        with ledger(self.root) as db:
+            db.execute("INSERT INTO cases VALUES ('overflow-control','',5,0)")
+        with self.assertRaisesRegex(ValueError,"budget"):
+            reserve(self.root,manifest("linger",2))
+        with self.assertRaisesRegex(ValueError,"allocation manifest"):
+            reserve(self.root,dict(manifest("identity",1),maximum=10))
+
+    def test_closed_ledger(self):
+        path = self.root / "058.sqlite"
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE campaign (id TEXT)")
+            db.execute("INSERT INTO campaign VALUES ('historical')")
+        before = path.read_bytes()
+        with ledger(self.root,read_only=True) as db:
+            self.assertEqual(db.execute("SELECT id FROM campaign").fetchone(),("historical",))
+            with self.assertRaises(sqlite3.OperationalError):
+                db.execute("DELETE FROM campaign")
         with self.assertRaises(ValueError):
-            reserve(self.root,dict(campaign=cid,case="channel-loss",permitted_cases={"channel-loss":1}))
+            init(self.root)
+        with self.assertRaises(ValueError), ledger(self.root):
+            pass
+        self.assertEqual(path.read_bytes(),before)
 
     def test_lan_and_uart(self):
         cfg = dict(host="10.58.0.1",board="10.58.0.2",approved_lan="10.58.0.0/24",interface_index=3)

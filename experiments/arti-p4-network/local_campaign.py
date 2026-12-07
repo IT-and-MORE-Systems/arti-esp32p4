@@ -1,4 +1,4 @@
-"""One #058 private case per invocation. Run init exactly once in the private campaign directory."""
+"""One #062 private case per invocation. The closed #058 ledger is read-only."""
 import argparse
 from contextlib import closing, contextmanager, ExitStack
 import hashlib
@@ -23,6 +23,11 @@ import replay
 HERE = Path(__file__).resolve().parent
 LIMITS = {"cold":0, "positive":1, "identity":1, "pending-loss":2, "channel-loss":2,
           "held":2, "linger":2}
+ALLOWED = {case: LIMITS[case] for case in ("cold", "identity", "channel-loss", "held", "linger")}
+ALLOCATION = {"allocation_id": "062", "maximum": 7, "allowed_cases": ALLOWED}
+HOST_FILES = ("local_campaign.py", "board.py", "../arti-p4-state/hardware.py", "provision.py",
+              "channel_fixture.py", "hotspot_capture.py", "hotspot_evidence.py", "hotspot_station.py",
+              "hotspot_observe.ps1", "hotspot.ps1", "capture_analysis.py", "ap_capture.py", "replay.py")
 CANON = json.loads((HERE / "review-055/manifest.json").read_bytes())["members"]
 PRIVATE = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")))
 
@@ -36,35 +41,48 @@ def private_root(root):
     return root
 
 def init(root):
-    path = root / "058.sqlite"
+    if (root / "058.sqlite").exists():
+        raise ValueError("closed historical campaign directory")
+    path = root / "062.sqlite"
     with path.open("xb"):
         pass
+    campaign = dict(ALLOCATION, campaign="062-" + str(uuid.uuid4()))
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE cases (name TEXT PRIMARY KEY, digest TEXT, legs INTEGER, started REAL)")
-        db.execute("CREATE TABLE campaign (id TEXT)")
-        import uuid
-        db.execute("INSERT INTO campaign VALUES (?)",(str(uuid.uuid4()),))
+        db.execute("CREATE TABLE campaign (id TEXT PRIMARY KEY, allocation BLOB, qualified_cold TEXT)")
+        db.execute("INSERT INTO campaign VALUES (?, ?, NULL)", (campaign["campaign"], encoded(ALLOCATION)))
+    with (root / "campaign.json").open("xb") as out:
+        out.write(encoded(campaign))
 
 @contextmanager
 def ledger(root, *, read_only=False):
     mode = "ro" if read_only else "rw"
-    with closing(sqlite3.connect((root / "058.sqlite").as_uri() + "?mode=" + mode, uri=True)) as db, db:
+    historical = (root / "058.sqlite").exists()
+    if historical and (not read_only or (root / "062.sqlite").exists()):
+        raise ValueError("closed or ambiguous campaign directory")
+    path = root / ("058.sqlite" if historical else "062.sqlite")
+    with closing(sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True)) as db, db:
         yield db
 
 def reserve(root, manifest):
-    costs = manifest["permitted_cases"]
     case = manifest["case"]
-    if costs != {case:LIMITS[case]}:
-        raise ValueError("incorrect admission count")
+    if case not in ALLOWED or manifest["permitted_cases"] != {case: ALLOWED[case]}:
+        raise ValueError("unallocated case or incorrect admission count")
+    campaign = dict(ALLOCATION, campaign=manifest["campaign"])
+    if (any(manifest.get(k) != v for k,v in campaign.items())
+            or (root / "campaign.json").read_bytes() != encoded(campaign)):
+        raise ValueError("incorrect allocation manifest")
     with ledger(root) as db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT id FROM campaign").fetchone() != (manifest["campaign"],):
+        row = db.execute("SELECT id, allocation, qualified_cold FROM campaign").fetchone()
+        if row[:2] != (manifest["campaign"], encoded(ALLOCATION)):
             raise ValueError("wrong campaign")
+        if case != "cold" and not row[2]:
+            raise ValueError("cold qualification required")
         used, last = db.execute("SELECT COALESCE(SUM(legs),0), MAX(started) FROM cases").fetchone()
-        if used + LIMITS[case] > 10 or last and time.time() - last < 15:
+        if used + ALLOWED[case] > ALLOCATION["maximum"] or last and time.time() - last < 15:
             raise ValueError("case budget or backoff")
-        db.execute("INSERT INTO cases VALUES(?,?,?,?)",(case, sha(encoded(manifest)), LIMITS[case], time.time()))
-        db.commit()
+        db.execute("INSERT INTO cases VALUES(?,?,?,?)",(case, sha(encoded(manifest)), ALLOWED[case], time.time()))
 
 def encoded(value):
     return (json.dumps(value, sort_keys=True, indent=2) + "\n").encode()
@@ -196,12 +214,14 @@ def installation(root, folder, cfg, matched):
 
 
 def run(root, case, cfg, matched, credentials):
-    from capture_analysis import inspect_export
+    from capture_analysis import analyze, inspect_export
+    if case not in ALLOWED or cfg.get("capture_mode") != "hotspot":
+        raise ValueError("case or capture mode outside #062")
     bind, board = endpoint(cfg)
     dynamic = cfg.get("capture_mode") == "hotspot" and cfg.get("lease_policy") == "observed-station"
     if board is None and case != "cold" and not dynamic:
         raise ValueError("observe the board lease before an application case")
-    if case == "identity" and cfg.get("capture_mode") == "hotspot" and not dynamic:
+    if case != "cold" and not dynamic:
         raise ValueError("identity rejection needs observed-station validation")
     ids = artifacts(matched, case, candidate=True)
     # Bind the short qualification export and inventory before taking any reservation.
@@ -236,20 +256,20 @@ def run(root, case, cfg, matched, credentials):
                     station_check=check, station_lost=station_lost)
         ownership = ExitStack()
         try:
-            manifest = dict(campaign=campaign, case=case, fixture="controlled-tor-link-058",
+            manifest = dict(ALLOCATION, campaign=campaign, case=case, fixture="controlled-tor-link-058",
                             fixture_sha256=sha((HERE / "channel_fixture.py").read_bytes()),
                             endpoint=str(bind), port=int.from_bytes(peer.record[4:6],"big"),
                             ed=peer.record[6:38].hex(), rsa=peer.record[38:].hex(), board=cfg.get("board"),
                             interface=cfg["interface_index"], approved_lan=cfg["approved_lan"],
-                            permitted_cases={case:LIMITS[case]}, maximum=10, artifacts=ids,
+                            permitted_cases={case:ALLOWED[case]}, artifacts=ids,
                             sample_sha256=cfg["sample_sha256"], inventory_sha256=sha(encoded(cfg)))
             if case in ("held","linger"):
                 manifest["stress_revision"] = "060"
             if cfg.get("capture_mode") == "hotspot":
                 from hotspot_capture import HotspotCapture
-                manifest["host_sources"] = {name:sha((HERE/name).read_bytes()) for name in
-                    ("local_campaign.py","board.py","provision.py","channel_fixture.py","hotspot_capture.py",
-                     "hotspot_station.py","hotspot_observe.ps1")}
+                manifest["source_revision"] = subprocess.check_output(
+                    ["git","-C",str(HERE),"rev-parse","HEAD"], text=True).strip()
+                manifest["host_sources"] = {name:sha((HERE/name).read_bytes()) for name in HOST_FILES}
                 manifest.update(topology="windows-mobile-hotspot", interface_guid=cfg["interface_guid"],
                                 station_mac=cfg.get("station_mac"), lease_policy=cfg.get("lease_policy"))
             (folder / "manifest.json").write_bytes(encoded(manifest))
@@ -352,6 +372,14 @@ def run(root, case, cfg, matched, credentials):
             for name in ("rx_peak_bytes","tx_peak_bytes"):
                 if sum(v.get("event") == name for v in rows) != LIMITS[case]:
                     raise ValueError("missing canonical queue measurements")
+    if case == "cold":
+        checks = analyze(root,case,cfg,matched)["dimensions"]
+        if (any(checks[k] != "PASS" for k in ("application","coverage","recording","association","policy"))
+                or checks["observed"] != 0 or checks["peer_corroboration"] != "MATCH"):
+            raise ValueError("cold recording, station or application prerequisite failed")
+        with ledger(root) as db:
+            db.execute("UPDATE campaign SET qualified_cold=? WHERE id=?",
+                       (sha((folder / "receipt.json").read_bytes()), campaign))
     print("PASS device and peer",case)
 
 def main():
@@ -360,7 +388,7 @@ def main():
     sub = parser.add_subparsers(dest="action",required=True)
     sub.add_parser("init")
     run_cmd = sub.add_parser("run")
-    run_cmd.add_argument("case",choices=LIMITS)
+    run_cmd.add_argument("case",choices=ALLOWED)
     run_cmd.add_argument("inventory",type=Path)
     run_cmd.add_argument("matched",type=Path)
     run_cmd.add_argument("credentials",type=Path)
