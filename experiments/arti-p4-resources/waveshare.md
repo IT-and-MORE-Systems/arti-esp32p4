@@ -101,15 +101,17 @@ The two prepared trees were verified against their recorded digests. The six pro
 
 ## Reproduce the build and replay
 
-Use the pinned toolchain and Cargo cache. The first block prepares matched A/B/C sets in new directories. To reproduce the hardware variant from the retained early-revision C build, use the second block with a fresh output directory. [Build environment](../../README.md#prepare-and-build)
+Use the pinned toolchain and populated Cargo cache from the [build environment](../../README.md#prepare-and-build). Choose fresh, short, space-free paths for the two labs and the separate 16 KiB output. The first block prepares the historical matched A/B/C sets. The second block reuses that early-revision C archive to build the successful hardware configuration. An existing upstream Arti checkout or mirror is an optional acceleration: append `--source <mirror>` to the preparation command when one is available.
 
 ```powershell
 $exp = (Resolve-Path experiments/arti-p4-resources).Path
+$earlyLab = 'C:/arti-wse'
+$productionLab = 'C:/arti-wsp'
 foreach ($variant in @(
-    @{board='waveshare-pre3'; lab='D:/rebuild-wse'},
-    @{board='waveshare-v3'; lab='D:/rebuild-wsp'}
+    @{board='waveshare-pre3'; lab=$earlyLab},
+    @{board='waveshare-v3'; lab=$productionLab}
 )) {
-    python -B "$exp/prepare.py" $variant.lab --board $variant.board --source D:/sg25final
+    python -B "$exp/prepare.py" $variant.lab --board $variant.board
     if ($LASTEXITCODE) { throw 'Preparation failed' }
     python -B provenance/verify.py --lab $variant.lab --board $variant.board
     if ($LASTEXITCODE) { throw 'Source verification failed' }
@@ -122,13 +124,18 @@ python -B "$exp/test_capture.py" -v
 ```
 
 ```powershell
-$lab = 'D:/ws27e'
-$trial = 'D:/waveshare-c-stack16'
+$lab = $earlyLab
+$trial = 'C:/arti-wse16'
 New-Item -ItemType Directory -Path $trial -ErrorAction Stop | Out-Null
 $config = [IO.File]::ReadAllText("$lab/matched/C/sdkconfig")
 if (!$config.Contains('CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192')) { throw 'Unexpected baseline configuration' }
 [IO.File]::WriteAllText("$trial/sdkconfig", $config.Replace('CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192', 'CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384'))
 python "$env:IDF_PATH/tools/idf.py" -C "$lab/p4-image" -B "$trial/idf" -D "SDKCONFIG=$trial/sdkconfig" -D IDF_TARGET=esp32p4 -D "PROBE_ARCHIVE=$lab/matched/C/profile.a" build
+if ($LASTEXITCODE) { throw '16 KiB profile-C link failed' }
+$builtConfig = [IO.File]::ReadAllText("$trial/sdkconfig")
+if ($builtConfig -notmatch '(?m)^CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384\r?$') {
+    throw 'The resulting image configuration does not select a 16 KiB main stack'
+}
 ```
 
 Replay the successful UART capture with its original ELF and a new output directory. The validator checks the embedded ELF hash, board configuration, ordered phases, timer and two-core controls, allocator and stack evidence, post-warm-up retention and task shutdown.
