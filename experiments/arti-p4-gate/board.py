@@ -55,6 +55,14 @@ def replay(mode, image, raw):
     rows = parse_run(image, raw, "039")
     phases = [r for r in rows if r["event"] == "phase"]
     validate_phases(phases, [(1,0),(20,0),(2,0),(30,0),(34,0),(31,0),(32,0),(6,0)])
+    sequence = ["boot","phase","aligned_zeroed_realloc_placement","phase","timer_us","phase",
+                "sqlite_external_arena","provision_mode","phase","phase","provider_denials","phase",
+                *(["trial"] * 12),"peak_jobs","peak_payload_bytes","join_us","nvs_set_calls",
+                "external_set_buffers","phase","sqlite_nomem","phase","result"]
+    require([r["event"] for r in rows] == sequence, "incomplete or reordered measurement stream")
+    baseline = phases[0]["tasks"]
+    require([phases[i]["tasks"] for i in (5,6,7)] == [baseline+2,baseline+1,baseline],
+            "persistence or runtime worker cleanup")
     events = {r["event"]: r["value"] for r in rows if "value" in r}
     require(len(events) == sum("value" in r for r in rows), "duplicate metric")
     provision = mode == "initialize"

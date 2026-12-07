@@ -1,0 +1,16 @@
+{
+  "mode": "ordinary",
+  "status": "PASS",
+  "trials": 12,
+  "missed_overlap": [],
+  "max_us": {
+    "set_us": 882918,
+    "call_us": 4,
+    "wait_us": 39,
+    "late_us": 17407,
+    "due_wait_us": 17442,
+    "query_us": 1
+  },
+  "elf_sha256": "7a204bbc85dbb5ed6811d83fda640291ef8ce487b946d2985101e3a1637eb4ce",
+  "serial_sha256": "fcbb2a5a281c337dd31e70ef7328914d8879ad2427bf93bbce264c5f13876e73"
+}
