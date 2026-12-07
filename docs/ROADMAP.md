@@ -50,6 +50,10 @@ Exercise WLAN loss, reconnect, cancellation and repeated opening and closing of 
 
 **Completion evidence:** application-level acceptance tests, packet-capture evidence for strict routing, and measured memory, flash and startup costs in the actual phone configuration.
 
+## Whole-device security assurance
+
+**Future product milestone.** Complete the initial whole-device security-assurance backlog before a production security release. Track completion and outstanding findings at the product level. After the initial milestone, keep security maintenance active throughout the declared product support period. Engineering Communication #052 continues to use its assigned network-channel acceptance criteria.
+
 ## Further work
 
 Bridges and pluggable transports are later goals. Security review, compatibility maintenance and dependency updates continue throughout development. Production readiness requires a separate assessment supported by the completed behavior and measurements.
