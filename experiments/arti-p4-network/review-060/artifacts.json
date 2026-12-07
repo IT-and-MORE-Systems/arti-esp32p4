@@ -1,0 +1,54 @@
+{
+  "archive_sha256": "dfc737490420a527ad73dc404a2518c931da91c0ae6e4b239b29d6b8a3e75dba",
+  "assignment": "060",
+  "base": "4ed05b68eef2dd3596d11d135b1c55d28803f656",
+  "idf": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
+  "lwip": "c6f2f878e7b0f86033214b85547d579be43351e3",
+  "members": {
+    "Cargo.lock": "89be32f69c9ea459e1551bf660a4cfeb58a60fd6dee5fc4e5324dcfa0ae4460c",
+    "dependencies.lock": "f2e36424ef27b8e3eb5caa2b5c8645a9b45ce4cdc0a9123c12714ce3ff096d1c",
+    "held/arti_runtime_probe.bin": "aba38b79fbc535d471b78e4fe1dfe2daab47c408ea61bd6b21a15212c45d6aad",
+    "held/arti_runtime_probe.elf": "ffe9e0f7aec412ad769af0b3762c6e0a57f834faa5c7aaf44d5db624c1c6be8f",
+    "held/bootloader/bootloader.bin": "06ac7121120314ec2140312fbbfc5280e4d71912111b238c5b529c2ef90d4be7",
+    "held/flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+    "held/partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+    "held/routing.json": "4cb2a63939f265371e7de86aa35a1b58d88277a07cb9dd5a0e41c2cf803b26bc",
+    "held/sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47",
+    "linger/arti_runtime_probe.bin": "3b6eaddc171d58395d3a589dc5784ccacf31c426e2d6a8dffc4382aabc48b7f8",
+    "linger/arti_runtime_probe.elf": "60a3636c7e0ba2a7c72d200e7eeb43d509b008be14499cb5fad438c6cbb58a91",
+    "linger/bootloader/bootloader.bin": "9ae8d653238a1254bbcf1c77854bf7d596859f027d0d683a01b6b1b47f8c1417",
+    "linger/flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+    "linger/partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+    "linger/routing.json": "465155fbb1b6bf0c8b2be3a6c1d48ccda2f1abf329df9f5f057d3384d1de3b17",
+    "linger/sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+  },
+  "prepared": {
+    "files": 2596,
+    "sha256": "2d61042efc36859552a195701cce20f4d8d01d7f9c4bd209a35eedaa882fe1f7"
+  },
+  "profiles": {
+    "held": {
+      "cargo_features": [
+        "held"
+      ],
+      "cmake_profile": "held",
+      "files": {
+        "arti_runtime_probe.bin": "aba38b79fbc535d471b78e4fe1dfe2daab47c408ea61bd6b21a15212c45d6aad",
+        "arti_runtime_probe.elf": "ffe9e0f7aec412ad769af0b3762c6e0a57f834faa5c7aaf44d5db624c1c6be8f",
+        "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+      }
+    },
+    "linger": {
+      "cargo_features": [
+        "linger"
+      ],
+      "cmake_profile": "linger",
+      "files": {
+        "arti_runtime_probe.bin": "3b6eaddc171d58395d3a589dc5784ccacf31c426e2d6a8dffc4382aabc48b7f8",
+        "arti_runtime_probe.elf": "60a3636c7e0ba2a7c72d200e7eeb43d509b008be14499cb5fad438c6cbb58a91",
+        "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+      }
+    }
+  },
+  "reviewed_head": "567cc264fad84658fc25bc249d0cef6bee75025b"
+}

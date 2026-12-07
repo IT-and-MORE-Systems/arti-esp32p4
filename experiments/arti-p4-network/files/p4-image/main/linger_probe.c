@@ -12,7 +12,7 @@ extern void lab_event(const char *, int64_t);
 static _Thread_local int closing;
 static atomic_uint local_port;
 static atomic_int in_sem, pending;
-static int64_t exit_us;
+static int64_t wait_enter_us, wait_exit_us, exit_us;
 
 /* Called on the TCP/IP thread exactly where positive linger defers completion. */
 void sg58_linger_pending(unsigned port)
@@ -22,9 +22,15 @@ void sg58_linger_pending(unsigned port)
 u32_t __real_sys_arch_sem_wait(sys_sem_t *, u32_t);
 u32_t __wrap_sys_arch_sem_wait(sys_sem_t *sem, u32_t timeout)
 {
-    if (closing && timeout == 0) atomic_store(&in_sem, 1);
+    if (closing && timeout == 0) {
+        wait_enter_us = esp_timer_get_time();
+        atomic_store(&in_sem, 1);
+    }
     u32_t result = __real_sys_arch_sem_wait(sem, timeout);
-    if (closing) atomic_store(&in_sem, 0);
+    if (closing && timeout == 0) {
+        wait_exit_us = esp_timer_get_time();
+        atomic_store(&in_sem, 0);
+    }
     return result;
 }
 int sg58_waiting(void) { return atomic_load(&pending) && atomic_load(&in_sem); }
@@ -55,6 +61,8 @@ done:
     int closed = close(fd);
     exit_us = esp_timer_get_time();
     closing = 0;
+    lab_event("stress_wait_enter", wait_enter_us);
+    lab_event("stress_wait_exit", wait_exit_us);
     lab_event("stress_native_bytes", bytes);
     lab_event("stress_native_deferred", atomic_load(&pending));
     lab_event("stress_close_rc", closed);

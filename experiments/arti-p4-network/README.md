@@ -43,6 +43,13 @@ Offline replay uses the matched factory image to select its trace schema, includ
 
 ## Controlled LAN campaign #058
 
+The instructions below document the completed #058 campaign. Its ten reservations are spent. [Offline review #061](../../docs/engineering/061-pr8-review-results.md) identifies the proposed seven-admission follow-up and the separately built stress profiles. The candidate runner checks ordinary cases against canonical #055 and stress execution against `review-060/artifacts.json`. Historical capture analysis selects the artifact manifest bound to that run.
+
+The #060 stress peer first validates a preparation echo on the unrelated stream. It keeps that stream open for the measured exchange during ownership of the second connection. The Windows receipt now includes OS recorder lifetime, paired monotonic and wall-clock measurements, device-terminal evidence and the digest of the final peer record. Historic SSH or console receipts without a comparable clock binding yield inconclusive recording coverage.
+
+For offline reproduction, run `python -B review-060/reanalyze.py PRIVATE_058 OUTPUT` and `python -B local_artifacts.py --candidate-060` from the experiment directory. The former reads the prior immutable evidence and writes sanitized summaries to the supplied output directory.
+
+
 Use the verified #055 `channel/` directory from `review-055/targets.zip` for the five ordinary cases. Extract `held/` and `linger/` from `local-targets.zip` into separate private matched directories for the two stress cases. The local driver checks the factory application, embedded ELF identity, ELF file and configuration before opening COM8. Use the IDF 6.1 Python with pyserial, esptool and cryptography, and make OpenSSL available on PATH.
 
 Keep a single private campaign directory outside Git. `local_campaign.py PRIVATE init` creates its SQLite ledger exclusively. The current lab already has this ledger and its verified Guard backup. Reuse it. Each invocation reserves its whole case before installation, including both reconnect legs, and consumes the reservation on failure. Cold reserves its case once at zero cost. The C6 stays on WLAN. The numerical peer uses the selected host address, an ephemeral port and the observed station address. Both reconnect legs share the signed certificates. The same Windows on-link route must still select that interface when sending the UART frame.

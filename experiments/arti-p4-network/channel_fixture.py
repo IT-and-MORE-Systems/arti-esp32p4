@@ -82,6 +82,8 @@ class Peer:
         self.ready = path / (tag + ".ready")
         self.deadline = time.monotonic() + duration
         self.stop = threading.Event()
+        self.started_ns = time.monotonic_ns()
+        self.timings = []
         self.events = []
         self.errors = []
         self.worker = threading.Thread(target=self.serve)
@@ -123,6 +125,7 @@ class Peer:
         netinfo = struct.pack(">IBB", int(time.time()), 4, 4) + addr.packed + b"\0"
         conn.sendall(struct.pack(">HBHH", 0, 7, 2, 5) + variable(129, self.certs)
                      + variable(130, bytes(34)) + struct.pack(">IB", 0, 8) + netinfo.ljust(509,b"\0"))
+        self.mark("link", "certificates-offered")
         self.events.append("offered")
         if self.scenario == "identity":
             self.recv(conn, 1, end)
@@ -144,11 +147,23 @@ class Peer:
         while self.recv(conn, 512, end):
             pass
 
+    def mark(self, role, phase):
+        self.timings.append(dict(role=role, phase=phase,
+                                 elapsed_us=(time.monotonic_ns()-self.started_ns)//1000))
+
+    def echo(self, conn, byte, phase):
+        conn.settimeout(min(10,self.remaining(self.deadline)))
+        if conn.recv(1) != byte:
+            raise ValueError("unexpected stress byte")
+        self.mark("progress", phase + "-received")
+        conn.sendall(byte)
+        self.mark("progress", phase + "-sent")
+
     def serve(self):
         try:
             expected = 2 if self.scenario in ("held","linger","channel-loss","pending-loss") else 1
             index = 0
-            held = None
+            held = progress = None
             while True:
                 if self.stop.is_set() and not select.select([self.listener], [], [], 0)[0]:
                     break
@@ -156,6 +171,9 @@ class Peer:
                     continue
                 raw, remote = self.listener.accept()
                 accepted_at = time.time()
+                stress = self.scenario in ("held","linger")
+                role = ("progress" if index == 0 else "stressed") if stress else "link"
+                self.mark(role, "accept")
                 with raw:
                     addr = ipaddress.IPv4Address(remote[0])
                     if self.scenario == "cold" or index >= expected:
@@ -164,23 +182,26 @@ class Peer:
                         self.station_check(addr)
                     elif addr != self.board:
                         raise ValueError("unexpected fixture connection")
+                    self.mark(role, "validated")
                     self.station_addresses.append(str(addr))
                     self.events.append("accept")
                     raw.settimeout(min(10, self.remaining(self.deadline)))
-                    if self.scenario in ("held", "linger"):
+                    if stress:
                         if index == 0:
-                            held = raw.dup()  # No reads until the unrelated exchange completes and close exits.
-                        elif raw.recv(1) == b"x":
-                            raw.sendall(b"x")
-                            self.events.append("echo")
+                            self.echo(raw, b"P", "setup")
+                            self.events.append("prepared")
+                            progress = raw.dup()
                         else:
-                            raise ValueError("unexpected stress byte")
+                            held = raw.dup()
+                            self.echo(progress, b"M", "measured")
+                            self.events.append("echo")
                     else:
                         start = len(self.events)
                         try:
                             with self.context.wrap_socket(raw, server_side=True) as conn:
+                                self.mark(role, "tls-ready")
                                 self.leg(conn, addr, index, accepted_at)
-                        except (EOFError, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError):
+                        except (EOFError, BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError):
                             leg = self.events[start:]
                             pending = self.scenario == "pending-loss" and index == 0
                             if not (pending or self.scenario == "stalled-link" or "netinfo" in leg
@@ -193,6 +214,8 @@ class Peer:
         except Exception as exc:
             self.errors.append(type(exc).__name__)
         finally:
+            if progress is not None:
+                progress.close()
             if held is not None:
                 held.close()
             self.listener.close()
@@ -202,18 +225,24 @@ class Peer:
         self.worker.join(42)
         if self.worker.is_alive() or self.errors:
             raise ValueError("fixture failed: " + ",".join(self.errors))
-        wanted = {
-            "cold": [], "positive": ["accept","offered","netinfo","closed"],
-            "identity": ["accept","offered","closed"], "stalled-link": ["accept","closed"],
-            "held": ["accept","accept","echo"], "linger": ["accept","accept","echo"],
-        }
-        wanted["pending-loss"] = ["accept","closed"] + wanted["positive"]
-        wanted["channel-loss"] = wanted["positive"] * 2
-        if (self.scenario == "channel-loss" and self.events ==
-                ["accept","offered","netinfo","closed-after-station-loss"] + wanted["positive"]):
-            return
-        if self.events != wanted[self.scenario]:
+        if not complete_events(self.scenario, self.events):
             raise ValueError("incomplete peer observations")
+
+
+def complete_events(scenario, events, refined=True):
+    wanted = {
+        "cold": [], "positive": ["accept","offered","netinfo","closed"],
+        "identity": ["accept","offered","closed"], "stalled-link": ["accept","closed"],
+        "held": ["accept","prepared","accept","echo"], "linger": ["accept","prepared","accept","echo"],
+    }
+    wanted["pending-loss"] = ["accept","closed"] + wanted["positive"]
+    wanted["channel-loss"] = wanted["positive"] * 2
+    if (scenario == "channel-loss" and events ==
+            ["accept","offered","netinfo","closed-after-station-loss"] + wanted["positive"]):
+        return True
+    if not refined and scenario in ("held","linger"):
+        return events == ["accept","accept","echo"]
+    return events == wanted[scenario]
 
 
 def create(path, tag="peer", stall=False, reconnect=False):

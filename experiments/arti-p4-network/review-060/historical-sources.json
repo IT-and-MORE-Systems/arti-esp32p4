@@ -1,0 +1,111 @@
+{
+  "181bf06ca60459ebb01df50d259f4c0e09ba69a42c882c68d938cdc8f7544856/hotspot_station.py": {
+    "cases": [
+      "channel-loss",
+      "held",
+      "linger"
+    ],
+    "crlf": 1,
+    "lf_only": 46,
+    "normalized_matches_review": true
+  },
+  "5f20dfd19025b829c136b780f100fb74ce8e50261e1350bdd0e25721d0023d2e/channel_fixture.py": {
+    "cases": [
+      "held",
+      "linger"
+    ],
+    "crlf": 223,
+    "lf_only": 0,
+    "normalized_matches_review": true
+  },
+  "6bc335eb0857702bd3b84e505aaf0c09014cacf5e72f076334850100843843c5/hotspot_capture.py": {
+    "cases": [
+      "linger"
+    ],
+    "crlf": 71,
+    "lf_only": 0,
+    "normalized_matches_review": true
+  },
+  "6ffc3cc1999ff0630cfae5667464e38641b97978efd237ec46e4b2f21252c0a2/channel_fixture.py": {
+    "cases": [
+      "channel-loss",
+      "pending-loss"
+    ],
+    "crlf": 209,
+    "lf_only": 0,
+    "normalized_matches_review": false
+  },
+  "7be47111dff3cd6fb9a02640118707d3205ceb14419cbff3b55d4ae0bdeaad8f/local_campaign.py": {
+    "cases": [
+      "linger"
+    ],
+    "crlf": 360,
+    "lf_only": 0,
+    "normalized_matches_review": true
+  },
+  "a755965dc7cbcc15a41efb250f69495c2f9c01af3f91ab4826b87343fafa185f/provision.py": {
+    "cases": [
+      "channel-loss",
+      "held",
+      "linger"
+    ],
+    "crlf": 0,
+    "lf_only": 263,
+    "normalized_matches_review": true
+  },
+  "ba95f2e9d9b01b22e1542a7a4884d1c23a25a5e22cbdaf5a3e64f346db274bcb/hotspot_observe.ps1": {
+    "cases": [
+      "channel-loss",
+      "held",
+      "linger"
+    ],
+    "crlf": 1,
+    "lf_only": 20,
+    "normalized_matches_review": true
+  },
+  "d2a643f5cdf15c3370001cc119068e4201c1fe9e6deb7dbd2bf365a6ae829a52/board.py": {
+    "cases": [
+      "channel-loss",
+      "held",
+      "linger"
+    ],
+    "crlf": 0,
+    "lf_only": 79,
+    "normalized_matches_review": true
+  },
+  "d2a946aac9ba3967566a7c41901d14cf52eccf7e1a511aec4f88f82461169b47/hotspot_capture.py": {
+    "cases": [
+      "channel-loss",
+      "held"
+    ],
+    "crlf": 66,
+    "lf_only": 0,
+    "normalized_matches_review": false
+  },
+  "d7d4ab9ec6fffa8047045e95240c218cd78598327bdde098d1ecbd64cfd61d23/local_campaign.py": {
+    "cases": [
+      "held"
+    ],
+    "crlf": 354,
+    "lf_only": 0,
+    "normalized_matches_review": false
+  },
+  "f7a326e20a9c47a0fb39e3a0c1a4ed02784c1d126800ec03cdebec159ea136d7/channel_fixture.py": {
+    "cases": [
+      "cold",
+      "identity",
+      "positive"
+    ],
+    "crlf": 202,
+    "lf_only": 0,
+    "normalized_matches_review": false
+  },
+  "fe86d64e779993d34785172635cf907aa2e48b57c6f61f655e60daf174d539e4/local_campaign.py": {
+    "cases": [
+      "channel-loss"
+    ],
+    "crlf": 345,
+    "lf_only": 0,
+    "normalized_matches_review": false
+  }
+}

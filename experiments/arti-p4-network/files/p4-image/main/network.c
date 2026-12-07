@@ -212,6 +212,7 @@ int arti_runtime_probe(void)
     extern int network_stress(const uint8_t *, int64_t);
     if (input[168] != 0) { rc = 61; goto cleanup; }
     rc = network_stress(input + 102, ms);
+    if (rc == 65) goto retain_network;
     goto cleanup;
 #endif
     rc = network_diagnostic(input + 102, ms, input[168], &retirement);

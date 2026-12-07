@@ -46,8 +46,9 @@ def init(root):
         db.execute("INSERT INTO campaign VALUES (?)",(str(uuid.uuid4()),))
 
 @contextmanager
-def ledger(root):
-    with closing(sqlite3.connect((root / "058.sqlite").as_uri() + "?mode=rw", uri=True)) as db, db:
+def ledger(root, *, read_only=False):
+    mode = "ro" if read_only else "rw"
+    with closing(sqlite3.connect((root / "058.sqlite").as_uri() + "?mode=" + mode, uri=True)) as db, db:
         yield db
 
 def reserve(root, manifest):
@@ -106,14 +107,15 @@ if ($a.Status -ne 'Up' -or @($r).Count -ne 2 -or
             raise ValueError("selected host interface or station route changed")
     return bind, board
 
-def artifacts(folder, case):
+def artifacts(folder, case, *, candidate=False):
     ids = {file: sha((folder / file).read_bytes()) for file in
            ("arti_runtime_probe.elf","arti_runtime_probe.bin","sdkconfig")}
     profile = case if case in ("held","linger") else "channel"
     if profile == "channel":
         expected = {key:CANON["channel/" + key] for key in ids}
     else:
-        expected = json.loads((HERE / "local-artifacts.json").read_bytes())["profiles"][profile]["files"]
+        manifest = HERE / ("review-060/artifacts.json" if candidate else "local-artifacts.json")
+        expected = json.loads(manifest.read_bytes())["profiles"][profile]["files"]
     app = (folder / "arti_runtime_probe.bin").read_bytes()
     if app[0xb0:0xd0] != bytes.fromhex(ids["arti_runtime_probe.elf"]):
         raise ValueError("unmatched application and ELF")
@@ -125,7 +127,7 @@ def receive(line):
     safe = provision.safe_line(line)
     if safe is not None:
         return safe
-    pattern = rb'SG27 \{"event":"(stress_(?:due|call|return|release|ack|charged|short|denied|beats|io|native_bytes|native_deferred|close_rc))","value":(-?[0-9]{1,18})\}'
+    pattern = rb'SG27 \{"event":"(stress_(?:due|call|return|release|ack|charged|short|denied|beats|io|native_bytes|native_deferred|close_rc|setup_start|setup_end|setup_rc|ready_at|ready_rc|io_start|submitted|flushed|io_end|io_rc|io_charged|retire_start|wait_enter|wait_exit|quarantine))","value":(-?[0-9]{1,18})\}'
     return line.decode("ascii") if re.fullmatch(pattern, line) else None
 
 def recovery_boot():
@@ -199,7 +201,9 @@ def run(root, case, cfg, matched, credentials):
     dynamic = cfg.get("capture_mode") == "hotspot" and cfg.get("lease_policy") == "observed-station"
     if board is None and case != "cold" and not dynamic:
         raise ValueError("observe the board lease before an application case")
-    ids = artifacts(matched, case)
+    if case == "identity" and cfg.get("capture_mode") == "hotspot" and not dynamic:
+        raise ValueError("identity rejection needs observed-station validation")
+    ids = artifacts(matched, case, candidate=True)
     # Bind the short qualification export and inventory before taking any reservation.
     sample = root / cfg["sample"]
     if sha(sample.read_bytes()) != cfg["sample_sha256"]:
@@ -239,6 +243,8 @@ def run(root, case, cfg, matched, credentials):
                             interface=cfg["interface_index"], approved_lan=cfg["approved_lan"],
                             permitted_cases={case:LIMITS[case]}, maximum=10, artifacts=ids,
                             sample_sha256=cfg["sample_sha256"], inventory_sha256=sha(encoded(cfg)))
+            if case in ("held","linger"):
+                manifest["stress_revision"] = "060"
             if cfg.get("capture_mode") == "hotspot":
                 from hotspot_capture import HotspotCapture
                 manifest["host_sources"] = {name:sha((HERE/name).read_bytes()) for name in
@@ -271,8 +277,9 @@ def run(root, case, cfg, matched, credentials):
                     if charged != (sha(encoded(manifest)), LIMITS[case]):
                         raise ValueError("unmatched local reservation")
                 stage = 0
+                terminal_basis = None
                 def checked_line(raw):
-                    nonlocal stage
+                    nonlocal stage, terminal_basis
                     line = receive(raw)
                     if line and line.startswith('{"boot_elf"'):
                         stage = 1
@@ -284,30 +291,37 @@ def run(root, case, cfg, matched, credentials):
                             stage = 2
                         if event == {"event":"ram_storage_ack","value":1} and stage == 2:
                             stage = 3
+                    if line and line.startswith('{"event": "result"') and stage == 3:
+                        terminal_basis = "device-result"
                     if line == "SG52 INPUT" and stage != 3:
                         raise ValueError("out-of-order provisioning acknowledgement")
                     return line
                 args = SimpleNamespace(elf=matched / "arti_runtime_probe.elf", case=case, output=folder/"device.uart")
                 if not capture.alive():
                     raise ValueError("capture ended before provisioning boot")
-                started = time.time()
+                stamp = capture.stamp if hasattr(capture, "stamp") else lambda phase: time.time()
+                started = stamp("boot")
+                watchdog_end = time.monotonic() + 252
                 try:
                     rc = provision.run(args, frame_builder=frame, before_write=admission,
                                        deadline_seconds=252, receive_filter=checked_line)
                 except Exception:
                     # No terminal acknowledgement. Cover the remaining device watchdog window.
-                    time.sleep(max(0, started + 252 - time.time()))
+                    time.sleep(max(0, watchdog_end - time.monotonic()))
                     raise
                 finally:
-                    terminal = time.time()
+                    terminal = stamp("terminal")
                     time.sleep(5)
-                    tail_end = time.time()
+                    tail_end = stamp("tail")
             receipt = dict(manifest_sha256=sha(encoded(manifest)), uart_sha256=sha(args.output.read_bytes()), case=case,
                            capture_sha256=sha(capture.output.read_bytes()) if capture.output.is_file() else None,
                            continuous=capture.continuous, drops=capture.drops,
                            capture_ready=capture.ready_at, boot=started, terminal=terminal,
                            stopped=tail_end, peer=peer.events)
             if cfg.get("capture_mode") == "hotspot":
+                receipt["terminal_basis"] = terminal_basis
+                receipt["recorder_clocks"] = capture.clocks
+                receipt["process_wall"] = capture.process_wall
                 receipt["accepted_addresses"] = peer.station_addresses
                 receipt["tether_sha256"] = sha((folder / "tether.jsonl").read_bytes())
             (folder / "receipt.json").write_bytes(encoded(receipt))
@@ -322,7 +336,13 @@ def run(root, case, cfg, matched, credentials):
                     raise
             finally:
                 try:
-                    (folder/"peer.json").write_bytes(encoded(dict(events=peer.events,errors=peer.errors)))
+                    peer_bytes = encoded(dict(events=peer.events,errors=peer.errors,timings=peer.timings))
+                    (folder/"peer.json").write_bytes(peer_bytes)
+                    if (folder/"receipt.json").exists():
+                        receipt["peer_sha256"] = sha(peer_bytes)
+                        final_receipt = folder/"receipt.tmp"
+                        final_receipt.write_bytes(encoded(receipt))
+                        final_receipt.replace(folder/"receipt.json")
                 finally:
                     ownership.close()
         raw = args.output.read_bytes()

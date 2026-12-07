@@ -18,9 +18,73 @@ pub unsafe extern "C" fn network_stress(record: *const u8, ms: i64) -> i32 {
     run(record, ms).err().unwrap_or(0)
 }
 
+// A distinct provider counter measures the diagnostic owner independently
+// of the preconnected progress stream. Both use the same production adapter.
+#[derive(Default)]
+struct Exchange {
+    start: i64,
+    submitted: i64,
+    flushed: i64,
+    end: i64,
+    status: i64, // 0 success, 1 timeout, 2 I/O error, 3 incorrect reply, 4 skipped
+}
+
+async fn exchange(stream: &mut stream::Stream, byte: u8, budget: Duration) -> Exchange {
+    let mut trace = Exchange { start: micros(), ..Default::default() };
+    let result = tokio::time::timeout(budget, async {
+        stream.write_all(&[byte]).await?;
+        trace.submitted = micros();
+        stream.flush().await?;
+        trace.flushed = micros();
+        let mut reply = [0];
+        stream.read_exact(&mut reply).await?;
+        Ok::<_, io::Error>(reply[0] == byte)
+    }).await;
+    trace.end = micros();
+    trace.status = match result {
+        Err(_) => 1,
+        Ok(Err(_)) => 2,
+        Ok(Ok(false)) => 3,
+        Ok(Ok(true)) if trace.end - trace.start <= budget.as_micros() as i64 => 0,
+        Ok(Ok(true)) => 1,
+    };
+    trace
+}
+
+fn drain(provider: &stream::Provider) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while provider.active() > 0 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(5));
+    }
+    provider.active() == 0
+}
+
 fn run(record: [u8; 58], ms: i64) -> Result<(), i32> {
     let addr = SocketAddr::from((<[u8; 4]>::try_from(&record[..4]).unwrap(),
                                 u16::from_be_bytes([record[4], record[5]])));
+    let progress = stream::Provider::new(addr);
+    let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().map_err(|_| 62)?;
+    event(c"stress_setup_start", micros());
+    let connected = rt.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), progress.connect(&addr, &())).await
+    });
+    event(c"stress_setup_end", micros());
+    let (mut probe, setup_rc) = match connected {
+        Ok(Ok(stream)) => (Some(stream), 0),
+        Err(_) => (None, 1),
+        Ok(Err(_)) => (None, 2),
+    };
+    event(c"stress_setup_rc", setup_rc);
+    let Some(mut probe) = probe.take() else {
+        return Err(if drain(&progress) { 66 } else { 65 });
+    };
+    let warmup = rt.block_on(exchange(&mut probe, b'P', Duration::from_secs(4)));
+    event(c"stress_ready_rc", warmup.status);
+    event(c"stress_ready_at", warmup.end);
+    if warmup.status != 0 {
+        drop(probe);
+        return Err(if drain(&progress) { 66 } else { 65 });
+    }
     let peer = stream::Provider::new(addr);
     let mut held = peer.clone();
     let token = cancel::Cancellation::default();
@@ -66,7 +130,11 @@ fn run(record: [u8; 58], ms: i64) -> Result<(), i32> {
             let released = micros();
             drop(release);
             Ok((due, call, released, won))
-        }).map_err(|_| 62)?;
+        });
+    let Ok(controller) = controller else {
+        drop(probe);
+        return Err(if drain(&progress) { 62 } else { 65 });
+    };
     OUTER_FIXTURE.set(Some(OuterFixture { provider: held, token: token.clone(), beats: beats.clone() }));
     let mut owner = std::ptr::null_mut();
     let rc = unsafe { network_diagnostic(record.as_ptr(), ms, 0, &mut owner) };
@@ -80,24 +148,28 @@ fn run(record: [u8; 58], ms: i64) -> Result<(), i32> {
     // If retirement happened early, avoid admitting a test operation on the freed pool.
     let denied = occupied && unsafe { network_diagnostic(record.as_ptr(), ms, 2, &mut other) } == 34;
     if !other.is_null() { unsafe { network_retire(&mut other, 2000) }; }
-    let progressed = if denied {
-        tokio::runtime::Builder::new_current_thread().enable_time().build().ok().and_then(|rt|
-            rt.block_on(async { tokio::time::timeout(Duration::from_millis(450), async {
-                let mut stream = peer.connect(&addr, &()).await?;
-                stream.write_all(b"x").await?;
-                stream.flush().await?;
-                let mut reply = [0];
-                stream.read_exact(&mut reply).await?;
-                Ok::<_, io::Error>(reply == *b"x")
-            }).await.ok()?.ok() })).unwrap_or(false)
-    } else { false };
-    let progress_us = micros();
+    let io = if denied && peer.active() == 1 {
+        rt.block_on(exchange(&mut probe, b'M', Duration::from_millis(450)))
+    } else {
+        Exchange { status: 4, ..Default::default() }
+    };
+    let still_charged = peer.active();
+    drop(probe);
     let times = controller.join();
-    // Keep ownership through a short wait or late close. The board watchdog bounds quarantine.
-    let mut final_rc = unsafe { network_retire(&mut owner, 5000) };
-    while !owner.is_null() && final_rc == 34 { final_rc = unsafe { network_retire(&mut owner, 5000) }; }
-    if !owner.is_null() { loop { thread::sleep(Duration::from_secs(1)); } }
+    let retire_start = micros();
+    let final_rc = unsafe { network_retire(&mut owner, 5000) };
     let ack = micros();
+    let progress_done = drain(&progress);
+    if !owner.is_null() || !other.is_null() || !progress_done {
+        // One-shot diagnostic retains all native owners and the network until reset.
+        event(c"stress_quarantine", micros());
+        return Err(65);
+    }
+    for (name, value) in [(c"stress_io_start", io.start), (c"stress_submitted", io.submitted),
+        (c"stress_flushed", io.flushed), (c"stress_io_end", io.end), (c"stress_io_rc", io.status),
+        (c"stress_io_charged", still_charged as i64), (c"stress_retire_start", retire_start)] {
+        event(name, value);
+    }
     let (due, call, release, won) = times.map_err(|_| 62)??;
     #[cfg(feature = "linger")]
     let release = { let _ = release; unsafe extern "C" { fn sg58_exit_us() -> i64; }
@@ -105,9 +177,9 @@ fn run(record: [u8; 58], ms: i64) -> Result<(), i32> {
     for (name, value) in [(c"stress_due", due), (c"stress_call", call), (c"stress_return", returned),
         (c"stress_release", release), (c"stress_ack", ack), (c"stress_charged", charged as i64),
         (c"stress_short", short.into()), (c"stress_denied", denied.into()), (c"stress_beats", (after-before) as i64),
-        (c"stress_io", if progressed { progress_us } else { 0 })] { event(name, value); }
+        (c"stress_io", if io.status == 0 { io.end } else { 0 })] { event(name, value); }
     if rc == 33 && won && !token.publish() && (0..=500_000).contains(&(returned-due)) &&
         (0..=500_000).contains(&(returned-call)) && charged == 1 && short == 34 && occupied &&
-        denied && after > before && progressed && progress_us < release && release-call >= 750_000 &&
+        denied && after > before && io.status == 0 && still_charged == 1 && io.end < release && release-call >= 750_000 &&
         final_rc == 0 && peer.active() == 0 { Ok(()) } else { Err(64) }
 }

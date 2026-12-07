@@ -1,6 +1,8 @@
 """Private hotspot association and lease evidence from the owned Windows session."""
 import ipaddress
 import json
+import math
+import time
 import re
 import subprocess
 
@@ -10,16 +12,28 @@ from capture_analysis import decoder
 def observed_departure(folder, station_mac, accepted_at):
     # The observer flushes one JSON line per sample. Ignore an in-flight line.
     present = False
-    data = (folder/"tether.jsonl").read_bytes()
+    try:
+        data = (folder/"tether.jsonl").read_bytes()
+    except FileNotFoundError:
+        return False
+    previous = None
     for line in data.split(b"\n")[:-1]:
         row = json.loads(line)
+        if not math.isfinite(row["ms"]) or row["ms"] > time.time()*1000+1:
+            return False
         if row["ms"] < (accepted_at-.5)*1000:
             continue
         clients = {mac.replace("-", ":").lower() for mac in row["clients"]}
-        if station_mac in clients:
+        stamp = row["ms"]/1000
+        if previous is not None and not 0 <= stamp-previous <= 2:
+            present = False
+        previous = stamp
+        if clients == {station_mac}:
             present = True
-        elif present:
+        elif not clients and present and stamp >= accepted_at:
             return True
+        else:
+            present = False
     return False
 
 

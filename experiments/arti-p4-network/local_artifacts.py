@@ -23,6 +23,8 @@ def pack(lab):
     manifest = dict(base="4ed05b68eef2dd3596d11d135b1c55d28803f656", prepared=source_tree(lab),
                     idf="051e4c4eb20346e043cdd47bc388fde75ff8af63", lwip="c6f2f878e7b0f86033214b85547d579be43351e3",
                     profiles={}, members={})
+    if MANIFEST.parent.name == "review-060":
+        manifest.update(assignment="060",reviewed_head="567cc264fad84658fc25bc249d0cef6bee75025b")
     with zipfile.ZipFile(ARCHIVE,"x",compression=zipfile.ZIP_DEFLATED) as archive:
         def add(key, data):
             manifest["members"][key] = sha(data)
@@ -76,7 +78,11 @@ def check():
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--pack",type=Path)
+    p.add_argument("--candidate-060", action="store_true")
     args = p.parse_args()
+    if args.candidate_060:
+        ARCHIVE = HERE / "review-060/targets.zip"
+        MANIFEST = HERE / "review-060/artifacts.json"
     if args.pack:
         pack(args.pack)
     check()

@@ -7,6 +7,18 @@ import time
 import uuid
 
 
+def process_interval(proc):
+    """Kernel creation and exit FILETIME values for this completed recorder."""
+    import ctypes
+    from ctypes import wintypes
+    times = [wintypes.FILETIME() for _ in range(4)]
+    if not ctypes.windll.kernel32.GetProcessTimes(wintypes.HANDLE(int(proc._handle)),
+            *(ctypes.byref(t) for t in times)):
+        return None
+    return [((t.dwHighDateTime << 32) + t.dwLowDateTime)/10_000_000 - 11644473600
+            for t in times[:2]]
+
+
 class HotspotCapture:
     def __init__(self, guid, folder):
         self.guid = uuid.UUID(guid.strip("{}"))
@@ -19,6 +31,8 @@ class HotspotCapture:
         binary = Path("C:/Program Files/Wireshark/dumpcap.exe")
         interface = r"\Device\NPF_" + "{" + str(self.guid).upper() + "}"
         with self.log.open("xb") as err:
+            self.clocks = {}
+            self.stamp("recorder_start")
             self.proc = subprocess.Popen(
                 [str(binary), "-i", interface, "-s", "0", "-a", "duration:480",
                  "-w", str(self.output)], stderr=err, stdout=subprocess.DEVNULL,
@@ -37,11 +51,17 @@ class HotspotCapture:
         deadline = time.monotonic() + 10
         while self.alive() and time.monotonic() < deadline:
             if history.exists() and history.stat().st_size and self.output.is_file() and b"File:" in self.log.read_bytes():
-                self.ready_at = time.time()
+                self.ready_at = self.stamp("ready")
                 return self
             time.sleep(.05)
         self.close()
         raise ValueError("hotspot capture did not acknowledge readiness")
+
+    def stamp(self, phase):
+        # Wall time binds pcap timestamps. Monotonic time measures process life.
+        wall = time.time()
+        self.clocks[phase] = [wall, time.monotonic()]
+        return wall
 
     def alive(self):
         return self.proc.poll() is None and self.monitor.poll() is None
@@ -68,4 +88,6 @@ class HotspotCapture:
     def __exit__(self, kind, value, trace):
         live = self.alive()
         self.close()
+        self.stamp("recorder_stopped")
+        self.process_wall = process_interval(self.proc)
         self.continuous = live and self.drops is not None

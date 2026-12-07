@@ -55,7 +55,7 @@ The session-only hotspot was stopped after recovery. Windows reported it off, th
 
 The host checks passed 15 Rust network and channel tests, six upstream certificate tests and 12 local control groups. These controls cover tagged and duplicate frames, changed leases, a wrong neighbor or interface, board DNS addressed to Windows, DHCP RELEASE validation, and reconnection with a silent first socket. Historical offline verification reproduced 13 prior outcomes and rejected 72 negative controls. The corrected channel and both stress images retain their previously verified application, configuration and ELF identities. The [hotspot evidence manifest](../../experiments/arti-p4-network/review-058-hotspot/manifest.json) records the artifact and capture digests, allowlisted peer events, UART hashes, counters, timed capture windows, receiver verdicts and recovery boots. The adjacent UART files contain the sanitized receive direction only.
 
-## Initial UniFi preflight — historical record
+## Initial UniFi preflight â€” historical record
 
 The original handoff and results follow for provenance. The hotspot addendum superseded the AP access prerequisite.
 
