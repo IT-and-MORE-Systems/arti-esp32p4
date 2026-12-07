@@ -26,7 +26,7 @@ Revisit allocation thresholds and runtime configuration when hardware measuremen
 
 ## 3. Establish persistent state and trusted platform services
 
-The offline Waveshare laboratory persists client state in a dedicated NVS partition. The host selected a real Arti Guard from a synthetic directory, committed its sample before admitting one counted attempt and awaited its independent usability decision. On COM8, all 24 cancellations overlapped real near-limit NVS sets. The slowest activation waiter completed 23,351 µs after its planned cancellation time. Future online integration must bind admitted channels to revocation, interrupt active I/O and establish live-stream cancellation behavior. [Guard checkpoint and hardware evidence](engineering/039-guard-commit-results.md) · [Earlier restart tests](engineering/035-durable-state-results.md)
+The Waveshare offline client owns one Guard manager, one Pareto timeout estimator and a bounded persistence coordinator. The #043 candidate exercised six simultaneous local operations while both component types performed changed NVS writes. Across two COM8 boots, all 24 cancellations overlapped flash I/O and completed within 19.581 ms of their planned time. The ordinary image remains installed. Review is pending. [Client runtime measurements](engineering/043-client-state-runtime-results.md) Â· [Earlier Guard gate](engineering/039-guard-commit-results.md) Â· [Durable restart](engineering/035-durable-state-results.md)
 
 Connect the device's entropy source and define the time-trust policy needed for directory validity. Distinguish monotonic deadlines from wall-clock estimates, including initial boot without a battery-backed real-time clock.
 
