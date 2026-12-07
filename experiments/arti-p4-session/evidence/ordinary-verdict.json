@@ -1,0 +1,44 @@
+{
+  "mode": "ordinary",
+  "status": "PASS",
+  "trials": 12,
+  "missed_overlap": [],
+  "max_us": {
+    "set_us": 885810,
+    "call_us": 3,
+    "wait_us": 15,
+    "request_late_us": 19570,
+    "planned_completion_us": 19581,
+    "heartbeat_gap_us": 45779,
+    "query_us": 7
+  },
+  "set_bytes": [
+    64690,
+    64690
+  ],
+  "worker_stack_min": 14440,
+  "runtime_stack_min": 19808,
+  "cleanup_thread": [
+    1,
+    5,
+    7340
+  ],
+  "first_guard_revision": 31,
+  "last_guard_revision": 36,
+  "metrics": {
+    "aligned_zeroed_realloc_placement": 1,
+    "timer_us": 70580,
+    "sqlite_external_arena": 1572864,
+    "migration_mode": 0,
+    "provider_denials": 2,
+    "peak_slots": 6,
+    "peak_jobs": 1,
+    "peak_payload_bytes": 512,
+    "drain_us": 31221,
+    "nvs_set_calls": 12,
+    "external_set_buffers": 12,
+    "sqlite_nomem": 0
+  },
+  "serial_sha256": "f68fc303e59fc2d069428dbdb7cffab2db42c4454ba468d92ea690e29fa12cfa",
+  "elf_sha256": "09dc2eb48cf1d928602c1aba9f824022ef5b9531508d30198f11865bd304eab1"
+}

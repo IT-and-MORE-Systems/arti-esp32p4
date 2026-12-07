@@ -1,0 +1,18 @@
+{
+  "migrate/arti_runtime_probe.bin": "99ab54284ea38125d3c2cd2c4894398b733de96e0deb5d2749e4d87ddc62582d",
+  "migrate/arti_runtime_probe.elf": "0da9ca60dd00d7077879c007fd3b326d3e6cfce4bdd34c9cae18d8b5ab09c9cc",
+  "migrate/arti_runtime_probe.map": "ddd93f9264d742b70b84150872a0f2c14cf15672a885d0b7ab4cf81daf90be62",
+  "migrate/bootloader/bootloader.bin": "0ecd25aae59a8ba8dad69295bd66f9d82ab06d9359e823eb63c321b99ab78dd8",
+  "migrate/flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+  "migrate/partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+  "migrate/sdkconfig": "a1f7103be15eafc16d7a2b804ef1508701b412f06f62996c1fefd729a83d659c",
+  "migrate/sections.txt": "9381e40d191e4d41b47303a724dacd36ebcb974c8042eae201d723b3190342ac",
+  "ordinary/arti_runtime_probe.bin": "dacbd175fd9b85941b6469a9736970177f2f118550a928cf027521f752480cb3",
+  "ordinary/arti_runtime_probe.elf": "09dc2eb48cf1d928602c1aba9f824022ef5b9531508d30198f11865bd304eab1",
+  "ordinary/arti_runtime_probe.map": "ddd93f9264d742b70b84150872a0f2c14cf15672a885d0b7ab4cf81daf90be62",
+  "ordinary/bootloader/bootloader.bin": "0ecd25aae59a8ba8dad69295bd66f9d82ab06d9359e823eb63c321b99ab78dd8",
+  "ordinary/flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+  "ordinary/partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+  "ordinary/sdkconfig": "a1f7103be15eafc16d7a2b804ef1508701b412f06f62996c1fefd729a83d659c",
+  "ordinary/sections.txt": "f8fb3a778a6cde99441b2cd872e9713219b68a455a109039949cd1b2b6feaded"
+}

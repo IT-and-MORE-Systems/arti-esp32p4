@@ -1,0 +1,15 @@
+{
+  "baseline": "2b8042ccaa097bfc343b566c94b8bb7b2dc144ca",
+  "prepared": {
+    "files": 2145,
+    "sha256": "f6dde6bc002cc53493f1a445f667a7ed140ef521e0d82cbae6fd5994acf0cf77"
+  },
+  "overlay": {
+    "files/crates/arti-client/src/session.rs": "13cd3cd416e1163e969b7673414f10770a4d5203f16129ec30db545da793d032",
+    "files/crates/tor-guardmgr/src/session.rs": "1cd73829d2ba161972af57c6cbf8f8d3dfa4dc7f47546f66f5e46bb32612c8e1",
+    "files/crates/tor-persist/src/device/durable/session.rs": "20c8075f52c9e45acd4eef728ad1de9fe3a2bced0e5808639e7aadd64068d29c",
+    "files/p4-runtime-probe/src/restart.rs": "12a39d1fabc457ef4341f81f0eb4804ba6eba320d7077ed8021090b5903fabb8",
+    "files/p4-runtime-probe/tests/session.rs": "dfa0b9aed88c2043943bcc8466623acddbf8ccf4bc954c31ad000f030803a0f7",
+    "session.patch": "b21e9f11506fc208625a76b6898a0e3bebde5556b2bc1fdde20320764e96ba68"
+  }
+}
