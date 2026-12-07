@@ -104,7 +104,7 @@ def validate(folder, capture, case):
             return 0
         take("resource_phase", number)
         free = take("dma_free", positive=True, high=internal_limit)
-        take("dma_largest", positive=True, high=free)
+        take("dma_largest", positive=True, high=internal_limit)
         minima["dma"] = take("dma_min", positive=True, high=min(free, minima.get("dma", free)))
         tasks = set()
         while rows and rows[0].get("event") == "STACK":

@@ -95,6 +95,21 @@ def resource_mutations(capture):
         moved[stacks[1]] = moved[stacks[0]]
         yield "duplicate task stack", b"\n".join(moved)
 
+def concurrent_dma_free(folder, capture):
+    """Synthetic final DMA block derived from the recorded channel-loss timeout."""
+    lines = capture.splitlines()
+    start = lines.index(b'SG27 {"event":"resource_phase","value":6}')
+    for offset, (event, value) in enumerate((
+        ("dma_free", 210000), ("dma_largest", 220000), ("dma_min", 208332),
+    ), 1):
+        row = json.loads(lines[start + offset].removeprefix(b"SG27 "))
+        assert row["event"] == event
+        row["value"] = value
+        lines[start + offset] = b"SG27 " + json.dumps(row).encode()
+    result = validate(folder, b"\n".join(lines), "channel-loss-timeout")
+    assert result["outcome"] == "reconnect-link-timeout"
+    print("synthetic concurrent DMA free:", result["outcome"])
+
 def resource_controls(folder, capture, case):
     count = 0
     for label, data in resource_mutations(capture):

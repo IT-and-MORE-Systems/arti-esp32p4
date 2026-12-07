@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import zipfile
 from replay import validate
-from test_replay import fatal_controls, resource_controls, run as negative_controls
+from test_replay import concurrent_dma_free, fatal_controls, resource_controls, run as negative_controls
 
 HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "evidence"
@@ -54,6 +54,7 @@ def main():
             print(label, result["outcome"])
         resource_controls(Path(root) / "progress", (EVIDENCE / "positive.uart").read_bytes(), "positive")
         resource_controls(Path(root) / "measured", (EVIDENCE / "channel-loss.uart").read_bytes(), "channel-loss-timeout")
+        concurrent_dma_free(Path(root) / "measured", (EVIDENCE / "channel-loss.uart").read_bytes())
         fatal_controls(Path(root) / "fault", (EVIDENCE / "fault.uart").read_bytes())
         negative_controls(Path(root) / "progress", EVIDENCE / "positive.uart", EVIDENCE / "identity.uart")
 
