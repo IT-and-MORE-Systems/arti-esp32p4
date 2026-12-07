@@ -1,0 +1,19 @@
+{
+  "prepared": {
+    "files": 2188,
+    "sha256": "987e29f1a414b336e412f3402a3f9ddef7a2b3962781bc7a85cbc4e2a1e09e80"
+  },
+  "inputs": {
+    "contracts/core_adapter.c": "cbd9747a5d306fbde63e002a7de482385e8aaca8c3e0381eec5271f0f6daa3bb",
+    "contracts/sg_entropy.h": "067a144936f4d36142023a3141702496eea4b498364ee33321b4e36415c1f973",
+    "contracts/sg_time.h": "6da5d0ed230b1128d50a234af59402e4d471b30f195f7f16faceeb769b5592a4",
+    "files/crates/tor-rtcompat/src/tokio/platform_time.rs": "c74b892e3cbc2fb89a25fddeb23e070842490bf5c9f609da1876fa3f5455c605",
+    "files/p4-image/main/entropy.c": "704462ebea940fe3c8da5b6059c493ddf74f6e43a2b27ba4da6c850b1f468514",
+    "files/p4-image/main/entropy.h": "4340877f1caf7b1c32a5a71a1c8f115b084bd54280b65a0876d83511c69b0ac5",
+    "files/p4-image/main/source.c": "04ff573295ad07501c11a0672ac109ff071c489e540db9146d42621d6ce7f0a7",
+    "files/p4-image/main/storage_guard.c": "8e748a49e71f9c8b94c01fd822d2fc49cd88c20697851f35029b87d92e77de05",
+    "files/p4-runtime-probe/src/platform.rs": "176706a362b95b92fe934e5d9ae91624facf6071bcf70156cd8b37e451b2dc58",
+    "platform.patch": "151fbc34df14f09473217b96b2054190d001c613e94d3caa7c7d076d01c8a6c1",
+    "rand_source.py": "df28b61f3ec166757dd6cc56cc1d6f62a2bdbff2f8deb8d5ccc7a93fa31275ea"
+  }
+}

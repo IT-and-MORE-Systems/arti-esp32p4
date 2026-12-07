@@ -1,0 +1,355 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -178,3 +178,4 @@
+ filetime = { path = "p4-deps/filetime-0.2.29" }
+ pwd-grp = { path = "p4-deps/pwd-grp-1.0.2" }
+ libsqlite3-sys = { path = "p4-deps/libsqlite3-sys-0.39.1" }
++rand08-platform = { package = "rand", path = "p4-deps/rand-0.8.8" }
+--- a/p4-image/sdkconfig.defaults
++++ b/p4-image/sdkconfig.defaults
+@@ -20,3 +20,4 @@
+ CONFIG_ESP32P4_REV_MIN_0=y
+ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_360=y
+ CONFIG_ESPTOOLPY_FLASHFREQ_40M=y
++CONFIG_ESP_SYSTEM_PANIC_SILENT_REBOOT=y
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4705,11 +4705,16 @@
+ version = "0.1.0"
+ dependencies = [
+  "arti-client",
++ "getrandom 0.2.17",
++ "getrandom 0.4.3",
+  "libsqlite3-sys",
+  "portable-atomic",
++ "rand 0.10.3",
++ "rand 0.8.8",
+  "serde_json",
+  "tokio",
+  "tor-guardmgr",
++ "tor-llcrypto",
+  "tor-persist",
+  "tor-rtcompat",
+ ]
+@@ -5319,9 +5324,8 @@
+ [[package]]
+ name = "rand"
+ version = "0.8.8"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
+-dependencies = [
++dependencies = [
++ "libc",
+  "rand_chacha 0.3.1",
+  "rand_core 0.6.4",
+ ]
+--- a/p4-runtime-probe/Cargo.toml
++++ b/p4-runtime-probe/Cargo.toml
+@@ -15,7 +15,16 @@
+ 
+ session-test = ["constructor", "arti-client/session-observe", "tor-persist/gate-test-medium"]
+ 
++platform-services = ["constructor", "dep:tor-llcrypto", "dep:rand08", "dep:rand10", "dep:getrandom02", "dep:getrandom04", "libsqlite3-sys/platform-services"]
++platform-fault = ["platform-services"]
++platform-host = ["platform-services", "libsqlite3-sys/platform-host-test"]
++
+ [dependencies]
++tor-llcrypto = { path="../crates/tor-llcrypto", optional=true }
++rand08 = { package="rand", version="=0.8.8", optional=true }
++rand10 = { package="rand", version="=0.10.3", optional=true }
++getrandom02 = { package="getrandom", version="=0.2.17", optional=true }
++getrandom04 = { package="getrandom", version="=0.4.3", optional=true }
+ tor-guardmgr = {path="../crates/tor-guardmgr",features=["guard-checkpoint"]}
+ serde_json = "1.0.154"
+ tokio = { version = "=1.54.1", optional = true, features = ["rt", "time", "sync", "macros"] }
+--- a/p4-runtime-probe/src/lib.rs
++++ b/p4-runtime-probe/src/lib.rs
+@@ -3,8 +3,10 @@
+ compile_error!("choose exactly one profile: platform, scheduler or constructor");
+ 
+ mod allocator;
+-#[cfg(feature = "constructor")]
++#[cfg(all(feature = "constructor", not(feature="platform-services")))]
+ mod device;
++#[cfg(feature="platform-services")]
++mod platform;
+ use std::ffi::CStr;
+ use std::io;
+ 
+@@ -29,6 +31,7 @@
+     if cfg!(feature="constructor") { 67 } else if cfg!(feature="scheduler") { 66 } else { 65 }
+ }
+ 
++#[cfg(not(feature="platform-services"))]
+ fn exercise() -> io::Result<()> {
+     check(allocator::placement_test(|p| unsafe { lab_external(p) } != 0), "allocator placement")?;
+     event(c"aligned_zeroed_realloc_placement", 1);
+@@ -60,6 +63,8 @@
+ 
+ #[unsafe(no_mangle)]
+ pub extern "C" fn arti_runtime_probe() -> i32 {
++    #[cfg(feature="platform-services")]
++    use platform::exercise;
+     if let Err(error) = exercise() {
+         eprintln!("SG27 exercise failed: {error}");
+         return 1;
+--- a/p4-image/main/main.c
++++ b/p4-image/main/main.c
+@@ -4,7 +4,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ 
+-#include "bootloader_random.h"
++#include "entropy.h"
+ #include "esp_app_desc.h"
+ #include "esp_chip_info.h"
+ #include "esp_heap_caps.h"
+@@ -22,7 +22,7 @@
+ extern char _instruction_reserved_start, _instruction_reserved_end;
+ extern char _rodata_reserved_start, _rodata_reserved_end;
+ 
+-int lab_entropy_ready;
++extern unsigned platform_storage_calls(void);
+ static atomic_uint failures[3];
+ static unsigned sequence;
+ static const unsigned caps[] = {
+@@ -84,12 +84,19 @@
+ 
+ void app_main(void)
+ {
++#ifdef PLATFORM_FAULT_PROBE
++    extern bool platform_fault_held(void);
++    if (platform_fault_held()) {
++        puts("SG48 FATAL_BOOT_HELD");
++        return;
++    }
++#endif
+     esp_chip_info_t chip;
+     esp_chip_info(&chip);
+     uint32_t flash_bytes = 0;
+     ESP_ERROR_CHECK(esp_flash_get_physical_size(NULL, &flash_bytes));
+     const esp_app_desc_t *app = esp_app_get_description();
+-    printf("SG27 {\"event\":\"boot\",\"experiment\":\"045\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
++    printf("SG27 {\"event\":\"boot\",\"experiment\":\"049\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
+     for (unsigned i = 0; i < sizeof(app->app_elf_sha256); ++i) printf("%02x", app->app_elf_sha256[i]);
+     printf("\",\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"cores\":%d,\"revision\":%u,\"tick_hz\":%d,"
+            "\"irom_span\":%u,\"drom_span\":%u,\"page_bytes\":%d}\n",
+@@ -97,8 +104,10 @@
+            (unsigned)((uintptr_t)&_instruction_reserved_end - (uintptr_t)&_instruction_reserved_start),
+            (unsigned)((uintptr_t)&_rodata_reserved_end - (uintptr_t)&_rodata_reserved_start), CONFIG_MMU_PAGE_SIZE);
+     ESP_ERROR_CHECK(heap_caps_register_failed_alloc_callback(failed));
+-    bootloader_random_enable();
+-    lab_entropy_ready = 1;
++    int64_t start = esp_timer_get_time();
++    platform_entropy_init();
++    lab_event("entropy_init_us", esp_timer_get_time() - start);
++    lab_event("entropy_ready", platform_entropy_ready());
+     esp_timer_handle_t timer;
+     esp_timer_create_args_t args = {.callback = deadline, .name = "lab-deadline"};
+     ESP_ERROR_CHECK(esp_timer_create(&args, &timer));
+@@ -115,6 +124,8 @@
+            ? arti_runtime_probe() : -1;
+     ESP_ERROR_CHECK(esp_timer_stop(timer));
+     ESP_ERROR_CHECK(esp_timer_delete(timer));
++    lab_phase(6, 0);
++    lab_event("storage_calls", platform_storage_calls());
+     unsigned errors = atomic_load(&failures[0]) + atomic_load(&failures[1]) + atomic_load(&failures[2]);
+     printf("SG27 {\"event\":\"result\",\"status\":\"%s\",\"rc\":%d,\"alloc_fail\":%u}\n",
+            rc == 0 && errors == 0 ? "PASS" : "FAIL", rc, errors);
+--- a/p4-image/main/CMakeLists.txt
++++ b/p4-image/main/CMakeLists.txt
+@@ -1,4 +1,4 @@
+-idf_component_register(SRCS "main.c" "state_nvs.c" "gate_timing.c" PRIV_REQUIRES nvs_flash spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx WHOLE_ARCHIVE)
++idf_component_register(SRCS "main.c" "entropy.c" "source.c" "storage_guard.c" PRIV_REQUIRES nvs_flash spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx WHOLE_ARCHIVE)
+ if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
+    OR NOT CONFIG_SPIRAM_XIP_FROM_PSRAM OR NOT CONFIG_SPIRAM_USE_CAPS_ALLOC OR NOT CONFIG_SPIRAM_SPEED_200M
+    OR NOT CONFIG_ESP_CONSOLE_UART_DEFAULT OR NOT CONFIG_ESP_CONSOLE_UART_BAUDRATE EQUAL 115200)
+@@ -7,6 +7,10 @@
+ if(NOT IS_ABSOLUTE "${PROBE_ARCHIVE}")
+     message(FATAL_ERROR "Set PROBE_ARCHIVE to the cross-built libp4_runtime_probe.a")
+ endif()
++target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_fill_random,--wrap=nvs_set_blob,--wrap=nvs_open_from_partition,--wrap=nvs_flash_init_partition,--wrap=nvs_commit")
++if(PLATFORM_FAULT_PROBE)
++    target_compile_definitions(${COMPONENT_LIB} PRIVATE PLATFORM_FAULT_PROBE=1)
++endif()
+ option(STATE_PROVISION_IMAGE "Build the one-time laboratory writer" OFF)
+ target_compile_definitions(${COMPONENT_LIB} PRIVATE STATE_PROVISION_IMAGE=$<BOOL:${STATE_PROVISION_IMAGE}>)
+ add_prebuilt_library(arti_probe "${PROBE_ARCHIVE}" PRIV_REQUIRES bootloader_support esp_libc vfs pthread lwip esp_timer esp_hw_support cxx)
+--- a/crates/tor-rtcompat/src/tokio.rs
++++ b/crates/tor-rtcompat/src/tokio.rs
+@@ -2,7 +2,11 @@
+ #[cfg(feature = "lab-offline")]
+ mod offline;
+ #[cfg(feature = "lab-offline")]
+-pub use offline::OfflineRuntime;
++pub use offline::{OfflineRuntime, PendingValidity};
++#[cfg(feature = "lab-offline")]
++mod platform_time;
++#[cfg(feature = "lab-offline")]
++pub use platform_time::{PlatformTime, Snapshot, Source, Validity};
+ 
+ use crate::impls::tokio::TokioRuntimeHandle as Handle;
+ 
+--- a/crates/tor-rtcompat/src/tokio/offline.rs
++++ b/crates/tor-rtcompat/src/tokio/offline.rs
+@@ -1,4 +1,6 @@
+-use super::Handle;
++use super::{Handle, PlatformTime};
++use crate::SleepProvider;
++use std::time::SystemTime;
+ use crate::traits::{NetStreamProvider, StreamOps, TlsAcceptorSettings, TlsConnector, TlsProvider, UdpProvider};
+ use crate::{CompoundRuntime, RealCoarseTimeProvider, tls::UnimplementedTls};
+ use async_trait::async_trait;
+@@ -13,6 +15,7 @@
+     _executor: Arc<OfflineExecutor>,
+     denied: Denial,
+     clock: LabClock,
++    validity_reads: Arc<AtomicUsize>,
+ }
+ 
+ // A weak Guard daemon may release the last runtime clone on its own worker.
+@@ -24,17 +27,49 @@
+ }
+ // Explicit laboratory wall clock. Timer delays and monotonic measurements are real.
+ #[derive(Clone)]
+-pub struct LabClock(Handle, Option<std::time::SystemTime>, Arc<std::sync::atomic::AtomicU32>);
++pub struct LabClock(Handle, Option<std::time::SystemTime>, Arc<std::sync::atomic::AtomicU32>, Option<Arc<PlatformTime>>);
+ impl crate::SleepProvider for LabClock {
+     type SleepFuture=<Handle as crate::SleepProvider>::SleepFuture;
+     fn sleep(&self,d:std::time::Duration)->Self::SleepFuture{self.0.sleep(d)}
+     fn wallclock(&self)->std::time::SystemTime{
++        if let Some(owner) = &self.3 {
++            return owner.snapshot().utc.expect("admitted clock retains its estimate");
++        }
+         self.1.map_or_else(std::time::SystemTime::now, |base|base+std::time::Duration::from_secs(u64::from(self.2.load(Ordering::Acquire))))
+     }
+ }
+ type Inner = CompoundRuntime<Handle, LabClock, RealCoarseTimeProvider, Denial, Denial, Denial, Denial>;
+ 
++/// Result of checking a UTC validity interval, pending generation validation.
++pub struct PendingValidity { owner: Arc<PlatformTime>, generation: u64, within: bool }
++
++impl PendingValidity {
++    pub fn publish(self) -> io::Result<bool> {
++        self.owner.validate(self.generation)?;
++        Ok(self.within)
++    }
++}
++
+ impl OfflineRuntime {
++    pub fn create_platform(owner: Arc<PlatformTime>) -> io::Result<Self> {
++        let generation = owner.admit()?;
++        let rt = Self::build(None, Some(owner.clone()))?;
++        owner.validate(generation)?;
++        Ok(rt)
++    }
++
++    /// Number of actually admitted interval reads across runtime clones.
++    pub fn platform_validity_reads(&self) -> usize { self.validity_reads.load(Ordering::Relaxed) }
++
++    /// Check a document's [start, end) UTC interval through the actual sleep provider.
++    pub fn platform_validity_check(&self, interval: std::ops::Range<SystemTime>) -> io::Result<PendingValidity> {
++        let owner = self.clock.3.as_ref().ok_or_else(|| io::Error::other("no platform clock"))?;
++        let generation = owner.admit()?;
++        self.validity_reads.fetch_add(1, Ordering::Relaxed);
++        let within = interval.contains(&self.wallclock());
++        Ok(PendingValidity { owner: owner.clone(), generation, within })
++    }
++
+     /// Create a timer-only executor. No socket-backed Tokio reactor is enabled.
+     pub fn create() -> io::Result<Self> {
+         Self::with_clock(None)
+@@ -46,6 +81,9 @@
+     /// Advance the fixture clock for ordinary Guard aging tests.
+     pub fn set_lab_elapsed(&self,seconds:u32){self.clock.2.store(seconds,Ordering::Release);}
+     fn with_clock(base:Option<std::time::SystemTime>)->io::Result<Self>{
++        Self::build(base, None)
++    }
++    fn build(base: Option<SystemTime>, owner: Option<Arc<PlatformTime>>) -> io::Result<Self> {
+         let mut builder = tokio_crate::runtime::Builder::new_multi_thread();
+         #[cfg(target_os="espidf")]
+         builder.thread_stack_size(24 * 1024);
+@@ -55,8 +93,9 @@
+             .build()?;
+         let tasks=Handle::from(executor.handle().clone());
+         let denied = Denial::default();
+-        let clock=LabClock(tasks.clone(),base,Arc::default());
++        let clock=LabClock(tasks.clone(),base,Arc::default(),owner);
+         Ok(Self {
++            validity_reads: Arc::default(),
+             clock:clock.clone(),
+             _executor: Arc::new(OfflineExecutor(Some(executor))),
+             inner: CompoundRuntime::new(
+--- a/p4-deps/libsqlite3-sys-0.39.1/Cargo.toml
++++ b/p4-deps/libsqlite3-sys-0.39.1/Cargo.toml
+@@ -36,6 +36,8 @@
+ 
+ [features]
+ lab-device-vfs = []
++platform-services = ["lab-device-vfs"]
++platform-host-test = ["platform-services"]
+ buildtime_bindgen = [
+     "bindgen",
+     "pkg-config",
+--- a/p4-deps/libsqlite3-sys-0.39.1/build.rs
++++ b/p4-deps/libsqlite3-sys-0.39.1/build.rs
+@@ -371,6 +371,10 @@
+                 .define("SQLITE_TEMP_STORE", "3");
+             println!("cargo:rustc-link-lib=bcrypt");
+             println!("cargo:rerun-if-changed=sqlite3/memory_vfs.c");
++        }
++        if cfg!(feature = "platform-services") && (env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("espidf")
++            || cfg!(feature = "platform-host-test")) {
++            cfg.define("PLATFORM_SERVICES", "1");
+         }
+         cfg.compile(lib_name);
+ 
+--- a/p4-deps/libsqlite3-sys-0.39.1/sqlite3/memory_vfs.c
++++ b/p4-deps/libsqlite3-sys-0.39.1/sqlite3/memory_vfs.c
+@@ -16,6 +16,13 @@
+ #include <bcrypt.h>
+ #else
+ #error "Unsupported laboratory platform"
++#endif
++
++#ifdef PLATFORM_SERVICES
++#include <stdbool.h>
++extern void platform_entropy_fill(void *, size_t);
++extern bool platform_entropy_ready(void);
++extern int platform_julian_ms(sqlite3_int64 *);
+ #endif
+ 
+ static int reject_open(sqlite3_vfs *v, const char *path, sqlite3_file *file, int flags, int *out)
+@@ -50,7 +57,9 @@
+ {
+     (void)v;
+     if (n <= 0) return 0;
+-#ifdef ESP_PLATFORM
++#ifdef PLATFORM_SERVICES
++    platform_entropy_fill(out, (size_t)n);
++#elif defined(ESP_PLATFORM)
+     esp_fill_random(out, (size_t)n);
+ #else
+     if (BCryptGenRandom(NULL, (PUCHAR)out, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+@@ -74,7 +83,9 @@
+ static int julian_ms(sqlite3_vfs *v, sqlite3_int64 *out)
+ {
+     (void)v;
+-#ifdef _MSC_VER
++#ifdef PLATFORM_SERVICES
++    return platform_julian_ms(out);
++#elif defined(_MSC_VER)
+     FILETIME ft;
+     ULARGE_INTEGER ticks;
+     GetSystemTimeAsFileTime(&ft);
+@@ -130,7 +141,9 @@
+ #else
+ int sqlite3_os_init(void)
+ {
+-#ifdef ESP_PLATFORM
++#ifdef PLATFORM_SERVICES
++    if (!platform_entropy_ready()) return SQLITE_ERROR;
++#elif defined(ESP_PLATFORM)
+     if (!lab_entropy_ready) return SQLITE_ERROR;
+ #endif
+     return sqlite3_vfs_register(&memory_only, 1);

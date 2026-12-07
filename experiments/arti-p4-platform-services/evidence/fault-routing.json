@@ -1,0 +1,23 @@
+{
+  "__wrap_esp_fill_random": [
+    "<rand::rngs::adapter::reseeding::ReseedingCore<rand_chacha::chacha::ChaCha12Core, rand_core::os::OsRng>>::reseed_and_generate",
+    "<rand::rngs::thread::ReseedingCore>::try_to_reseed",
+    "<std::sys::thread_local::os::Storage<alloc::rcs::rc::Rc<core::cell::UnsafeCell<rand::rngs::adapter::reseeding::ReseedingRng<rand_chacha::chacha::ChaCha12Core, rand_core::os::OsRng>>>, 4>>::try_initialize::<rand::rngs::thread::THREAD_RNG_KEY::{closure#0}::{closure#0}>",
+    "<std::sys::thread_local::os::Storage<alloc::rcs::rc::Rc<core::cell::UnsafeCell<rand_core::block::BlockRng<rand::rngs::thread::ReseedingCore>>>, 4>>::try_initialize::<rand::rngs::thread::THREAD_RNG_KEY::{closure#0}::{closure#0}>",
+    "<std::sys::thread_local::os::Storage<core::cell::Cell<(u64, u64)>, 8>>::try_initialize::<<std::hash::random::RandomState>::new::KEYS::{closure#0}::{closure#0}>",
+    "arti_runtime_probe",
+    "getrandom"
+  ],
+  "bootloader_random_enable": [
+    "platform_source_enable"
+  ],
+  "esp_fill_random": [
+    "platform_source_read"
+  ],
+  "esp_random": [
+    "esp_fill_random"
+  ],
+  "platform_entropy_fill": [
+    "__wrap_esp_fill_random"
+  ]
+}

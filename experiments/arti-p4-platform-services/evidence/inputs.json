@@ -1,0 +1,130 @@
+{
+  "base": "f63e8d460bb508643424b65069701db0556096c6",
+  "arti": "1feb307b60d84e6e87d5477728d2465b785e2f42",
+  "idf": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
+  "rust": "nightly-2026-10-19 / b6eeb93c992027a03e1fd120b6652546396b142c",
+  "cargo": "1.101.0-nightly (3960fa69b)",
+  "gcc": "riscv32-esp-elf 15.2.0 esp-15.2.0_20251204",
+  "esptool": "5.7.0",
+  "target": "riscv32imafc-esp-espidf",
+  "prepared": {
+    "files": 2188,
+    "sha256": "987e29f1a414b336e412f3402a3f9ddef7a2b3962781bc7a85cbc4e2a1e09e80"
+  },
+  "manifest": "44d871cf9fb113e8295d99b0a2f6f5f8949b13388fb37a2eb37e038d0c20391a",
+  "cargo_lock": "564db7ff061f6e2cbf756df3632e22ea808730571b7e220c28fe7c2d7e178a77",
+  "std_espidf_source": "7564bfc08029504452ae0769adfddfaa402941a8fb59c153e75bdc62267b96cb",
+  "frozen_core": "c7fcc579123d780fe0f25b75feaafa90f5ba9a1b",
+  "headers": {
+    "sg_entropy.h": "067a144936f4d36142023a3141702496eea4b498364ee33321b4e36415c1f973",
+    "sg_time.h": "6da5d0ed230b1128d50a234af59402e4d471b30f195f7f16faceeb769b5592a4"
+  },
+  "sdk_sources": {
+    "docs/en/api-reference/system/random.rst": "1d5ad66c95f900587fbd9b4a4929845246363b01416d2d3fc18e61fe9d9a6fba",
+    "components/bootloader_support/src/bootloader_utility.c": "cd675bc26129cdfea105613999ab345518f35266367f8a1c6759e1a88e93968a",
+    "components/bootloader_support/src/bootloader_random_esp32p4.c": "728fe38a750577790862a2d9b4c003db9af0f957f026adf80276469ad5428ec4",
+    "components/esp_hw_support/hw_random.c": "35799cb89bb00bda01626c04d7ca00ed5e8c5134c1ada4e469863b6a0e0405d9",
+    "components/esp_libc/src/getentropy.c": "d67706459938abf40302af2a809d8755bc9f82003c099037227171e143e332e2",
+    "components/esp_libc/src/random.c": "7279e2e4ade67e8c9639d3f775e3c37a1edabc4e5a1adf6b39a00589ac2d5734",
+    "components/esp_system/panic.c": "c6758e7cefe73f37fe41f10dcf63da8ba8297f34afa95360b8d987dc0e67b4d2"
+  },
+  "registry_sources": {
+    "getrandom-0.2.17": {
+      "archive": "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0",
+      "src/espidf.rs": "50f70136fe46f9fe9a728aa7881cdc8144f430620168cf42519c2666a8edc11f"
+    },
+    "getrandom-0.4.3": {
+      "archive": "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099",
+      "src/backends/esp_idf.rs": "98d4997dcf7c0869883a617f8b5f341f9c97f4e21365c68de97db783215ae864"
+    },
+    "rand-0.8.8": {
+      "archive": "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c",
+      "src/rngs/adapter/reseeding.rs": "72327c5b8cd16f7cc29557389e2d3f2df5b824cb606dd50f334b5e6a1433b1dd"
+    },
+    "rand-0.10.3": {
+      "archive": "65c9fb96cbc91e3478eaae79a69fcd3f1ae4ad052e471fe6732fff548984b4af",
+      "src/rngs/thread.rs": "de1c5ca82f447ff4a22ff9b1340a295e9462d533a4e4c7563e917e6911ea218b"
+    },
+    "tokio-1.54.1": {
+      "archive": "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3",
+      "src/loom/std/mod.rs": "6877ba7d2e7f079c4504eb4ddea9ff70b05803384332b68a09a27d6a57ccbf9e"
+    }
+  },
+  "images": {
+    "ordinary": {
+      "release_archive_sha256": "07c435a37538a6578d05d5bbb8b8aa0de3cc37d45fdb50e82477950dc261163d",
+      "files": {
+        "arti_runtime_probe.bin": "211880ef7e9971d380739f13a229b12035b9583be56bb1e7d7fdabb663dce4b6",
+        "arti_runtime_probe.elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+        "arti_runtime_probe.map": "ec58a374b4d4bf8c03fb3ddd7719b37fa5b271918f7d0bcffa9397c236cd5e66",
+        "bootloader/bootloader.bin": "6684d01e5ee9b9fbf6280bf384581934b378b40b4e7b6bfd4265304ac01d9aaa",
+        "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+        "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+        "routing.json": "565063ce05eba84d86b42326fa92e1fdafb8fc67b7881ad2f6c0a378f632369f",
+        "sdkconfig": "2cbe030aa5236fe6ebae2d6328ef3dfd0a92ae4a7fcb1ed1d397cabe8abd019b",
+        "sections.txt": "c2b0fc19d6b88b0caebdd80db637064fa0accc65f1e8d958b729a29f0142ee35"
+      }
+    },
+    "fault": {
+      "release_archive_sha256": "9809feb18c35a984b27c3f00d07ebb114a66dc45809b7205659a01b260974dcf",
+      "files": {
+        "arti_runtime_probe.bin": "4b04cef3beb201e26446519b05c620027783d92a4d38870b8fe8b4ac5236ad58",
+        "arti_runtime_probe.elf": "54801427eb8801b3e0015b95e69a63464e51b70e51c128867be8b4bb8905d446",
+        "arti_runtime_probe.map": "041c98cb79979887367c5ecfcf93d8c653bf0ad92265378885274f64033fbd00",
+        "bootloader/bootloader.bin": "6684d01e5ee9b9fbf6280bf384581934b378b40b4e7b6bfd4265304ac01d9aaa",
+        "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+        "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+        "routing.json": "88b460e78d40d1c8bef29ceb28fa7317b6687bda5645d13ee87c9d4c03a95d8b",
+        "sdkconfig": "2cbe030aa5236fe6ebae2d6328ef3dfd0a92ae4a7fcb1ed1d397cabe8abd019b",
+        "sections.txt": "a79ffe61f27c9b0b5aa11887ce6e982debb68189d91910794a363ef0941e9f3a"
+      }
+    }
+  },
+  "rand_espidf_no_fork_source": "a144c25c282d38eec1662b37becdc2c3570d3b62d204e114ef10862670891f52",
+  "target_tree": "add46af5b37fbee834d747740742fa85f4d1c63a6db8dccb758b0640a80bb91b",
+  "archive": "e6eb580fd1b49d2ecafe9568c8dbc6135d01b13ea6fa96238fcf11d7dd8304b8",
+  "assignment": "06cee195a3f68c23e2852f9201e54aecfae32cd8be60e40417ff5e4290799f24",
+  "rejected_preliminary_atfork": {
+    "app": "991b9136c00ea88acb30d6188ff720c042bcc94d76416ec2dc33c362c0085e26",
+    "uart": "b7c53e9e455b7830f32e319c677142797a77e4c217235b29607bdbb6c02e0742",
+    "outcome": "REJECTED before injection: pthread_atfork returned 88"
+  },
+  "config_selection": {
+    "COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE": true,
+    "ESP32P4_REV_MAX_FULL": 199,
+    "ESP32P4_REV_MIN_FULL": 0,
+    "ESP32P4_SELECTS_REV_LESS_V3": true,
+    "ESP_MAIN_TASK_STACK_SIZE": 16384,
+    "ESP_SYSTEM_HW_STACK_GUARD": true,
+    "ESP_SYSTEM_PANIC_SILENT_REBOOT": true,
+    "FREERTOS_CHECK_STACKOVERFLOW_CANARY": true,
+    "FREERTOS_HZ": 100,
+    "NVS_ALLOCATE_CACHE_IN_SPIRAM": true,
+    "SPIRAM_SPEED_200M": true,
+    "SPIRAM_USE_CAPS_ALLOC": true,
+    "SPIRAM_XIP_FROM_PSRAM": true
+  },
+  "build_drivers": {
+    "audit_link.py": "90cfaa7b220fc2ca5f5786da8dfc5ffbe68a14206e45a8281cdc7fce4dd18d55",
+    "board.py": "f5fd5a1a8f409661109b7ef013fc4fb2fbfb4feb222b6ff515bb0feb4a7d3949",
+    "build.py": "4e6b1d0edf9f0fac1399c445f3d0033839ee025a9f1db1f5c9a8a29fa7c3729a",
+    "prepare.py": "cad9cc854ef27d37fdc52cc1281c079ed477b73fe84477285103d37c7f4dd426",
+    "rand_source.py": "df28b61f3ec166757dd6cc56cc1d6f62a2bdbff2f8deb8d5ccc7a93fa31275ea",
+    "replay.py": "9e4a0edb5a50902206a48a8d9ff7e14154d8cdf44c2867df36ccec45e0b8a637",
+    "test_host.py": "27f3ee18659e022395f95754c08bfe0eed79e46902eb276fd6e8515244e1fd8b",
+    "test_replay.py": "8e023bb163e5aa94daf8679ddaf2b51677d308c7de7c9c290c2fcac5497424f5"
+  },
+  "rust_target_flags": "--cfg espidf_time64 --cfg espidf_picolibc",
+  "sqlite_flags": "-DSQLITE_OMIT_WAL -DSQLITE_MAX_MMAP_SIZE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_ENABLE_MEMSYS5",
+  "target_cflags_sha256": "958360b96b63cde6245c3ad2b2e4f4b4b5952faf612ab08f1763556a8cc90841",
+  "installed_readback_uart_sha256": "e7cabd87eb7b988ae662c4d99b3069084ce72b2a53f495326a4a73e5f9eb3637",
+  "read_only_adapter_compile": {
+    "host_gcc": "PASS",
+    "riscv32_esp_elf_gcc": "PASS",
+    "target_undefined_symbols": [
+      "sg_entropy_fatal",
+      "sg_entropy_fill",
+      "sg_entropy_ok"
+    ]
+  }
+}

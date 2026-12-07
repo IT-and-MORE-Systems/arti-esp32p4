@@ -1,0 +1,46 @@
+{
+  "mode": "fault",
+  "outcome": "EXPECTED_ENTROPY_FATAL",
+  "records": 12,
+  "elf_sha256": "54801427eb8801b3e0015b95e69a63464e51b70e51c128867be8b4bb8905d446",
+  "app_sha256": "4b04cef3beb201e26446519b05c620027783d92a4d38870b8fe8b4ac5236ad58",
+  "uart_sha256": "48cf58b1cb6a4b951c615b0a8837acd70494f5b681756f608352b494209f8658",
+  "measurements": {
+    "entropy_init_us": 8324,
+    "entropy_ready": 1,
+    "getrandom02": 1,
+    "first_fill_us": 511,
+    "getrandom04": 1,
+    "native_getentropy": 1,
+    "std_seed": 1,
+    "rand08_seed": 1,
+    "rand10_seed": 1,
+    "arti_ed25519_seed": 1
+  },
+  "phases": [
+    {
+      "event": "phase",
+      "seq": 1,
+      "phase": 1,
+      "cycle": 0,
+      "us": 97803,
+      "core": 0,
+      "stack_free_bytes": 16104,
+      "internal_stack": 1,
+      "tasks": 6,
+      "internal": [
+        431028,
+        431012,
+        253952,
+        0
+      ],
+      "psram": [
+        33097224,
+        33097224,
+        32505856,
+        0
+      ],
+      "other_fail": 0
+    }
+  ]
+}

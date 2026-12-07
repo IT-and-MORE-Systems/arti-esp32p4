@@ -1,0 +1,22 @@
+Windows host, pinned nightly-2026-10-19. Isolated Cargo target directory.
+Frozen adapter compiled read-only with host GCC and RISC-V GCC.
+RISC-V undefined symbols: sg_entropy_fatal, sg_entropy_fill, sg_entropy_ok.
+PASS cold (exit 48, FATAL_LATCHED_AND_CLEARED)
+PASS startup (exit 48, FATAL_LATCHED_AND_CLEARED)
+PASS partial (exit 48, FATAL_LATCHED_AND_CLEARED)
+PASS repetition (exit 48, FATAL_LATCHED_AND_CLEARED)
+PASS proportion (exit 48, FATAL_LATCHED_AND_CLEARED)
+PASS window (exit 0, NORMAL_SUCCESS)
+PASS positive (exit 0, NORMAL_SUCCESS)
+PASS cached02 (exit 48, DETECTED_FATAL)
+PASS cached04 (exit 48, DETECTED_FATAL)
+PASS sqlite (exit 48, DETECTED_FATAL)
+PASS cached02 (exit 0, NORMAL_SUCCESS)
+PASS restored OS backend rejected by cached02 fatal oracle
+PASS cached04 (exit 0, NORMAL_SUCCESS)
+PASS restored OS backend rejected by cached04 fatal oracle
+PASS rejected restored behavior: cold SQLite UTC
+PASS rejected restored behavior: validity interval
+PASS rejected restored behavior: clock or deadline
+PASS sqlite (exit 0, NORMAL_SUCCESS)
+PASS restored SQLite OS randomness rejected by fatal oracle
