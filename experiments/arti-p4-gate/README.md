@@ -34,3 +34,7 @@ python -B -m unittest discover -s "$gate" -p test_replay.py
 ```
 
 The ordinary image reopens the existing fixture and advances its laboratory revision on each reset. It fails on incompatible state. The runtime has no erase path. The validator uses the common ROM, panic, identity, phase, heap and cleanup checks from #037, then checks each changed write, the observed timing intervals and the terminal request state. The retained per-trial timestamps use the board's microsecond timer. [Report #039](../../docs/engineering/039-guard-commit-results.md)
+
+## Runtime integration boundary
+
+This experiment measures asynchronous activation cancellation with one current request. The synchronous GuardMgr flush and final worker join still block their callers. Online integration must keep those paths off the sole Tokio worker, preserve independently valid receipts for concurrent circuits, and connect request revocation to actual channel I/O and the Guard-usability wait. See the integration boundaries in report #039 before enabling network providers.
