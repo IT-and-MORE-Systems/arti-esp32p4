@@ -50,9 +50,42 @@ Exercise WLAN loss, reconnect, cancellation and repeated opening and closing of 
 
 **Completion evidence:** application-level acceptance tests, packet-capture evidence for strict routing, and measured memory, flash and startup costs in the actual phone configuration.
 
-## Whole-device security assurance
+<a name="whole-device-security-assurance"></a>
 
-**Future product milestone.** Complete the initial whole-device security-assurance backlog before a production security release. Track completion and outstanding findings at the product level. After the initial milestone, keep security maintenance active throughout the declared product support period. Engineering Communication #052 continues to use its assigned network-channel acceptance criteria.
+## 6. Whole-device security assurance and continuous maintenance
+
+**Planned after functional acceptance of native Tor and Messenger.** Complete the initial whole-device security assessment and required remediation before a production security release. Continue security maintenance throughout the declared product support period. This roadmap item records future work. Assignment #052 retains its network-channel scope and acceptance criteria.
+
+### Assurance backlog
+
+1. Define a versioned threat model covering network observation and manipulation, malicious relays and servers, lost or stolen devices, physical access, and update-server compromise. State the limits of the intended protection.
+2. Inventory security-relevant components, local patches, enabled features, toolchain versions, hardware revisions, configuration, and exact delivered images. Cover native C dependencies and C6 firmware alongside Rust packages.
+3. Review the Arti adaptations for entropy, time trust, Guard persistence and admission, runtime scheduling, cancellation, socket ownership, memory limits, Rust/C boundaries, path selection, and stream isolation.
+4. Run end-to-end leakage and failure tests with externally observed traffic covering both the P4 and C6. Exercise cold boot, disconnect and reconnect, invalid peer identities, revoked time, entropy failure, resource pressure, and late completions.
+5. Test persistence under controlled power loss. Assess malicious restoration of older state separately from ordinary crash recovery.
+6. Review whole-device confidentiality across vault keys, locked and unlocked behavior, RAM and PSRAM, flash, SD, logs, crash dumps, USB and debug access, servicing, and recovery. Validate hardware security features and relevant errata on the intended production revision.
+7. Commission an independent review of the defined release candidate and production configuration. Track findings, fixes, and retests. Preserve the audit scope, artifact identities, and unresolved limitations.
+8. Design authenticated firmware updates with protected signing keys, compatibility checks for the P4 and C6, permitted rollback and anti-rollback rules, recoverable data migrations, and a signed local recovery path.
+9. Validate interrupted and failed updates, rejection of invalid signatures and prohibited old images, key rotation and revocation, and recovery. Address trusted time and stale update metadata.
+10. Establish automated security regression gates and dependency and advisory monitoring for Tor/Arti, TLS and cryptographic libraries, ESP-IDF, ESP-Hosted, C6 firmware, storage libraries, toolchain issues, and relevant hardware errata.
+11. Define responsible owners, supported releases and hardware combinations, triage priorities, response and release targets, support duration, and end-of-support communication.
+12. Publish a disclosure process in `SECURITY.md` and a release evidence checklist. Keep sensitive reports and test data out of public artifacts.
+
+### Initial completion evidence
+
+Require an approved threat model, an auditable component inventory, reproducible tests tied to the delivered images, an independent review with remediation status, and a tested update and recovery process. Each security claim must identify its configuration, assumptions, and evidence. Claims about the platform port and the rest of the device require evidence specific to those components in addition to any upstream Tor/Arti review.
+
+### Maintenance throughout product support
+
+| Trigger | Required action |
+| --- | --- |
+| Every change | Run affected security regression tests and enforce required merge checks. |
+| New disclosures | Monitor advisories automatically, including while the project's own code is unchanged. |
+| Regular triage | Assess applicability to shipped configurations and identify required dependency updates. |
+| Every release | Run relevant hardware, network, update, and recovery tests. |
+| Significant architectural changes or findings | Obtain an independent review of the affected scope. |
+
+Choose and document concrete monitoring intervals when implementing the maintenance process. Calendar scheduling and autonomous firmware rollout are outside this tracking item's scope.
 
 ## Further work
 
