@@ -1,0 +1,52 @@
+--- a/crates/arti-client/src/session.rs
++++ b/crates/arti-client/src/session.rs
+@@ -53,7 +53,7 @@
+             Coordinator::start(owner, move |key| match key {
+                 // This closure runs on the physical writer. The independent async
+                 // status daemon needs neither the writer nor a storage permit to reply.
+-                Key::Guards => futures::executor::block_on(final_parts.guards.session_final()),
++                Key::Guards => final_parts.guards.session_final(),
+                 Key::Timeouts => final_parts.timeouts.final_bytes(),
+             })
+             .map_err(|e| ErrorDetail::StateMgrSetup(tor_persist::gate::storage_error(e)))?,
+@@ -75,11 +75,11 @@
+             let mut tick = delay.boxed().fuse();
+             loop {
+                 let cmd = futures::select_biased! {
+-                    _ = tick => None,
+                     request = recv.next().fuse() => match request {
+                         Some(command) => Some(command),
+                         None => break,
+                     },
++                    _ = tick => None,
+                 };
+                 let (Some(co), Some(parts)) = (worker.upgrade(), components.upgrade()) else {
+                     break;
+--- a/crates/tor-guardmgr/src/session.rs
++++ b/crates/tor-guardmgr/src/session.rs
+@@ -138,22 +138,9 @@
+         inner.update(self.runtime.wallclock(), self.runtime.now());
+         co.capture(Key::Guards, &inner.guards)
+     }
+-    /// Enqueue the retirement cutoff in the monitor FIFO and await its snapshot.
+-    pub async fn session_final(&self) -> io::Result<Vec<u8>> {
+-        let (reply, done) = futures::channel::oneshot::channel();
+-        {
+-            let inner = self.inner.lock().unwrap();
+-            inner
+-                .ctrl
+-                .unbounded_send(daemon::Msg::FinalSnapshot(reply))
+-                .map_err(|_| io::Error::other("Guard status daemon stopped"))?;
+-            #[cfg(feature = "session-observe")]
+-            {
+-                let mut inner = inner;
+-                inner.final_queued = true;
+-            }
+-        }
+-        done.await.map_err(io::Error::other)?
++    /// Reviewed direct snapshot, deliberately bypassing the monitor FIFO.
++    pub fn session_final(&self) -> io::Result<Vec<u8>> {
++        session::final_bytes(&self.inner.lock().unwrap().guards)
+     }
+     /// Advance the explicitly synthetic fixture field for changed-write measurements.
+     pub fn advance_lab_revision(&self, status: &session::Status) -> io::Result<u64> {

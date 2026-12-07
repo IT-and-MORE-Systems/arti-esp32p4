@@ -1,0 +1,112 @@
+ESP-ROM:esp32p4-eco2-20240710
+Build:Jul 10 2024
+rst:0x1 (POWERON),boot:0x30f (SPI_FAST_FLASH_BOOT)
+SPI mode:DIO, clock div:2
+load:0x4ff33ce0,len:0x1520
+load:0x4ff28ed0,len:0xeec
+load:0x4ff2bbd0,len:0x36ec
+entry 0x4ff28eda
+I (28) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (28) boot: compile time Dec  7 2026 10:14:39
+I (30) boot: chip revision: v1.3
+I (30) qio_mode: Enabling default flash chip QIO
+I (32) boot.esp32p4: SPI Speed      : 40MHz
+I (36) boot.esp32p4: SPI Mode       : QIO
+I (40) boot.esp32p4: SPI Flash Size : 32MB
+I (44) boot: Partition Table:
+I (46) boot: ## Label            Usage          Type ST Offset   Length
+I (53) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (59) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (66) boot:  2 factory          factory app      00 00 00010000 00400000
+I (72) boot:  3 tor_state        WiFi data        01 02 00810000 00040000
+I (80) esp_image: segment 0: paddr=00010020 vaddr=48250020 size=44f1ch (282396) map
+I (130) esp_image: segment 1: paddr=00054f44 vaddr=30100000 size=000b4h (   180) load
+I (131) esp_image: segment 2: paddr=00055000 vaddr=4ff00000 size=0b018h ( 45080) load
+I (142) esp_image: segment 3: paddr=00060020 vaddr=48000020 size=2417e0h (2365408) map
+I (496) esp_image: segment 4: paddr=002a1808 vaddr=4ff0b018 size=07ac8h ( 31432) load
+I (503) esp_image: segment 5: paddr=002a92d8 vaddr=4ff12b00 size=07044h ( 28740) load
+I (514) boot: Loaded app from partition at offset 0x10000
+I (521) hex_psram: vendor id    : 0x0d (AP)
+I (522) hex_psram: Latency      : 0x01 (Fixed)
+I (522) hex_psram: DriveStr.    : 0x00 (25 Ohm)
+I (522) hex_psram: dev id       : 0x03 (generation 4)
+I (527) hex_psram: density      : 0x07 (256 Mbit)
+I (532) hex_psram: good-die     : 0x06 (Pass)
+I (536) hex_psram: SRF          : 0x02 (Slow Refresh)
+I (540) hex_psram: BurstType    : 0x00 ( Wrap)
+I (545) hex_psram: BurstLen     : 0x03 (2048 Byte)
+I (549) hex_psram: BitMode      : 0x01 (X16 Mode)
+I (554) hex_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (559) hex_psram: DriveStrength: 0x00 (1/1)
+I (563) MSPI Timing: Enter psram timing tuning
+I esp_psram: Found 32MB PSRAM device
+I esp_psram: Speed: 200MHz
+I (764) mmu_psram: .rodata xip on psram
+I (945) mmu_psram: .text xip on psram
+I (946) hex_psram: psram CS IO is dedicated
+I (946) cpu_start: Multicore app
+I (1460) esp_psram: SPI SRAM memory test OK
+I (1470) cpu_start: GPIO 38 and 37 are used as console UART I/O pins
+I (1470) cpu_start: Pro cpu start user code
+I (1470) cpu_start: cpu freq: 360000000 Hz
+I (1472) app_init: Application information:
+I (1476) app_init: Project name:     arti_runtime_probe
+I (1481) app_init: App version:      arti-v2.9.0-dirty
+I (1486) app_init: Compile time:     Dec  7 2026 12:57:39
+I (1491) app_init: ELF file SHA256:  09dc2eb48...
+I (1495) app_init: ESP-IDF:          v6.1.1
+I (1499) efuse_init: Min chip rev:     v0.0
+I (1503) efuse_init: Max chip rev:     v1.99 
+I (1507) efuse_init: Chip rev:         v1.3
+I (1511) heap_init: Initializing. RAM available for dynamic allocation:
+I (1518) heap_init: At 4FF1CA70 len 0001E550 (121 KiB): RETENT_RAM
+I (1523) heap_init: At 4FF3AFC0 len 00004BF0 (18 KiB): RAM
+I (1529) heap_init: At 4FF40000 len 00040000 (256 KiB): RAM
+I (1534) heap_init: At 50108080 len 00007F80 (31 KiB): RTCRAM
+I (1539) heap_init: At 301000B4 len 00001F4C (7 KiB): SPM
+I (1545) esp_psram: Adding pool of 30080K of PSRAM memory to heap allocator
+I (1551) esp_psram: Adding pool of 58K of PSRAM memory gap generated due to end address alignment of irom to the heap allocator
+I (1562) esp_psram: Adding pool of 44K of PSRAM memory gap generated due to end address alignment of drom to the heap allocator
+I (1574) spi_flash: detected chip: gd
+I (1577) spi_flash: flash io: qio
+I (1580) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (1586) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (1594) sleep_clock: System sleep clock ICG setting initialization
+I (1599) main_task: Started on CPU0
+I (1599) main_task: Calling app_main()
+SG27 {"event":"boot","experiment":"043","board":"waveshare-p4-poe","profile":"C","elf_sha256":"09dc2eb48cf1d928602c1aba9f824022ef5b9531508d30198f11865bd304eab1","flash_bytes":33554432,"psram_bytes":33554432,"cpu_hz":360000000,"cores":2,"revision":103,"tick_hz":100,"irom_span":2365408,"drom_span":282464,"page_bytes":65536}
+SG27 {"event":"phase","seq":1,"phase":1,"cycle":0,"us":89594,"core":0,"stack_free_bytes":16076,"internal_stack":1,"tasks":6,"internal":[410716,410700,253952,0],"psram":[30902212,30902212,30408704,0],"other_fail":0}
+SG27 {"event":"aligned_zeroed_realloc_placement","value":1}
+SG27 {"event":"phase","seq":2,"phase":20,"cycle":0,"us":185164,"core":1,"stack_free_bytes":23264,"internal_stack":1,"tasks":7,"internal":[380888,380632,229376,0],"psram":[30898012,30898012,30408704,0],"other_fail":0}
+SG27 {"event":"timer_us","value":70580}
+SG27 {"event":"phase","seq":3,"phase":2,"cycle":0,"us":196922,"core":0,"stack_free_bytes":15244,"internal_stack":1,"tasks":7,"internal":[381084,380632,229376,0],"psram":[30898012,30898012,30408704,0],"other_fail":0}
+SG27 {"event":"sqlite_external_arena","value":1572864}
+SG27 {"event":"migration_mode","value":0}
+SG27 {"event":"phase","seq":4,"phase":30,"cycle":0,"us":224350,"core":0,"stack_free_bytes":12908,"internal_stack":1,"tasks":7,"internal":[380876,380632,229376,0],"psram":[29325144,29325144,28835840,0],"other_fail":0}
+SG27 {"event":"phase","seq":5,"phase":34,"cycle":0,"us":312219,"core":0,"stack_free_bytes":12252,"internal_stack":1,"tasks":7,"internal":[379940,379640,229376,0],"psram":[29251340,29251340,28835840,0],"other_fail":0}
+SG27 {"event":"provider_denials","value":2}
+SG27 {"event":"phase","seq":6,"phase":31,"cycle":0,"us":442324,"core":0,"stack_free_bytes":6436,"internal_stack":1,"tasks":9,"internal":[338408,334380,204800,0],"psram":[29247240,29179068,28835840,0],"other_fail":0}
+SG27 {"active_after":6,"after":5,"beats":44,"before":10,"call":515111,"cancelled":true,"completed":515123,"due":496565,"event":"trial","generation":1,"guard":true,"max_gap":44757,"overlap":true,"physical":1358587,"progress_time":495242,"query_us":6,"replacement":7,"returned":515113,"revision":31,"runtime_stack":19808,"set_bytes":64690,"set_enter":466565,"set_exit":1308196,"sibling_time":515288,"siblings":[2,3,4,5,6],"start":450347,"ticks":[495104,515103,535106,555105,575104,595105,615104,635105,655104,675105,695104,715104,735105,755105,775105,795105,815135,835104,855104,875105,895104,915104,935105,955104,975104,995104,1015104,1035105,1055104,1075105,1095105,1115104,1135104,1155104,1175105,1195104,1215104,1235105,1255104,1275104,1295104,1315104,1335122,1355589],"trial":1,"worker":[0,3,14488,1,336264,29116160],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":45,"before":10,"call":1495111,"cancelled":true,"completed":1495125,"due":1483949,"event":"trial","generation":2,"guard":false,"max_gap":36554,"overlap":true,"physical":2342302,"progress_time":1475237,"query_us":7,"replacement":8,"returned":1495113,"revision":0,"runtime_stack":19808,"set_bytes":64690,"set_enter":1453949,"set_exit":2291541,"sibling_time":1495289,"siblings":[3,4,5,6,7],"start":1438548,"ticks":[1475102,1495102,1515104,1535104,1555103,1575103,1595103,1615103,1635103,1655104,1675103,1695103,1715103,1735103,1755104,1775104,1795103,1815104,1835103,1855103,1875103,1895104,1915103,1935103,1955105,1975104,1995103,2015104,2035129,2055104,2075104,2095103,2115104,2135104,2155105,2175103,2195104,2215104,2235103,2255103,2275103,2295103,2315105,2335105,2342109],"trial":2,"worker":[0,3,14456,1,335828,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":44,"before":10,"call":2485115,"cancelled":true,"completed":2485127,"due":2471518,"event":"trial","generation":3,"guard":true,"max_gap":39821,"overlap":true,"physical":3335573,"progress_time":2465241,"query_us":7,"replacement":9,"returned":2485118,"revision":32,"runtime_stack":19808,"set_bytes":64690,"set_enter":2441518,"set_exit":3285033,"sibling_time":2485292,"siblings":[4,5,6,7,8],"start":2425285,"ticks":[2465106,2485107,2505108,2525107,2545107,2565122,2585107,2605108,2625107,2645133,2665107,2685107,2705108,2725107,2745108,2765107,2785107,2805108,2825107,2845108,2865107,2885122,2905108,2925107,2945107,2965107,2985107,3005107,3025107,3045107,3065107,3085107,3105107,3125107,3145107,3165107,3185107,3205122,3225107,3245107,3265107,3285108,3305109,3325123],"trial":3,"worker":[0,3,14456,1,335444,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":46,"before":10,"call":3475111,"cancelled":true,"completed":3475125,"due":3463206,"event":"trial","generation":4,"guard":false,"max_gap":37276,"overlap":true,"physical":4339185,"progress_time":3455236,"query_us":7,"replacement":10,"returned":3475113,"revision":0,"runtime_stack":19808,"set_bytes":64690,"set_enter":3433206,"set_exit":4288286,"sibling_time":3475290,"siblings":[5,6,7,8,9],"start":3417826,"ticks":[3455102,3475102,3495105,3515103,3535104,3555103,3575103,3595105,3615104,3635104,3655104,3675104,3695104,3715104,3735103,3755104,3775103,3795104,3815104,3835105,3855103,3875104,3895103,3915104,3935103,3955104,3975104,3995104,4015103,4035103,4055103,4075103,4095103,4115103,4135103,4155105,4175104,4195104,4215120,4235103,4255104,4275104,4295104,4315104,4335104,4338996],"trial":4,"worker":[0,3,14456,1,335804,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":47,"before":10,"call":4485128,"cancelled":true,"completed":4485140,"due":4469094,"event":"trial","generation":5,"guard":true,"max_gap":42247,"overlap":true,"physical":5375539,"progress_time":4465261,"query_us":7,"replacement":11,"returned":4485130,"revision":33,"runtime_stack":19808,"set_bytes":64690,"set_enter":4439094,"set_exit":5324904,"sibling_time":4485302,"siblings":[6,7,8,9,10],"start":4422881,"ticks":[4465128,4485119,4505104,4525104,4545104,4565103,4585104,4605103,4625104,4645103,4665104,4685104,4705103,4725104,4745104,4765103,4785104,4805118,4825104,4845103,4865103,4885104,4905104,4925103,4945104,4965104,4985103,5005103,5025103,5045103,5065103,5085103,5105103,5125118,5145104,5165103,5185103,5205104,5225102,5245103,5265103,5285102,5305104,5325104,5345104,5365118,5375354],"trial":5,"worker":[0,3,14456,1,335712,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":44,"before":10,"call":5525114,"cancelled":true,"completed":5525129,"due":5508547,"event":"trial","generation":6,"guard":false,"max_gap":41945,"overlap":true,"physical":6368908,"progress_time":5505243,"query_us":6,"replacement":12,"returned":5525117,"revision":0,"runtime_stack":19808,"set_bytes":64690,"set_enter":5478547,"set_exit":6318200,"sibling_time":5525294,"siblings":[7,8,9,10,11],"start":5463162,"ticks":[5505107,5525106,5545109,5565107,5585110,5605108,5625107,5645108,5665108,5685109,5705108,5725108,5745109,5765124,5785108,5805108,5825107,5845109,5865107,5885108,5905107,5925108,5945109,5965108,5985108,6005108,6025108,6045107,6065108,6085123,6105108,6125107,6145108,6165107,6185107,6205108,6225108,6245107,6265107,6285109,6305134,6325109,6345108,6365109],"trial":6,"worker":[0,3,14456,1,335800,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":45,"before":10,"call":6515111,"cancelled":true,"completed":6515125,"due":6497607,"event":"trial","generation":7,"guard":true,"max_gap":43695,"overlap":true,"physical":7362418,"progress_time":6495237,"query_us":7,"replacement":13,"returned":6515114,"revision":34,"runtime_stack":19808,"set_bytes":64690,"set_enter":6467607,"set_exit":7311602,"sibling_time":6515288,"siblings":[8,9,10,11,12],"start":6451407,"ticks":[6495102,6515103,6535104,6555104,6575104,6595104,6615105,6635104,6655104,6675104,6695104,6715104,6735105,6755105,6775104,6795104,6815104,6835105,6855105,6875105,6895105,6915130,6935104,6955104,6975104,6995104,7015104,7035104,7055104,7075105,7095104,7115104,7135104,7155105,7175105,7195105,7215104,7235105,7255105,7275105,7295104,7315105,7335105,7355105,7362233],"trial":7,"worker":[0,3,14456,1,335424,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":45,"before":10,"call":7505111,"cancelled":true,"completed":7505126,"due":7491047,"event":"trial","generation":8,"guard":false,"max_gap":39435,"overlap":true,"physical":8355943,"progress_time":7485240,"query_us":6,"replacement":14,"returned":7505113,"revision":0,"runtime_stack":19808,"set_bytes":64690,"set_enter":7461047,"set_exit":8305065,"sibling_time":7505292,"siblings":[9,10,11,12,13],"start":7445668,"ticks":[7485103,7505103,7525104,7545105,7565103,7585104,7605103,7625105,7645104,7665104,7685119,7705104,7725104,7745104,7765104,7785103,7805103,7825104,7845104,7865104,7885103,7905103,7925103,7945104,7965104,7985103,8005118,8025104,8045103,8065104,8085103,8105103,8125129,8145103,8165104,8185103,8205103,8225104,8245103,8265104,8285103,8305105,8325135,8345104,8355751],"trial":8,"worker":[0,3,14456,1,335832,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":44,"before":10,"call":8505116,"cancelled":true,"completed":8505127,"due":8485546,"event":"trial","generation":9,"guard":true,"max_gap":45779,"overlap":true,"physical":9349106,"progress_time":8485242,"query_us":7,"replacement":15,"returned":8505118,"revision":35,"runtime_stack":19808,"set_bytes":64690,"set_enter":8455546,"set_exit":9298380,"sibling_time":8505290,"siblings":[10,11,12,13,14],"start":8439328,"ticks":[8485107,8505107,8525108,8545107,8565108,8585108,8605109,8625107,8645123,8665109,8685108,8705108,8725133,8745108,8765107,8785107,8805109,8825107,8845107,8865108,8885107,8905107,8925108,8945107,8965123,8985108,9005109,9025108,9045108,9065108,9085107,9105108,9125107,9145107,9165108,9185108,9205108,9225108,9245107,9265109,9285123,9305108,9325109,9345109],"trial":9,"worker":[0,3,14456,1,335460,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":45,"before":10,"call":9495115,"cancelled":true,"completed":9495130,"due":9477220,"event":"trial","generation":10,"guard":false,"max_gap":43255,"overlap":true,"physical":10365205,"progress_time":9475244,"query_us":7,"replacement":16,"returned":9495117,"revision":0,"runtime_stack":19808,"set_bytes":64690,"set_enter":9447220,"set_exit":10314559,"sibling_time":9495296,"siblings":[11,12,13,14,15],"start":9431853,"ticks":[9475108,9495107,9515108,9535108,9555108,9575108,9595108,9615108,9635109,9655109,9675108,9695109,9715107,9735108,9755108,9775108,9795109,9815108,9835107,9855108,9875107,9895108,9915107,9935108,9955133,9975108,9995108,10015108,10035108,10055108,10075107,10095108,10115107,10135108,10155108,10175108,10195108,10215108,10235108,10255108,10275108,10295108,10315108,10335108,10355109],"trial":10,"worker":[0,3,14456,1,335848,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":44,"before":10,"call":10515115,"cancelled":true,"completed":10515128,"due":10496765,"event":"trial","generation":11,"guard":true,"max_gap":44556,"overlap":true,"physical":11358613,"progress_time":10495242,"query_us":6,"replacement":17,"returned":10515118,"revision":36,"runtime_stack":19808,"set_bytes":64690,"set_enter":10466765,"set_exit":11307951,"sibling_time":10515292,"siblings":[12,13,14,15,16],"start":10450550,"ticks":[10495106,10515107,10535109,10555107,10575108,10595108,10615108,10635108,10655108,10675108,10695108,10715108,10735108,10755108,10775108,10795108,10815108,10835108,10855108,10875108,10895108,10915108,10935108,10955108,10975108,10995108,11015108,11035108,11055108,11075108,11095108,11115108,11135107,11155108,11175133,11195108,11215108,11235108,11255107,11275109,11295107,11315108,11335109,11355109],"trial":11,"worker":[0,3,14456,1,335448,29115128],"write_ok":true}
+SG27 {"active_after":6,"after":5,"beats":44,"before":10,"call":11505115,"cancelled":true,"completed":11505129,"due":11491624,"event":"trial","generation":12,"guard":false,"max_gap":39343,"overlap":true,"physical":12365134,"progress_time":11485718,"query_us":7,"replacement":18,"returned":11505117,"revision":0,"runtime_stack":19808,"set_bytes":64690,"set_enter":11461624,"set_exit":12311465,"sibling_time":11505293,"siblings":[13,14,15,16,17],"start":11446240,"ticks":[11485583,11505106,11525123,11545108,11565108,11585108,11605107,11625108,11645108,11665110,11685108,11705108,11725108,11745107,11765107,11785107,11805108,11825108,11845122,11865109,11885107,11905107,11925107,11945107,11965107,11985108,12005108,12025108,12045107,12065107,12085108,12105108,12125107,12145108,12165121,12185108,12205108,12225107,12245107,12265107,12285109,12305108,12325109,12345109],"trial":12,"worker":[0,3,14440,1,335820,29115128],"write_ok":true}
+SG27 {"event":"peak_slots","value":6}
+SG27 {"event":"peak_jobs","value":1}
+SG27 {"event":"peak_payload_bytes","value":512}
+SG27 {"event":"drain_us","value":31221}
+SG27 {"event":"nvs_set_calls","value":12}
+SG27 {"event":"external_set_buffers","value":12}
+SG27 {"event":"join","placement":[1,5,7340]}
+SG27 {"event":"phase","seq":7,"phase":32,"cycle":0,"us":12499259,"core":0,"stack_free_bytes":6436,"internal_stack":1,"tasks":7,"internal":[374108,331356,196608,0],"psram":[29250308,29112884,28835840,0],"other_fail":0}
+SG27 {"event":"sqlite_nomem","value":0}
+SG27 {"event":"phase","seq":8,"phase":6,"cycle":0,"us":13660044,"core":0,"stack_free_bytes":6436,"internal_stack":1,"tasks":6,"internal":[406720,331356,196608,0],"psram":[30892916,29112884,30408704,0],"other_fail":0}
+SG27 {"event":"result","status":"PASS","rc":0,"alloc_fail":0}
+I (15219) main_task: Returned from app_main()

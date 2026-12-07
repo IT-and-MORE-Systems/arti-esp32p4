@@ -1,0 +1,54 @@
+host-regressions.log
+{'files': 2145, 'sha256': '0f824871b4dcf9e33b3a01a94e20022619036383110e94ef62d4e591a5a7bf0a'}
+test device::tests::device_state_busy_namespace_reports_existing_ownership ... ok
+test device::durable::tests::malformed_envelopes ... ok
+test device::tests::device_state_owner_handle_and_unlock ... ok
+test device::tests::device_state_failed_serialization_is_atomic ... ok
+test device::tests::device_state_concurrent_claim ... ok
+test device::durable::tests::generation_exhaustion ... ok
+test device::durable::tests::failure_boundary_and_recovery ... ok
+test device::durable::tests::session_captures_order_one_key_and_merge_the_other ... ok
+test device::durable::tests::gate_rejects_failed_set_commit_and_readback ... ok
+test device::tests::device_state_bounds_and_corruption ... ok
+test device::durable::tests::bounds_owner_transfer_and_unchanged ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.41s
+test durable_restart::guard_child ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.03s
+test durable_restart::guard_child ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.02s
+test durable_restart::guard_child ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.01s
+test durable_restart::guard_durable_restart ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.09s
+test rejects_hosted_paths_permissions_and_inert_keystore ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test active_owner_replaces_state_and_rolls_back_private_cache ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test checkpoint::tests::checkpoint_child ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.08s
+test checkpoint::tests::first_use_checkpoint ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.09s
+test timeouts::estimator::test::load_estimator ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 61 filtered out; finished in 0.00s
+test client_session_lifetimes ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+session-full.log
+test client_session_lifetimes ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 60.14s
+
+negative-control.log
+{'files': 2145, 'sha256': 'f6dde6bc002cc53493f1a445f667a7ed140ef521e0d82cbae6fd5994acf0cf77'}
+maintenance blocked the Tokio heartbeat
+test client_session_lifetimes ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+PASS: synchronous substitution failed the heartbeat assertion
+
+prepared-reproduction.log
+{'files': 2141, 'sha256': 'd018bfc6f83ba5984fb36fb91853537255a9aeb38ca57e3516bfeda363120085'}
+{'files': 2145, 'sha256': 'f6dde6bc002cc53493f1a445f667a7ed140ef521e0d82cbae6fd5994acf0cf77'}
+
+release-archive-check.log
+{'files': 2145, 'sha256': 'f6dde6bc002cc53493f1a445f667a7ed140ef521e0d82cbae6fd5994acf0cf77'}
+Hash : E805A3A5EACDB0BA7D79BE3AE9803C44D0A96E524AA512ADC79FD68E521B7219
+Hash : E805A3A5EACDB0BA7D79BE3AE9803C44D0A96E524AA512ADC79FD68E521B7219

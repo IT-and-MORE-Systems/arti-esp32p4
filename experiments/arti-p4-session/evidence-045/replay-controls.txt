@@ -1,0 +1,7 @@
+REJECTED collateral cancellation
+REJECTED old slot reused
+REJECTED missing replacement
+REJECTED invented heartbeat gap
+REJECTED progress outside interval
+REJECTED hidden requester stall
+REJECTED false write overlap
