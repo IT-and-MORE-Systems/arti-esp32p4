@@ -1,0 +1,20 @@
+{
+  "input": {
+    "eh_host_core.c": "7c771175b8e420016094d4485bb3c0cfff619863108d85edb53eb26b4ceb9c23",
+    "eh_host_feat_rpc.c": "fc6ee18f6ab0f05d7cb37e7606168385cff49f104a1c765937f97017190bb71b",
+    "eh_host_feat_rpc_evt.c": "910e5a3d559dcf5f5c8c187b9e1a4348da08ad8038a1b2bb3a678ceafd64c875",
+    "eh_host_feat_rpc_priv.h": "d28ef89a154673130d0d61f0e23765d333eb8b573a13a87adf2f384601733766",
+    "eh_host_feat_rpc_rx.c": "3d677fd83743cf837ef8975bc328825206fa3464f45bca3b10ff9636d8218ec9",
+    "eh_host_feat_rpc_tx.c": "57fb444970dd477a37139d3738ee70b14f6814123a72aa372c9544600cd37569",
+    "eh_host_feat_rpc_uid.c": "be0afd5a310954dbe19e3cea3cb3ca93b9787da29ae37ab9dd7a93e774a59c53"
+  },
+  "output": {
+    "eh_host_core.c": "45980dad3ba0ca7336cb563eb3ca2e3e742639bb3e8e17a45d1b9f71685bbf38",
+    "eh_host_feat_rpc.c": "919ca075412bcf2c382497e95012a22dc6a2338cb3be75ca5426c612eaec2437",
+    "eh_host_feat_rpc_evt.c": "8bf6237df98e8c35104b990767d7b89569602fece8686394d143614b8e944af7",
+    "eh_host_feat_rpc_priv.h": "bf03cfbf8d7018bc68c841a9ef164cef6a671d0644973712483f307c260235ea",
+    "eh_host_feat_rpc_rx.c": "fb51e78dc1dac8fd0e7ec2c1b042c4184780e8003d753bf7c85a4123ecaefb71",
+    "eh_host_feat_rpc_tx.c": "99e3d00d1624633c681a74d63a2b2b21dca2ef453756783c823d9035ac7068f8",
+    "eh_host_feat_rpc_uid.c": "2b2ad786d35cf4747ee7a82ffd8d9265761c8294ce79aec173139477f0439b31"
+  }
+}

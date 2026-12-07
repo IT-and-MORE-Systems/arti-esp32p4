@@ -27,7 +27,7 @@ def pack(lab,idf,out,baseline,*,power_save=False):
         idf=git(idf,"rev-parse","HEAD").decode().strip(),
         lwip=git(idf/"components/lwip/lwip","rev-parse","HEAD").decode().strip()),
         upstream_source_hashes=PINS,
-        generated={k:v for k,v in src.items() if k.startswith(("p4-image/main/rx64/","p4-network/src/"))
+        generated={k:v for k,v in src.items() if k.startswith(("p4-image/main/rx64/","p4-image/main/rx70/","p4-network/src/"))
                    or k in ("Cargo.lock","p4-network/Cargo.toml","p4-image/dependencies.lock","p4-image/CMakeLists.txt",
                             "p4-image/main/network.c","p4-image/main/CMakeLists.txt","p4-image/sdkconfig.defaults")},
         historical_disabled={},profiles={})
