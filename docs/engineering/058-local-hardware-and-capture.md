@@ -309,3 +309,12 @@ reconnect or production security as complete.
 Push the dedicated branch, open a review PR and leave it unmerged.
 Return the commit, test matrix, installed recovery state and any concrete
 remaining access prerequisite.
+## Addendum — temporary Windows Mobile Hotspot
+
+Continue on the existing branch and worktree with the original local ledger. Use the verified Ethernet connection as the Windows host's upstream. Use Windows Mobile Hotspot to serve a temporary private 2.4 GHz WLAN for the Waveshare C6. The addendum authorizes temporary hotspot configuration and supersedes the U7 Pro capture handoff. Preserve the current Codex connection and the prior hotspot settings. Restore settings after the bounded campaign.
+
+Verify adapter, driver, and actual Mobile Hotspot capability. Store fresh credentials in a private local file and use the accepted RAM-only UART procedure. Discover the numerical hotspot-side IPv4 address and bind only that interface. Keep the existing WLAN credentials and UniFi configuration intact. Any necessary firewall exception must be limited to the test interface, service and board and be removed afterward.
+
+Capture station ingress before Windows ICS and DNS proxy handling. Inspect installed capture tools and their help, prefer Pktmon when available and retain original captures, component inventories, counters and settings privately. Arm the observer before boot and learn the association during startup. Check actual DHCP, ARP, controlled TCP, identity, direction, frame lengths, duration, losses and the retirement or quarantine tail. Count retransmissions and duplicate observations once. Attribute a query to the originating station even when Windows answers from cache. Ethernet background traffic belongs to its observed source. Internet sharing may be active.
+
+Report inadequate ingress visibility as INCONCLUSIVE. Continue independent verification, record the actual observation scope in #059 and publish allowlisted evidence. Retain the ten-admission ceiling, closed public ledger, COM8 identity and Guard checks, standard recovery and unmerged review PR.

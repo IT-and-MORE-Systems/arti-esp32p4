@@ -2,3 +2,4 @@
 *.zip binary
 *.patch text eol=lf whitespace=-blank-at-eol
 experiments/arti-p4-network/evidence/*.uart binary
+experiments/arti-p4-network/review-058-hotspot/*.uart binary

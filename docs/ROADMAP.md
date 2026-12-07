@@ -93,4 +93,4 @@ Choose and document concrete monitoring intervals when implementing the maintena
 
 Bridges and pluggable transports are later goals. Security review, compatibility maintenance and dependency updates continue throughout development. Production readiness requires a separate assessment supported by the completed behavior and measurements.
 
-The controlled LAN fixture, case budget, separate cancellation images and capture importer passed their available host/build checks. Corrected COM8 execution, both hardware cancellation gates, authenticated hardware reconnect and independent WLAN coverage await the serving-AP capture handoff. [Engineering Communication #059](engineering/059-local-hardware-results.md)
+Corrected COM8 execution and pending-loss authenticated replacement have controlled hardware evidence. Authenticated-loss replacement and unrelated socket progress under both cancellation profiles remain open. The deliberate linger profile entered a native wait and exited close. Four Windows hotspot ingress captures qualified. The ten-admission local ledger is fully spent. [Engineering Communication #059](engineering/059-local-hardware-results.md)

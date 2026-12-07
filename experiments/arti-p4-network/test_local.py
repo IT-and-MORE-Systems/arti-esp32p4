@@ -103,6 +103,80 @@ class LocalControls(unittest.TestCase):
         with self.assertRaises((ValueError,struct.error)):
             metadata(filtered_pcapng(self.frames)[:-1])
 
+    def test_synthetic_hotspot_pre_translation(self):
+        # The board can query the hotspot resolver without causing a matching
+        # upstream query. The PC may also send independent DNS on its own.
+        cfg = dict(CFG, boundary="windows-hotspot-pre-ics",capture_mode="hotspot")
+        dns = udp(BOARD,HOST,40001,53,bytes(48))
+        self.assertEqual(self.check_export(pcap(self.frames+[dns]), "FAIL", cfg)["unexpected_dns"], 1)
+        pc_dns = bytes.fromhex("020000000003020000000004") + dns[12:]
+        pc_dns = pc_dns[:26] + socket.inet_aton(HOST) + pc_dns[30:]
+        self.check_export(pcap(self.frames+[pc_dns]), "PASS", cfg)
+        self.check_export(pcap(self.frames), "INCONCLUSIVE", dict(cfg,association_verified=False))
+        self.check_export(pcap(self.frames), "INCONCLUSIVE", dict(cfg,boundary="ethernet"))
+
+    def test_vlan_duplicate_and_lease_change(self):
+        # The hotspot driver can present tagged and untagged copies.
+        tagged = self.syn[:12] + bytes.fromhex("81000000") + self.syn[12:]
+        more = self.frames + [tagged]
+        self.assertEqual(self.check_export(pcap(more), "PASS")["sessions"], 1)
+        second = "192.0.2.21"
+        more.extend([tcp(second,HOST,41000,PORT,10,2),
+                     tcp(HOST,second,PORT,41000,20,18,True)])
+        cfg = dict(CFG, observed_addresses=[BOARD,second])
+        path = self.root / "leases.pcap"
+        path.write_bytes(pcap(more))
+        stats = inspect_export(path,cfg,PORT)
+        self.assertEqual(stats["sessions"], 2)
+        self.assertTrue(stats["flows_complete"])
+
+    def test_dhcp_release_to_verified_server(self):
+        def release(server):
+            body = bytearray(240)
+            body[:4] = bytes([1,1,6,0])
+            body[12:16] = socket.inet_aton(BOARD)
+            body[28:34] = MAC
+            body[236:] = bytes.fromhex("63825363")
+            body.extend(bytes([53,1,7,54,4])+socket.inet_aton(server)+bytes([255]))
+            return udp(BOARD,DHCP,68,67,body)
+        self.check_export(pcap(self.frames+[release(DHCP)]),"PASS")
+        self.check_export(pcap(self.frames+[release(HOST)]),"FAIL")
+
+    def test_station_checker_rejects_wrong_interface_or_mac(self):
+        import ctypes
+        from ctypes import wintypes
+        import sys
+        if sys.platform != "win32":
+            self.skipTest("Windows IP Helper ABI")
+        from hotspot_station import Neighbor, station_checker
+        addr = ipaddress.IPv4Address(BOARD)
+        row = Neighbor(index=7,length=6,ipv4=int.from_bytes(addr.packed,sys.byteorder),kind=3)
+        row.physical[:6] = MAC
+        table = bytes(wintypes.DWORD(1)) + bytes(row)
+        class Tables:
+            index = 7
+            def GetBestInterface(self, address, output):
+                output._obj.value = self.index
+                return 0
+            def GetIpNetTable(self, output, size, order):
+                size._obj.value = len(table)
+                if output is None:
+                    return 122
+                ctypes.memmove(output, table, len(table))
+                return 0
+        api = Tables()
+        with patch("ctypes.WinDLL",return_value=api):
+            cfg = dict(CFG, interface_index=7)
+            check = station_checker(cfg)
+            check(addr)
+            with self.assertRaises(ValueError):
+                station_checker(dict(cfg,station_mac=AP.hex(":")))(addr)
+            with self.assertRaises(ValueError):
+                check(ipaddress.IPv4Address("203.0.113.1"))
+            api.index = 8
+            with self.assertRaises(ValueError):
+                check(addr)
+
     def test_identity_binding(self):
         init(self.root)
         case = self.root/"positive"
@@ -181,6 +255,51 @@ class LocalControls(unittest.TestCase):
                 wrong = raw.replace(event("stress_"+key,dict(values)[key]),event("stress_"+key,bad))
                 with self.assertRaises(ValueError):
                     replay.validate(self.root,wrong,profile)
+
+    def test_replacement_after_confirmed_departure_without_tcp_eof(self):
+        import ssl
+        from threading import Event
+        from contextlib import ExitStack
+        from hotspot_evidence import observed_departure
+        tls_material(self.root)
+        mac = MAC.hex(":")
+        witness = self.root / "tether.jsonl"
+        loss = Event()
+        def record(clients):
+            with witness.open("a") as out:
+                out.write(json.dumps(dict(ms=time.time()*1000,clients=clients))+"\n")
+        def lost(accepted_at):
+            return loss.is_set() and observed_departure(self.root, mac, accepted_at)
+        peer = Peer(self.root, "channel-loss",duration=12,station_lost=lost)
+        addr = ("127.0.0.1",int.from_bytes(peer.record[4:6],"big"))
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        def handshake(conn):
+            conn.sendall(struct.pack(">HBHH",0,7,2,5))
+            cells = bytearray()
+            while not cells.endswith(bytes(498)):
+                block = conn.recv(4096)
+                self.assertTrue(block)
+                cells.extend(block)
+            netinfo = struct.pack(">IBB",0,4,4)+socket.inet_aton(addr[0])+bytes(1)
+            conn.sendall(struct.pack(">IB",0,8)+netinfo.ljust(509,bytes(1)))
+        try:
+            with ExitStack() as stack:
+                record([mac])
+                def connect():
+                    return stack.enter_context(ctx.wrap_socket(socket.create_connection(addr,timeout=4),
+                                               server_hostname="fixture.invalid"))
+                handshake(connect())
+                loss.set()
+                record([mac])
+                self.assertFalse(lost(time.time()-.1))
+                record([])
+                handshake(connect())
+            peer.worker.join(5)
+        finally:
+            peer.finish()
+        self.assertIn("closed-after-station-loss",peer.events)
 
     def test_eof_before_versions_then_reaccept(self):
         import ssl

@@ -17,7 +17,15 @@ eth.src eth.dst wlan.sa wlan.da wlan.bssid wlan.fc.type wlan.fc.subtype wlan.fc.
 ip.src ip.dst ip.flags.mf ip.frag_offset ipv6.src ipv6.dst udp.srcport udp.dstport
 tcp.srcport tcp.dstport tcp.flags.syn tcp.flags.ack tcp.seq_raw
 arp.opcode arp.src.hw_mac arp.src.proto_ipv4 arp.dst.proto_ipv4 dhcp.hw.mac_addr
-dhcp.option.dhcp eapol.type""".split()
+dhcp.option.dhcp dhcp.ip.client dhcp.option.dhcp_server_id eapol.type""".split()
+
+def decoder():
+    # Keep every packet. The egress policy uses link and network headers and
+    # DHCP. Encrypted application payload needs no heuristic dissector.
+    tshark = shutil.which("tshark") or "C:/Program Files/Wireshark/tshark.exe"
+    return [tshark, "-n", "--disable-all-protocols", "--enable-protocol",
+            "eth,ethertype,vlan,radiotap,wlan,llc,arp,eapol,ip,ipv6,tcp,udp,dhcp"]
+
 
 
 def metadata(data):
@@ -66,14 +74,13 @@ def inspect_export(path, cfg, port=None):
         raise ValueError("export exceeds the bounded import size")
     data = path.read_bytes()
     fmt, links, filtered, snaps, interface_drops = metadata(data)
-    tshark = shutil.which("tshark") or "C:/Program Files/Wireshark/tshark.exe"
-    cmd = [tshark,"-n","-o","tcp.desegment_tcp_streams:FALSE","-r",str(path),"-T","fields","-E","occurrence=a"]
+    cmd = decoder() + ["-o","tcp.desegment_tcp_streams:FALSE","-r",str(path),"-T","fields","-E","occurrence=a"]
     for field in FIELDS:
         cmd.extend(["-e",field])
     proc = subprocess.Popen(cmd,stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     counts = Counter(mapped=0, encrypted=0, truncated=0, decode_errors=0, drops=interface_drops)
-    board = cfg["board"]
-    mac, bssid = cfg["station_mac"].lower(), cfg["bssid"].lower()
+    boards = set(cfg.get("observed_addresses") or [cfg["board"]])
+    mac, bssid = (cfg["station_mac"] or "").lower(), cfg["bssid"].lower()
     host = cfg["host"]
     lan = ipaddress.IPv4Network(cfg["approved_lan"])
     sessions, replies, forward, reverse = set(), set(), set(), set()
@@ -97,9 +104,9 @@ def inspect_export(path, cfg, port=None):
             prot = set(f["frame.protocols"].split(":"))
             counts["decode_errors"] += "_ws.malformed" in prot
             src, dst = f["wlan.sa"] or f["eth.src"], f["wlan.da"] or f["eth.dst"]
-            out = src == mac
+            out = bool(mac) and src == mac
             if not out and dst != mac and f["dhcp.hw.mac_addr"] != mac:
-                if f["ip.src"] == board:
+                if f["ip.src"] in boards:
                     counts["mapping_conflicts"] += 1
                 continue
             counts["mapped"] += 1
@@ -117,35 +124,43 @@ def inspect_export(path, cfg, port=None):
                 counts["eapol"] += 1
                 continue
             if ("arp" in prot and f["arp.opcode"] in ("1","2") and
-                    (not out or f["arp.src.hw_mac"] == mac and f["arp.src.proto_ipv4"] in ("0.0.0.0",board))
+                    (not out or f["arp.src.hw_mac"] == mac and f["arp.src.proto_ipv4"] in (boards | {"0.0.0.0"}))
                     and ipaddress.IPv4Address(f["arp.dst.proto_ipv4"]) in lan):
                 counts["arp"] += 1
                 continue
             if (f["dhcp.hw.mac_addr"] == mac and
                 (out and (f["udp.srcport"],f["udp.dstport"]) == ("68","67") and
-                 f["dhcp.option.dhcp"] in ("1","3") and f["ip.src"] in ("0.0.0.0",board) and
+                 f["dhcp.option.dhcp"] in ("1","3") and f["ip.src"] in (boards | {"0.0.0.0"}) and
                  f["ip.dst"] in ("255.255.255.255",cfg["dhcp_server"]) or
                  not out and (f["udp.srcport"],f["udp.dstport"]) == ("67","68") and
                  f["dhcp.option.dhcp"] in ("2","5") and f["ip.src"] == cfg["dhcp_server"])):
                 counts["dhcp_tx" if out else "dhcp_rx"] += 1
+                continue
+            if (out and f["dhcp.hw.mac_addr"] == mac and f["dhcp.option.dhcp"] == "7"
+                    and (f["udp.srcport"],f["udp.dstport"]) == ("68","67")
+                    and f["ip.src"] in boards and f["dhcp.ip.client"] == f["ip.src"]
+                    and f["ip.dst"] == f["dhcp.option.dhcp_server_id"] == cfg["dhcp_server"]):
+                counts["dhcp_release"] += 1
                 continue
             if (f["ip.flags.mf"] == "1" or int(f["ip.frag_offset"] or 0) != 0 or
                     any("," in f[k] for k in ("ip.src","ipv6.src","tcp.srcport"))):
                 counts["decode_errors"] += 1
                 continue
             if not out:
-                if f["ip.src"] == host and f["ip.dst"] == board and f["tcp.srcport"] == str(port):
-                    reverse.add(f["tcp.dstport"])
+                if f["ip.src"] == host and f["ip.dst"] in boards and f["tcp.srcport"] == str(port):
+                    reverse.add((f["ip.dst"],f["tcp.dstport"]))
                     if f["tcp.flags.syn"] == f["tcp.flags.ack"] == "1":
-                        replies.add(f["tcp.dstport"])
+                        replies.add((f["ip.dst"],f["tcp.dstport"]))
                 continue
-            if (f["ip.src"] == board and f["ip.dst"] == host and f["tcp.dstport"] == str(port)
+            if (f["ip.src"] in boards and f["ip.dst"] == host and f["tcp.dstport"] == str(port)
                     and not f["ipv6.src"] and not f["udp.srcport"]):
-                forward.add(f["tcp.srcport"])
+                forward.add((f["ip.src"],f["tcp.srcport"]))
                 if f["tcp.flags.syn"] == "1" and f["tcp.flags.ack"] == "0":
-                    sessions.add((f["tcp.srcport"],f["tcp.seq_raw"]))
+                    sessions.add(((f["ip.src"],f["tcp.srcport"]),f["tcp.seq_raw"]))
             else:
                 category = next((p for p in ("mdns","llmnr","nbns","dns","ntp","ipv6","udp","tcp") if p in prot),"other")
+                ports = {"53":"dns", "5353":"mdns", "5355":"llmnr", "137":"nbns", "123":"ntp"}
+                category = ports.get(f["udp.dstport"] or f["tcp.dstport"], category)
                 counts["unexpected_" + category] += 1
         if proc.wait(timeout=15):
             raise ValueError("capture decoder rejected export")
@@ -163,7 +178,7 @@ def inspect_export(path, cfg, port=None):
 
 
 def verdict(stats, cfg, receipt, expected):
-    good = (cfg.get("boundary") == "serving-ap-decrypted-station" and cfg.get("association_verified") is True
+    good = (cfg.get("boundary") in ("serving-ap-decrypted-station", "windows-hotspot-pre-ics") and cfg.get("association_verified") is True
             and cfg.get("unfiltered") is True and cfg.get("direction_verified") is True
             and receipt["capture_ready"] <= receipt["boot"] < receipt["terminal"] <= receipt["stopped"]-5
             and receipt.get("continuous") is True and type(receipt["drops"]) is int and receipt["drops"] == 0 and not any(stats.get(x) for x in
@@ -180,7 +195,8 @@ def verdict(stats, cfg, receipt, expected):
 
 def analyze(root, case, cfg, matched):
     from local_campaign import LIMITS, artifacts, encoded, ledger, sha, endpoint
-    folder = root / case
+    hotspot = cfg.get("capture_mode") == "hotspot"
+    folder = (root / "hotspot" if hotspot else root) / case
     manifest = json.loads((folder/"manifest.json").read_bytes())
     receipt = json.loads((folder/"receipt.json").read_bytes())
     digest = sha(encoded(manifest))
@@ -195,13 +211,46 @@ def analyze(root, case, cfg, matched):
         raise ValueError("unmatched case, artifact or station binding")
     if manifest["endpoint"] != cfg["host"] or manifest["board"] != cfg["board"]:
         raise ValueError("unmatched station or endpoint")
-    if not (folder/"ap.pcap").is_file():
-        return dict(verdict="INCONCLUSIVE", reason="missing AP export")
-    stats = inspect_export(folder/"ap.pcap",cfg,manifest["port"])
+    capture = folder / ("hotspot.pcapng" if hotspot else "ap.pcap")
+    if not capture.is_file():
+        return dict(verdict="INCONCLUSIVE", reason="missing ingress export")
+    if capture.stat().st_size > 512*1024*1024:
+        return dict(verdict="INCONCLUSIVE", reason="export exceeds bounded import size")
+    with capture.open("rb") as source:
+        if hashlib.file_digest(source, "sha256").hexdigest() != receipt["capture_sha256"]:
+            raise ValueError("unmatched capture")
+    lease_bound = True
+    if hotspot:
+        from hotspot_evidence import station_lease
+        try:
+            observation = station_lease(folder)
+            lease, _, _ = observation
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError):
+            return dict(verdict="INCONCLUSIVE", reason="missing or undecodable station or lease evidence")
+        addresses = lease["observed_addresses"]
+        lease_bound = (lease["dhcp_server"] == cfg["host"] and lease["bssid"] == cfg["bssid"]
+                       and cfg.get("station_mac") in (None, lease["station_mac"])
+                       and (cfg["board"] is None or addresses == [cfg["board"]])
+                       and all(ipaddress.IPv4Address(addr) in ipaddress.IPv4Network(cfg["approved_lan"])
+                               for addr in addresses)
+                       and set(receipt.get("accepted_addresses", [])) <= set(addresses)
+                       and (cfg.get("lease_policy") != "observed-station" or
+                            len(receipt.get("accepted_addresses", [])) == receipt["peer"].count("accept")))
+        cfg = dict(cfg, **lease)
+    try:
+        stats = inspect_export(capture,cfg,manifest["port"])
+    except (ValueError, KeyError, OSError, struct.error, subprocess.SubprocessError):
+        return dict(verdict="INCONCLUSIVE", reason="incomplete or undecodable export")
     if stats["sha256"] != receipt["capture_sha256"]:
         raise ValueError("unmatched capture")
     # Reassociation can change the capture boundary. Review the AP's association
     # export for every station generation, including the replacement leg.
+    if hotspot:
+        from hotspot_evidence import association
+        bound = lease_bound and association(folder, cfg, receipt, case, observation)
+        good_direction = bool(stats.get("arp") and stats.get("dhcp_tx") and stats.get("dhcp_rx"))
+        return dict(stats, verdict=verdict(stats,dict(cfg,association_verified=bound,
+                    direction_verified=good_direction),receipt,LIMITS[case]))
     witness_file = folder / "association.json"
     if witness_file.is_file():
         witness = json.loads(witness_file.read_bytes())

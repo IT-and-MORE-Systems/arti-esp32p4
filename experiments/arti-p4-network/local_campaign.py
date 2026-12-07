@@ -10,7 +10,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import uuid
 from types import SimpleNamespace
 
 from ap_capture import Capture, ConsoleCapture
@@ -68,25 +70,38 @@ def encoded(value):
 
 def endpoint(cfg, *, inspect=True):
     bind = ipaddress.IPv4Address(cfg["host"])
-    board = ipaddress.IPv4Address(cfg["board"])
+    hotspot = cfg.get("capture_mode") == "hotspot"
+    board = ipaddress.IPv4Address(cfg["board"]) if cfg.get("board") is not None else None
     lan = ipaddress.IPv4Network(cfg["approved_lan"])
-    if (not any(lan.subnet_of(p) for p in PRIVATE) or bind not in lan or board not in lan
+    if (not any(lan.subnet_of(p) for p in PRIVATE) or bind not in lan
+            or board is None and not hotspot or board is not None and board not in lan
             or bind == board or {board,bind} & {lan.network_address, lan.broadcast_address}):
         raise ValueError("unapproved LAN endpoint")
     index = cfg["interface_index"]
     if type(index) is not int or index < 1:
         raise ValueError("invalid interface")
     if inspect:
-        # Numeric inputs only. Windows chooses the route to this specific station.
-        script = f"""
-$ErrorActionPreference='Stop'
+        script = "$ErrorActionPreference='Stop'\n"
+        if hotspot:
+            guid = uuid.UUID(cfg["interface_guid"].strip("{}"))
+            script += f"""
+$a = @(Get-NetAdapter -IncludeHidden | Where-Object ifIndex -eq {index})
+$ip = @(Get-NetIPAddress -InterfaceIndex {index} -AddressFamily IPv4 | Where-Object AddressState -eq 'Preferred')
+if ($a.Count -ne 1 -or $a[0].Status -ne 'Up' -or
+    $a[0].InterfaceDescription -notlike 'Microsoft Wi-Fi Direct Virtual Adapter*' -or
+    [guid]$a[0].InterfaceGuid -ne [guid]'{guid}' -or $ip.Count -ne 1 -or
+    $ip[0].IPAddress -ne '{bind}' -or $ip[0].PrefixLength -ne {lan.prefixlen}) {{exit 1}}
+"""
+        else:
+            script += f"$a=Get-NetAdapter -Physical | Where-Object ifIndex -eq {index}\n"
+        if board is not None:
+            script += f"""
 $r=Find-NetRoute -RemoteIPAddress '{board}'
-$a=Get-NetAdapter -Physical | Where-Object ifIndex -eq {index}
 if ($a.Status -ne 'Up' -or @($r).Count -ne 2 -or
     $r[0].IPAddress -ne '{bind}' -or $r[0].InterfaceIndex -ne {index} -or
     $r[1].InterfaceIndex -ne {index} -or $r[1].NextHop -ne '0.0.0.0') {{exit 1}}
 """
-        result = subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command",script], capture_output=True)
+        result = subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command",script], capture_output=True, timeout=8)
         if result.returncode:
             raise ValueError("selected host interface or station route changed")
     return bind, board
@@ -181,6 +196,9 @@ def installation(root, folder, cfg, matched):
 def run(root, case, cfg, matched, credentials):
     from capture_analysis import inspect_export
     bind, board = endpoint(cfg)
+    dynamic = cfg.get("capture_mode") == "hotspot" and cfg.get("lease_policy") == "observed-station"
+    if board is None and case != "cold" and not dynamic:
+        raise ValueError("observe the board lease before an application case")
     ids = artifacts(matched, case)
     # Bind the short qualification export and inventory before taking any reservation.
     sample = root / cfg["sample"]
@@ -193,26 +211,51 @@ def run(root, case, cfg, matched, credentials):
         campaign = db.execute("SELECT id FROM campaign").fetchone()[0]
         if db.execute("SELECT 1 FROM cases WHERE name=?",(case,)).fetchone():
             raise ValueError("case already reserved")
-    folder = root / case
+    folder = (root / "hotspot" if cfg.get("capture_mode") == "hotspot" else root) / case
     if folder.exists():
-        folder.rename(root / f"{case}-preflight-{time.time_ns()}")
+        folder.rename(folder.with_name(f"{case}-preflight-{time.time_ns()}"))
     folder.mkdir()
-    with tempfile.TemporaryDirectory(dir=root) as work:
+    with tempfile.TemporaryDirectory(dir=folder) as work:
         path = Path(work)
         tls_material(path)
-        peer = Peer(path, case, bind=str(bind), board=str(board), duration=465)
+        check = None
+        if dynamic:
+            from hotspot_station import station_checker
+            check = station_checker(cfg)
+        loss = threading.Event()
+        station_lost = None
+        if dynamic and case == "channel-loss":
+            from hotspot_evidence import observed_departure
+            def station_lost(accepted_at):
+                return loss.is_set() and observed_departure(folder, cfg["station_mac"], accepted_at)
+        peer = Peer(path, case, bind=str(bind), board=str(board) if board else None, duration=465,
+                    station_check=check, station_lost=station_lost)
         ownership = ExitStack()
         try:
             manifest = dict(campaign=campaign, case=case, fixture="controlled-tor-link-058",
                             fixture_sha256=sha((HERE / "channel_fixture.py").read_bytes()),
                             endpoint=str(bind), port=int.from_bytes(peer.record[4:6],"big"),
-                            ed=peer.record[6:38].hex(), rsa=peer.record[38:].hex(), board=str(board),
+                            ed=peer.record[6:38].hex(), rsa=peer.record[38:].hex(), board=cfg.get("board"),
                             interface=cfg["interface_index"], approved_lan=cfg["approved_lan"],
                             permitted_cases={case:LIMITS[case]}, maximum=10, artifacts=ids,
                             sample_sha256=cfg["sample_sha256"], inventory_sha256=sha(encoded(cfg)))
+            if cfg.get("capture_mode") == "hotspot":
+                from hotspot_capture import HotspotCapture
+                manifest["host_sources"] = {name:sha((HERE/name).read_bytes()) for name in
+                    ("local_campaign.py","board.py","provision.py","channel_fixture.py","hotspot_capture.py",
+                     "hotspot_station.py","hotspot_observe.ps1")}
+                manifest.update(topology="windows-mobile-hotspot", interface_guid=cfg["interface_guid"],
+                                station_mac=cfg.get("station_mac"), lease_policy=cfg.get("lease_policy"))
             (folder / "manifest.json").write_bytes(encoded(manifest))
-            capture = (ConsoleCapture(folder) if cfg.get("capture_mode") == "console" else
-                       Capture(cfg["ap_alias"], cfg["capture_interface"], folder / "ap.pcap"))
+            mode = cfg.get("capture_mode","ssh")
+            if mode == "hotspot":
+                capture = HotspotCapture(cfg["interface_guid"], folder)
+            elif mode == "console":
+                capture = ConsoleCapture(folder)
+            elif mode == "ssh":
+                capture = Capture(cfg["ap_alias"], cfg["capture_interface"], folder / "ap.pcap")
+            else:
+                raise ValueError("unknown capture mode")
             with capture:
                 endpoint(cfg)
                 reserve(root, manifest)
@@ -235,6 +278,8 @@ def run(root, case, cfg, matched, credentials):
                         stage = 1
                     if line and line.startswith("SG27 "):
                         event = json.loads(line[5:])
+                        if event == {"event":"station_loss_observed","value":1}:
+                            loss.set()
                         if event == {"event":"ram_storage_rc","value":0} and stage == 1:
                             stage = 2
                         if event == {"event":"ram_storage_ack","value":1} and stage == 2:
@@ -257,6 +302,15 @@ def run(root, case, cfg, matched, credentials):
                     terminal = time.time()
                     time.sleep(5)
                     tail_end = time.time()
+            receipt = dict(manifest_sha256=sha(encoded(manifest)), uart_sha256=sha(args.output.read_bytes()), case=case,
+                           capture_sha256=sha(capture.output.read_bytes()) if capture.output.is_file() else None,
+                           continuous=capture.continuous, drops=capture.drops,
+                           capture_ready=capture.ready_at, boot=started, terminal=terminal,
+                           stopped=tail_end, peer=peer.events)
+            if cfg.get("capture_mode") == "hotspot":
+                receipt["accepted_addresses"] = peer.station_addresses
+                receipt["tether_sha256"] = sha((folder / "tether.jsonl").read_bytes())
+            (folder / "receipt.json").write_bytes(encoded(receipt))
             if rc:
                 raise ValueError("device failure or deadline; inspect terminal evidence before recovery")
         finally:
@@ -278,12 +332,6 @@ def run(root, case, cfg, matched, credentials):
             for name in ("rx_peak_bytes","tx_peak_bytes"):
                 if sum(v.get("event") == name for v in rows) != LIMITS[case]:
                     raise ValueError("missing canonical queue measurements")
-        receipt = dict(manifest_sha256=sha(encoded(manifest)), uart_sha256=sha(raw), case=case,
-                       capture_sha256=sha(capture.output.read_bytes()) if capture.output.is_file() else None,
-                       continuous=capture.continuous, drops=capture.drops,
-                       capture_ready=capture.ready_at, boot=started, terminal=terminal,
-                       stopped=tail_end, peer=peer.events)
-        (folder / "receipt.json").write_bytes(encoded(receipt))
     print("PASS device and peer",case)
 
 def main():

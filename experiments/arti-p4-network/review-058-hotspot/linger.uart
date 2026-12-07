@@ -1,0 +1,84 @@
+{"boot_elf": "3df27fcb5819a92f3a6d322d58204678b98432bf0ae61b22f0920dfd0b91d7ee", "revision": 103, "flash_bytes": 33554432, "psram_bytes": 33554432, "cpu_hz": 360000000}
+SG27 {"event":"entropy_init_us","value":8332}
+SG27 {"event":"entropy_ready","value":1}
+{"event": "phase", "seq": 1, "phase": 1, "cycle": 0, "us": 28424, "core": 0, "stack_free_bytes": 16008, "internal_stack": 1, "tasks": 7, "other_fail": 0, "psram": [31597124, 31597124, 31457280, 0], "internal": [419608, 419592, 253952, 0]}
+SG27 {"event":"resource_phase","value":1}
+SG27 {"event":"dma_free","value":380040}
+SG27 {"event":"dma_largest","value":253952}
+SG27 {"event":"dma_min","value":380024}
+SG52 STACK 1 ea90e208 15848
+SG52 STACK 1 608eb806 1232
+SG52 STACK 1 618eb999 1300
+SG52 STACK 1 9e8156cd 3808
+SG52 STACK 1 29909f14 732
+SG52 STACK 1 81a8c892 1692
+SG52 STACK 1 2a90a0a7 720
+SG27 {"event":"resolver_rejected","value":2}
+SG27 {"event":"cp_boot_version","value":0}
+SG27 {"event":"cp_chip","value":13}
+SG27 {"event":"cp_rpc_tag","value":0}
+SG27 {"event":"cp_transfer_size","value":0}
+SG27 {"event":"cp_version_rc","value":-1}
+SG27 {"event":"cp_major","value":0}
+SG27 {"event":"cp_minor","value":0}
+SG27 {"event":"cp_patch","value":0}
+SG27 {"event":"cp_caps","value":13}
+SG27 {"event":"cp_ext_caps","value":0}
+SG27 {"event":"ram_storage_rc","value":0}
+SG27 {"event":"ram_storage_ack","value":1}
+SG52 INPUT
+SG27 {"event":"station_ip_us","value":6079470}
+{"event": "phase", "seq": 2, "phase": 2, "cycle": 0, "us": 14427660, "core": 0, "stack_free_bytes": 15224, "internal_stack": 1, "tasks": 15, "other_fail": 0, "psram": [31593688, 31593688, 31457280, 0], "internal": [372676, 369904, 229376, 0]}
+SG27 {"event":"resource_phase","value":2}
+SG27 {"event":"dma_free","value":333152}
+SG27 {"event":"dma_largest","value":229376}
+SG27 {"event":"dma_min","value":330380}
+SG52 STACK 2 ea90e208 15224
+SG52 STACK 2 608eb806 1200
+SG52 STACK 2 618eb999 1236
+SG52 STACK 2 da9aa9d1 2592
+SG52 STACK 2 81a8c892 1692
+SG52 STACK 2 9e8156cd 3808
+SG52 STACK 2 466b6a05 3324
+SG52 STACK 2 3a66d9f3 1760
+SG52 STACK 2 5fc4f853 3368
+SG52 STACK 2 be3a9cb7 3628
+SG52 STACK 2 5ede86eb 3380
+SG52 STACK 2 3d4205f2 3280
+SG52 STACK 2 17ecfe40 2040
+SG52 STACK 2 2a90a0a7 720
+SG52 STACK 2 29909f14 732
+SG27 {"event":"stress_native_bytes","value":5760}
+SG27 {"event":"stress_native_deferred","value":1}
+SG27 {"event":"stress_close_rc","value":0}
+SG27 {"event":"rx_peak_bytes","value":0}
+SG27 {"event":"tx_peak_bytes","value":1}
+SG27 {"event":"heartbeat_max_us","value":30172}
+SG27 {"event":"retire_us","value":3202887}
+SG27 {"event":"owned_workers","value":0}
+{"event": "phase", "seq": 3, "phase": 5, "cycle": 0, "us": 19258579, "core": 1, "stack_free_bytes": 23412, "internal_stack": 1, "tasks": 17, "other_fail": 0, "psram": [31589488, 31586180, 31457280, 0], "internal": [274304, 224136, 98304, 0]}
+SG27 {"event":"stress_due","value":16042964}
+SG27 {"event":"stress_call","value":16047571}
+SG27 {"event":"stress_return","value":16047943}
+SG27 {"event":"stress_release","value":19237708}
+SG27 {"event":"stress_ack","value":19277525}
+SG27 {"event":"stress_charged","value":1}
+SG27 {"event":"stress_short","value":34}
+SG27 {"event":"stress_denied","value":1}
+SG27 {"event":"stress_beats","value":2}
+SG27 {"event":"stress_io","value":0}
+SG27 {"event":"resource_phase","value":6}
+SG27 {"event":"dma_free","value":372564}
+SG27 {"event":"dma_largest","value":98304}
+SG27 {"event":"dma_min","value":184612}
+SG52 STACK 6 ea90e208 13256
+SG52 STACK 6 608eb806 1200
+SG52 STACK 6 618eb999 1204
+SG52 STACK 6 da9aa9d1 2512
+SG52 STACK 6 9e8156cd 3808
+SG52 STACK 6 2a90a0a7 720
+SG52 STACK 6 29909f14 732
+SG52 STACK 6 81a8c892 1692
+{"event": "phase", "seq": 4, "phase": 6, "cycle": 0, "us": 19540914, "core": 0, "stack_free_bytes": 13256, "internal_stack": 1, "tasks": 8, "other_fail": 0, "psram": [31597096, 31586180, 31457280, 0], "internal": [412124, 224136, 98304, 0]}
+SG27 {"event":"storage_calls","value":0}
+{"event": "result", "status": "FAIL", "rc": 64, "alloc_fail": 0}

@@ -47,6 +47,33 @@ Use the verified #055 `channel/` directory from `review-055/targets.zip` for the
 
 Keep a single private campaign directory outside Git. `local_campaign.py PRIVATE init` creates its SQLite ledger exclusively. The current lab already has this ledger and its verified Guard backup. Reuse it. Each invocation reserves its whole case before installation, including both reconnect legs, and consumes the reservation on failure. Cold reserves its case once at zero cost. The C6 stays on WLAN. The numerical peer uses the selected host address, an ephemeral port and the observed station address. Both reconnect legs share the signed certificates. The same Windows on-link route must still select that interface when sending the UART frame.
 
+### Windows Mobile Hotspot addendum
+
+Use Windows PowerShell 5.1 for the tethering APIs. Keep using the existing ledger in `PRIVATE`. Create a user-restricted `PRIVATE/hotspot` directory outside Git. The session runner creates fresh credentials there when `temporary.json` is absent, snapshots the prior configuration under Windows user encryption, and starts a session-only WPA2 network on the active Ethernet Internet profile. Check the Wi-Fi driver's version, tethering capability and the 2.4 GHz band before proceeding.
+
+```text
+powershell.exe -NoProfile -File hotspot.ps1 start PRIVATE/hotspot
+powershell.exe -NoProfile -File hotspot.ps1 inventory PRIVATE/hotspot
+```
+
+Record the active Wi-Fi Direct virtual adapter from `Get-NetAdapter -IncludeHidden`, its preferred IPv4 address and prefix from `Get-NetIPAddress`, and the corresponding capture component. Check Pktmon status and local help without modifying an existing session. The measured path uses Npcap with the adapter GUID from `dumpcap -D`. Save an unfiltered full-snap-length sample on that GUID and retain adapter inventory, settings, stderr counters and the original pcapng privately. The Wi-Fi Direct interface carries both VLAN-tagged and untagged frames. The scope is the hotspot ingress data path before ICS translation and DNS proxy handling. Internet sharing may be active.
+
+For the cold case set `capture_mode` to `hotspot`, `boundary` to `windows-hotspot-pre-ics`, `board` and `station_mac` to JSON null. Set `host`, `interface_index`, `interface_guid`, `approved_lan`, `dhcp_server` and the link-address field `bssid` to the observed private-interface values. This last field identifies the ingress adapter at Ethernet level. Supply sample path, digest, unfiltered status and the COM8 recovery paths below. The runner arms dumpcap and a WinRT tether-client observer before installation or reset. It saves the complete pcapng, counters, association history, private manifest, UART and tail receipt under `PRIVATE/hotspot/CASE`.
+
+Run the cold case with the temporary credentials path. Bind the sole observed tether client to the station MAC in the captured DHCP ACK on that adapter. Set `station_mac` to that value and `lease_policy` to `observed-station` in the subsequent private inventory. Keep `board` null. At each accept, the peer checks the incoming numeric address against the private subnet, Windows route and station neighbor on the selected interface. It uses that actual address in NETINFO. This supports DHCP lease changes during boot or reassociation. The analyzer checks the accepted addresses against captured leases. A lookup or identity mismatch fails closed and consumes the reservation.
+
+For authenticated loss, the first TCP connection can remain open at Windows after disassociation. The fixture accepts TCP EOF. It can also close its owned first socket once COM8 has reported station loss and the Windows tether-client history shows the same station departing after that leg started. The peer records which closure occurred before accepting the replacement.
+
+Capture and functional verdicts are recorded independently. Read every packet with name resolution disabled and decode the VLAN, network, transport and DHCP headers. Treat a station DNS query to the host as egress. Count unique TCP openings across duplicate observations and retransmissions. Inspect capture continuity, full lengths, dropped packets and association epochs. Preserve Windows background traffic attribution.
+
+Stop the owned session after recovery and verify the prior settings. Remove the temporary credentials after the publication privacy checks. The measured campaign used the existing firewall configuration.
+
+```text
+powershell.exe -NoProfile -File hotspot.ps1 stop PRIVATE/hotspot
+```
+
+### Earlier UniFi capture procedure
+
 Prepare a **private** inventory JSON from the controller, selected interface and parsed sample. Supply these fields.
 
 | Fields | Source |

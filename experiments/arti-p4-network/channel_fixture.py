@@ -54,12 +54,15 @@ def certificates(path):
 
 class Peer:
     def __init__(self, path, scenario="positive", *, bind="127.0.0.1", board="127.0.0.1",
-                 tag="peer", duration=65):
+                 tag="peer", duration=65, station_check=None, station_lost=None):
         if scenario not in ("positive", "identity", "cold", "pending-loss", "channel-loss",
                             "stalled-link", "held", "linger"):
             raise ValueError("unknown fixture scenario")
         self.scenario = scenario
-        self.board = ipaddress.IPv4Address(board)
+        self.board = None if board is None and (scenario == "cold" or station_check) else ipaddress.IPv4Address(board)
+        self.station_lost = station_lost
+        self.station_check = station_check
+        self.station_addresses = []
         addr = ipaddress.IPv4Address(bind)
         if addr.is_unspecified or not addr.is_private:
             raise ValueError("fixture needs a specific private interface")
@@ -103,7 +106,7 @@ class Peer:
             out.extend(self.recv(conn, n - len(out), end))
         return out
 
-    def leg(self, conn, addr, index):
+    def leg(self, conn, addr, index, accepted_at):
         end = min(self.deadline, time.monotonic() + 40)
         recv = lambda n: self.exact(conn, n, end)
         circ, cmd, size = struct.unpack(">HBH", recv(5))
@@ -129,6 +132,15 @@ class Peer:
         if not client.startswith(expected):
             raise ValueError("expected client NETINFO")
         self.events.append("netinfo")
+        if self.scenario == "channel-loss" and index == 0 and self.station_lost:
+            # Wi-Fi loss may leave the server TCP socket open beyond backoff.
+            # Only a confirmed station departure or a real EOF releases this leg.
+            while self.remaining(end) > 0:
+                if self.station_lost(accepted_at):
+                    self.events.append("closed-after-station-loss")
+                    return
+                if conn.pending() or select.select([conn], [], [], min(.2,self.remaining(end)))[0]:
+                    self.recv(conn, 512, end)
         while self.recv(conn, 512, end):
             pass
 
@@ -143,10 +155,16 @@ class Peer:
                 if not select.select([self.listener], [], [], min(.1, self.remaining(self.deadline)))[0]:
                     continue
                 raw, remote = self.listener.accept()
+                accepted_at = time.time()
                 with raw:
                     addr = ipaddress.IPv4Address(remote[0])
-                    if addr != self.board or self.scenario == "cold" or index >= expected:
+                    if self.scenario == "cold" or index >= expected:
                         raise ValueError("unexpected fixture connection")
+                    if self.station_check:
+                        self.station_check(addr)
+                    elif addr != self.board:
+                        raise ValueError("unexpected fixture connection")
+                    self.station_addresses.append(str(addr))
                     self.events.append("accept")
                     raw.settimeout(min(10, self.remaining(self.deadline)))
                     if self.scenario in ("held", "linger"):
@@ -161,7 +179,7 @@ class Peer:
                         start = len(self.events)
                         try:
                             with self.context.wrap_socket(raw, server_side=True) as conn:
-                                self.leg(conn, addr, index)
+                                self.leg(conn, addr, index, accepted_at)
                         except (EOFError, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError):
                             leg = self.events[start:]
                             pending = self.scenario == "pending-loss" and index == 0
@@ -170,7 +188,7 @@ class Peer:
                                 raise
                             self.events.append("closed")
                     index += 1
-                if index == expected and self.board.is_loopback:
+                if index == expected and self.board and self.board.is_loopback:
                     break
         except Exception as exc:
             self.errors.append(type(exc).__name__)
@@ -191,6 +209,9 @@ class Peer:
         }
         wanted["pending-loss"] = ["accept","closed"] + wanted["positive"]
         wanted["channel-loss"] = wanted["positive"] * 2
+        if (self.scenario == "channel-loss" and self.events ==
+                ["accept","offered","netinfo","closed-after-station-loss"] + wanted["positive"]):
+            return
         if self.events != wanted[self.scenario]:
             raise ValueError("incomplete peer observations")
 
