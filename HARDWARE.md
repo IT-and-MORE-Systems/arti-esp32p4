@@ -10,6 +10,8 @@ Report completion or failure promptly to Sascha. His team restores the phone usi
 
 ## Additional Waveshare board on COM8
 
+After #052, COM8 again holds the #049 ordinary stateless image at 0x10000. Recovery verified the application and a second independent readback verified the known layout and all 262,144 Guard bytes against both the pre-#052 backup and the accepted #049 reference. Active revision remains 42. The installed C6 firmware supported station mode over SDIO and was left in place. [Network results and matched images](docs/engineering/053-network-channel-results.md)
+
 COM8 holds the #049 ordinary stateless platform probe on the Waveshare ESP32-P4 v1.3 with 32 MiB flash. The installed factory application at 0x10000 has SHA-256 211880ef7e9971d380739f13a229b12035b9583be56bb1e7d7fdabb663dce4b6. Its matched ELF has SHA-256 1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f. Both the measured run and the final post-readback boot passed. The private 256 KiB partition at 0x810000 matched its pre-#048 contents byte for byte. Its active Guard revision is 42. The #049 private reference is D:/p48-com8/private-before.bin. The existing bootloader and partition table remain installed. [Platform results](docs/engineering/049-platform-services-results.md) · [Matched images](experiments/arti-p4-platform-services/evidence/049-targets.zip)
 
 The #045 ordinary recovery application is D:/s45/matched/ordinary/arti_runtime_probe.bin, SHA-256 ec5e2d40048357d567c6e5887bbbe83cf2ab3e785042bd4797e89260498b2140. Booting that application performs six Guard and six typed timeout writes. The #049 handoff leaves the regular platform probe installed.

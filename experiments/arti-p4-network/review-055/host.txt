@@ -1,0 +1,59 @@
+Corrected source, isolated Cargo output
+running 6 tests
+held connect=true due-to-result=176.7µs call-to-result=73.1µs retirement-after-result=47.1733ms
+test tests::natural_expiry_and_stale_generation ... ok
+outer rc=33 scheduled_to_caller=773.2µs call_to_caller=122.1µs live=1
+held connect=false due-to-result=264.9µs call-to-result=226.1µs retirement-after-result=4.0537ms
+test stream::tests::cancellation_precedes_physical_retirement ... ok
+test tests::fresh_channel_after_simulated_station_loss ... ok
+stalled link due-to-result=37.8605ms call-to-result=32.3888ms
+test tests::revoke_during_real_link_handshake ... ok
+stalled TLS revoke=true due-to-result=66.8715ms call-to-result=66.3913ms
+stalled TLS revoke=false due-to-result=14.1718ms call-to-result=13.7633ms
+test tests::stalled_tls_revocation_and_cancel ... ok
+worker_hold=850.6736ms heartbeat_ticks=3 unrelated_io=2.4596ms retirement_after_release=4.1842ms live=0
+test outer_test::outer_cancellation_with_live_worker ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.96s
+running 1 test
+test authenticated_loopback_channel ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+running 4 tests
+test fragmented_duplex_and_half_close ... ok
+cancel due-to-drop 5.8382ms, call-to-drop 700ns
+test cancelling_one_of_six_releases_only_its_slot ... ok
+queue peak bytes under pressure rx=1 tx=4096
+test pressure_drop_and_reset ... ok
+test refuse_outside_manifest_and_check_connect_error ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.06s
+running 4 tests
+test rejects_invalid_signature ... ok
+test tls13 ... ok
+test rejects_malformed_certificate ... ok
+test tls12 ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Neighboring Arti certificate checks
+running 6 tests
+test channel::handshake::test::certs_none ... ok
+test channel::handshake::test::certs_badsig ... ok
+test channel::handshake::test::certs_good ... ok
+test channel::handshake::test::certs_missing ... ok
+test channel::handshake::test::certs_wrong_rsa_binding_and_expiry ... ok
+test channel::handshake::test::certs_wrongtarget ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 158 filtered out; finished in 0.03s
+
+Reviewed outer function, isolated disposable Cargo output
+outer rc=33 scheduled_to_caller=869.5026ms call_to_caller=869.2157ms live=0
+outer cancellation exceeded 500 ms
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.91s
+EXPECTED FAILURE: reviewed outer join returned after physical retirement
+
+Three additional isolated repeats (same corrected source)
+outer rc=33 scheduled_to_caller=469µs call_to_caller=75.8µs live=1
+worker_hold=850.1302ms heartbeat_ticks=3 unrelated_io=6.3469ms retirement_after_release=29.9546ms live=0
+outer rc=33 scheduled_to_caller=191.2µs call_to_caller=94.8µs live=1
+worker_hold=850.3061ms heartbeat_ticks=4 unrelated_io=6.6148ms retirement_after_release=34.2743ms live=0
+outer rc=33 scheduled_to_caller=424µs call_to_caller=77.5µs live=1
+worker_hold=850.4225ms heartbeat_ticks=3 unrelated_io=23.3138ms retirement_after_release=27.3684ms live=0

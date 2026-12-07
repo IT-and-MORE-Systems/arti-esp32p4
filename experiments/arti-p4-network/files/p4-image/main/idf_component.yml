@@ -1,0 +1,4 @@
+dependencies:
+  espressif/esp_hosted:
+    git: https://github.com/espressif/esp-hosted-mcu.git
+    version: 235aca95b52e3501b55eeb610b0275d288edc8c2

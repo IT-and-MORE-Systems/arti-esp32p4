@@ -1,0 +1,28 @@
+[package]
+name = "p4-network"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[features]
+fault = ["channel"]
+channel = ["dep:futures-rustls", "dep:tor-proto", "dep:tor-linkspec", "dep:tor-basic-utils", "dep:rand", "dep:safelog", "dep:ring", "tor-rtcompat/rustls"]
+
+[dependencies]
+async-trait = "0.1"
+futures = "0.3"
+socket2 = "0.6"
+tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros"] }
+tor-rtcompat = { path = "../crates/tor-rtcompat", features = ["lab-offline", "rustls"] }
+futures-rustls = { version = "=0.26.0", default-features = false, features = ["ring", "tls12"], optional = true }
+tor-proto = { path = "../crates/tor-proto", optional = true }
+tor-linkspec = { path = "../crates/tor-linkspec", optional = true }
+tor-basic-utils = { path = "../crates/tor-basic-utils", optional = true }
+rand = { version = "=0.10.3", optional = true }
+safelog = { path = "../crates/safelog", optional = true }
+
+[target.'cfg(target_os = "espidf")'.dependencies]
+ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"], optional = true }

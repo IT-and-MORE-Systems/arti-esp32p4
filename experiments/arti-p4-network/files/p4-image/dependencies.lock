@@ -1,0 +1,54 @@
+dependencies:
+  espressif/esp_hosted:
+    component_hash: b51f453c587a1846f480e5f1620252ad2516573bce6277d8517893e094b9e60e
+    dependencies:
+    - name: idf
+      version: '>=5.5'
+    - name: espressif/esp_tinyusb
+      rules:
+      - if: target in [esp32s2, esp32s3, esp32s31]
+      - if: $CONFIG{ESP_HOSTED_CP_TINYUSB_MANIFEST} == 1
+      version: '*'
+    - name: espressif/usb_host_cdc_acm
+      rules:
+      - if: target in [esp32p4]
+      - if: $CONFIG{ESP_HOSTED_HOST_USB_CDC_ACM_MANIFEST} == 1
+      version: '*'
+    - name: espressif/iot_usbh_rndis
+      rules:
+      - if: target in [esp32p4]
+      - if: $CONFIG{ESP_HOSTED_HOST_USB_RNDIS_MANIFEST} == 1
+      version: ^0.5.2
+    - name: cherry-embedded/cherryusb
+      rules:
+      - if: target in [esp32p4]
+      - if: $CONFIG{ESP_HOSTED_HOST_USB_CHERRYUSB_MANIFEST} == 1
+      version: '>=1.6.0'
+    source:
+      git: https://github.com/espressif/esp-hosted-mcu.git
+      path: .
+      type: git
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32s31
+    - esp32c2
+    - esp32c3
+    - esp32c5
+    - esp32c6
+    - esp32c61
+    - esp32h2
+    - esp32h4
+    - esp32h21
+    - esp32p4
+    version: 235aca95b52e3501b55eeb610b0275d288edc8c2
+  idf:
+    source:
+      type: idf
+    version: 6.1.1
+direct_dependencies:
+- espressif/esp_hosted
+manifest_hash: 45e074ce4db8e699afb93cde5dd986726004f915c745cdcb7034b75ee228096c
+target: esp32p4
+version: 3.0.0

@@ -1,0 +1,50 @@
+{
+  "assignment": "054",
+  "report": "055",
+  "reviewed": "8b4eb82a8b6e6c7ac65be60301ffc5724ba38901",
+  "implementation": "103f93264cd6df955648619849e7e2ed38d4f37e",
+  "main_base": "26315eb8d677ff3046bd6af1d624dc8d70c429cd",
+  "prepared": {
+    "files": 2592,
+    "sha256": "8ce31f1fab3763e1ed89a7588137669eba6e0235acadde2fdc4b531d551efa6c"
+  },
+  "idf": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
+  "hosted": "235aca95b52e3501b55eeb610b0275d288edc8c2",
+  "members": {
+    "Cargo.lock": "89be32f69c9ea459e1551bf660a4cfeb58a60fd6dee5fc4e5324dcfa0ae4460c",
+    "dependencies.lock": "f2e36424ef27b8e3eb5caa2b5c8645a9b45ce4cdc0a9123c12714ce3ff096d1c",
+    "underlay/arti_runtime_probe.bin": "811623b40a17af83e406f920770dcc96e665fac8cd44eb7f9c2c63e8e6420a78",
+    "underlay/arti_runtime_probe.elf": "7b9a97e15af6dd2a31fbe6d5f41eb5961d4ed475f01a487e5d837e588804bbe4",
+    "underlay/arti_runtime_probe.map": "5ecb55a73053ff8c90d985d557b66e6e0554a0108be0d999d6530bcd67867528",
+    "underlay/bootloader/bootloader.bin": "d5d7ac5f381035461f2dbdc0ea25afb390af81111c9e03edb507eb3575e245bb",
+    "underlay/partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+    "underlay/flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+    "underlay/sdkconfig": "8b33a89b19883193f856c5ec28b58b8a5febf4e4dd1ce3e8f707e161ddf07ea7",
+    "underlay/routing.json": "8bc206ccb3d23c9ebb55aba394b62c9d66e4c95dd15a51e0098e07b1f9e02dff",
+    "underlay/sections.txt": "ee429b97c98ceaa2caa4ab94fc43a1b148520abaabbe336debe0d699ed00b48e",
+    "channel/arti_runtime_probe.bin": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+    "channel/arti_runtime_probe.elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+    "channel/arti_runtime_probe.map": "ccd2c04fbd348c10df9040b3fa205f55acf32da143203b4edec2561c24828764",
+    "channel/bootloader/bootloader.bin": "cc07f3d33e435ee76473094da2c0aecaad4270b5faefec7a1bdc035f9c07b410",
+    "channel/partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+    "channel/flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+    "channel/sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47",
+    "channel/routing.json": "027b07a96098f5ce72121cc5739af26cab77c0d39fa4ceaff429bc9bc12ca6bf",
+    "channel/sections.txt": "561ff01b05008f0b1ee9cf477a7d1d5369e6c0526663814377a10a2fc7bc991f",
+    "fault/arti_runtime_probe.bin": "01004df41552f27f0e5c8ee946213f599f7401b3ed396f3d917b10796ccec1d3",
+    "fault/arti_runtime_probe.elf": "2ca6b0d5c62a84e7b54f0dd6c1e4ea08268e8fb8a6847c36cf4a64a162ec6038",
+    "fault/arti_runtime_probe.map": "b60c21c5714d64f5acfedfc96848c149e9afc50a6bc9c7337938a54621b5ffc3",
+    "fault/bootloader/bootloader.bin": "b3d0b313639a24ce4fe5e25eb0959ec7e44acdfcfce3a420359884ca694fb751",
+    "fault/partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+    "fault/flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+    "fault/sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47",
+    "fault/routing.json": "d034dfea1878834fa860044812349fcfc270725a834874620192b8d3d66c8340",
+    "fault/sections.txt": "4c143f97a9fe92d2932cbc2c256c966c4c953390882a9d310b91be550073cb79"
+  },
+  "files": {
+    "targets.zip": "55c4c60fb0d70bc3e3db02818331f7382841a220a3becdc81002fe076775ada5",
+    "inputs.zip": "f0548d1e15790aaf0186eb7130e8c5eedaea9f5b6728c10b4d5f14453724bc0f",
+    "host.txt": "0a8d141f6a83e092a71949efe049b5ba66a5d106719a80c71fb722cddba7be7a",
+    "replay.txt": "43dba01868aad89d0c51db23aadf33866f20f7f000b736456b7191c69fd77bc7"
+  }
+}

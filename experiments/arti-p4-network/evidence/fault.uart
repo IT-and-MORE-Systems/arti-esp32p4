@@ -1,0 +1,59 @@
+{"boot_elf": "bdc8eac1092f6974e8dae0630511154da3c5698f9bc3d3fa23a35ec815158621", "revision": 103, "flash_bytes": 33554432, "psram_bytes": 33554432, "cpu_hz": 360000000}
+SG27 {"event":"entropy_init_us","value":8330}
+SG27 {"event":"entropy_ready","value":1}
+{"event": "phase", "seq": 1, "phase": 1, "cycle": 0, "us": 28409, "core": 0, "stack_free_bytes": 16008, "internal_stack": 1, "tasks": 7, "other_fail": 0, "psram": [31645064, 31645064, 31457280, 0], "internal": [419620, 419604, 253952, 0]}
+SG27 {"event":"resource_phase","value":1}
+SG27 {"event":"dma_free","value":380056}
+SG27 {"event":"dma_largest","value":253952}
+SG27 {"event":"dma_min","value":380040}
+SG52 STACK 1 ea90e208 15848
+SG52 STACK 1 608eb806 1232
+SG52 STACK 1 618eb999 1300
+SG52 STACK 1 9e8156cd 3808
+SG52 STACK 1 29909f14 732
+SG52 STACK 1 81a8c892 1692
+SG52 STACK 1 2a90a0a7 720
+SG27 {"event":"resolver_rejected","value":2}
+SG27 {"event":"cp_boot_version","value":0}
+SG27 {"event":"cp_chip","value":13}
+SG27 {"event":"cp_rpc_tag","value":0}
+SG27 {"event":"cp_transfer_size","value":0}
+SG27 {"event":"cp_version_rc","value":-1}
+SG27 {"event":"cp_major","value":0}
+SG27 {"event":"cp_minor","value":0}
+SG27 {"event":"cp_patch","value":0}
+SG27 {"event":"cp_caps","value":13}
+SG27 {"event":"cp_ext_caps","value":0}
+SG27 {"event":"ram_storage_rc","value":0}
+SG27 {"event":"ram_storage_ack","value":1}
+SG52 INPUT
+SG27 {"event":"station_ip_us","value":5527886}
+{"event": "phase", "seq": 2, "phase": 2, "cycle": 0, "us": 12757653, "core": 0, "stack_free_bytes": 15224, "internal_stack": 1, "tasks": 15, "other_fail": 0, "psram": [31641628, 31641628, 31457280, 0], "internal": [372688, 369916, 229376, 0]}
+SG27 {"event":"resource_phase","value":2}
+SG27 {"event":"dma_free","value":333168}
+SG27 {"event":"dma_largest","value":229376}
+SG27 {"event":"dma_min","value":330396}
+SG52 STACK 2 ea90e208 15224
+SG52 STACK 2 608eb806 1200
+SG52 STACK 2 618eb999 1236
+SG52 STACK 2 da9aa9d1 2592
+SG52 STACK 2 81a8c892 1692
+SG52 STACK 2 9e8156cd 3808
+SG52 STACK 2 466b6a05 3324
+SG52 STACK 2 3a66d9f3 1760
+SG52 STACK 2 5fc4f853 3368
+SG52 STACK 2 be3a9cb7 3628
+SG52 STACK 2 5ede86eb 3380
+SG52 STACK 2 3d4205f2 3280
+SG52 STACK 2 17ecfe40 2040
+SG52 STACK 2 2a90a0a7 720
+SG52 STACK 2 29909f14 732
+SG27 {"event":"tcp_us","value":279894}
+SG27 {"event":"tls_rng_calls","value":4}
+SG27 {"event":"tls_us","value":229423}
+SG27 {"event":"tls_version","value":772}
+SG27 {"event":"cipher","value":4866}
+SG27 {"event":"group","value":29}
+SG27 {"event":"post_kx_fault_armed","value":1}
+SG48 ENTROPY_FATAL
+SG48 FATAL_BOOT_HELD
