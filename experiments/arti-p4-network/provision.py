@@ -16,7 +16,7 @@ REV = "1feb307b60d84e6e87d5477728d2465b785e2f42"
 FALLBACKS = "crates/tor-dircommon/data/fallback_dirs.rs"
 CASES = {"positive": 0, "identity": 1, "cold": 2, "fault": 3, "channel-loss": 4, "pending-loss": 5}
 # Only complete, validated schemas are retained. The UART transmit direction is never captured.
-EVENTS = set("rx_peak_bytes tx_peak_bytes resource_phase dma_free dma_largest dma_min loss_result loss_bits loss_call_to_return_us loss_event_to_return_us station_loss_observed station_reconnected channel_loss_requested pending_loss_requested link_progress tls_certificate certs_verified heartbeat_max_us tls_rng_calls resolver_rejected entropy_init_us entropy_ready cp_boot_version cp_chip cp_rpc_tag cp_transfer_size cp_version_rc cp_major cp_minor cp_patch cp_caps cp_ext_caps ram_storage_rc ram_storage_ack station_ip_us tcp_us tls_us tls_version cipher group link_version identity_rejected cold_denied post_kx_fault_armed CHANNEL_AUTHENTICATED retire_us owned_workers storage_calls".split())
+EVENTS = set("retirement_timeout rx_peak_bytes tx_peak_bytes resource_phase dma_free dma_largest dma_min loss_result loss_bits loss_call_to_return_us loss_event_to_return_us station_loss_observed station_reconnected channel_loss_requested pending_loss_requested link_progress tls_certificate certs_verified heartbeat_max_us tls_rng_calls resolver_rejected entropy_init_us entropy_ready cp_boot_version cp_chip cp_rpc_tag cp_transfer_size cp_version_rc cp_major cp_minor cp_patch cp_caps cp_ext_caps ram_storage_rc ram_storage_ack station_ip_us tcp_us tls_us tls_version cipher group link_version identity_rejected cold_denied post_kx_fault_armed CHANNEL_AUTHENTICATED retire_us owned_workers storage_calls".split())
 
 
 def records(lab):

@@ -23,7 +23,7 @@ pub struct Provider {
     active: Arc<AtomicUsize>,
     peaks: Arc<QueuePeaks>,
     #[cfg(test)]
-    connect_barrier: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub(crate) connect_barrier: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Provider {

@@ -19,7 +19,20 @@
 extern int network_resolver_test(void);
 extern void lab_event(const char *, int64_t);
 extern void lab_phase(unsigned, unsigned);
-extern int network_diagnostic(const uint8_t *, int64_t, unsigned);
+struct retirement;
+extern int network_diagnostic(const uint8_t *, int64_t, unsigned, struct retirement **);
+extern int network_retire(struct retirement **, uint32_t);
+
+/* The station owner stays live through a delayed close. A missed deadline
+ * rejects readmission even if a subsequent wait acknowledges retirement. */
+static int await_retirement(struct retirement **owner)
+{
+    int rc = network_retire(owner, 12000);
+    if (rc != 34) return rc;
+    lab_event("retirement_timeout", 1);
+    do { rc = network_retire(owner, 12000); } while (rc == 34);
+    return rc == 0 ? 34 : rc;
+}
 extern uint32_t eh_host_mcu_transport_get_fw_version(void);
 extern uint8_t eh_host_mcu_transport_get_chip_id(void);
 extern int eh_host_mcu_transport_verify_chip_match(uint8_t);
@@ -129,6 +142,8 @@ int arti_runtime_probe(void)
     uint8_t input[173] = {0};
     wifi_config_t config = {0};
     int rc = 1;
+    struct retirement *retirement = NULL;
+    int physical = 0;
     bool uart = false, loop = false, hosted = false, wifi = false, started = false;
     esp_netif_t *netif = NULL;
     esp_event_handler_instance_t hooks[3] = {0};
@@ -193,7 +208,7 @@ int arti_runtime_probe(void)
     int64_t ms;
     memcpy(&ms, input + 160, sizeof(ms));
     unsigned generation = network_epoch();
-    rc = network_diagnostic(input + 102, ms, input[168]);
+    rc = network_diagnostic(input + 102, ms, input[168], &retirement);
     if (input[168] == 4 || input[168] == 5) {
         int64_t terminal = esp_timer_get_time();
         if (!atomic_load(&loss_requested)) { if (!rc) rc = 56; goto cleanup; }
@@ -201,13 +216,15 @@ int arti_runtime_probe(void)
         if (!(bits & (DISCONNECT_ACK | DISCONNECT_ERROR))) {
             // The RPC still owns Hosted and its event group. This one-shot image
             // retains them until reset instead of racing a late completion.
-            clear_private(input, sizeof(input));
-            clear_private(&config, sizeof(config));
-            uart_driver_delete(UART_NUM_0);
-            return 60;
+            rc = 60;
+            goto retain_network;
         }
         if (bits & DISCONNECT_ACK)
             bits = xEventGroupWaitBits(state, LOST | BUS_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(1500));
+        // The caller already consumed rc and confirmed the station event. Serialize
+        // the evidence after phase 5 before reporting the captured logical timing.
+        physical = await_retirement(&retirement);
+        if (physical) { rc = physical; goto cleanup; }
         lab_event("loss_result", rc);
         lab_event("loss_bits", bits);
         lab_event("loss_call_to_return_us", terminal - loss_call_us);
@@ -226,10 +243,13 @@ int arti_runtime_probe(void)
         if ((bits & (GOT_IP | LOST | BUS_FAILED)) != GOT_IP) { rc = 59; goto cleanup; }
         generation = network_epoch();
         lab_event("station_reconnected", 1);
-        rc = network_diagnostic(input + 102, ms + (esp_timer_get_time() - start) / 1000, 0);
+        rc = network_diagnostic(input + 102, ms + (esp_timer_get_time() - start) / 1000, 0, &retirement);
     }
     if (network_epoch() != generation && rc == 0) rc = 19;
 cleanup:
+    physical = await_retirement(&retirement);
+    if (physical) rc = physical;
+    if (retirement) goto retain_network;
     clear_private(input, sizeof(input));
     clear_private(&config, sizeof(config));
     if (uart) uart_driver_delete(UART_NUM_0);
@@ -243,5 +263,13 @@ cleanup:
     vEventGroupDelete(state);
     vTaskDelay(pdMS_TO_TICKS(100));
     resources(6);
+    return rc;
+retain_network:
+    /* An unacknowledged RPC or broken diagnostic keeps the one-shot station
+     * quarantined until reset. Never destroy resources reachable by its worker. */
+    if (rc == 60) (void)await_retirement(&retirement);
+    clear_private(input, sizeof(input));
+    clear_private(&config, sizeof(config));
+    if (uart) uart_driver_delete(UART_NUM_0);
     return rc;
 }

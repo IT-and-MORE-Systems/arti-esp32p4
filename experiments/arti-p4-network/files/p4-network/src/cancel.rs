@@ -23,6 +23,12 @@ impl Cancellation {
     pub fn publish(&self) -> bool {
         self.0.phase.compare_exchange(PENDING, PUBLISHED, Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
+    // A channel can already have published while its reactor was running.
+    // Other successful diagnostics arbitrate their result against cancellation here.
+    pub(crate) fn finish_success(&self) -> bool {
+        matches!(self.0.phase.compare_exchange(PENDING, PUBLISHED, Ordering::AcqRel, Ordering::Acquire),
+                 Ok(_) | Err(PUBLISHED))
+    }
     pub async fn cancelled(&self) {
         poll_fn(|cx| {
             self.0.waiter.register(cx.waker());

@@ -80,28 +80,91 @@ impl Admission {
 
 }
 
-/// Board ABI. The caller owns a 58-byte endpoint/identity record until return.
+// The board has one station owner. Independent sockets can use the live provider;
+// starting a new diagnostic must not create another pool during its retirement.
+static DIAGNOSTIC_OWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Opaque, single-owner board handle. Only a retirement acknowledgement releases it.
+pub struct Retirement {
+    done: std::sync::mpsc::Receiver<i32>,
+    task: std::thread::JoinHandle<()>,
+}
+
+#[cfg(test)]
+#[derive(Clone)]
+struct OuterFixture {
+    provider: stream::Provider,
+    token: cancel::Cancellation,
+    beats: Arc<std::sync::atomic::AtomicUsize>,
+}
+#[cfg(test)]
+std::thread_local! {
+    static OUTER_FIXTURE: std::cell::RefCell<Option<OuterFixture>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Return the logical status once. The caller must acknowledge retirement separately.
+///
+/// # Safety
+/// Supply a readable 58-byte record and an exclusively owned, initially null handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn network_diagnostic(record: *const u8, ms: i64, mode: u32) -> i32 {
+pub unsafe extern "C" fn network_diagnostic(record: *const u8, ms: i64, mode: u32,
+    retirement: &mut *mut Retirement) -> i32 {
+    use std::sync::atomic::Ordering;
+    if !retirement.is_null() || DIAGNOSTIC_OWNED.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        return 34;
+    }
     let record = unsafe { *record.cast::<[u8; 58]>() };
-    // Disassembly of the first channel image showed a 16384-byte entry frame.
-    // Main waits here; the accepted Tokio worker remains free to service timers.
+    let (result_tx, result_rx) = std::sync::mpsc::channel();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
     let builder = std::thread::Builder::new().name("network-diag".into());
     #[cfg(target_os = "espidf")]
     let builder = builder.stack_size(64 * 1024);
-    let task = builder
-        .spawn(move || {
-            let rc = diagnostic(&record, ms, mode).err().unwrap_or(0);
-            #[cfg(target_os = "espidf")]
-            { unsafe extern "C" { fn lab_phase(phase: u32, cycle: u32); }
-              unsafe { lab_phase(5, 0) }; }
-            rc
-        });
-    task.ok().and_then(|handle| handle.join().ok()).unwrap_or(47)
+    #[cfg(test)]
+    let fixture = OUTER_FIXTURE.take();
+    let task = builder.spawn(move || {
+        let mut completion = Some(result_tx);
+        let rc = diagnostic(&record, ms, mode, &mut completion, #[cfg(test)] fixture).err().unwrap_or(0);
+        // Pre-admission errors and the cold-clock case never enter the run loop.
+        let physical = if let Some(result) = completion.take() {
+            let _ = result.send(rc);
+            0
+        } else { rc };
+        #[cfg(target_os = "espidf")]
+        { unsafe extern "C" { fn lab_phase(phase: u32, cycle: u32); }
+          unsafe { lab_phase(5, 0) }; }
+        let _ = done_tx.send(physical);
+    });
+    let Ok(task) = task else {
+        DIAGNOSTIC_OWNED.store(false, std::sync::atomic::Ordering::Release);
+        return 47;
+    };
+    *retirement = Box::into_raw(Box::new(Retirement { done: done_rx, task }));
+    result_rx.recv().unwrap_or(47)
+}
+
+/// Wait for physical retirement. A timeout preserves the handle for a later wait.
+///
+/// # Safety
+/// Pass the same exclusively owned handle supplied to network_diagnostic.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn network_retire(retirement: &mut *mut Retirement, timeout_ms: u32) -> i32 {
+    let Some(owner) = (unsafe { retirement.as_ref() }) else { return 0 };
+    match owner.done.recv_timeout(Duration::from_millis(timeout_ms.into())) {
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => 34,
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => 47,
+        Ok(physical) => {
+            let owner = unsafe { Box::from_raw(std::mem::replace(retirement, std::ptr::null_mut())) };
+            if owner.task.join().is_err() { return 47; }
+            DIAGNOSTIC_OWNED.store(false, std::sync::atomic::Ordering::Release);
+            physical
+        }
+    }
 }
 
 #[inline(never)]
-fn diagnostic(record: &[u8; 58], ms: i64, mode: u32) -> Result<(), i32> {
+fn diagnostic(record: &[u8; 58], ms: i64, mode: u32,
+    completion: &mut Option<std::sync::mpsc::Sender<i32>>,
+    #[cfg(test)] fixture: Option<OuterFixture>) -> Result<(), i32> {
     let clock = Arc::new(PlatformTime::cold(true));
     if mode == 3 && !cfg!(feature = "fault") { return Err(46); }
     if mode != 2 { clock.update(ms, Source::Manual, false).map_err(|_| 30)?; }
@@ -113,6 +176,11 @@ fn diagnostic(record: &[u8; 58], ms: i64, mode: u32) -> Result<(), i32> {
     let ip: [u8; 4] = record[..4].try_into().unwrap();
     let endpoint = SocketAddr::from((ip, u16::from_be_bytes(record[4..6].try_into().unwrap())));
     let provider = stream::Provider::new(endpoint);
+    #[cfg(test)]
+    let (provider, gate, beats) = match fixture {
+        Some(f) => (f.provider, Admission { token: f.token, ..gate }, Some(f.beats)),
+        None => (provider, gate, None),
+    };
     rt.block_on(async {
         let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
         let heartbeat = tokio::spawn(async move {
@@ -122,6 +190,8 @@ fn diagnostic(record: &[u8; 58], ms: i64, mode: u32) -> Result<(), i32> {
                 tokio::select! {
                     _ = &mut stopped => break,
                     _ = tokio::time::sleep(Duration::from_millis(10)) => {
+                        #[cfg(test)]
+                        if let Some(count) = &beats { count.fetch_add(1, std::sync::atomic::Ordering::Release); }
                         let now = Instant::now();
                         max = max.max(now - last);
                         last = now;
@@ -142,8 +212,15 @@ fn diagnostic(record: &[u8; 58], ms: i64, mode: u32) -> Result<(), i32> {
             { drop(stream); Ok(()) }
         };
         let outcome = gate.run(attempt).await;
+        let outcome = outcome.and_then(|()| {
+            gate.now()?;
+            if !gate.token.finish_success() { return Err(30); }
+            gate.now().map(|_| ())
+        });
+        let result = completion.take().expect("single diagnostic completion");
+        let _ = result.send(outcome.err().unwrap_or(0));
         let retire = Instant::now();
-        while provider.active() > 0 && retire.elapsed() < Duration::from_secs(12) {
+        while provider.active() > 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let _ = stop.send(());
@@ -153,8 +230,7 @@ fn diagnostic(record: &[u8; 58], ms: i64, mode: u32) -> Result<(), i32> {
         event(c"heartbeat_max_us", heartbeat.await.map_err(|_| 48)?.as_micros() as i64);
         event(c"retire_us", retire.elapsed().as_micros() as i64);
         event(c"owned_workers", provider.active() as i64);
-        if provider.active() != 0 { return Err(34); }
-        outcome
+        Ok(())
     })
 }
 
@@ -305,3 +381,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod outer_test;

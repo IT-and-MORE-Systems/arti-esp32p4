@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import zipfile
 from replay import validate
-from test_replay import run as negative_controls
+from test_replay import fatal_controls, resource_controls, run as negative_controls
 
 HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "evidence"
@@ -48,15 +48,13 @@ def main():
             result = validate(folder, (EVIDENCE / (label + ".uart")).read_bytes(), case)
             print(label, result["outcome"])
         for label, (profile, rc, count) in manifest["early_attempts"].items():
-            data = (EVIDENCE / (label + ".uart")).read_bytes().splitlines()
-            rows = [json.loads(line.removeprefix(b"SG27 ")) for line in data if line.startswith((b"{", b"SG27 {"))]
-            elf = (Path(root) / profile / "arti_runtime_probe.elf").read_bytes()
-            if (rows[0].get("boot_elf") != hashlib.sha256(elf).hexdigest()
-                    or rows[-1] != dict(event="result", status="FAIL", rc=rc, alloc_fail=0)
-                    or sum(r.get("event") == "tcp_us" for r in rows) != count
-                    or any(r.get("event") == "CHANNEL_AUTHENTICATED" for r in rows)):
-                raise ValueError(f"unmatched early attempt {label}")
-            print(label, "observed failure", rc)
+            case = {("task",33,1):"early-tls-deadline", ("progress",32,0):"early-tcp-error",
+                    ("progress",57,1):"early-pending-error", ("measured",33,1):"early-link-deadline"}[profile,rc,count]
+            result = validate(Path(root) / profile, (EVIDENCE / (label + ".uart")).read_bytes(), case)
+            print(label, result["outcome"])
+        resource_controls(Path(root) / "progress", (EVIDENCE / "positive.uart").read_bytes(), "positive")
+        resource_controls(Path(root) / "measured", (EVIDENCE / "channel-loss.uart").read_bytes(), "channel-loss-timeout")
+        fatal_controls(Path(root) / "fault", (EVIDENCE / "fault.uart").read_bytes())
         negative_controls(Path(root) / "progress", EVIDENCE / "positive.uart", EVIDENCE / "identity.uart")
 
 if __name__ == "__main__":
