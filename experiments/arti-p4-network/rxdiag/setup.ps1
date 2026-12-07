@@ -1,6 +1,6 @@
 # Windows PowerShell. Inventory and credentials are written only under the private root.
 param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Previous,
-      [Parameter(Mandatory)][ValidateSet("start","stop")][string]$Action)
+      [Parameter(Mandatory)][ValidateSet("start","sample","stop")][string]$Action)
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $Root 'hotspot'
 $manager = Join-Path (Split-Path $PSScriptRoot) 'hotspot.ps1'
@@ -9,7 +9,11 @@ if ($Action -eq 'stop') {
     Remove-Item -LiteralPath (Join-Path $folder 'temporary.json')
     return
 }
-& $manager start $folder
+if ($Action -eq 'start') {
+    & $manager start $folder
+} elseif (!(Test-Path -LiteralPath (Join-Path $folder 'owned-session'))) {
+    throw 'No owned hotspot session'
+}
 & $manager inventory $folder
 $clients = Get-Content -Raw (Join-Path $folder 'clients.json') | ConvertFrom-Json
 if ($clients.state -ne 'On' -or @($clients.clients).Count -ne 0) { throw 'Unexpected client before capture' }
@@ -49,11 +53,12 @@ $guid = ([guid]$adapter.InterfaceGuid).ToString('B')
 $match = @($devices | Where-Object { $_ -match [regex]::Escape(('\Device\NPF_'+$guid)) })
 if ($match.Count -ne 1 -or $match[0] -notmatch '^(\d+)\. ') { throw 'Capture ordinal unavailable' }
 $ordinal = $Matches[1]
-$sample = Join-Path $folder 'sample.pcapng'
+$sampleName = 'sample-' + [DateTime]::UtcNow.Ticks + '.pcapng'
+$sample = Join-Path $folder $sampleName
 # Redirect native stderr outside the Windows PowerShell error stream.
-$p = Start-Process -FilePath $dump -ArgumentList @('-i',$ordinal,'-s','0','-a','duration:8','-w',('"{0}"' -f $sample)) -WindowStyle Hidden -Wait -PassThru -RedirectStandardError (Join-Path $folder 'sample.stderr')
+$p = Start-Process -FilePath $dump -ArgumentList @('-i',$ordinal,'-s','0','-a','duration:8','-w',('"{0}"' -f $sample)) -WindowStyle Hidden -Wait -PassThru -RedirectStandardError ($sample + '.stderr')
 if ($p.ExitCode -ne 0) { throw 'Sample capture failed' }
-$cfg.sample = 'hotspot/sample.pcapng'
+$cfg.sample = 'hotspot/' + $sampleName
 $cfg.sample_sha256 = (Get-FileHash $sample).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $folder 'app.json'), ($cfg | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 Write-Output 'Private hotspot inventory and sample ready'
