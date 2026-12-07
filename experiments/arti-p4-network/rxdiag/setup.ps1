@@ -56,7 +56,14 @@ $ordinal = $Matches[1]
 $sampleName = 'sample-' + [DateTime]::UtcNow.Ticks + '.pcapng'
 $sample = Join-Path $folder $sampleName
 # Redirect native stderr outside the Windows PowerShell error stream.
-$p = Start-Process -FilePath $dump -ArgumentList @('-i',$ordinal,'-s','0','-a','duration:8','-w',('"{0}"' -f $sample)) -WindowStyle Hidden -PassThru -RedirectStandardError ($sample + '.stderr')
+$psi = [Diagnostics.ProcessStartInfo]::new()
+$psi.FileName = $dump
+$psi.Arguments = '-i ' + $ordinal + ' -s 0 -a duration:8 -w "' + $sample + '"'
+$psi.CreateNoWindow = $true
+$psi.UseShellExecute = $false
+$psi.RedirectStandardError = $true
+$p = [Diagnostics.Process]::Start($psi)
+$log = $p.StandardError.ReadToEndAsync()
 # A single host-originated subnet broadcast supplies a known packet on an idle
 # interface. This is before any diagnostic boot and is separate from case evidence.
 for ($i=0; $i -lt 40 -and !(Test-Path $sample) -and !$p.HasExited; $i++) {
@@ -75,7 +82,9 @@ if ((Test-Path $sample) -and !$p.HasExited) {
         $null = $udp.Send([byte[]]@(0),1,[Net.IPEndPoint]::new([Net.IPAddress]::new($broadcast),9))
     } finally { $udp.Dispose() }
 }
-if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Sample capture failed' }
+if (!$p.WaitForExit(15000)) { throw 'Sample capture timed out' }
+[IO.File]::WriteAllText(($sample + '.stderr'),$log.Result)
+if ($p.ExitCode -ne 0) { throw 'Sample capture failed' }
 $cfg.sample = 'hotspot/' + $sampleName
 $cfg.sample_sha256 = (Get-FileHash $sample).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $folder 'app.json'), ($cfg | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
