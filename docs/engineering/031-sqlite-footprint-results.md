@@ -4,6 +4,8 @@
 
 **The opt-in profile C image is 2,277,248 bytes, saving 363,872 bytes (13.78%) against the 2,641,120-byte application that passed on Waveshare v1.3.** Both links use the same 16 KiB main-stack configuration. The candidate passed the Windows constructor and storage checks and produced a complete early-silicon image. Its validation ends at the target link and image inspection. [Assignment #030](030-sqlite-footprint-assignment.md) · [Hardware baseline](../../experiments/arti-p4-resources/waveshare.md)
 
+**Hardware follow-up.** The subsequent COM8 run and independent replay passed. [Engineering Communication #033](033-sqlite-hardware-results.md)
+
 ## Comparison inputs
 
 | Input | Identity |
