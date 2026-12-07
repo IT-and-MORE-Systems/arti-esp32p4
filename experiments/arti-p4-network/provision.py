@@ -16,7 +16,7 @@ REV = "1feb307b60d84e6e87d5477728d2465b785e2f42"
 FALLBACKS = "crates/tor-dircommon/data/fallback_dirs.rs"
 CASES = {"positive": 0, "identity": 1, "cold": 2, "fault": 3, "channel-loss": 4, "pending-loss": 5}
 # Only complete, validated schemas are retained. The UART transmit direction is never captured.
-EVENTS = set("resource_phase dma_free dma_largest dma_min loss_result loss_bits loss_call_to_return_us loss_event_to_return_us station_loss_observed station_reconnected channel_loss_requested pending_loss_requested link_progress tls_certificate certs_verified heartbeat_max_us tls_rng_calls resolver_rejected entropy_init_us entropy_ready cp_boot_version cp_chip cp_rpc_tag cp_transfer_size cp_version_rc cp_major cp_minor cp_patch cp_caps cp_ext_caps ram_storage_rc ram_storage_ack station_ip_us tcp_us tls_us tls_version cipher group link_version identity_rejected cold_denied post_kx_fault_armed CHANNEL_AUTHENTICATED retire_us owned_workers storage_calls".split())
+EVENTS = set("rx_peak_bytes tx_peak_bytes resource_phase dma_free dma_largest dma_min loss_result loss_bits loss_call_to_return_us loss_event_to_return_us station_loss_observed station_reconnected channel_loss_requested pending_loss_requested link_progress tls_certificate certs_verified heartbeat_max_us tls_rng_calls resolver_rejected entropy_init_us entropy_ready cp_boot_version cp_chip cp_rpc_tag cp_transfer_size cp_version_rc cp_major cp_minor cp_patch cp_caps cp_ext_caps ram_storage_rc ram_storage_ack station_ip_us tcp_us tls_us tls_version cipher group link_version identity_rejected cold_denied post_kx_fault_armed CHANNEL_AUTHENTICATED retire_us owned_workers storage_calls".split())
 
 
 def records(lab):
@@ -192,6 +192,33 @@ def run(args):
         return 1
 
 
+def check_public(args):
+    """Scan staged blobs and ZIP members without printing any private needle."""
+    import io
+    import zipfile
+    cfg = json.loads(args.credentials.read_bytes())
+    needles = [v.encode() for v in (cfg["ssid"], cfg["password"]) if v]
+    for item in json.loads(args.manifest.read_bytes())["records"]:
+        record = bytes.fromhex(item)
+        ip = str(ipaddress.IPv4Address(record[:4])).encode()
+        needles.extend((ip, record, record[6:38], record[38:], record[38:].hex().encode(),
+                        base64.b64encode(record[6:38]).rstrip(b"=")))
+    def scan(data):
+        if any(v in data for v in needles):
+            raise ValueError("private value in publication input")
+        if data.startswith(b"PK\x03\x04"):
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                for name in archive.namelist():
+                    scan(name.encode())
+                    scan(archive.read(name))
+    files = subprocess.check_output(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z", args.base])
+    names = [name.decode() for name in files.split(b"\0") if name]
+    if not names:
+        raise ValueError("empty publication set")
+    for name in names:
+        scan(subprocess.check_output(["git", "show", ":" + name]))
+    print("PASS private-value scan of", len(names), "Git blobs including archive members")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("lab", type=Path)
@@ -209,7 +236,13 @@ def main():
     s.add_argument("output", type=Path)
     s.add_argument("--target", type=int, choices=range(3), default=0)
     s.add_argument("--case", choices=CASES, default="positive")
+    s = sub.add_parser("check-public")
+    s.add_argument("credentials", type=Path)
+    s.add_argument("base")
     args = parser.parse_args()
+    if args.action == "check-public":
+        check_public(args)
+        return 0
     if args.action == "freeze":
         freeze(args)
         return 0

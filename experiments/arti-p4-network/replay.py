@@ -68,6 +68,9 @@ def validate(folder, capture, case):
             raise ValueError("link version")
         take("CHANNEL_AUTHENTICATED",positive=True)
     def retire():
+        if data and data[0][0] == "rx_peak_bytes":
+            if not all(0 <= take(name) <= 4096 for name in ("rx_peak_bytes", "tx_peak_bytes")):
+                raise ValueError("socket queue bound")
         take("heartbeat_max_us",positive=True)
         take("retire_us")
         take("owned_workers",0)

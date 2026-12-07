@@ -61,8 +61,10 @@ pub(super) async fn authenticate(stream: stream::Stream, endpoint: SocketAddr, r
         request_loss()?;
         event(c"pending_loss_requested", 1);
     }
+    // Arti uses this observation for skew. Its certificate checks use live owner UTC below.
+    let admitted_at = gate.now()?;
     let pending = builder.launch(tls, rt.clone(), ChannelAccount::new_noop())
-        .connect_observed(|| gate.clock.snapshot().utc.expect("admitted UTC"), |stage| event(c"link_progress", stage.into())).await.map_err(|_| 39)?;
+        .connect_observed(|| gate.clock.snapshot().utc.unwrap_or(admitted_at), |stage| event(c"link_progress", stage.into())).await.map_err(|_| 39)?;
     let verified = match pending.verify(&target, &der, Some(gate.now()?)) {
         Err(tor_proto::Error::HandshakeProto(s)) if mode == 1 && s.starts_with("Identity ") && s.contains(" does not match target ") => {
             gate.now()?;

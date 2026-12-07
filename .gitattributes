@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.zip binary
 *.patch text eol=lf whitespace=-blank-at-eol
+experiments/arti-p4-network/evidence/*.uart binary

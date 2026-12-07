@@ -7,7 +7,7 @@ import re
 import subprocess
 
 def audit(elf, profile):
-    required = {"esp_random", "__wrap_esp_random", "__wrap_esp_fill_random", "platform_entropy_fill",
+    required = {"getrandom::imp::getrandom_inner", "esp_random", "__wrap_esp_random", "__wrap_esp_fill_random", "platform_entropy_fill",
                 "bootloader_random_enable", "esp_wifi_remote_set_storage", "__wrap_esp_wifi_remote_set_storage",
                 "eh_host_wifi_set_storage", "esp_wifi_remote_set_config", "eh_host_wifi_set_config"}
     edges = {k:set() for k in required}
@@ -43,6 +43,13 @@ def audit(elf, profile):
     if ("platform_arm_stuck_source" in symbols) != (profile == "fault"):
         raise ValueError("fault separation")
     crypto = any("ring::agreement" in k or "ring_core_0_17_14__x25519" in k for k in symbols)
+    if crypto:
+        ring_fill = "<ring::rand::SystemRandom as ring::rand::SecureRandom>::fill"
+        rustls_fill = "<rustls::crypto::ring::Ring as rustls::crypto::SecureRandom>::fill"
+        if not {ring_fill, rustls_fill} <= edges["getrandom::imp::getrandom_inner"]:
+            raise ValueError("unverified ring or Rustls fill path")
+        if "getrandom::imp::getrandom_inner" not in edges["__wrap_esp_fill_random"]:
+            raise ValueError("getrandom bypassed the checked fill adapter")
     if crypto != (profile != "underlay"):
         raise ValueError("TLS curve implementation profile")
     return {"elf_sha256":hashlib.sha256(elf.read_bytes()).hexdigest(),"profile":profile,

@@ -1,0 +1,25 @@
+{"boot_elf": "8b0c85c22fba3925cc6ce141783b7e2e9bede05ad3fb731793f9d3cdbf7e9985", "revision": 103, "flash_bytes": 33554432, "psram_bytes": 33554432, "cpu_hz": 360000000}
+SG27 {"event":"entropy_init_us","value":8332}
+SG27 {"event":"entropy_ready","value":1}
+{"event": "phase", "seq": 1, "phase": 1, "cycle": 0, "us": 28410, "core": 0, "stack_free_bytes": 16008, "internal_stack": 1, "tasks": 6, "other_fail": 0, "psram": [31654536, 31654536, 31457280, 0], "internal": [423460, 423444, 253952, 0]}
+SG27 {"event":"resolver_rejected","value":2}
+SG27 {"event":"cp_boot_version","value":0}
+SG27 {"event":"cp_chip","value":13}
+SG27 {"event":"cp_rpc_tag","value":0}
+SG27 {"event":"cp_transfer_size","value":0}
+SG27 {"event":"cp_version_rc","value":-1}
+SG27 {"event":"cp_major","value":0}
+SG27 {"event":"cp_minor","value":0}
+SG27 {"event":"cp_patch","value":0}
+SG27 {"event":"cp_caps","value":13}
+SG27 {"event":"cp_ext_caps","value":0}
+SG27 {"event":"ram_storage_rc","value":0}
+SG27 {"event":"ram_storage_ack","value":1}
+SG52 INPUT
+SG27 {"event":"station_ip_us","value":5439176}
+{"event": "phase", "seq": 2, "phase": 2, "cycle": 0, "us": 12627650, "core": 0, "stack_free_bytes": 15240, "internal_stack": 1, "tasks": 14, "other_fail": 0, "psram": [31651164, 31651164, 31457280, 0], "internal": [376900, 374140, 229376, 0]}
+SG27 {"event":"cold_denied","value":1}
+{"event": "phase", "seq": 3, "phase": 5, "cycle": 0, "us": 12643240, "core": 1, "stack_free_bytes": 40712, "internal_stack": 1, "tasks": 15, "other_fail": 0, "psram": [31651164, 31651164, 31457280, 0], "internal": [310548, 310304, 163840, 0]}
+{"event": "phase", "seq": 4, "phase": 6, "cycle": 0, "us": 12740363, "core": 0, "stack_free_bytes": 15240, "internal_stack": 1, "tasks": 12, "other_fail": 0, "psram": [31654508, 31651164, 31457280, 0], "internal": [397180, 310304, 229376, 0]}
+SG27 {"event":"storage_calls","value":0}
+{"event": "result", "status": "PASS", "rc": 0, "alloc_fail": 0}

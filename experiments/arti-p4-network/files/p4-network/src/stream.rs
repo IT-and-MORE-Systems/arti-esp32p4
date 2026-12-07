@@ -21,13 +21,17 @@ const TICK: Duration = Duration::from_millis(5);
 pub struct Provider {
     endpoint: SocketAddr,
     active: Arc<AtomicUsize>,
+    peaks: Arc<QueuePeaks>,
     #[cfg(test)]
     connect_barrier: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Provider {
     pub fn new(endpoint: SocketAddr) -> Self {
-        Self { endpoint, active: Arc::default(), #[cfg(test)] connect_barrier: None }
+        Self { endpoint, active: Arc::default(), peaks: Arc::default(), #[cfg(test)] connect_barrier: None }
+    }
+    pub fn queue_peaks(&self) -> (usize, usize) {
+        (self.peaks.rx.load(Ordering::Relaxed), self.peaks.tx.load(Ordering::Relaxed))
     }
     pub fn active(&self) -> usize { self.active.load(Ordering::Acquire) }
 }
@@ -47,7 +51,14 @@ struct State {
 }
 
 #[derive(Default)]
+struct QueuePeaks {
+    rx: AtomicUsize,
+    tx: AtomicUsize,
+}
+
+#[derive(Default)]
 struct Shared {
+    peaks: Arc<QueuePeaks>,
     state: Mutex<State>,
     reader: AtomicWaker,
     writer: AtomicWaker,
@@ -79,6 +90,7 @@ impl AsyncWrite for Stream {
         let count = data.len().min(CAPACITY - s.tx.len());
         if count == 0 && !data.is_empty() { return Poll::Pending; }
         s.tx.extend(&data[..count]);
+        self.0.peaks.tx.fetch_max(s.tx.len(), Ordering::Relaxed);
         Poll::Ready(Ok(count))
     }
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -140,6 +152,7 @@ fn service(shared: &Shared, endpoint: SocketAddr,
                 Ok(n) => {
                     let mut s = shared.state.lock().unwrap();
                     s.rx.extend(&scratch[..n]);
+                    shared.peaks.rx.fetch_max(s.rx.len(), Ordering::Relaxed);
                     s.eof = n == 0;
                     drop(s);
                     shared.reader.wake();
@@ -174,7 +187,7 @@ impl NetStreamProvider for Provider {
         self.active.try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < SLOTS).then_some(n + 1))
             .map_err(|_| io::Error::from(ErrorKind::WouldBlock))?;
         let active = self.active.clone();
-        let stream = Stream(Arc::default());
+        let stream = Stream(Arc::new(Shared { peaks: self.peaks.clone(), ..Default::default() }));
         let worker = stream.0.clone();
         let endpoint = *addr;
         #[cfg(test)]

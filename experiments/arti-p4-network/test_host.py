@@ -21,10 +21,12 @@ def main():
                         "ec_paramgen_curve:P-256", "-out", "other.pem"], cwd=path, check=True)
         subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", "other.pem",
                         "-outform", "DER", "-out", "other.der"], cwd=path, check=True)
-        fixtures = [create(path), create(path, "stalled-link", stall=True)]
         env = dict(os.environ, SG52_FIXTURE=root, RUSTUP_TOOLCHAIN="nightly-2026-10-19")
-        subprocess.run(["cargo", "test", "--locked", "-p", "p4-network", "--features", "channel",
-                        "--", "--nocapture"], cwd=lab, env=env, check=True)
+        suite = ["cargo", "test", "--locked", "-p", "p4-network", "--features", "channel"]
+        subprocess.run(suite + ["--no-run"], cwd=lab, env=env, check=True)
+        fixtures = [create(path), create(path, "stalled-link", stall=True),
+                    create(path, "reconnect", reconnect=True)]
+        subprocess.run(suite + ["--", "--nocapture"], cwd=lab, env=env, check=True)
         for fixture, errors in fixtures:
             fixture.join(2)
             if fixture.is_alive() or errors:

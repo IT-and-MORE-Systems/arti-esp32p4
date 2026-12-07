@@ -37,18 +37,23 @@ struct Admission {
     clock: Arc<PlatformTime>,
     clock_generation: u64,
     epoch: u32,
+    #[cfg(test)]
+    simulated_station: Option<Arc<std::sync::atomic::AtomicU32>>,
     token: cancel::Cancellation,
 }
 impl Admission {
     fn capture(clock: Arc<PlatformTime>) -> Result<Self, i32> {
         let clock_generation = clock.snapshot().generation;
-        let result = Self { clock, clock_generation, epoch: epoch(), token: Default::default() };
+        let result = Self { clock, clock_generation, epoch: epoch(), #[cfg(test)] simulated_station: None, token: Default::default() };
         result.now()?;
         Ok(result)
     }
     fn now(&self) -> Result<SystemTime, i32> {
         let s = self.clock.snapshot();
-        if self.token.is_cancelled() || self.epoch & 1 == 0 || self.epoch != epoch() || s.validity != Validity::Trusted || s.generation != self.clock_generation { return Err(30); }
+        let station = epoch();
+        #[cfg(test)]
+        let station = self.simulated_station.as_ref().map_or(station, |e| e.load(std::sync::atomic::Ordering::Acquire));
+        if self.token.is_cancelled() || self.epoch & 1 == 0 || self.epoch != station || s.validity != Validity::Trusted || s.generation != self.clock_generation { return Err(30); }
         s.utc.ok_or(30)
     }
     async fn run<F>(&self, attempt: F) -> Result<(), i32>
@@ -142,6 +147,9 @@ fn diagnostic(record: &[u8; 58], ms: i64, mode: u32) -> Result<(), i32> {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let _ = stop.send(());
+        let (rx, tx) = provider.queue_peaks();
+        event(c"rx_peak_bytes", rx as i64);
+        event(c"tx_peak_bytes", tx as i64);
         event(c"heartbeat_max_us", heartbeat.await.map_err(|_| 48)?.as_micros() as i64);
         event(c"retire_us", retire.elapsed().as_micros() as i64);
         event(c"owned_workers", provider.active() as i64);
@@ -202,6 +210,55 @@ mod tests {
         assert_eq!(rc, Err(30));
         println!("stalled link due-to-result={:?} call-to-result={:?}",terminal-due,terminal-call);
         assert!(terminal-due < Duration::from_millis(500));
+    }
+
+    #[test]
+    fn fresh_channel_after_simulated_station_loss() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let path = std::path::PathBuf::from(std::env::var_os("SG52_FIXTURE").unwrap());
+        let record: [u8; 58] = std::fs::read(path.join("reconnect.bin")).unwrap().try_into().unwrap();
+        let endpoint = SocketAddr::from((<[u8;4]>::try_from(&record[..4]).unwrap(),
+                                         u16::from_be_bytes(record[4..6].try_into().unwrap())));
+        let clock = Arc::new(PlatformTime::cold(true));
+        let ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as i64;
+        clock.update(ms, Source::Manual, false).unwrap();
+        let rt = OfflineRuntime::create_platform(clock.clone()).unwrap();
+        let station = Arc::new(AtomicU32::new(1));
+        let mut old = Admission::capture(clock.clone()).unwrap();
+        old.simulated_station = Some(station.clone());
+        let lost = station.clone();
+        let drop_link = thread::spawn(move || {
+            let start = Instant::now();
+            while !path.join("reconnect.ready").exists() {
+                assert!(start.elapsed() < Duration::from_secs(8));
+                thread::sleep(Duration::from_millis(2));
+            }
+            lost.store(2, Ordering::Release);
+        });
+        let provider = stream::Provider::new(endpoint);
+        rt.block_on(async {
+            let authenticate = |gate: Admission| {
+                let provider = provider.clone();
+                let rt = rt.clone();
+                async move {
+                    gate.run(async {
+                        let socket = provider.connect(&endpoint, &()).await.map_err(|_| 32)?;
+                        channel::authenticate(socket, endpoint, &record, &gate, &rt, 0).await
+                    }).await
+                }
+            };
+            assert_eq!(authenticate(old.clone()).await, Err(30));
+            drop_link.join().unwrap();
+            station.store(3, Ordering::Release);
+            assert!(old.now().is_err());
+            let mut fresh = Admission::capture(clock).unwrap();
+            fresh.epoch = 3;
+            fresh.simulated_station = Some(station);
+            assert_eq!(authenticate(fresh).await, Ok(()));
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while provider.active() > 0 { tokio::time::sleep(Duration::from_millis(5)).await; }
+            }).await.unwrap();
+        });
     }
 
     #[tokio::test]

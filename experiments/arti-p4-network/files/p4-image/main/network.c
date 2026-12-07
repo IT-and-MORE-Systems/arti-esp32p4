@@ -53,7 +53,9 @@ static void disconnect_worker(void *arg)
 int network_request_loss(void)
 {
     if (atomic_exchange(&loss_requested, true)) return -1;
-    return xTaskCreate(disconnect_worker, "local-loss", 4096, NULL, 4, NULL) == pdPASS ? 0 : -1;
+    if (xTaskCreate(disconnect_worker, "local-loss", 4096, NULL, 4, NULL) == pdPASS) return 0;
+    atomic_store(&loss_requested, false);
+    return -1;
 }
 
 unsigned network_epoch(void) { return atomic_load(&epoch); }
@@ -196,6 +198,14 @@ int arti_runtime_probe(void)
         int64_t terminal = esp_timer_get_time();
         if (!atomic_load(&loss_requested)) { if (!rc) rc = 56; goto cleanup; }
         bits = xEventGroupWaitBits(state, DISCONNECT_ACK | DISCONNECT_ERROR, pdFALSE, pdFALSE, pdMS_TO_TICKS(7000));
+        if (!(bits & (DISCONNECT_ACK | DISCONNECT_ERROR))) {
+            // The RPC still owns Hosted and its event group. This one-shot image
+            // retains them until reset instead of racing a late completion.
+            clear_private(input, sizeof(input));
+            clear_private(&config, sizeof(config));
+            uart_driver_delete(UART_NUM_0);
+            return 60;
+        }
         if (bits & DISCONNECT_ACK)
             bits = xEventGroupWaitBits(state, LOST | BUS_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(1500));
         lab_event("loss_result", rc);

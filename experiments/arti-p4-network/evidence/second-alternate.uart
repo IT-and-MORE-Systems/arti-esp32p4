@@ -1,0 +1,27 @@
+{"boot_elf": "665944784090f970ded334c1cea8d61608aa02e1dfaf1e120afbfc8fb0de7ba9", "revision": 103, "flash_bytes": 33554432, "psram_bytes": 33554432, "cpu_hz": 360000000}
+SG27 {"event":"entropy_init_us","value":8332}
+SG27 {"event":"entropy_ready","value":1}
+{"event": "phase", "seq": 1, "phase": 1, "cycle": 0, "us": 28414, "core": 0, "stack_free_bytes": 16008, "internal_stack": 1, "tasks": 6, "other_fail": 0, "psram": [31648904, 31648904, 31457280, 0], "internal": [423524, 423508, 253952, 0]}
+SG27 {"event":"resolver_rejected","value":2}
+SG27 {"event":"cp_boot_version","value":0}
+SG27 {"event":"cp_chip","value":13}
+SG27 {"event":"cp_rpc_tag","value":0}
+SG27 {"event":"cp_transfer_size","value":0}
+SG27 {"event":"cp_version_rc","value":-1}
+SG27 {"event":"cp_major","value":0}
+SG27 {"event":"cp_minor","value":0}
+SG27 {"event":"cp_patch","value":0}
+SG27 {"event":"cp_caps","value":13}
+SG27 {"event":"cp_ext_caps","value":0}
+SG27 {"event":"ram_storage_rc","value":0}
+SG27 {"event":"ram_storage_ack","value":1}
+SG52 INPUT
+SG27 {"event":"station_ip_us","value":5469009}
+{"event": "phase", "seq": 2, "phase": 2, "cycle": 0, "us": 12667648, "core": 0, "stack_free_bytes": 15224, "internal_stack": 1, "tasks": 14, "other_fail": 0, "psram": [31645532, 31645532, 31457280, 0], "internal": [376964, 374204, 229376, 0]}
+SG27 {"event":"heartbeat_max_us","value":20046}
+SG27 {"event":"retire_us","value":254}
+SG27 {"event":"owned_workers","value":0}
+{"event": "phase", "seq": 3, "phase": 5, "cycle": 0, "us": 12728627, "core": 1, "stack_free_bytes": 23672, "internal_stack": 1, "tasks": 16, "other_fail": 0, "psram": [31641332, 31641196, 31457280, 0], "internal": [280732, 264460, 118784, 0]}
+{"event": "phase", "seq": 4, "phase": 6, "cycle": 0, "us": 12831601, "core": 0, "stack_free_bytes": 15224, "internal_stack": 1, "tasks": 12, "other_fail": 0, "psram": [31648876, 31641196, 31457280, 0], "internal": [396476, 264460, 118784, 0]}
+SG27 {"event":"storage_calls","value":0}
+{"event": "result", "status": "FAIL", "rc": 32, "alloc_fail": 0}

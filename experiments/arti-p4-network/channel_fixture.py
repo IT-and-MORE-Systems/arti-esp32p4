@@ -11,7 +11,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization as ser
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 
-def create(path, tag="peer", stall=False):
+def create(path, tag="peer", stall=False, reconnect=False):
     identity = ed25519.Ed25519PrivateKey.generate()
     signing = ed25519.Ed25519PrivateKey.generate()
     legacy = rsa.generate_private_key(65537, 1024)
@@ -56,21 +56,25 @@ def create(path, tag="peer", stall=False):
     def serve():
         try:
             with listener:
-                raw,_ = listener.accept()
-                with context.wrap_socket(raw, server_side=True) as conn:
-                    conn.settimeout(10)
-                    circ,cmd,n = struct.unpack(">HBH",read_exact(conn,5))
-                    assert circ == 0 and cmd == 7 and 2 <= n <= 64
-                    assert (5,) in struct.iter_unpack(">H",read_exact(conn,n))
-                    if stall:
-                        (path / (tag + ".ready")).touch()
+                for leg in range(2 if reconnect else 1):
+                    raw,_ = listener.accept()
+                    with context.wrap_socket(raw, server_side=True) as conn:
+                        conn.settimeout(10)
+                        circ,cmd,n = struct.unpack(">HBH",read_exact(conn,5))
+                        assert circ == 0 and cmd == 7 and 2 <= n <= 64
+                        assert (5,) in struct.iter_unpack(">H",read_exact(conn,n))
+                        if stall or (reconnect and leg == 0):
+                            (path / (tag + ".ready")).touch()
+                            while conn.recv(512):
+                                pass
+                            continue
+                        netinfo = struct.pack(">I",int(time.time())) + b"\x04\x04\x7f\x00\x00\x01\x00"
+                        conn.sendall(struct.pack(">HBHH",0,7,2,5) + variable(129,cert_cell)
+                                     + variable(130, bytes(34)) + struct.pack(">IB",0,8) + netinfo.ljust(509,b"\0"))
+                        assert read_exact(conn,514)[:5] == struct.pack(">IB",0,8)
+                        # Keep the peer alive until the client terminates its reactor.
                         while conn.recv(512):
                             pass
-                        return
-                    netinfo = struct.pack(">I",int(time.time())) + b"\x04\x04\x7f\x00\x00\x01\x00"
-                    conn.sendall(struct.pack(">HBHH",0,7,2,5) + variable(129,cert_cell)
-                                 + variable(130, bytes(34)) + struct.pack(">IB",0,8) + netinfo.ljust(509,b"\0"))
-                    assert read_exact(conn,514)[:5] == struct.pack(">IB",0,8)
         except Exception as exc:
             errors.append(type(exc).__name__)
     worker = threading.Thread(target=serve,daemon=True)

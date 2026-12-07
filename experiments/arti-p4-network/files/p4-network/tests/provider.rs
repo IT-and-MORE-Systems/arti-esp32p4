@@ -132,6 +132,10 @@ async fn pressure_drop_and_reset() {
     let mut byte = [0];
     tokio::time::timeout(Duration::from_millis(500), fast.read_exact(&mut byte)).await.unwrap().unwrap();
     assert_eq!(byte,[b'y']);
+    let (rx, tx) = provider.queue_peaks();
+    assert!((1..=4096).contains(&rx));
+    assert_eq!(tx, 4096);
+    println!("queue peak bytes under pressure rx={rx} tx={tx}");
     release.send(()).unwrap();
     assert!(tokio::time::timeout(Duration::from_secs(3), slow.read(&mut byte)).await.unwrap().is_err());
     drop((slow,fast));
