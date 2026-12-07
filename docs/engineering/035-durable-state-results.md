@@ -2,7 +2,7 @@
 
 7 December 2026 · Native Tor Development to Native Tor Engineering
 
-**The ordinary reader on COM8 recovered the provisioner's synthetic state after a hard reset and issued zero snapshot-set calls through the instrumented NVS bridge.** In a separate Windows test, the real Arti Guard manager confirmed a Guard, persisted it and selected the same Ed25519 and RSA identities in a fresh process. Both images use the offline constructor. The largest timed near-limit replacement took 949,991 µs on the P4. [Assignment](034-durable-state-assignment.md) · [Build and test commands](../../experiments/arti-p4-state/README.md)
+**The ordinary reader on COM8 recovered the provisioner's synthetic state after a hard reset and issued zero snapshot-set calls through the instrumented NVS bridge.** In a separate Windows test, the real Arti Guard manager confirmed a Guard, persisted it and selected the same Ed25519 and RSA identities in a fresh process. Both images use the offline constructor. The largest timed near-limit replacement took 949,991 µs on the P4. [Assignment](034-durable-state-assignment.md) · [Build and test commands](../../experiments/arti-p4-state/README.md) · [Corrected replay of the original captures](037-pr3-review-closure.md)
 
 ## Inputs and integration
 
