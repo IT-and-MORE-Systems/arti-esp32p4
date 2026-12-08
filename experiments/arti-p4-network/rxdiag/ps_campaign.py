@@ -42,12 +42,12 @@ SOURCES = (*local.HOST_FILES, "rxdiag/ps_campaign.py", "rxdiag/ps_telemetry.py",
            "rxdiag/peer.py", "rxdiag/observe.py", "rxdiag/setup.ps1", "rxdiag/results.py")
 
 
-def sources():
+def sources(names=SOURCES):
     base = Path(subprocess.check_output(["git","-C",str(HERE),"rev-parse","--show-toplevel"],
                                         text=True).strip())
     head = subprocess.check_output(["git","-C",str(base),"rev-parse","HEAD"],text=True).strip()
     hashes = {}
-    for name in SOURCES:
+    for name in names:
         path = (HERE/name).resolve()
         raw = path.read_bytes()
         blob = subprocess.check_output(["git","-C",str(base),"show",
