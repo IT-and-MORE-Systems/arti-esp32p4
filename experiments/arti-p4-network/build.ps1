@@ -12,10 +12,19 @@ $idfArgs = @('-C',"$root/p4-image",'-B',$buildDir,'-D',"SDKCONFIG=$cfg",'-D','ID
              '-D',"PROBE_ARCHIVE=$archive",'-D',"PLATFORM_FAULT_PROBE=$fault")
 if ($Profile -in 'held','linger') { $idfArgs += @('-D',"SG58_PROFILE=$Profile") }
 if ($Profile -in 'rx-c','rx-rust','ps-min','ps-none') { $idfArgs += @('-D',"SG64_PROFILE=$Profile") }
+if ($Profile -in 'ps-min','ps-none') {
+    # Persist the accepted Hosted board choice before the first reconfigure.
+    python -B "$PSScriptRoot/rxdiag/board.py" seed $cfg
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
 idf.py @idfArgs reconfigure
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 python -B "$PSScriptRoot/verify_config.py" $cfg "$root/p4-image/dependencies.lock"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
+if ($Profile -in 'ps-min','ps-none') {
+    python -B "$PSScriptRoot/rxdiag/board.py" check $cfg "$buildDir/config/sdkconfig.h"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
 $env:RUSTUP_TOOLCHAIN = 'nightly-2026-10-19'
 $env:CARGO_NET_OFFLINE = 'true'
 $env:CARGO_TARGET_RISCV32IMAFC_ESP_ESPIDF_RUSTFLAGS = '--cfg espidf_time64 --cfg espidf_picolibc'

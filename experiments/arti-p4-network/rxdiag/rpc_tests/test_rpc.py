@@ -89,6 +89,8 @@ def check(pinned, fixed):
     assert fixed["late_response_after_caller_completion"]["rc"] == -1
     assert fixed["serialization_failure"]["rc"] == -1 and fixed["serialization_failure"]["caller_virtual_ms"] == 0
     assert fixed["queue_rejection"]["rc"] == -1 and fixed["queue_rejection"]["caller_virtual_ms"] == 0
+    # slot_reuse runs 17 sequential calls that reuse a freed slot. It never
+    # occupies all 16 synchronous slots at once.
     reuse = fixed["slot_reuse"]
     assert reuse["completed"] == reuse["calls"] and reuse["max_caller_virtual_ms"] == 0
     final = fixed["teardown"]

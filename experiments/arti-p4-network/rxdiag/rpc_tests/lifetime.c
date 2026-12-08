@@ -581,6 +581,8 @@ int main(void) {
     balanced();
     assert(eh_host_feat_rpc_start()==0);
     engine_sems=sem_count-sem_freed;
+    /* 17 sequential calls, each retiring its slot before the next one, so a
+       freed slot is reused. This does not fill the 16-slot table. */
     for (unsigned i=0;i<EH_RPC_MAX_SYNC_TXN+1;i++) call(COMPLETE,0,0);
     balanced();
     shared_paths();

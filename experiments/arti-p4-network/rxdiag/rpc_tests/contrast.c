@@ -106,7 +106,10 @@ int main(void) {
     printf("}\n");
     report("queue_rejection",rejected,&start,&filled,&caller,&settled); /* Balances include the fill. */
 
-    /* Reuse every synchronous slot, plus one, after the races above. */
+    /* Sequential slot reuse: EH_RPC_MAX_SYNC_TXN+1 (17) calls, one at a time.
+       Each call registers in the first free slot and retires it before the
+       next call starts, so the freed slot is reused. The 16 synchronous slots
+       are never occupied at once; table exhaustion is not exercised. */
     start=snapshot();
     unsigned ok=0, max_ms=0;
     for (unsigned i=0;i<EH_RPC_MAX_SYNC_TXN+1;i++) {

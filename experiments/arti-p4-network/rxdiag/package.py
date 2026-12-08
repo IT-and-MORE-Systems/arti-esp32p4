@@ -10,9 +10,9 @@ import zipfile
 from audit import audit
 from resources import measure
 from prepare import PINS
+from board import effective
 
 def sha(data):return hashlib.sha256(data).hexdigest()
-def pragma_free(data):return [l for l in data.replace(b"\r\n",b"\n").split(b"\n") if l != b"# default:"]
 def encoded(value):return (json.dumps(value,indent=2,sort_keys=True)+"\n").encode()
 def git(root,*args):return subprocess.check_output(["git","-C",str(root),*args])
 def inputs(lab):
@@ -78,9 +78,9 @@ def pack(lab,idf,out,baseline,*,power_save=False):
                     actual = lab/("sdkconfig-"+profile) if name=="sdkconfig" else b/name
                     data, accepted = actual.read_bytes(), (baseline/"channel"/name).read_bytes()
                     if name == "sdkconfig" and data != accepted:
-                        # #070: an explicit board selection drops only the
-                        # "# default:" markers of that choice. Every value must match.
-                        if pragma_free(data) != pragma_free(accepted):
+                        # #072: the user-set FUNC_BOARD choice drops exactly the
+                        # five "# default:" markers of ESP_HOSTED_DEV_BOARD.
+                        if data != effective(accepted):
                             raise ValueError("changed accepted baseline: "+name)
                         meta.setdefault("sdkconfig_default_marker_lines_differ",[]).append(profile)
                     elif data != accepted:
