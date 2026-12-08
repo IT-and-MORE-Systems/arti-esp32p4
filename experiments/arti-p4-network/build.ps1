@@ -14,7 +14,7 @@ if ($Profile -in 'held','linger') { $idfArgs += @('-D',"SG58_PROFILE=$Profile") 
 if ($Profile -in 'rx-c','rx-rust','ps-min','ps-none') { $idfArgs += @('-D',"SG64_PROFILE=$Profile") }
 if ($Profile -in 'ps-min','ps-none') {
     # Persist the accepted Hosted board choice before the first reconfigure.
-    python -B "$PSScriptRoot/rxdiag/board.py" seed $cfg
+    python -B "$PSScriptRoot/rxdiag/board_choice.py" seed $cfg
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 idf.py @idfArgs reconfigure
@@ -22,7 +22,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 python -B "$PSScriptRoot/verify_config.py" $cfg "$root/p4-image/dependencies.lock"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if ($Profile -in 'ps-min','ps-none') {
-    python -B "$PSScriptRoot/rxdiag/board.py" check $cfg "$buildDir/config/sdkconfig.h"
+    python -B "$PSScriptRoot/rxdiag/board_choice.py" check $cfg "$buildDir/config/sdkconfig.h"
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 $env:RUSTUP_TOOLCHAIN = 'nightly-2026-10-19'

@@ -10,7 +10,7 @@ import zipfile
 from audit import audit
 from resources import measure
 from prepare import PINS
-from board import effective
+from board_choice import effective
 
 def sha(data):return hashlib.sha256(data).hexdigest()
 def encoded(value):return (json.dumps(value,indent=2,sort_keys=True)+"\n").encode()

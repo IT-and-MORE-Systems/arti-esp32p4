@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import board
+import board_choice as board
 
 
 def changed(data, old, new):

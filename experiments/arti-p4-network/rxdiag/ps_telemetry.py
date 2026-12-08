@@ -1,6 +1,12 @@
-"""Interpret one matched controller transcript. The image identity is checked
-here against the packaged manifest. The caller verifies peer, capture and
-ordinary recovery separately before any case verdict.
+"""Interpret one matched controller transcript. The image identity and the
+device terminal result are checked here against the packaged manifest and the
+controller events. The caller verifies peer, capture and ordinary recovery
+separately before any case verdict.
+
+The runner stores the UART through its allowlist filter. That filter rewrites
+the diagnostic boot record to {"boot_elf": ...} only for experiment 052 and
+the terminal record to {"event": "result", ...}. Both raw and filtered forms
+are accepted here.
 """
 import json
 import re
@@ -18,6 +24,7 @@ def interpret(raw, profile, expected_elf):
     policy = []
     sg64 = []
     boots = []
+    terminals = []
     for line in raw.splitlines():
         if line.startswith(b'SG27 {"event":"boot"'):
             try:
@@ -25,6 +32,18 @@ def interpret(raw, profile, expected_elf):
                 boots.append((len(policy), row.get("experiment"), row.get("elf_sha256")))
             except (ValueError, UnicodeError):
                 boots.append((len(policy), None, None))
+        if line.startswith(b'{"boot_elf"'):  # Filtered form, emitted only for experiment 052.
+            try:
+                boots.append((len(policy), "052", json.loads(line)["boot_elf"]))
+            except (ValueError, UnicodeError, KeyError):
+                boots.append((len(policy), None, None))
+        if line.startswith((b'SG27 {"event":"result"', b'{"event": "result"')):
+            try:
+                row = json.loads(line.removeprefix(b"SG27 "))
+                rc = row.get("rc")
+                terminals.append((len(policy), row.get("status"), rc if type(rc) is int else None))
+            except (ValueError, UnicodeError):
+                terminals.append((len(policy), None, None))
         if line.startswith(b"SG64 "):
             sg64.append(line)
         if line.startswith(b'SG27 {"event":"rx68_'):
@@ -41,7 +60,7 @@ def interpret(raw, profile, expected_elf):
     issues = []
     result = dict(image="UNVERIFIED", setup="UNKNOWN", attempted=None, exchange="UNKNOWN",
                   retirement="UNKNOWN", restoration="UNKNOWN", evidence=evidence,
-                  expected_controller_rc=None, issues=issues)
+                  expected_controller_rc=None, device=None, terminal="MISSING", issues=issues)
 
     # Exactly one diagnostic boot, before any policy event, of the packaged image.
     if not boots:
@@ -107,6 +126,28 @@ def interpret(raw, profile, expected_elf):
             issues.append("duplicate or unexpected trailing policy event")
     except ValueError as exc:
         issues.append(str(exc))
+
+    # The device prints the controller result as its terminal rc, after every
+    # policy event. A deadline record carries no rc.
+    if not terminals:
+        issues.append("missing device result")
+    elif len(terminals) > 1:
+        issues.append("duplicate device result")
+        result["terminal"] = "MISMATCH"
+    else:
+        at, status, rc = terminals[0]
+        result["device"] = dict(status=status, rc=rc)
+        expected = result["expected_controller_rc"]
+        if at != len(policy):
+            issues.append("device result before the last policy event")
+        if rc is None or status not in ("PASS", "FAIL"):
+            issues.append("device deadline or invalid terminal record")
+        elif status == "PASS" and rc != 0:
+            issues.append("contradictory device status")
+        matched = expected is not None and rc == expected and at == len(policy)
+        result["terminal"] = "MATCH" if matched else "MISMATCH"
+        if not matched and expected is not None and rc is not None and rc != expected:
+            issues.append("device result disagrees with controller")
 
     # RX_RESULT includes worker completion. SG64 stage gaps remain independent
     # of control telemetry, the pre-close result, and ordinary board recovery.
