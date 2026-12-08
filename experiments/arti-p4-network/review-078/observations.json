@@ -1,0 +1,1757 @@
+{
+  "count-run1": {
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "case": "channel-loss",
+    "device": {
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "hosted": {
+      "0": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 37,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 3,
+        "rx_reads": 3,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 3
+      },
+      "1": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1506,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 30,
+        "rx_reads": 30,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 28
+      },
+      "2": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1506,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 44,
+        "rx_reads": 44,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 45
+      },
+      "3": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1506,
+        "multi": 1,
+        "read_fail": 0,
+        "rx_frames": 47,
+        "rx_reads": 46,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 47
+      },
+      "init": {
+        "cp_mode": 0,
+        "fixed": 0,
+        "sw_aggr": 0,
+        "target": 1536,
+        "tlv_seen": 0,
+        "tx_q": 0
+      }
+    },
+    "image": "count",
+    "kind": "channel",
+    "metrics": {
+      "legs": [
+        {
+          "authenticated_us": 44773,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 39243,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed-after-station-loss"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 51674,
+          "tcp_us": 19879,
+          "tls_certificate": 1,
+          "tls_us": 65047,
+          "tls_version": 772
+        },
+        {
+          "authenticated_us": 46399,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 40022,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 58929,
+          "tcp_us": 33378,
+          "tls_certificate": 1,
+          "tls_us": 73428,
+          "tls_version": 772
+        }
+      ],
+      "loss": {
+        "bits": 10,
+        "call_to_return_us": 83182,
+        "event_to_return_us": 52009,
+        "first_leg_release": "closed-after-station-loss",
+        "independent_departure": "UNAVAILABLE",
+        "requested": 1,
+        "result": 30,
+        "station_loss_observed": 1,
+        "station_reconnected": 1
+      }
+    },
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "offered",
+        "netinfo",
+        "closed-after-station-loss",
+        "accept",
+        "offered",
+        "netinfo",
+        "closed"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "streams": [
+      {
+        "board_fin": false,
+        "board_rst": false,
+        "board_syns": 1,
+        "last_board_ms": 133.511,
+        "last_peer_ms": 19279.951,
+        "peer_fin": true,
+        "stream_index": 0
+      },
+      {
+        "board_fin": true,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 19185.177,
+        "last_peer_ms": 19182.689,
+        "peer_fin": true,
+        "stream_index": 1
+      }
+    ],
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  },
+  "count-run2": {
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "case": "channel-loss",
+    "device": {
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "hosted": {
+      "0": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 37,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 3,
+        "rx_reads": 3,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 3
+      },
+      "1": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1506,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 28,
+        "rx_reads": 28,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 27
+      },
+      "2": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1506,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 41,
+        "rx_reads": 41,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 43
+      },
+      "3": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1506,
+        "multi": 1,
+        "read_fail": 0,
+        "rx_frames": 44,
+        "rx_reads": 43,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 45
+      },
+      "init": {
+        "cp_mode": 0,
+        "fixed": 0,
+        "sw_aggr": 0,
+        "target": 1536,
+        "tlv_seen": 0,
+        "tx_q": 0
+      }
+    },
+    "image": "count",
+    "kind": "channel",
+    "metrics": {
+      "legs": [
+        {
+          "authenticated_us": 39969,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 39288,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed-after-station-loss"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 51728,
+          "tcp_us": 19875,
+          "tls_certificate": 1,
+          "tls_us": 59851,
+          "tls_version": 772
+        },
+        {
+          "authenticated_us": 46430,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 40007,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 59914,
+          "tcp_us": 23383,
+          "tls_certificate": 1,
+          "tls_us": 74279,
+          "tls_version": 772
+        }
+      ],
+      "loss": {
+        "bits": 10,
+        "call_to_return_us": 76503,
+        "event_to_return_us": 45244,
+        "first_leg_release": "closed-after-station-loss",
+        "independent_departure": "UNAVAILABLE",
+        "requested": 1,
+        "result": 30,
+        "station_loss_observed": 1,
+        "station_reconnected": 1
+      }
+    },
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "offered",
+        "netinfo",
+        "closed-after-station-loss",
+        "accept",
+        "offered",
+        "netinfo",
+        "closed"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "streams": [
+      {
+        "board_fin": false,
+        "board_rst": false,
+        "board_syns": 1,
+        "last_board_ms": 121.177,
+        "last_peer_ms": 19291.436,
+        "peer_fin": true,
+        "stream_index": 0
+      },
+      {
+        "board_fin": true,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 19176.988,
+        "last_peer_ms": 19174.624,
+        "peer_fin": true,
+        "stream_index": 1
+      }
+    ],
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  },
+  "fix-run-d1": {
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "case": "channel-loss",
+    "device": {
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "hosted": {
+      "0": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 60,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 4,
+        "rx_reads": 4,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 3
+      },
+      "1": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1508,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 28,
+        "rx_reads": 28,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 28
+      },
+      "2": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1832,
+        "multi": 1,
+        "read_fail": 0,
+        "rx_frames": 41,
+        "rx_reads": 40,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 44
+      },
+      "3": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1832,
+        "multi": 1,
+        "read_fail": 0,
+        "rx_frames": 44,
+        "rx_reads": 43,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 46
+      },
+      "init": {
+        "cp_mode": 1,
+        "fixed": 1,
+        "sw_aggr": 1,
+        "target": 15872,
+        "tlv_seen": 1,
+        "tx_q": 11
+      }
+    },
+    "image": "fix",
+    "kind": "channel",
+    "metrics": {
+      "legs": [
+        {
+          "authenticated_us": 51939,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 34661,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed-after-station-loss"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 51677,
+          "tcp_us": 29966,
+          "tls_certificate": 1,
+          "tls_us": 57987,
+          "tls_version": 772
+        },
+        {
+          "authenticated_us": 64702,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 39996,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 58877,
+          "tcp_us": 23386,
+          "tls_certificate": 1,
+          "tls_us": 65134,
+          "tls_version": 772
+        }
+      ],
+      "loss": {
+        "bits": 10,
+        "call_to_return_us": 83194,
+        "event_to_return_us": 54771,
+        "first_leg_release": "closed-after-station-loss",
+        "independent_departure": "UNAVAILABLE",
+        "requested": 1,
+        "result": 30,
+        "station_loss_observed": 1,
+        "station_reconnected": 1
+      }
+    },
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "offered",
+        "netinfo",
+        "closed-after-station-loss",
+        "accept",
+        "offered",
+        "netinfo",
+        "closed"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "streams": [
+      {
+        "board_fin": false,
+        "board_rst": false,
+        "board_syns": 1,
+        "last_board_ms": 129.551,
+        "last_peer_ms": 19276.495,
+        "peer_fin": true,
+        "stream_index": 0
+      },
+      {
+        "board_fin": true,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 16890.124,
+        "last_peer_ms": 16886.731,
+        "peer_fin": true,
+        "stream_index": 1
+      }
+    ],
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  },
+  "fix-run-d2": {
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "case": "channel-loss",
+    "device": {
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "hosted": {
+      "0": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 60,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 4,
+        "rx_reads": 4,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 3
+      },
+      "1": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1508,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 28,
+        "rx_reads": 28,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 27
+      },
+      "2": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1508,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 41,
+        "rx_reads": 41,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 43
+      },
+      "3": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1508,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 44,
+        "rx_reads": 44,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 45
+      },
+      "init": {
+        "cp_mode": 1,
+        "fixed": 1,
+        "sw_aggr": 1,
+        "target": 15872,
+        "tlv_seen": 1,
+        "tx_q": 11
+      }
+    },
+    "image": "fix",
+    "kind": "channel",
+    "metrics": {
+      "legs": [
+        {
+          "authenticated_us": 45130,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 40006,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed-after-station-loss"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 51675,
+          "tcp_us": 19971,
+          "tls_certificate": 1,
+          "tls_us": 74693,
+          "tls_version": 772
+        },
+        {
+          "authenticated_us": 60412,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 40023,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 58878,
+          "tcp_us": 33344,
+          "tls_certificate": 1,
+          "tls_us": 59459,
+          "tls_version": 772
+        }
+      ],
+      "loss": {
+        "bits": 10,
+        "call_to_return_us": 83197,
+        "event_to_return_us": 55159,
+        "first_leg_release": "closed-after-station-loss",
+        "independent_departure": "UNAVAILABLE",
+        "requested": 1,
+        "result": 30,
+        "station_loss_observed": 1,
+        "station_reconnected": 1
+      }
+    },
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "offered",
+        "netinfo",
+        "closed-after-station-loss",
+        "accept",
+        "offered",
+        "netinfo",
+        "closed"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "streams": [
+      {
+        "board_fin": false,
+        "board_rst": false,
+        "board_syns": 1,
+        "last_board_ms": 135.773,
+        "last_peer_ms": 19294.497,
+        "peer_fin": true,
+        "stream_index": 0
+      },
+      {
+        "board_fin": true,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 16927.188,
+        "last_peer_ms": 16923.148,
+        "peer_fin": true,
+        "stream_index": 1
+      }
+    ],
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  },
+  "fix-run-d3": {
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "case": "channel-loss",
+    "device": {
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "hosted": {
+      "0": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 60,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 4,
+        "rx_reads": 4,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 3
+      },
+      "1": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1508,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 28,
+        "rx_reads": 28,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 27
+      },
+      "2": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1832,
+        "multi": 1,
+        "read_fail": 0,
+        "rx_frames": 41,
+        "rx_reads": 40,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 44
+      },
+      "3": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1832,
+        "multi": 1,
+        "read_fail": 0,
+        "rx_frames": 44,
+        "rx_reads": 43,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 46
+      },
+      "init": {
+        "cp_mode": 1,
+        "fixed": 1,
+        "sw_aggr": 1,
+        "target": 15872,
+        "tlv_seen": 1,
+        "tx_q": 11
+      }
+    },
+    "image": "fix",
+    "kind": "channel",
+    "metrics": {
+      "legs": [
+        {
+          "authenticated_us": 56991,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 31847,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed-after-station-loss"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 51679,
+          "tcp_us": 29968,
+          "tls_certificate": 1,
+          "tls_us": 82833,
+          "tls_version": 772
+        },
+        {
+          "authenticated_us": 63892,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 40042,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 58876,
+          "tcp_us": 33378,
+          "tls_certificate": 1,
+          "tls_us": 55931,
+          "tls_version": 772
+        }
+      ],
+      "loss": {
+        "bits": 10,
+        "call_to_return_us": 83175,
+        "event_to_return_us": 55065,
+        "first_leg_release": "closed-after-station-loss",
+        "independent_departure": "UNAVAILABLE",
+        "requested": 1,
+        "result": 30,
+        "station_loss_observed": 1,
+        "station_reconnected": 1
+      }
+    },
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "offered",
+        "netinfo",
+        "closed-after-station-loss",
+        "accept",
+        "offered",
+        "netinfo",
+        "closed"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "streams": [
+      {
+        "board_fin": false,
+        "board_rst": false,
+        "board_syns": 1,
+        "last_board_ms": 153.936,
+        "last_peer_ms": 19316.35,
+        "peer_fin": true,
+        "stream_index": 0
+      },
+      {
+        "board_fin": true,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 16990.858,
+        "last_peer_ms": 16987.773,
+        "peer_fin": true,
+        "stream_index": 1
+      }
+    ],
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  },
+  "fix-run1": {
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "case": "channel-loss",
+    "device": {
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "hosted": {
+      "0": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 37,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 3,
+        "rx_reads": 3,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 3
+      },
+      "1": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1506,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 27,
+        "rx_reads": 27,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 27
+      },
+      "2": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1609,
+        "multi": 1,
+        "read_fail": 0,
+        "rx_frames": 50,
+        "rx_reads": 49,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 43
+      },
+      "3": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 1609,
+        "multi": 2,
+        "read_fail": 0,
+        "rx_frames": 54,
+        "rx_reads": 52,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 45
+      },
+      "init": {
+        "cp_mode": 0,
+        "fixed": 1,
+        "sw_aggr": 0,
+        "target": 0,
+        "tlv_seen": 0,
+        "tx_q": 0
+      }
+    },
+    "image": "fix",
+    "kind": "channel",
+    "metrics": {
+      "legs": [
+        {
+          "authenticated_us": 40044,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 39596,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed-after-station-loss"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 51673,
+          "tcp_us": 29881,
+          "tls_certificate": 1,
+          "tls_us": 59544,
+          "tls_version": 772
+        },
+        {
+          "authenticated_us": 63628,
+          "certs_verified": 1,
+          "first_missing_step": null,
+          "heartbeat_max_us": 39997,
+          "link_progress": [
+            1,
+            2,
+            3
+          ],
+          "link_version": 5,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [
+            "closed"
+          ],
+          "peer_netinfo": true,
+          "retire_us": 58879,
+          "tcp_us": 33389,
+          "tls_certificate": 1,
+          "tls_us": 56193,
+          "tls_version": 772
+        }
+      ],
+      "loss": {
+        "bits": 10,
+        "call_to_return_us": 72238,
+        "event_to_return_us": 41071,
+        "first_leg_release": "closed-after-station-loss",
+        "independent_departure": "UNAVAILABLE",
+        "requested": 1,
+        "result": 30,
+        "station_loss_observed": 1,
+        "station_reconnected": 1
+      }
+    },
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "offered",
+        "netinfo",
+        "closed-after-station-loss",
+        "accept",
+        "offered",
+        "netinfo",
+        "closed"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "streams": [
+      {
+        "board_fin": false,
+        "board_rst": false,
+        "board_syns": 1,
+        "last_board_ms": 127.394,
+        "last_peer_ms": 19286.922,
+        "peer_fin": true,
+        "stream_index": 0
+      },
+      {
+        "board_fin": true,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 19172.333,
+        "last_peer_ms": 19169.446,
+        "peer_fin": true,
+        "stream_index": 1
+      }
+    ],
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  },
+  "held-run1": {
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "case": "held",
+    "device": {
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "hosted": {
+      "0": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 60,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 4,
+        "rx_reads": 4,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 3
+      },
+      "3": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 456,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 27,
+        "rx_reads": 27,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 25
+      },
+      "init": {
+        "cp_mode": 1,
+        "fixed": 1,
+        "sw_aggr": 1,
+        "target": 15872,
+        "tlv_seen": 1,
+        "tx_q": 11
+      }
+    },
+    "image": "held",
+    "kind": "stress",
+    "metrics": {
+      "cancellation_return_us": 10222,
+      "charged": 1,
+      "due_to_return_us": 15208,
+      "heartbeat_beats": 3,
+      "heartbeat_max_us": 30117,
+      "owned_workers": 0,
+      "preparation_echo_us": 10409,
+      "readmission_denied": 1,
+      "ready_rc": 0,
+      "retire_us": 865386,
+      "return_bound_us": 500000,
+      "setup_rc": 0,
+      "short_wait_rc": 34,
+      "tcp_setup_us": 22289,
+      "unrelated_echo_bound_us": 450000,
+      "unrelated_echo_rc": 0,
+      "unrelated_echo_us": 23291,
+      "unrelated_echo_within_bound": true
+    },
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "prepared",
+        "accept",
+        "echo"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "streams": [
+      {
+        "board_fin": true,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 1119.528,
+        "last_peer_ms": 200.57,
+        "peer_fin": false,
+        "stream_index": 0
+      },
+      {
+        "board_fin": true,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 1117.888,
+        "last_peer_ms": 957.135,
+        "peer_fin": false,
+        "stream_index": 1
+      }
+    ],
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  },
+  "linger-run1": {
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "case": "linger",
+    "device": {
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "hosted": {
+      "0": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 60,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 4,
+        "rx_reads": 4,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 3
+      },
+      "3": {
+        "alloc_fail": 0,
+        "discarded": 0,
+        "first_skip": 0,
+        "largest": 508,
+        "multi": 0,
+        "read_fail": 0,
+        "rx_frames": 42,
+        "rx_reads": 42,
+        "skipped": 0,
+        "tx_after_skip": 0,
+        "tx_fail": 0,
+        "tx_nocredit": 0,
+        "tx_ok": 35
+      },
+      "init": {
+        "cp_mode": 1,
+        "fixed": 1,
+        "sw_aggr": 1,
+        "target": 15872,
+        "tlv_seen": 1,
+        "tx_q": 11
+      }
+    },
+    "image": "linger",
+    "kind": "stress",
+    "metrics": {
+      "cancellation_return_us": 10208,
+      "charged": 1,
+      "close_rc": 0,
+      "due_to_return_us": 19960,
+      "heartbeat_beats": 2,
+      "heartbeat_max_us": 30241,
+      "native_bytes": 10880,
+      "native_deferred": 1,
+      "owned_workers": 0,
+      "preparation_echo_us": 10406,
+      "readmission_denied": 1,
+      "ready_rc": 0,
+      "retire_us": 3417363,
+      "return_bound_us": 500000,
+      "setup_rc": 0,
+      "short_wait_rc": 34,
+      "tcp_setup_us": 21310,
+      "unrelated_echo_bound_us": 450000,
+      "unrelated_echo_rc": 0,
+      "unrelated_echo_us": 6520,
+      "unrelated_echo_within_bound": true,
+      "wait_enter": true,
+      "wait_us": 3440204
+    },
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "prepared",
+        "accept",
+        "echo"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "streams": [
+      {
+        "board_fin": true,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 3900.967,
+        "last_peer_ms": 414.884,
+        "peer_fin": false,
+        "stream_index": 0
+      },
+      {
+        "board_fin": false,
+        "board_rst": true,
+        "board_syns": 1,
+        "last_board_ms": 3733.592,
+        "last_peer_ms": 1232.654,
+        "peer_fin": false,
+        "stream_index": 1
+      }
+    ],
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  },
+  "updater-run1": {
+    "attempts": [
+      1
+    ],
+    "boots": 0,
+    "events": [
+      [
+        "u_attempts_before",
+        0
+      ],
+      [
+        "u_image",
+        1163040
+      ],
+      [
+        "u_cp_chip",
+        13
+      ],
+      [
+        "u_cp_boot_version",
+        0
+      ],
+      [
+        "u_cp_version_rc",
+        -1
+      ],
+      [
+        "u_cp_major",
+        0
+      ],
+      [
+        "u_cp_minor",
+        0
+      ],
+      [
+        "u_cp_patch",
+        0
+      ],
+      [
+        "h78_fixed",
+        1
+      ],
+      [
+        "h78_tlv_seen",
+        0
+      ],
+      [
+        "h78_cp_mode",
+        0
+      ],
+      [
+        "h78_tx_q",
+        0
+      ],
+      [
+        "h78_sw_aggr",
+        0
+      ],
+      [
+        "h78_target",
+        0
+      ],
+      [
+        "h78_stage",
+        0
+      ],
+      [
+        "h78_skipped",
+        0
+      ],
+      [
+        "h78_first_skip",
+        0
+      ],
+      [
+        "h78_largest",
+        37
+      ],
+      [
+        "h78_read_fail",
+        0
+      ],
+      [
+        "h78_discarded",
+        0
+      ],
+      [
+        "h78_alloc_fail",
+        0
+      ],
+      [
+        "h78_rx_reads",
+        3
+      ],
+      [
+        "h78_rx_frames",
+        3
+      ],
+      [
+        "h78_multi",
+        0
+      ],
+      [
+        "h78_tx_ok",
+        3
+      ],
+      [
+        "h78_tx_nocredit",
+        0
+      ],
+      [
+        "h78_tx_fail",
+        0
+      ],
+      [
+        "h78_tx_after_skip",
+        0
+      ],
+      [
+        "u_attempt",
+        1
+      ],
+      [
+        "u_ota_begin",
+        0
+      ],
+      [
+        "u_chunk",
+        1488
+      ],
+      [
+        "u_ota_written",
+        1163040
+      ],
+      [
+        "u_ota_end",
+        0
+      ],
+      [
+        "u_ota_ms",
+        8134
+      ],
+      [
+        "u_activate_skipped",
+        1
+      ],
+      [
+        "h78_stage",
+        3
+      ],
+      [
+        "h78_skipped",
+        0
+      ],
+      [
+        "h78_first_skip",
+        0
+      ],
+      [
+        "h78_largest",
+        37
+      ],
+      [
+        "h78_read_fail",
+        0
+      ],
+      [
+        "h78_discarded",
+        0
+      ],
+      [
+        "h78_alloc_fail",
+        0
+      ],
+      [
+        "h78_rx_reads",
+        787
+      ],
+      [
+        "h78_rx_frames",
+        787
+      ],
+      [
+        "h78_multi",
+        0
+      ],
+      [
+        "h78_tx_ok",
+        787
+      ],
+      [
+        "h78_tx_nocredit",
+        0
+      ],
+      [
+        "h78_tx_fail",
+        0
+      ],
+      [
+        "h78_tx_after_skip",
+        0
+      ],
+      [
+        "u_restart",
+        1
+      ],
+      [
+        "u_attempts_before",
+        1
+      ],
+      [
+        "u_image",
+        1163040
+      ],
+      [
+        "u_cp_chip",
+        13
+      ],
+      [
+        "u_cp_boot_version",
+        196864
+      ],
+      [
+        "u_cp_version_rc",
+        0
+      ],
+      [
+        "u_cp_major",
+        3
+      ],
+      [
+        "u_cp_minor",
+        1
+      ],
+      [
+        "u_cp_patch",
+        0
+      ],
+      [
+        "h78_fixed",
+        1
+      ],
+      [
+        "h78_tlv_seen",
+        1
+      ],
+      [
+        "h78_cp_mode",
+        1
+      ],
+      [
+        "h78_tx_q",
+        11
+      ],
+      [
+        "h78_sw_aggr",
+        1
+      ],
+      [
+        "h78_target",
+        15872
+      ],
+      [
+        "h78_stage",
+        0
+      ],
+      [
+        "h78_skipped",
+        0
+      ],
+      [
+        "h78_first_skip",
+        0
+      ],
+      [
+        "h78_largest",
+        60
+      ],
+      [
+        "h78_read_fail",
+        0
+      ],
+      [
+        "h78_discarded",
+        0
+      ],
+      [
+        "h78_alloc_fail",
+        0
+      ],
+      [
+        "h78_rx_reads",
+        4
+      ],
+      [
+        "h78_rx_frames",
+        4
+      ],
+      [
+        "h78_multi",
+        0
+      ],
+      [
+        "h78_tx_ok",
+        3
+      ],
+      [
+        "h78_tx_nocredit",
+        0
+      ],
+      [
+        "h78_tx_fail",
+        0
+      ],
+      [
+        "h78_tx_after_skip",
+        0
+      ],
+      [
+        "u_cp_current",
+        1
+      ],
+      [
+        "u_storage_calls",
+        0
+      ],
+      [
+        "result",
+        [
+          "PASS",
+          0
+        ]
+      ]
+    ],
+    "kind": "c6-update"
+  }
+}

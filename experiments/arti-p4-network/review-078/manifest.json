@@ -1,0 +1,194 @@
+{
+  "assignment": "078",
+  "capture_scope": "peer-side Ethernet only",
+  "connections": {
+    "limit": 20,
+    "reserved": 16,
+    "runs": [
+      {
+        "case": "channel-loss",
+        "label": "count-run1",
+        "legs": 2
+      },
+      {
+        "case": "channel-loss",
+        "label": "fix-run1",
+        "legs": 2
+      },
+      {
+        "case": "channel-loss",
+        "label": "count-run2",
+        "legs": 2
+      },
+      {
+        "case": "channel-loss",
+        "label": "fix-run-d1",
+        "legs": 2
+      },
+      {
+        "case": "channel-loss",
+        "label": "fix-run-d2",
+        "legs": 2
+      },
+      {
+        "case": "channel-loss",
+        "label": "fix-run-d3",
+        "legs": 2
+      },
+      {
+        "case": "held",
+        "label": "held-run1",
+        "legs": 2
+      },
+      {
+        "case": "linger",
+        "label": "linger-run1",
+        "legs": 2
+      }
+    ]
+  },
+  "evidence": {
+    "count-run1": {
+      "analysis.json": "d6839288635cb102fdd794494dab6602a000ba4949ee8a8f00d0a9db4cd5d63b",
+      "device.uart": "5d37c21e41ab9255e8de33a49f54dd2f995f31cb987aeef40636a52a1c0c43a0",
+      "dumpcap.stderr": "da814130dd96249d89f47d1f0dff34219c7ff1b244228a78f6db06dc4ea5e9bb",
+      "ethernet.pcapng": "6440deec9e28cb76c8300974fd2e656bba8e5ece5ba0a9652a5f53c19846a2d2",
+      "manifest.json": "9e80a73816356172f6337f25e5761b39824a08488bcb17cf91f4f4b31132d626",
+      "packets.json": "206436b29ef65de75b15fd0a1b620737cc9687b0234960768edfd414ab016d5e",
+      "peer.json": "7a67a5c3e93ca376a429c009d2f4480b8908692ed536ce4eb30485445ae4ce32",
+      "receipt.json": "285356be49c4d5c27c6b490696ea95ba406ba090a8b8251e17d7bfbdb5619745"
+    },
+    "count-run2": {
+      "analysis.json": "b46a995f41d7e9c9518c9aab55942fb21bf1b782a9dfea2540713b96a6633328",
+      "device.uart": "53f9203ea0362b272c177d4f127615e89cb711a0b7ee8a33d256f8166b6a6aa8",
+      "dumpcap.stderr": "c6bda09846207d717afa6d79705ac394a347a38d20bfc8ee9731ed2f6681823c",
+      "ethernet.pcapng": "0200ccabd09fb3fc8532d8381a3a81777f0d55e60172224185cb9f269a30b96d",
+      "manifest.json": "2a54046d0bc45a3cfe7436249f1abf5a169ba5f9ae7beb62c5785dc997058621",
+      "packets.json": "c509b090c70fe4c98b0a7a18a26c768ac4ca58510ab6b5780a7aed811a352eab",
+      "peer.json": "0782b2ae8a2001883cebe76641643de6a0514c2502481373a8780fb28ca87eb3",
+      "receipt.json": "e630c230617263f7dcf8346608921039c63c71225e017f50a4b2368d3b760f00"
+    },
+    "fix-run-d1": {
+      "analysis.json": "f0e72ddb1c9afdfc9b77ca5607cd61a07eb4d75fd4a0a1d52cff07803d9b3f78",
+      "device.uart": "650564d0618a635e3db8368f00dde68fe58a03367ef3e83baa736dbf6f9ef331",
+      "dumpcap.stderr": "7d5d3d210e08860943ce25d8c905b75be953a4c1cf3fe0d3c5ddb50c5f01729e",
+      "ethernet.pcapng": "0eebd50eecd8256815bc755c591ab916ab58a5bfbab46b97d1d22359ca19e730",
+      "manifest.json": "19ffa42be654c3ab6d4bb4c90aa0dbd86b1c60dbb1beccf41efbb457a267ae71",
+      "packets.json": "d4c05f4da57bab418be0b67adfc908764e25f8447b7dec4997faff940db24829",
+      "peer.json": "b253b53923af9145685aa9a0c82901afde69fa23a51d7bc319e959950a253c7b",
+      "receipt.json": "a65622b5f361b773c5205c1d483c43e0c1b65e8dfa07b7018582b341d8c53b37"
+    },
+    "fix-run-d2": {
+      "analysis.json": "463bbcb152fae75aaa112ec54698c8821e9b81fc217e34f0c7aba7952f9987d7",
+      "device.uart": "974725b6133ea15ca4e5c5c303ba215a61e1c0ba7454260c3356f94e7425046f",
+      "dumpcap.stderr": "6f5c05bc7e6176df48e515f0b2e0cfa521805978f2bc6fb0829a6d15c5fed96c",
+      "ethernet.pcapng": "71fd54391cf8dd68c02ee391cb8a52cd149a9260e3d53b32215741926a597009",
+      "manifest.json": "95f492acb7306b6091090f710361d2611b2ebb1b137b59354b41eac46f98550e",
+      "packets.json": "5aab8088befe79c2c0d8de9c43c709a1b3ae28ab3967dfeeb01812ae2fb58227",
+      "peer.json": "9616e12e973f1389639a3e1c4fe38a421cf24b5045588a66600b7ee8ebe9e0eb",
+      "receipt.json": "ba0919e0772acec84a12324e6f0168d5f90e8df683c98eb09bdc96efadb47b2b"
+    },
+    "fix-run-d3": {
+      "analysis.json": "3231bd05e42f82c4f7ee214dd71c595c72b0cc9b2f72a2e190bcef4cca577fc4",
+      "device.uart": "3477d0ce376bf33ba2ffa15744b6abeda92864c9aff500e5d1ac2780a69e4115",
+      "dumpcap.stderr": "6a2c6f00ff0f2c82d79a0ac1015ff1d74eede3caaa553d111d68c82d7b351830",
+      "ethernet.pcapng": "d46a3aaad2b86a6d9a68e506727973d8e1a36da98e910354c9470a284b35727a",
+      "manifest.json": "9052029f28051961e64ddfa78f7cb0aa657346761844a94418c444800646397a",
+      "packets.json": "24bac53fd790a016f51a0c47e37f9933554cfc5a41acc5629d0c34b269f16ec4",
+      "peer.json": "b23b30a4d3de4f2c01f2e1c4dcde64171054718e46e413a6f3ed69db98423a0d",
+      "receipt.json": "03851f5c1436062b009472602e2f479482062f11554eee2c5adeb2d3f64310a4"
+    },
+    "fix-run1": {
+      "analysis.json": "7b7a368210fd685978d3affca9b735505fd4ece685a954f82cbf1c348cae0b67",
+      "device.uart": "3eb8d9e4ba5e22be5eba99aa7fb636dd0d3487ea8fac8787fdebd3b8d6fe490c",
+      "dumpcap.stderr": "bc19f534c32a31db5b379744a9ff6fbb2a1b5095f2013171f62d4683090ff62f",
+      "ethernet.pcapng": "19475693eccfcde2801fd51a9b2ddbf9ad021016418290921f2eef0943bd918d",
+      "manifest.json": "2d68ae6ac27c5ffdcf5b5e8ffd6ae81f6e4c1298f0b34d96a6a036ed4a22f195",
+      "packets.json": "7e94a5cd16fab3f43417da0499b0c150439a7fbb4df71e01479635b753b22b8a",
+      "peer.json": "1584359b30e5a28c6c0309175c010ae87e8a4a30c4d2ed361a3de71c2bc7cc75",
+      "receipt.json": "04011f51c248d9fed5115c9cca602d40082ea1d4627c64d575a3b8535821ad08"
+    },
+    "held-run1": {
+      "analysis.json": "e7cd03e3bdbf799b3420e12fbb2b30310946be1cb4da0f383fbd7a0aee099ef9",
+      "device.uart": "ceeb1e53cd368e5c16bbc9b904e2de2752a7aecf8f8acc43d152214cf24bff2e",
+      "dumpcap.stderr": "399c611d4d3bf0eb2d5aa3d60c19275dea940a24a0c244beb1bee766c4cd52d2",
+      "ethernet.pcapng": "e2353fb54d3fd3241bd42fba8f3285a793edc852cd98b330cc5241f97e1072a4",
+      "manifest.json": "39ec2451dad4f8b71d45d771cd634a14f9b691cfdd894479b2f9cb430f8baa0e",
+      "packets.json": "04e0c4570ed69dccae522ea6b3341cf64786b4215704e72a3554fd1fd83645dd",
+      "peer.json": "8ea83fa34c0d2bf51c055be8bae6dca917bd73be548d9573f96a1df1298c29bf",
+      "receipt.json": "b150c45fdeb63e2dab94adfb885e5b273edfd94bfdefb170d508bec21db23e99"
+    },
+    "linger-run1": {
+      "analysis.json": "5887e7a273203a0f93ff1274a6160d5e0a0a84d0575fdddcc971ad4d8be29b3e",
+      "device.uart": "7a199e98762a89bb989137122ca2a1fcd008dd1159edc92a9691c588d67be5f2",
+      "dumpcap.stderr": "063826b2c9cf613ec067fd06f989d96765170a5fdd8ba83ef836b9bd972dcdd8",
+      "ethernet.pcapng": "ad383b390953d65991c271b2570c4b74f07e373f5bd13efa7ccf3915e5a95d86",
+      "manifest.json": "52c63be9566af3130c5d3edc0656b01394e4754815f5c06ae58dea6d847c7076",
+      "packets.json": "3bb510cb95d0f868bdc135140c5e285bf8607aa24b2cb9266f011441e40905ef",
+      "peer.json": "3143c63eaf40266705d4f5ce9ebcdbe47e8a5f7f9468baaa8c25f391e3e951c8",
+      "receipt.json": "6c9202a7df2eaa21b83af150e928d05ee321c98b888458a41e85587b4f566386"
+    },
+    "updater-run1": {
+      "device.uart": "b2176727468aa07290b33d78c4a7c30344015ea00c85955cd7c5589141312b35",
+      "update.json": "d435409d46c7055e7ab57f91300053c74fc31bcdaa9a4954c07e3143e95b8430"
+    }
+  },
+  "host_revisions": {
+    "count-run1": "3d4a11a681e5418294308046b4417fe9a0db670a",
+    "count-run2": "c79dc3823aec06f1ef933270e993a2dc22829724",
+    "fix-run-d1": "c79dc3823aec06f1ef933270e993a2dc22829724",
+    "fix-run-d2": "c79dc3823aec06f1ef933270e993a2dc22829724",
+    "fix-run-d3": "c79dc3823aec06f1ef933270e993a2dc22829724",
+    "fix-run1": "c79dc3823aec06f1ef933270e993a2dc22829724",
+    "held-run1": "c79dc3823aec06f1ef933270e993a2dc22829724",
+    "linger-run1": "c79dc3823aec06f1ef933270e993a2dc22829724"
+  },
+  "images": {
+    "count": {
+      "arti_runtime_probe.bin": "a58e08eacab7d19e683242f210cf8531fb1bb809302327acb1173b928d29dfbf",
+      "arti_runtime_probe.elf": "acccf2344aa64173013045d44b8a9918c33596bdb12155d03ae8b75516bbb01a",
+      "bootloader/bootloader.bin": "23133cb8e11dfc235654bd835a548db3c820949231367c753ea1163752f75831",
+      "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+      "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+      "sdkconfig": "fcf21f8c2d4c87f099d386efc8cac17ed0ede0427af5a725739d9d0cfe2398ad"
+    },
+    "fix": {
+      "arti_runtime_probe.bin": "98c8469f343a76167dbe47931189b78c85108afa1fbc32438990601917c72151",
+      "arti_runtime_probe.elf": "26a4b0a651ac8edb2d94d7420cd37d74fda1b0be9437ad207c1e947e86aac469",
+      "bootloader/bootloader.bin": "03e8b845c0197b080319eb85214e4e278917cc4906e2efe503c1517211bc6e24",
+      "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+      "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+      "sdkconfig": "fcf21f8c2d4c87f099d386efc8cac17ed0ede0427af5a725739d9d0cfe2398ad"
+    },
+    "held": {
+      "arti_runtime_probe.bin": "89efca338461b5086f975e96e728955c243b17362bf22766322d2d5278922a7c",
+      "arti_runtime_probe.elf": "e47b0a47d16728aa52b43757c116038350be1f8ff254ea77703813597de76b81",
+      "bootloader/bootloader.bin": "339d8b5f3345e858274d9d3729ccab08ccebcc8cb7c916afc961aacc18383f89",
+      "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+      "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+      "sdkconfig": "fcf21f8c2d4c87f099d386efc8cac17ed0ede0427af5a725739d9d0cfe2398ad"
+    },
+    "linger": {
+      "arti_runtime_probe.bin": "0df31c959ae83808f858a82dba9d9243597f0d2b024d10e2ff001dff17346a45",
+      "arti_runtime_probe.elf": "fc8a682058fb14e336792e78abaadb7825b4f9c2f6eb88c4f3dbb887206c21e1",
+      "bootloader/bootloader.bin": "e2052ce961e640c1d918e4c0902d3cfd683bb7310ea9367fc7e31e168058b295",
+      "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+      "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+      "sdkconfig": "fcf21f8c2d4c87f099d386efc8cac17ed0ede0427af5a725739d9d0cfe2398ad"
+    },
+    "updater": {
+      "arti_runtime_probe.bin": "94054aee8f34941f8762ed1b321ea0a3bf393dd850057844924716e791b0ff36",
+      "arti_runtime_probe.elf": "4cc75ffd0915b79f1940f1a5b63f36031184c116bc8cef4c3e5cdb0a5372c2f7",
+      "bootloader/bootloader.bin": "7e34f3c9d64be5307d87bf10871710a66696f359e02849e626b465550cf28eae",
+      "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+      "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+      "sdkconfig": "fcf21f8c2d4c87f099d386efc8cac17ed0ede0427af5a725739d9d0cfe2398ad"
+    }
+  },
+  "recovery": {
+    "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+    "status": "PASS",
+    "storage_calls": 0
+  },
+  "whole_device_coverage": "NOT CLAIMED"
+}
