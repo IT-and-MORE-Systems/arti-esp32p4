@@ -84,7 +84,7 @@ def run(folder, ids, previous):
     out = {"run": folder.name, "image": receipt["image"], "elf_sha256": receipt["elf_sha256"],
            "attempt": receipt.get("attempt"), "mode": receipt["mode"], "panic": bool(receipt.get("panic")),
            "status": (receipt.get("result") or {}).get("status"), "seconds": receipt.get("seconds"),
-           "reset": receipt.get("reset"), "events": [], "milestones": [], "stacks": {}, "flash_jobs": {},
+           "reset": receipt.get("reset"), "host_error": receipt.get("host_error"), "events": [], "milestones": [], "stacks": {}, "flash_jobs": {},
            "wdt_lines": 0, "register_dumps": 0,
            "idle_wifi_internal": None, "internal_extra_peak": None}
     last, loaded = None, None

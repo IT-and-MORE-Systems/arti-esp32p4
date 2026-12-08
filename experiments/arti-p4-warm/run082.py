@@ -148,7 +148,13 @@ def run(root, label, mode_name, run_label, seed):
         deadline = start + seconds
         buf = bytearray()
         while time.monotonic() < deadline:
-            chunk = port.read(port.in_waiting or 1)
+            try:
+                chunk = port.read(port.in_waiting or 1)
+            except serial.SerialException:
+                # The host lost the port (USB disconnect or board power loss):
+                # keep what was captured and record it (#082 F4b).
+                receipt["host_error"] = "serial port lost"
+                break
             if not chunk:
                 continue
             out.write(chunk)
