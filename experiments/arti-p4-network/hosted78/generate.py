@@ -27,6 +27,15 @@ RXDIAG = HERE.parent / "rxdiag"
 HOSTED = "managed_components/espressif__esp_hosted"
 NETWORK_SHA = "493fc6a3f95c8d8fbd8854391197bfc8c85a344c95cef5c61889c275b391d1d9"
 CMAKE_SHA = "bb55b23d364dedb699b8e0ebd51fabb103d4060bc953cf0eb755db2944c074fb"
+# Accepted source labs by their network.c digest: the #055 channel lab and the
+# #060 held/linger stress lab (the #076 stress images). Project CMakeLists
+# digest and the members copied from the lab root.
+SOURCE_LABS = {
+    NETWORK_SHA: (CMAKE_SHA, ("channel.a", "sdkconfig-channel")),
+    "a215dedda49826e55a4ae70adfb58500c9d413dc6f18b82958643572ec03c7df": (
+        "25a38d91f111c1c09a7e366bdca33ce87d3ba1c07dcd17fa0f5f33d6d05e51db",
+        ("held.a", "linger.a", "sdkconfig-held", "sdkconfig-linger")),
+}
 CRC_PATCH = HERE / "crc-200b5f5.patch"
 STAGING_MAX = 32 * 1024
 INCLUDE = 'include("${CMAKE_CURRENT_SOURCE_DIR}/main/h78/overlay.cmake")'
@@ -347,19 +356,22 @@ def network(text):
 
 
 def install(source_lab, lab):
-    """Copy the #055 channel lab's image project and Rust archive into a new lab
-    and install both variants. The source lab is only read."""
+    """Copy the image project and Rust archives of the #055 channel lab or the
+    #060 held/linger lab into a new lab and install both variants. The source
+    lab is only read."""
     source_lab, lab = source_lab.resolve(strict=True), lab.resolve()
     if lab.exists():
         raise ValueError("the new lab must not exist")
     src = source_lab / "p4-image"
-    if sha256((src / "main/network.c").read_bytes()).hexdigest() != NETWORK_SHA:
-        raise ValueError("unexpected #055 network.c")
-    if sha256((src / "CMakeLists.txt").read_bytes()).hexdigest() != CMAKE_SHA:
-        raise ValueError("unexpected #055 project CMakeLists.txt")
+    accepted = SOURCE_LABS.get(sha256((src / "main/network.c").read_bytes()).hexdigest())
+    if accepted is None:
+        raise ValueError("unexpected source network.c")
+    cmake_sha, members = accepted
+    if sha256((src / "CMakeLists.txt").read_bytes()).hexdigest() != cmake_sha:
+        raise ValueError("unexpected source project CMakeLists.txt")
     lab.mkdir()
     shutil.copytree(src, lab / "p4-image")
-    for name in ("channel.a", "sdkconfig-channel"):
+    for name in members:
         shutil.copy2(source_lab / name, lab / name)
     image = lab / "p4-image"
     hosted = image / HOSTED
@@ -411,7 +423,7 @@ def updater(lab, c6_image):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source_lab", type=Path, help="the #055 channel lab (read only), or the #078 lab with --updater")
+    parser.add_argument("source_lab", type=Path, help="the #055 channel or #060 stress lab (read only), or the #078 lab with --updater")
     parser.add_argument("lab", type=Path, help="new lab directory, or the C6 image with --updater")
     parser.add_argument("--updater", action="store_true", help="add the C6 updater project to an existing #078 lab")
     args = parser.parse_args()
