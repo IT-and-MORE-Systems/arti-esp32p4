@@ -32,7 +32,7 @@ index 76f1650..f9e5d96 100644
  name = "p521"
  version = "0.13.3"
 diff --git a/Cargo.toml b/Cargo.toml
-index 035c97e..3e281cc 100644
+index 035c97e..0991edf 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -10,6 +10,7 @@
@@ -43,6 +43,18 @@ index 035c97e..3e281cc 100644
      "p4-network",
      "p4-runtime-probe",
      "crates/oneshot-fused-workaround",
+@@ -155,6 +156,11 @@ opt-level = 's'
+ [profile.release.package.slotmap-careful]
+ opt-level = 2
+ 
++# #080: SHA3-256 over the 3.5 MB consensus kept an ESP32-P4 core busy for
++# more than 5 s at opt-level "s" (task watchdog). Optimise only Keccak.
++[profile.release.package.keccak]
++opt-level = 3
++
+ [profile.quicktest]
+ # This profile is meant to be a compromise between "release" (which
+ # takes a long time to build) and "dev" (which can be too slow to actually
 diff --git a/crates/arti-client/Cargo.toml b/crates/arti-client/Cargo.toml
 index f41a037..6fd88ad 100644
 --- a/crates/arti-client/Cargo.toml
@@ -379,10 +391,10 @@ index feb7e85..7210ae5 100644
  mod ie_backtrace {
      use super::*;
 diff --git a/p4-network/src/stream.rs b/p4-network/src/stream.rs
-index edd5df3..61ab69e 100644
+index edd5df3..bd35216 100644
 --- a/p4-network/src/stream.rs
 +++ b/p4-network/src/stream.rs
-@@ -11,7 +11,7 @@ use std::{
+@@ -11,17 +11,23 @@ use std::{
      thread,
      time::Duration,
  };
@@ -391,7 +403,14 @@ index edd5df3..61ab69e 100644
  
  const CAPACITY: usize = 4096;
  const SLOTS: usize = 6;
-@@ -22,6 +22,9 @@ pub struct Provider {
+-const TICK: Duration = Duration::from_millis(5);
++// #080: at least one FreeRTOS tick (CONFIG_FREERTOS_HZ=100). ESP-IDF serves a
++// shorter usleep with esp_rom_delay_us, so a 5 ms idle poll busy-waited and
++// kept a core fully occupied for every open socket.
++const TICK: Duration = Duration::from_millis(10);
+ 
+ #[derive(Clone)]
+ pub struct Provider {
      #[cfg(any(feature = "held", feature = "linger"))]
      pub(crate) stress: Option<Arc<dyn Fn(TcpStream) -> io::Result<()> + Send + Sync>>,
      endpoint: SocketAddr,
@@ -401,7 +420,7 @@ index edd5df3..61ab69e 100644
      active: Arc<AtomicUsize>,
      peaks: Arc<QueuePeaks>,
      #[cfg(test)]
-@@ -30,7 +33,27 @@ pub struct Provider {
+@@ -30,7 +36,27 @@ pub struct Provider {
  
  impl Provider {
      pub fn new(endpoint: SocketAddr) -> Self {
@@ -430,7 +449,7 @@ index edd5df3..61ab69e 100644
      }
      pub fn queue_peaks(&self) -> (usize, usize) {
          (self.peaks.rx.load(Ordering::Relaxed), self.peaks.tx.load(Ordering::Relaxed))
-@@ -181,15 +204,16 @@ impl NetStreamListener for Listener {
+@@ -181,15 +207,16 @@ impl NetStreamListener for Listener {
  #[async_trait]
  impl NetStreamProvider for Provider {
      type ConnectOptions = ();
@@ -678,10 +697,10 @@ index 0000000..70c61de
 +}
 diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
 new file mode 100644
-index 0000000..85ad1cf
+index 0000000..74a889b
 --- /dev/null
 +++ b/p4-tor/src/board.rs
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,146 @@
 +//! ESP32-P4 entry point (#080). LAB ONLY: Guard and timeout state live in RAM
 +//! and are lost at reset; nothing is written to flash.
 +//!
@@ -772,7 +791,7 @@ index 0000000..85ad1cf
 +    sink.emit(json!({"event":"start","mode":mode,"lab_only":true,"res":sink.resources()}));
 +    stacks(10);
 +    let tokio_rt = tokio::runtime::Builder::new_multi_thread()
-+        .worker_threads(2).max_blocking_threads(2).thread_stack_size(256 * 1024)
++        .worker_threads(2).max_blocking_threads(2).thread_stack_size(200 * 1024)
 +        .enable_time().build()?;
 +    // #080: the session future is large. Run it as a spawned task (heap
 +    // allocated, polled on a worker stack), not on the caller's 16 KiB stack.
@@ -795,16 +814,18 @@ index 0000000..85ad1cf
 +            while minute <= 30 {
 +                let due = Duration::from_secs(60 * u64::from(minute));
 +                if let Some(wait) = due.checked_sub(begin.elapsed()) { tokio::time::sleep(wait).await; }
-+                if minute == 10 {
-+                    let before = unsafe { network_epoch() };
-+                    let rc = unsafe { network_request_loss() };
-+                    sink.emit(json!({"event":"wlan_loss_requested","rc":rc,"epoch":before,"res":sink.resources()}));
-+                    tokio::time::sleep(Duration::from_secs(2)).await;
-+                }
 +                let what = if minute % 2 == 1 { "exit" } else { "onion" };
 +                let r = if what == "exit" { client::exit_stream(&client, &sink, minute).await }
 +                        else { client::onion_stream(&client, &sink, minute).await };
 +                tally(r, what, &sink, &mut ok, &mut failed);
++                if minute == 10 {
++                    // One WLAN loss right after this minute's stream: the station
++                    // rejoins after its 15 s backoff, and every later stream
++                    // measures recovery of the existing guard channel and circuits.
++                    let before = unsafe { network_epoch() };
++                    let rc = unsafe { network_request_loss() };
++                    sink.emit(json!({"event":"wlan_loss_requested","rc":rc,"epoch":before,"res":sink.resources()}));
++                }
 +                sink.emit(json!({"event":"minute","minute":minute,"ok":ok,"failed":failed,"res":sink.resources()}));
 +                if minute % 10 == 0 { stacks(20 + minute / 10); }
 +                minute += 1;
