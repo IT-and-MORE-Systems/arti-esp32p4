@@ -12,6 +12,7 @@ from resources import measure
 from prepare import PINS
 
 def sha(data):return hashlib.sha256(data).hexdigest()
+def pragma_free(data):return [l for l in data.replace(b"\r\n",b"\n").split(b"\n") if l != b"# default:"]
 def encoded(value):return (json.dumps(value,indent=2,sort_keys=True)+"\n").encode()
 def git(root,*args):return subprocess.check_output(["git","-C",str(root),*args])
 def inputs(lab):
@@ -75,7 +76,14 @@ def pack(lab,idf,out,baseline,*,power_save=False):
                 layout(b)
                 for name in ("sdkconfig","partition_table/partition-table.bin"):
                     actual = lab/("sdkconfig-"+profile) if name=="sdkconfig" else b/name
-                    if actual.read_bytes() != (baseline/"channel"/name).read_bytes():
+                    data, accepted = actual.read_bytes(), (baseline/"channel"/name).read_bytes()
+                    if name == "sdkconfig" and data != accepted:
+                        # #070: an explicit board selection drops only the
+                        # "# default:" markers of that choice. Every value must match.
+                        if pragma_free(data) != pragma_free(accepted):
+                            raise ValueError("changed accepted baseline: "+name)
+                        meta.setdefault("sdkconfig_default_marker_lines_differ",[]).append(profile)
+                    elif data != accepted:
                         raise ValueError("changed accepted baseline: "+name)
                 m["image_bytes"] = elf.with_suffix(".bin").stat().st_size
                 m["matched_elf_bytes"] = elf.stat().st_size

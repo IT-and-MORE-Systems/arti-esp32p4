@@ -5,8 +5,17 @@ import unittest
 from ps_telemetry import interpret
 
 
-def transcript(events, sg64=b""):
-    lines = []
+ELF = "ab" * 32
+OTHER = "cd" * 32
+
+
+def boot(elf=ELF, experiment="052"):
+    return b"SG27 " + json.dumps({"event":"boot","experiment":experiment,"board":"waveshare-p4-poe",
+                                  "profile":"x","elf_sha256":elf},separators=(",",":")).encode()
+
+
+def transcript(events, sg64=b"", head=None):
+    lines = [boot()] if head is None else list(head)
     for name, value in events:
         if name == "exchange_rc" and sg64:
             lines.append(sg64)
@@ -36,8 +45,9 @@ class OrderedTelemetry(unittest.TestCase):
                                                   (-1,70,"UNKNOWN","RESOLVED")):
                 with self.subTest(profile=profile, exchange=exchange, probe=probe):
                     raw = transcript(probe_events(mode,exchange,probe),summary(probe))
-                    r = interpret(raw,profile)
+                    r = interpret(raw,profile,ELF)
                     self.assertEqual(r["issues"],[])
+                    self.assertEqual(r["image"],"VERIFIED")
                     self.assertTrue(r["attempted"])
                     self.assertEqual((r["exchange"],r["retirement"],r["restoration"],
                                       r["expected_controller_rc"]), (echo,retire,"VERIFIED",probe))
@@ -51,7 +61,7 @@ class OrderedTelemetry(unittest.TestCase):
                            (base+[("set_rc",-1)]+restore,76),
                            (base+[("set_rc",0),("check_rc",-1)]+restore,76),
                            (base+[("set_rc",0),("check_rc",0),("check_mode",1)]+restore,76)):
-            r = interpret(transcript(events),"ps-none")
+            r = interpret(transcript(events),"ps-none",ELF)
             self.assertEqual(r["issues"],[])
             self.assertFalse(r["attempted"])
             self.assertEqual(r["expected_controller_rc"],rc)
@@ -63,7 +73,7 @@ class OrderedTelemetry(unittest.TestCase):
             events = probe_events(1,0,probe)
             events[-4] = ("restore_set_rc",-1)
             events[-1] = ("restore",2)
-            result = interpret(transcript(events,summary(probe)),"ps-min")
+            result = interpret(transcript(events,summary(probe)),"ps-min",ELF)
             self.assertEqual(result["issues"],[])
             self.assertEqual((result["exchange"],result["restoration"],
                               result["expected_controller_rc"]),("PASS","UNVERIFIED",rc))
@@ -72,20 +82,37 @@ class OrderedTelemetry(unittest.TestCase):
         good = probe_events(0)
         for i in range(len(good)):
             for altered in (good[:i]+good[i+1:], good[:i+1]+good[i:]):
-                self.assertTrue(interpret(transcript(altered,summary(0)),"ps-none")["issues"])
+                self.assertTrue(interpret(transcript(altered,summary(0)),"ps-none",ELF)["issues"])
         wrong_order = good[:]
         wrong_order[1:3] = reversed(wrong_order[1:3])
-        self.assertTrue(interpret(transcript(wrong_order,summary(0)),"ps-none")["issues"])
+        self.assertTrue(interpret(transcript(wrong_order,summary(0)),"ps-none",ELF)["issues"])
         raw = transcript(good,summary(0))
-        self.assertTrue(interpret(raw,"ps-min")["issues"])
+        self.assertTrue(interpret(raw,"ps-min",ELF)["issues"])
         for src, dst in ((b'probe_rc","value":0',b'probe_rc","value":72'),
                          (b'retired","value":1',b'retired","value":0'),
                          (b'restore","value":1',b'restore","value":2'),
                          (b'SG64 0 22 1 0 0',b'SG64 0 22 1 65 0')):
-            self.assertTrue(interpret(raw.replace(src,dst),"ps-none")["issues"])
-        r = interpret(transcript(good),"ps-none")
+            self.assertTrue(interpret(raw.replace(src,dst),"ps-none",ELF)["issues"])
+        r = interpret(transcript(good),"ps-none",ELF)
         self.assertIn("missing SG64 transcript",r["issues"])
         self.assertEqual(r["exchange"],"PASS")
+
+    def test_image_identity(self):
+        events, sg = probe_events(1), summary(0)
+        for head, issue in (([], "missing boot identity"),
+                            ([boot(),boot()], "duplicate boot identity"),
+                            ([boot(OTHER)], "unexpected boot identity"),
+                            ([boot(experiment="049")], "unexpected boot identity")):
+            r = interpret(transcript(events,sg,head),"ps-min",ELF)
+            self.assertIn(issue,r["issues"])
+            self.assertEqual(r["image"],"UNVERIFIED")
+            self.assertEqual(r["exchange"],"PASS")  # Other evidence stays separately visible.
+        lines = transcript(events,sg,[]).split(b"\n")
+        late = b"\n".join([lines[0],boot(),*lines[1:]])  # Boot after the first policy event.
+        self.assertIn("boot identity after policy events",interpret(late,"ps-min",ELF)["issues"])
+        with self.assertRaises(ValueError):
+            interpret(transcript(events,sg),"ps-min",None)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,16 +1,30 @@
-"""Interpret one matched controller transcript. The caller verifies boot identity,
-peer, capture and ordinary recovery separately before any case verdict.
+"""Interpret one matched controller transcript. The image identity is checked
+here against the packaged manifest. The caller verifies peer, capture and
+ordinary recovery separately before any case verdict.
 """
 import json
+import re
 
 from observe import ROW, decode
 
+DIGEST = re.compile(r"[0-9a-f]{64}")
 
-def interpret(raw, profile):
+
+def interpret(raw, profile, expected_elf):
+    """expected_elf is the matched profile's ELF SHA-256 from artifacts.json."""
     requested = {"ps-min": 1, "ps-none": 0}[profile]
+    if not DIGEST.fullmatch(expected_elf or ""):
+        raise ValueError("expected ELF digest required")
     policy = []
     sg64 = []
+    boots = []
     for line in raw.splitlines():
+        if line.startswith(b'SG27 {"event":"boot"'):
+            try:
+                row = json.loads(line[5:])
+                boots.append((len(policy), row.get("experiment"), row.get("elf_sha256")))
+            except (ValueError, UnicodeError):
+                boots.append((len(policy), None, None))
         if line.startswith(b"SG64 "):
             sg64.append(line)
         if line.startswith(b'SG27 {"event":"rx68_'):
@@ -25,9 +39,21 @@ def interpret(raw, profile):
     pos = 0
     evidence = {}
     issues = []
-    result = dict(setup="UNKNOWN", attempted=None, exchange="UNKNOWN",
+    result = dict(image="UNVERIFIED", setup="UNKNOWN", attempted=None, exchange="UNKNOWN",
                   retirement="UNKNOWN", restoration="UNKNOWN", evidence=evidence,
                   expected_controller_rc=None, issues=issues)
+
+    # Exactly one diagnostic boot, before any policy event, of the packaged image.
+    if not boots:
+        issues.append("missing boot identity")
+    elif len(boots) > 1:
+        issues.append("duplicate boot identity")
+    elif boots[0][0] != 0:
+        issues.append("boot identity after policy events")
+    elif boots[0][1:] != ("052", expected_elf):
+        issues.append("unexpected boot identity")
+    else:
+        result["image"] = "VERIFIED"
 
     def take(name, *, allowed=None):
         nonlocal pos

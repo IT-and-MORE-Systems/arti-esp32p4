@@ -17,7 +17,24 @@
 #endif
 
 enum { CAPACITY=3, MAX_CALLS=96 };
-enum schedule { HOLD_QUEUE, HOLD_SERIALIZER, RESTART_DURING_BORROW, EARLY_RESPONSE, COMPLETE, COMPLETE_AT_DEADLINE, PACK_FAIL };
+/* POST_RACE suspends the responder after it releases the waiter's lock and
+ * lets that waiter reach its deadline. DOUBLE_REPLY sends two replies.
+ * REPLY_ONCE sends one reply whenever the worker transmits. */
+enum schedule { HOLD_QUEUE, HOLD_SERIALIZER, RESTART_DURING_BORROW, EARLY_RESPONSE, COMPLETE, COMPLETE_AT_DEADLINE, PACK_FAIL,
+                POST_RACE, DOUBLE_REPLY, REPLY_ONCE };
+
+/* Ownership invariants. The regression build aborts on the first violation.
+ * The contrast build (RPC_CONTRAST) counts it and refuses only the invalid
+ * seam operation. Seam objects live in static arenas, so no released storage
+ * is reused and every check reads metadata before any access. */
+enum violation { V_RELEASE_QUEUED, V_RELEASE_SERIALIZING, V_DOUBLE_RELEASE, V_ACCESS_RELEASED,
+                 V_SIGNAL_RETIRED, V_SIGNAL_UNLOCKED, V_DESTROY_RETIRED, V_KINDS };
+static unsigned violations[V_KINDS];
+#ifdef RPC_CONTRAST
+#define VIOLATION(kind) ((void)violations[kind]++)
+#else
+#define VIOLATION(kind) do { violations[kind]++; assert(!#kind); } while (0)
+#endif
 static enum schedule plan;
 static uint64_t host_ms;
 static unsigned req_count, req_freed, resp_count, resp_freed, last_uid;
@@ -39,6 +56,7 @@ void rpc_test_free(void *ptr) {
 }
 static bool in_worker, hold_exit;
 static void run_worker(void);
+static void yield_worker(void);
 static unsigned engine_sems;
 static uint32_t retired_uid;
 static bool post(uint32_t uid);
@@ -46,6 +64,7 @@ extern void dispatch_response(uint32_t uid, void *cmd);
 struct envelope {
     eh_rpc_ctrl_cmd_prefix_t header;
     bool request, live, queued, serializing;
+    bool released; /* Contrast only: the owner released it while referenced. */
 };
 static struct envelope objects[MAX_CALLS];
 static unsigned n_objects;
@@ -70,8 +89,16 @@ static bool releasable(const struct envelope *e) {
 static void release(void *p) {
     if (!p) return;
     struct envelope *e = lookup(p);
-    assert(releasable(e));
-    e->live = false;
+    if (!e->live || e->released) {
+        VIOLATION(V_DOUBLE_RELEASE);
+        return;
+    }
+    if (e->queued || e->serializing) {
+        VIOLATION(e->queued ? V_RELEASE_QUEUED : V_RELEASE_SERIALIZING);
+        e->released = true; /* Keep metadata; later access is detectable. */
+    } else {
+        e->live = false;
+    }
     if (e->request) req_freed++; else resp_freed++;
 }
 
@@ -92,10 +119,15 @@ int eh_host_port_mutex_lock(struct mutex *m) {
     m->held=true;
     return 0;
 }
+static struct mutex *waiting_lock, *race_lock;
 int eh_host_port_mutex_unlock(struct mutex *m) {
     assert(m && m->live && m->held);
     m->held=false;
     last_unlock=m;
+    if (in_worker && race_lock && m==race_lock) {
+        race_lock=NULL;
+        yield_worker(); /* The waiter's deadline expires here. */
+    }
     if (!in_worker && plan==EARLY_RESPONSE && submitting && submitting->queued) {
         submitting=NULL;
         run_worker(); /* After enqueue unlocked, before the caller enters wait. */
@@ -115,13 +147,21 @@ static bool signal_permitted(const struct semaphore *s) {
     return s->live && (!s->owner || s->owner->held);
 }
 int eh_host_port_sem_post(struct semaphore *s) {
-    assert(s && signal_permitted(s));
+    assert(s);
+    if (!s->live) {
+        VIOLATION(V_SIGNAL_RETIRED);
+        return -1;
+    }
+    if (!signal_permitted(s)) VIOLATION(V_SIGNAL_UNLOCKED);
     s->signaled=true;
     return 0;
 }
 void eh_host_port_sem_destroy(struct semaphore *s) {
     if (!s) return;
-    assert(s->live);
+    if (!s->live) {
+        VIOLATION(V_DESTROY_RETIRED);
+        return;
+    }
     s->live=false;
     sem_freed++;
 }
@@ -275,19 +315,21 @@ int eh_host_port_sem_wait_ms(struct semaphore *s,uint32_t timeout) {
     assert(timeout==17);
     wait_calls++;
     s->owner=last_unlock;
+    waiting_lock=s->owner;
     submitting=NULL;
     if (retired_uid) {
         assert(!post(retired_uid));
         retired_uid=0;
     }
     if (!s->signaled && plan!=HOLD_QUEUE) run_worker();
-    if (s->signaled && plan!=COMPLETE_AT_DEADLINE) return 0;
+    if (s->signaled && plan!=COMPLETE_AT_DEADLINE && plan!=POST_RACE) return 0;
     host_ms+=timeout;
     return -1;
 }
 static int pack(const eh_host_rpc_tx_ctx_t *args,uint8_t **out,size_t *len) {
     struct envelope *req=lookup(args->app_req);
     assert(releasable(req) && req->request);
+    bool touched_released=req->released;
     req->serializing=true;
     last_uid=args->uid;
     if (!in_worker && plan==RESTART_DURING_BORROW) {
@@ -296,6 +338,8 @@ static int pack(const eh_host_rpc_tx_ctx_t *args,uint8_t **out,size_t *len) {
     }
     if (in_worker && plan==HOLD_SERIALIZER) yield_worker();
     assert(req->live && req->serializing);
+    touched_released|=req->released; /* The serializer reads it after the yield. */
+    if (touched_released) VIOLATION(V_ACCESS_RELEASED);
     req->serializing=false;
     if (plan==PACK_FAIL) return -1;
     *len=sizeof(args->uid);
@@ -318,6 +362,15 @@ static int send_bytes(const uint8_t *buf,size_t len,void *unused) {
     if (plan==EARLY_RESPONSE || plan==COMPLETE || plan==COMPLETE_AT_DEADLINE) {
         assert(post(uid));
         assert(!post(uid)); /* A second completion cannot replace the first. */
+    } else if (plan==POST_RACE) {
+        race_lock=waiting_lock;
+        (void)post(uid);
+        race_lock=NULL;
+    } else if (plan==DOUBLE_REPLY) {
+        (void)post(uid);
+        (void)post(uid);
+    } else if (plan==REPLY_ONCE) {
+        (void)post(uid);
     }
     return 0;
 }
@@ -346,6 +399,7 @@ int esp_timer_start_once(esp_timer_handle_t h,uint64_t us) {
 }
 int esp_timer_stop(esp_timer_handle_t h) { assert(h==&armed_timer && timer_live); return 0; }
 int esp_timer_delete(esp_timer_handle_t h) { assert(h==&armed_timer && timer_live); timer_live=false; return 0; }
+#ifndef RPC_CONTRAST /* Regression-only scenarios follow. */
 static unsigned async_timeouts, async_cancels;
 static void async_cb(void *response,void *arg,int status) {
     assert(!response);
@@ -434,6 +488,7 @@ static void call(enum schedule schedule,int expected,unsigned elapsed) {
 static void balanced(void) {
     assert(req_count==req_freed && resp_count==resp_freed && sem_count==sem_freed+engine_sems && n_wire==wire_freed);
 }
+#endif
 static const eh_host_rpc_io_ops_t *core_io;
 static const eh_host_rpc_proto_ops_t *core_proto;
 static unsigned core_down_count, reentries;
@@ -456,6 +511,7 @@ int eh_host_auto_init_wait(uint32_t timeout) { return 0; }
 int eh_host_core_bringup(void) { return 0; }
 int esp_event_loop_create_default(void) { return 0; }
 int esp_event_post(int base,int32_t id,void *data,size_t size,uint32_t timeout) { return 0; }
+#ifndef RPC_CONTRAST /* Requires the corrected core lifecycle. */
 static void reenter_core(void *response,void *unused,int status) {
     assert(!response && status==EH_RPC_STATUS_TRANSPORT);
     uint64_t before=host_ms;
@@ -539,3 +595,4 @@ int main(void) {
     printf("serialized buffers %u/%u released\n",wire_freed,n_wire);
     return 0;
 }
+#endif
