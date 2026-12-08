@@ -1,0 +1,30 @@
+{
+  "channel-loss": {
+    "contemporaneous_hash": true,
+    "member": "fe86d64e779993d34785172635cf907aa2e48b57c6f61f655e60daf174d539e4/local_campaign.py"
+  },
+  "cold": {
+    "contemporaneous_hash": false,
+    "member": "ffc517d7c92dcb885f39e8f946f4f1412472bffac0c1b83b26eadef9c2fb44ae/local_campaign.py"
+  },
+  "held": {
+    "contemporaneous_hash": true,
+    "member": "d7d4ab9ec6fffa8047045e95240c218cd78598327bdde098d1ecbd64cfd61d23/local_campaign.py"
+  },
+  "identity": {
+    "contemporaneous_hash": false,
+    "member": "35c878d17407c793d69eb5c4266a56cd9eedf8a99d8fd1aa75a3eafa944bd9e6/local_campaign.py"
+  },
+  "linger": {
+    "contemporaneous_hash": true,
+    "member": "7be47111dff3cd6fb9a02640118707d3205ceb14419cbff3b55d4ae0bdeaad8f/local_campaign.py"
+  },
+  "pending-loss": {
+    "contemporaneous_hash": false,
+    "member": "07c9c9355c59e96c5a13ade8dfa879a07f1e5fef832a72a33c44a7f7688183cd/local_campaign.py"
+  },
+  "positive": {
+    "contemporaneous_hash": false,
+    "member": "35c878d17407c793d69eb5c4266a56cd9eedf8a99d8fd1aa75a3eafa944bd9e6/local_campaign.py"
+  }
+}

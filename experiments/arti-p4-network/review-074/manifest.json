@@ -1,0 +1,62 @@
+{
+  "archive": "0c405e539b2e738c026f58012ace86ea8be4c557849a0d53cf16e788cea826f8",
+  "capture_scope": "peer-side Ethernet, frames to or from the board station MAC",
+  "case": {
+    "application": "d1b795663461bcf28e65f8fb0508d4c5cb78add1a02d64724795dae839196806",
+    "elf": "820884e0c5354e22c481e90035bce82d134cf3d3a1081b8e39a5e74d47790730",
+    "evidence": {
+      "analysis.json": "f8b06e529b02581073bd76d7e4d078dc203500cf9e215ea04311159f6a8d5e61",
+      "device.uart": "da5a993e49722b094ee057d8716c2c10843b4282fc88d9b8d036b7289d8a3194",
+      "dumpcap.stderr": "27448590dedbf7a5ac5ef0577fbbeb8eadff2078a423d39abc101e2fd953f2f1",
+      "ethernet.pcapng": "31304102669eb02cf8c20c32acaa1c93f8c489d10f7a1cc57073d23286281009",
+      "manifest.json": "6f44c292c588738e63b6423ff14ebec7595f7f9f35083c18943c3d6c4cf03c5b",
+      "peer.json": "3d2862237104a66a09fef8ffab83d8422d4cd1b305763696560b804275fc0d25",
+      "receipt.json": "ca8db7254070937234339417be9908554ee3c6b1ad77d68a57afdd81a7a46119",
+      "recovery.json": "cd4a9db645986389d28167a12554977da2dbbb8376830c5dde3c7d615a3c2005"
+    },
+    "requested_mode": 1
+  },
+  "closed_ledgers": {
+    "058": "2d23279592a4ccad6b1b107bc02e86c2bd89a46cebf71dcdfa4ce09c266baaf2",
+    "062": "ed6ab53c5a19097241f7a28d0a5e094d7d14339d63bb03ca7e417d8e4bae1dc6",
+    "066": "aa6525595ec5480451c3e37462e18f60814ddb095ef1f6dda1d76d3ad745465c",
+    "072": "4c9eaba6d7a6dbcdaa0ba72f1fdfdd9fa1451fb6823cbf097049ddf863c7e920"
+  },
+  "generator_revision": "d8ea5c1bc624d20b53101b87a5c08843f1edb074",
+  "host_revision": "f70e6996e23c32204d929dfb7bc67f4d70d64840",
+  "host_sources": {
+    "../arti-p4-state/hardware.py": "7b2a65c34c16fe83b65f2b3abeb7d2e60dee2b44028f6d84e62af15888169834",
+    "ap_capture.py": "34461781cff11063f52925d55a31952781086dc7b4d1b187aeeb6fc241049ab4",
+    "board.py": "d2a643f5cdf15c3370001cc119068e4201c1fe9e6deb7dbd2bf365a6ae829a52",
+    "capture_analysis.py": "43359ed15645a074d3db2e0095bdac75e771493bbbc03023cff0831523f969cb",
+    "channel_fixture.py": "863b7cfe701fdc60f16f2fb5c32c993f29ca54d5c63d1ad800fcd4cbec4986fc",
+    "hotspot.ps1": "50d20c6309fe50f39adced45cd3b7e5b41737e734ec706247f7b7409946b135b",
+    "hotspot_capture.py": "f0c4ec6f70c430fdc8380f2911fd42360b46bd00caad41c532a562007e931573",
+    "hotspot_evidence.py": "123525e53a54df1d63eb9cb9089389fcdc73318ace78b3047cb03b6777c0133a",
+    "hotspot_observe.ps1": "ba95f2e9d9b01b22e1542a7a4884d1c23a25a5e22cbdaf5a3e64f346db274bcb",
+    "hotspot_station.py": "181bf06ca60459ebb01df50d259f4c0e09ba69a42c882c68d938cdc8f7544856",
+    "local_campaign.py": "28fc556c6e1e8d708e61beae02400278e497264401b0d2792f45b3fc4292234e",
+    "provision.py": "a755965dc7cbcc15a41efb250f69495c2f9c01af3f91ab4826b87343fafa185f",
+    "replay.py": "d305c5e7cf8473aec23cda5f197036fe31648b1477f88fbf8ef6d6e27989f239",
+    "rxdiag/campaign.py": "c25c8b3f1160ca69acb3052dbe7155fa99e2386612e8f0039897387559be515e",
+    "rxdiag/infra_campaign.py": "669640a4c591b4751b9d5bb00c5aaf1ddba0f705e0c939c7efef85ae23244fda",
+    "rxdiag/observe.py": "d126bb09bd9e0f13e1e7fb3223410328f4fedb8fe3a9f2045d0eb86e3f11adfe",
+    "rxdiag/peer.py": "cecf121ea3388335e0ac1925a916b6beec29d2a9cb4ed11f720348cef7e241ec",
+    "rxdiag/ps_campaign.py": "dc5cc272c136070d9400c3270a5e3a4f6e28ec4a23af5169b14e36782a582871",
+    "rxdiag/ps_telemetry.py": "63065d1529b1eaa723f295ca1cd02e67041c48e07d77a00baec716cf6f4b753b",
+    "rxdiag/results.py": "3e4f2ef8dfa7f1fc3197d4db9411593507cec4f86eb5da5a135c1921f3c76795",
+    "rxdiag/setup.ps1": "0a37a8a5ff00704e1cedb893fa98337c01cf147715bdb23a5e3ab3e5d9746116"
+  },
+  "ledger_074_sha256": "b73d5e99b50d8cceefc56f3451104f7915ef53172849eb2a80b0a74da0e9cbd4",
+  "observations_sha256": "8c0f1ff7f4b4ddb66a2d08e2462af19280896cfa90781e858fd4399c445e5896",
+  "profile": "ps-min",
+  "rust_archive": "d8493cd6202b29c6839f5f99b7a490c24f70d60224b4a7fc409634997d9ec3d9",
+  "stage_columns": [
+    "slot",
+    "stage",
+    "elapsed_us",
+    "a",
+    "b"
+  ],
+  "topology": "infrastructure-wlan-to-ethernet-peer"
+}

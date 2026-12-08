@@ -1,0 +1,1037 @@
+{
+  "object_static_total": 4670,
+  "stack_frames": {
+    "eh_host_bus_sdio.c": {
+      "observer": {
+        "bus_deinit_internal": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "bus_inform_slave_host_power_save_start": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "bus_inform_slave_host_power_save_stop": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "bus_init_internal": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "check_if_max_freq_used": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "eh_host_bus_connect_to_slave": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_deinit": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_inform_slave_ps_enter": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_inform_slave_ps_exit": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_init": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "eh_host_bus_is_tx_ready": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "eh_host_bus_sdio_set_rx_staging_target": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_tx": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_sdio_thread_create": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "eh_sdio_thread_join": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "ensure_slave_bus_ready": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "is_valid_sdio_rx_packet": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_aggr_build_frame": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_aggr_free_handle": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_buffer_alloc": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_buffer_free": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_clear_intr": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_data_to_rx_buf_task": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_generate_slave_intr": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_get_len_from_slave": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "sdio_get_tx_buffer_num": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_grow_rx_slot": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_is_write_buffer_available": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_prealloc_pending_rx_slots": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_process_rx_task": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "sdio_push_aggr_to_queue": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "sdio_push_pkt_to_queue": {
+          "bound": "static",
+          "bytes": 64
+        },
+        "sdio_read_regs": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_read_task": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_rx_get_buffer": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_rx_push_data_to_queue": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_streaming_push_data_to_queue": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "sdio_tx_aggregate_iter": {
+          "bound": "static",
+          "bytes": 64
+        },
+        "sdio_tx_credit_ready": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_tx_peek_next_handle": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_write_streaming_iter": {
+          "bound": "static",
+          "bytes": 64
+        },
+        "sdio_write_task": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "show_config": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "transport_card_init": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "transport_gpio_reset": {
+          "bound": "static",
+          "bytes": 16
+        }
+      },
+      "upstream": {
+        "bus_deinit_internal": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "bus_inform_slave_host_power_save_start": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "bus_inform_slave_host_power_save_stop": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "bus_init_internal": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "check_if_max_freq_used": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "eh_host_bus_connect_to_slave": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_deinit": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_inform_slave_ps_enter": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_inform_slave_ps_exit": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_init": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "eh_host_bus_is_tx_ready": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "eh_host_bus_sdio_set_rx_staging_target": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_host_bus_tx": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "eh_sdio_thread_create": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "eh_sdio_thread_join": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "ensure_slave_bus_ready": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "is_valid_sdio_rx_packet": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_aggr_build_frame": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_aggr_free_handle": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_buffer_alloc": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_buffer_free": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_clear_intr": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_data_to_rx_buf_task": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_generate_slave_intr": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_get_len_from_slave": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "sdio_get_tx_buffer_num": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_grow_rx_slot": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_is_write_buffer_available": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_prealloc_pending_rx_slots": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_process_rx_task": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "sdio_push_aggr_to_queue": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "sdio_push_pkt_to_queue": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "sdio_read_regs": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_read_task": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_rx_get_buffer": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_rx_push_data_to_queue": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_streaming_push_data_to_queue": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "sdio_tx_aggregate_iter": {
+          "bound": "static",
+          "bytes": 64
+        },
+        "sdio_tx_credit_ready": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "sdio_tx_peek_next_handle": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "sdio_write_streaming_iter": {
+          "bound": "static",
+          "bytes": 64
+        },
+        "sdio_write_task": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "show_config": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "transport_card_init": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "transport_gpio_reset": {
+          "bound": "static",
+          "bytes": 16
+        }
+      }
+    },
+    "rxdiag.c": {
+      "observer": {
+        "be16": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "rx64_arm": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "rx64_bind": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "rx64_dump": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "rx64_frame": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "rx64_native": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "rx64_note": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "rx64_tuple": {
+          "bound": "static",
+          "bytes": 16
+        }
+      }
+    },
+    "tcp.c": {
+      "observer": {
+        "tcp_abandon": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_abort": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_accept": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_accept_null": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_alloc": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_arg": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_backlog_accepted": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_backlog_delayed": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_bind": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_bind_netif": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_close": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_close_ext": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_close_shutdown": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_close_shutdown_fin": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_connect": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_debug_state_str": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_eff_send_mss_netif": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_err": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_fasttmr": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_free": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_free_listen": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_free_ooseq": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_handle_closepend": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_init": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_kill_prio": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_kill_state": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_kill_timewait": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_listen_closed": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_listen_with_backlog": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_listen_with_backlog_and_err": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_netif_ip_addr_changed": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_netif_ip_addr_changed_pcblist": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_new": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_new_ip_type": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_new_port": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_next_iss": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_pcb_purge": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_pcb_remove": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_poll": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_process_refused_data": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_recv": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_recv_null": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_recved": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_remove_listener": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_seg_copy": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_seg_free": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_segs_free": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_sent": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_setprio": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_shutdown": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_slowtmr": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_tcp_get_tcp_addrinfo": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_tmr": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_txnow": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_update_rcv_ann_wnd": {
+          "bound": "static",
+          "bytes": 16
+        }
+      },
+      "upstream": {
+        "tcp_abandon": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_abort": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_accept": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_accept_null": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_alloc": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_arg": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_backlog_accepted": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_backlog_delayed": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_bind": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_bind_netif": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_close": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_close_ext": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_close_shutdown": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_close_shutdown_fin": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_connect": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_debug_state_str": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_eff_send_mss_netif": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_err": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_fasttmr": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_free": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_free_listen": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_free_ooseq": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_handle_closepend": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_init": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_kill_prio": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_kill_state": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_kill_timewait": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_listen_closed": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_listen_with_backlog": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_listen_with_backlog_and_err": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_netif_ip_addr_changed": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_netif_ip_addr_changed_pcblist": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_new": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_new_ip_type": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_new_port": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_next_iss": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_pcb_purge": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_pcb_remove": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_poll": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_process_refused_data": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_recv": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_recv_null": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_recved": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_remove_listener": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_seg_copy": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_seg_free": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_segs_free": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_sent": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_setprio": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_shutdown": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_slowtmr": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_tcp_get_tcp_addrinfo": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_tmr": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_txnow": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_update_rcv_ann_wnd": {
+          "bound": "static",
+          "bytes": 16
+        }
+      }
+    },
+    "tcp_in.c": {
+      "observer": {
+        "tcp_free_acked_segments": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_get_next_optbyte": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_input": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "tcp_input_delayed_close": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_listen_input": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_oos_insert_segment": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_parseopt": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_process": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_receive": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "tcp_timewait_input": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_trigger_input_pcb_close": {
+          "bound": "static",
+          "bytes": 0
+        }
+      },
+      "upstream": {
+        "tcp_free_acked_segments": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_get_next_optbyte": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "tcp_input": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_input_delayed_close": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_listen_input": {
+          "bound": "static",
+          "bytes": 32
+        },
+        "tcp_oos_insert_segment": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_parseopt": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_process": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_receive": {
+          "bound": "static",
+          "bytes": 48
+        },
+        "tcp_timewait_input": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "tcp_trigger_input_pcb_close": {
+          "bound": "static",
+          "bytes": 0
+        }
+      }
+    },
+    "wlanif.c": {
+      "observer": {
+        "low_level_init": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "low_level_output": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_init": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_init_ap": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_init_nan": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_init_sta": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_input": {
+          "bound": "static",
+          "bytes": 48
+        }
+      },
+      "upstream": {
+        "low_level_init": {
+          "bound": "static",
+          "bytes": 0
+        },
+        "low_level_output": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_init": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_init_ap": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_init_nan": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_init_sta": {
+          "bound": "static",
+          "bytes": 16
+        },
+        "wlanif_input": {
+          "bound": "static",
+          "bytes": 32
+        }
+      }
+    }
+  },
+  "static_storage_bytes": {
+    "rxdiag.c/bound_port": 4,
+    "rxdiag.c/enabled": 4,
+    "rxdiag.c/first_seq": 4,
+    "rxdiag.c/issued": 4,
+    "rxdiag.c/last_poll": 8,
+    "rxdiag.c/max_gap": 4,
+    "rxdiag.c/origin": 8,
+    "rxdiag.c/peer": 4,
+    "rxdiag.c/poll_count": 4,
+    "rxdiag.c/port": 4,
+    "rxdiag.c/samples": 4608,
+    "rxdiag.c/seq_known": 4,
+    "rxdiag.c/station": 4,
+    "tcp_in.c/rx64_first_data": 4,
+    "tcp_in.c/rx64_flow": 1,
+    "tcp_in.c/rx64_seq_known": 1
+  },
+  "target_macros": {
+    "CHECKSUM_CHECK_IP": 0,
+    "CHECKSUM_CHECK_TCP": 1,
+    "CHECKSUM_CHECK_UDP": 0,
+    "CHECKSUM_GEN_IP": 1,
+    "CHECKSUM_GEN_TCP": 1,
+    "LWIP_CHECKSUM_CTRL_PER_NETIF": 0,
+    "LWIP_WND_SCALE": 0,
+    "TCP_QUEUE_OOSEQ": 1
+  }
+}

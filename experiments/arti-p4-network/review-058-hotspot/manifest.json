@@ -1,0 +1,434 @@
+{
+  "channel-loss": {
+    "artifacts": {
+      "arti_runtime_probe.bin": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+      "arti_runtime_probe.elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+      "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+    },
+    "capture": {
+      "arp": 20,
+      "decode_errors": 0,
+      "dhcp_rx": 9,
+      "dhcp_tx": 9,
+      "drops": 0,
+      "duration_s": 115.923,
+      "encrypted": 0,
+      "filtered": false,
+      "flows_complete": true,
+      "format": "pcapng",
+      "frames": 228,
+      "link_types": [
+        1
+      ],
+      "mapped": 76,
+      "sessions": 2,
+      "sha256": "a84552bbd888917860bc4872385b79d74ffb7b943f71eaf354a7ed859705c938",
+      "snaplen": [
+        262144
+      ],
+      "truncated": 0,
+      "verdict": "INCONCLUSIVE"
+    },
+    "device": {
+      "alloc_fail": 0,
+      "event": "result",
+      "rc": 33,
+      "status": "FAIL"
+    },
+    "fixture_sha256": "6ffc3cc1999ff0630cfae5667464e38641b97978efd237ec46e4b2f21252c0a2",
+    "manifest_sha256": "ec45b1b0a451861887fdee2671fac7b1fde48de33494c37323301cc3cb8c592d",
+    "ordered_replay": "FAIL",
+    "peer_error_count": 1,
+    "peer_events": [
+      "accept",
+      "offered",
+      "netinfo"
+    ],
+    "ready_to_tail_s": 130.499,
+    "recorded_host_sources": {
+      "board.py": "d2a643f5cdf15c3370001cc119068e4201c1fe9e6deb7dbd2bf365a6ae829a52",
+      "channel_fixture.py": "6ffc3cc1999ff0630cfae5667464e38641b97978efd237ec46e4b2f21252c0a2",
+      "hotspot_capture.py": "d2a946aac9ba3967566a7c41901d14cf52eccf7e1a511aec4f88f82461169b47",
+      "hotspot_observe.ps1": "ba95f2e9d9b01b22e1542a7a4884d1c23a25a5e22cbdaf5a3e64f346db274bcb",
+      "hotspot_station.py": "181bf06ca60459ebb01df50d259f4c0e09ba69a42c882c68d938cdc8f7544856",
+      "local_campaign.py": "fe86d64e779993d34785172635cf907aa2e48b57c6f61f655e60daf174d539e4",
+      "provision.py": "a755965dc7cbcc15a41efb250f69495c2f9c01af3f91ab4826b87343fafa185f"
+    },
+    "recorder_drops": 0,
+    "recovery": {
+      "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+      "status": "PASS",
+      "storage_calls": 0
+    },
+    "reserved": 2,
+    "tail_s": 5.0,
+    "tether_hash_in_receipt": true,
+    "tether_history_sha256": "ba36664ec036ee9dc0b1c6525c7dc7493b2eeddc054baeae5d4830f9b1cf73ea",
+    "uart_sha256": "e95ea8a368edb86417cd30e73227fbb55dd78c89ebaade746c7f6894370c13a2"
+  },
+  "cold": {
+    "artifacts": {
+      "arti_runtime_probe.bin": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+      "arti_runtime_probe.elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+      "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+    },
+    "capture": {
+      "arp": 5,
+      "decode_errors": 0,
+      "dhcp_rx": 5,
+      "dhcp_tx": 5,
+      "drops": 0,
+      "duration_s": 59.012,
+      "encrypted": 0,
+      "filtered": false,
+      "flows_complete": true,
+      "format": "pcapng",
+      "frames": 159,
+      "link_types": [
+        1
+      ],
+      "mapped": 15,
+      "sessions": 0,
+      "sha256": "855328d9484439f8d22becfa611425257615c3370d79ceed0b8e967560081bc4",
+      "snaplen": [
+        262144
+      ],
+      "truncated": 0,
+      "verdict": "INCONCLUSIVE"
+    },
+    "device": {
+      "alloc_fail": 0,
+      "event": "result",
+      "rc": 0,
+      "status": "PASS"
+    },
+    "fixture_sha256": "f7a326e20a9c47a0fb39e3a0c1a4ed02784c1d126800ec03cdebec159ea136d7",
+    "manifest_sha256": "7d5955add19b1d24007b742fb49f8a1f287120c7f1fdd8641f8999f89ac2ace5",
+    "ordered_replay": "PASS",
+    "peer_error_count": 0,
+    "peer_events": [],
+    "ready_to_tail_s": 68.981,
+    "recorder_drops": 0,
+    "recovery": {
+      "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+      "status": "PASS",
+      "storage_calls": 0
+    },
+    "reserved": 0,
+    "tail_s": 5.0,
+    "tether_hash_in_receipt": false,
+    "tether_history_sha256": "3bddb6aaee4491418299c7e4e1bec648ef7fa262c4b38f769a959d8122ef6c5f",
+    "uart_sha256": "8d08973946aba9893917717fa72e97a5dedef12e9959337ce374ee7c28c1fba8"
+  },
+  "held": {
+    "artifacts": {
+      "arti_runtime_probe.bin": "5c8fe76a6b14e8730f7d9c560658cc3f3d043113de63a5db9857efa4981c8657",
+      "arti_runtime_probe.elf": "e7c56dba04480156d1fa4849fb732cb984a5edf8b83c1dab5cbd8a046201760d",
+      "sdkconfig": "8b33a89b19883193f856c5ec28b58b8a5febf4e4dd1ce3e8f707e161ddf07ea7"
+    },
+    "capture": {
+      "arp": 9,
+      "decode_errors": 0,
+      "dhcp_release": 1,
+      "dhcp_rx": 5,
+      "dhcp_tx": 5,
+      "drops": 0,
+      "duration_s": 47.084,
+      "encrypted": 0,
+      "filtered": false,
+      "flows_complete": true,
+      "format": "pcapng",
+      "frames": 43,
+      "link_types": [
+        1
+      ],
+      "mapped": 40,
+      "sessions": 2,
+      "sha256": "6c77e04bb1c126d78d0b746f2ed46b043757d5019b0b6599bb6a7fb5b90984b2",
+      "snaplen": [
+        262144
+      ],
+      "truncated": 0,
+      "verdict": "PASS"
+    },
+    "device": {
+      "alloc_fail": 0,
+      "event": "result",
+      "rc": 64,
+      "status": "FAIL"
+    },
+    "fixture_sha256": "5f20dfd19025b829c136b780f100fb74ce8e50261e1350bdd0e25721d0023d2e",
+    "manifest_sha256": "a96d1c447808c05dccd029ed5b85c89ab85fd4cc6d2428d36674fe12c476a47c",
+    "ordered_replay": "FAIL",
+    "peer_error_count": 1,
+    "peer_events": [
+      "accept",
+      "accept"
+    ],
+    "ready_to_tail_s": 74.316,
+    "recorded_host_sources": {
+      "board.py": "d2a643f5cdf15c3370001cc119068e4201c1fe9e6deb7dbd2bf365a6ae829a52",
+      "channel_fixture.py": "5f20dfd19025b829c136b780f100fb74ce8e50261e1350bdd0e25721d0023d2e",
+      "hotspot_capture.py": "d2a946aac9ba3967566a7c41901d14cf52eccf7e1a511aec4f88f82461169b47",
+      "hotspot_observe.ps1": "ba95f2e9d9b01b22e1542a7a4884d1c23a25a5e22cbdaf5a3e64f346db274bcb",
+      "hotspot_station.py": "181bf06ca60459ebb01df50d259f4c0e09ba69a42c882c68d938cdc8f7544856",
+      "local_campaign.py": "d7d4ab9ec6fffa8047045e95240c218cd78598327bdde098d1ecbd64cfd61d23",
+      "provision.py": "a755965dc7cbcc15a41efb250f69495c2f9c01af3f91ab4826b87343fafa185f"
+    },
+    "recorder_drops": 0,
+    "recovery": {
+      "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+      "status": "PASS",
+      "storage_calls": 0
+    },
+    "reserved": 2,
+    "tail_s": 5.001,
+    "tether_hash_in_receipt": true,
+    "tether_history_sha256": "b4c0e528359ca56021ce785c1ed33a1cd58ec45356b1266b83856cc0fd132e61",
+    "uart_sha256": "746fbc92733b2fddff93b672e1a757b14e383690f3b73387b5f9b5cd7a2261ff"
+  },
+  "identity": {
+    "artifacts": {
+      "arti_runtime_probe.bin": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+      "arti_runtime_probe.elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+      "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+    },
+    "capture": {
+      "arp": 9,
+      "decode_errors": 0,
+      "dhcp_release": 1,
+      "dhcp_rx": 5,
+      "dhcp_tx": 5,
+      "drops": 0,
+      "duration_s": 53.309,
+      "encrypted": 0,
+      "filtered": false,
+      "flows_complete": true,
+      "format": "pcapng",
+      "frames": 159,
+      "link_types": [
+        1
+      ],
+      "mapped": 31,
+      "sessions": 1,
+      "sha256": "0dac3546bd7568b62a867f52f6d01fc7dac24b3890df05ac1061dc6f3a6df662",
+      "snaplen": [
+        262144
+      ],
+      "truncated": 0,
+      "verdict": "INCONCLUSIVE"
+    },
+    "device": {
+      "alloc_fail": 0,
+      "event": "result",
+      "rc": 36,
+      "status": "FAIL"
+    },
+    "fixture_sha256": "f7a326e20a9c47a0fb39e3a0c1a4ed02784c1d126800ec03cdebec159ea136d7",
+    "manifest_sha256": "a1e2af697e314e4cddc47ae9d4158c0403920169b34aeb61807bd42cae9b69fe",
+    "ordered_replay": "FAIL",
+    "peer_error_count": 1,
+    "peer_events": [],
+    "ready_to_tail_s": 73.297,
+    "recorder_drops": 0,
+    "recovery": {
+      "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+      "status": "PASS",
+      "storage_calls": 0
+    },
+    "reserved": 1,
+    "tail_s": 5.0,
+    "tether_hash_in_receipt": true,
+    "tether_history_sha256": "de88740b1d0fba46d4604961b198012c2ec92e6e408fd4f8c5574e8cf4485e54",
+    "uart_sha256": "3d2447d5fd7faa1aa290903c49004f6fa52ed7b5b8345943f2eb863f2de2ba27"
+  },
+  "linger": {
+    "artifacts": {
+      "arti_runtime_probe.bin": "69d5015aa575d3c0fd2b891a8be929a8fd81c2c303694d7455facab2721e4512",
+      "arti_runtime_probe.elf": "3df27fcb5819a92f3a6d322d58204678b98432bf0ae61b22f0920dfd0b91d7ee",
+      "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+    },
+    "capture": {
+      "arp": 8,
+      "decode_errors": 0,
+      "dhcp_rx": 5,
+      "dhcp_tx": 5,
+      "drops": 0,
+      "duration_s": 54.06,
+      "encrypted": 0,
+      "filtered": false,
+      "flows_complete": true,
+      "format": "pcapng",
+      "frames": 180,
+      "link_types": [
+        1
+      ],
+      "mapped": 48,
+      "sessions": 2,
+      "sha256": "2341e60f137bc528ad1bc6ceae9631c9f1227356a756978438d60e57320244bd",
+      "snaplen": [
+        262144
+      ],
+      "truncated": 0,
+      "verdict": "PASS"
+    },
+    "device": {
+      "alloc_fail": 0,
+      "event": "result",
+      "rc": 64,
+      "status": "FAIL"
+    },
+    "fixture_sha256": "5f20dfd19025b829c136b780f100fb74ce8e50261e1350bdd0e25721d0023d2e",
+    "manifest_sha256": "40fe811af59b0ca4db7f47068ee3def7033c09494a7aec30c6478f7aa8cd521f",
+    "ordered_replay": "FAIL",
+    "peer_error_count": 0,
+    "peer_events": [
+      "accept",
+      "accept",
+      "echo"
+    ],
+    "ready_to_tail_s": 73.435,
+    "recorded_host_sources": {
+      "board.py": "d2a643f5cdf15c3370001cc119068e4201c1fe9e6deb7dbd2bf365a6ae829a52",
+      "channel_fixture.py": "5f20dfd19025b829c136b780f100fb74ce8e50261e1350bdd0e25721d0023d2e",
+      "hotspot_capture.py": "6bc335eb0857702bd3b84e505aaf0c09014cacf5e72f076334850100843843c5",
+      "hotspot_observe.ps1": "ba95f2e9d9b01b22e1542a7a4884d1c23a25a5e22cbdaf5a3e64f346db274bcb",
+      "hotspot_station.py": "181bf06ca60459ebb01df50d259f4c0e09ba69a42c882c68d938cdc8f7544856",
+      "local_campaign.py": "7be47111dff3cd6fb9a02640118707d3205ceb14419cbff3b55d4ae0bdeaad8f",
+      "provision.py": "a755965dc7cbcc15a41efb250f69495c2f9c01af3f91ab4826b87343fafa185f"
+    },
+    "recorder_drops": 0,
+    "recovery": {
+      "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+      "status": "PASS",
+      "storage_calls": 0
+    },
+    "reserved": 2,
+    "tail_s": 5.0,
+    "tether_hash_in_receipt": true,
+    "tether_history_sha256": "7ca059221bccaf80346d2c731f267725b018ac0c1fc4e9bd6436c2a68723237b",
+    "uart_sha256": "11ff183778e06a177ba690c2b0993b5e1818ce2166e59fc6554bc159f9ad0324"
+  },
+  "pending-loss": {
+    "artifacts": {
+      "arti_runtime_probe.bin": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+      "arti_runtime_probe.elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+      "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+    },
+    "capture": {
+      "arp": 19,
+      "decode_errors": 0,
+      "dhcp_release": 1,
+      "dhcp_rx": 10,
+      "dhcp_tx": 10,
+      "drops": 0,
+      "duration_s": 46.26,
+      "encrypted": 0,
+      "filtered": false,
+      "flows_complete": true,
+      "format": "pcapng",
+      "frames": 138,
+      "link_types": [
+        1
+      ],
+      "mapped": 89,
+      "sessions": 2,
+      "sha256": "c3914a98e9cf4fd496ebc34e6123ffe6a74eb5518477824265a16f72ab119f2e",
+      "snaplen": [
+        262144
+      ],
+      "truncated": 0,
+      "verdict": "PASS"
+    },
+    "device": {
+      "alloc_fail": 0,
+      "event": "result",
+      "rc": 0,
+      "status": "PASS"
+    },
+    "fixture_sha256": "6ffc3cc1999ff0630cfae5667464e38641b97978efd237ec46e4b2f21252c0a2",
+    "manifest_sha256": "675b4f356867d8b85e3341362a3097a34f4a5d32b4b002026110ddb6b11ec073",
+    "ordered_replay": "PASS",
+    "peer_error_count": 0,
+    "peer_events": [
+      "accept",
+      "closed",
+      "accept",
+      "offered",
+      "netinfo",
+      "closed"
+    ],
+    "ready_to_tail_s": 98.469,
+    "recorder_drops": 0,
+    "recovery": {
+      "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+      "status": "PASS",
+      "storage_calls": 0
+    },
+    "reserved": 2,
+    "tail_s": 5.0,
+    "tether_hash_in_receipt": true,
+    "tether_history_sha256": "dfdb99a6eff4af6147fdde8da529356a6c2024ca673077c9d48d5553e2041d9c",
+    "uart_sha256": "6be3f20e7fd275eedd04bf8b34b72d7afe78eb6037401bb31eda9dd51e243686"
+  },
+  "positive": {
+    "artifacts": {
+      "arti_runtime_probe.bin": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+      "arti_runtime_probe.elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+      "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+    },
+    "capture": {
+      "arp": 10,
+      "decode_errors": 0,
+      "dhcp_release": 1,
+      "dhcp_rx": 4,
+      "dhcp_tx": 4,
+      "drops": 0,
+      "duration_s": 73.633,
+      "encrypted": 0,
+      "filtered": false,
+      "flows_complete": true,
+      "format": "pcapng",
+      "frames": 52,
+      "link_types": [
+        1
+      ],
+      "mapped": 50,
+      "sessions": 1,
+      "sha256": "1ba3dbbbaa1614cfed17295ad2f0fd86326b8eb2a620d0f33c92e496dce6549b",
+      "snaplen": [
+        262144
+      ],
+      "truncated": 0,
+      "verdict": "PASS"
+    },
+    "device": {
+      "alloc_fail": 0,
+      "event": "result",
+      "rc": 0,
+      "status": "PASS"
+    },
+    "fixture_sha256": "f7a326e20a9c47a0fb39e3a0c1a4ed02784c1d126800ec03cdebec159ea136d7",
+    "manifest_sha256": "ed8f20ad8a5c668601ab91bf16aafb7343d0d19b478d4ab903ad318313398129",
+    "ordered_replay": "PASS",
+    "peer_error_count": 0,
+    "peer_events": [
+      "accept",
+      "offered",
+      "netinfo",
+      "closed"
+    ],
+    "ready_to_tail_s": 79.471,
+    "recorder_drops": 0,
+    "recovery": {
+      "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+      "status": "PASS",
+      "storage_calls": 0
+    },
+    "reserved": 1,
+    "tail_s": 5.0,
+    "tether_hash_in_receipt": true,
+    "tether_history_sha256": "8bbb56471f6e4450d10a6bf65d1c37e1b493ea5ee47903676cac00a13771d647",
+    "uart_sha256": "fe3a980d0b587d9f24e215704bcd6fdd9ed23825fb08f3e36d2b53ab824cd261"
+  }
+}

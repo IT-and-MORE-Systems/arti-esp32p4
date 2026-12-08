@@ -1,0 +1,934 @@
+{
+  "channel-loss": {
+    "boot_to_tail_s": 59.612841399999525,
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "frames": 33,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "device": {
+      "observed_schema": [
+        "early-link-deadline",
+        "observed failure 33"
+      ],
+      "replay": "FAIL: missing or misplaced link_progress",
+      "terminal": [
+        "FAIL",
+        33
+      ]
+    },
+    "handshakes": [
+      {
+        "board_handshake_ack_ms": 9.813,
+        "board_syns": 1,
+        "handshake_ms": 9.813,
+        "peer_synacks": 1,
+        "stream_index": 0,
+        "syn_ms": 0.0
+      }
+    ],
+    "metrics": {
+      "legs": [
+        {
+          "authenticated_us": null,
+          "certs_verified": null,
+          "first_missing_step": "certificates verified",
+          "heartbeat_max_us": 34727,
+          "link_progress": [
+            1
+          ],
+          "link_version": null,
+          "owned_workers": 0,
+          "peer_accepted": true,
+          "peer_certificates_offered": true,
+          "peer_close": [],
+          "peer_netinfo": false,
+          "retire_us": 25505,
+          "tcp_us": 29881,
+          "tls_certificate": 1,
+          "tls_us": 57410,
+          "tls_version": 772
+        },
+        {
+          "authenticated_us": null,
+          "certs_verified": null,
+          "first_missing_step": "TCP",
+          "heartbeat_max_us": null,
+          "link_progress": [],
+          "link_version": null,
+          "owned_workers": null,
+          "peer_accepted": false,
+          "peer_certificates_offered": false,
+          "peer_close": [],
+          "peer_netinfo": false,
+          "retire_us": null,
+          "tcp_us": null,
+          "tls_certificate": null,
+          "tls_us": null,
+          "tls_version": null
+        }
+      ],
+      "loss": {
+        "bits": null,
+        "call_to_return_us": null,
+        "event_to_return_us": null,
+        "first_leg_release": null,
+        "independent_departure": "UNAVAILABLE",
+        "requested": null,
+        "result": null,
+        "station_loss_observed": null,
+        "station_reconnected": null
+      }
+    },
+    "outcome": {
+      "prepared": null,
+      "recovered": true
+    },
+    "packets": [
+      {
+        "ack": 0,
+        "byte": null,
+        "flags": 2,
+        "length": 0,
+        "ms": 0.0,
+        "sender": "board",
+        "seq": 0,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 18,
+        "length": 0,
+        "ms": 0.068,
+        "sender": "peer",
+        "seq": 0,
+        "stream": 0,
+        "window": 65535
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 9.813,
+        "sender": "board",
+        "seq": 1,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": "other",
+        "flags": 24,
+        "length": 244,
+        "ms": 21.701,
+        "sender": "board",
+        "seq": 1,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 245,
+        "byte": "other",
+        "flags": 24,
+        "length": 768,
+        "ms": 22.273,
+        "sender": "peer",
+        "seq": 1,
+        "stream": 0,
+        "window": 65291
+      },
+      {
+        "ack": 769,
+        "byte": "other",
+        "flags": 24,
+        "length": 80,
+        "ms": 67.421,
+        "sender": "board",
+        "seq": 245,
+        "stream": 0,
+        "window": 4992
+      },
+      {
+        "ack": 325,
+        "byte": "other",
+        "flags": 24,
+        "length": 255,
+        "ms": 67.591,
+        "sender": "peer",
+        "seq": 769,
+        "stream": 0,
+        "window": 65211
+      },
+      {
+        "ack": 1024,
+        "byte": "other",
+        "flags": 24,
+        "length": 31,
+        "ms": 82.901,
+        "sender": "board",
+        "seq": 325,
+        "stream": 0,
+        "window": 4737
+      },
+      {
+        "ack": 356,
+        "byte": "other",
+        "flags": 24,
+        "length": 255,
+        "ms": 82.968,
+        "sender": "peer",
+        "seq": 1024,
+        "stream": 0,
+        "window": 65180
+      },
+      {
+        "ack": 356,
+        "byte": "other",
+        "flags": 24,
+        "length": 1477,
+        "ms": 83.121,
+        "sender": "peer",
+        "seq": 1279,
+        "stream": 0,
+        "window": 65180
+      },
+      {
+        "ack": 1279,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 237.299,
+        "sender": "board",
+        "seq": 356,
+        "stream": 0,
+        "window": 4482
+      },
+      {
+        "ack": 356,
+        "byte": "other",
+        "flags": 24,
+        "length": 1440,
+        "ms": 312.121,
+        "sender": "peer",
+        "seq": 1316,
+        "stream": 0,
+        "window": 65180
+      },
+      {
+        "ack": 356,
+        "byte": "other",
+        "flags": 16,
+        "length": 1440,
+        "ms": 613.339,
+        "sender": "peer",
+        "seq": 1279,
+        "stream": 0,
+        "window": 65180
+      },
+      {
+        "ack": 356,
+        "byte": "other",
+        "flags": 16,
+        "length": 1440,
+        "ms": 1218.667,
+        "sender": "peer",
+        "seq": 1279,
+        "stream": 0,
+        "window": 65180
+      },
+      {
+        "ack": 356,
+        "byte": "other",
+        "flags": 16,
+        "length": 536,
+        "ms": 2433.456,
+        "sender": "peer",
+        "seq": 1279,
+        "stream": 0,
+        "window": 65180
+      },
+      {
+        "ack": 356,
+        "byte": "other",
+        "flags": 16,
+        "length": 536,
+        "ms": 3634.483,
+        "sender": "peer",
+        "seq": 1279,
+        "stream": 0,
+        "window": 65180
+      },
+      {
+        "ack": 356,
+        "byte": "other",
+        "flags": 16,
+        "length": 1440,
+        "ms": 4835.75,
+        "sender": "peer",
+        "seq": 1279,
+        "stream": 0,
+        "window": 65180
+      },
+      {
+        "ack": 356,
+        "byte": "other",
+        "flags": 16,
+        "length": 1440,
+        "ms": 7244.623,
+        "sender": "peer",
+        "seq": 1279,
+        "stream": 0,
+        "window": 65180
+      }
+    ],
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": false,
+      "errors": [
+        "ConnectionResetError"
+      ],
+      "events": [
+        "accept",
+        "offered"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "prepared": null,
+    "recovery": "PASS",
+    "tail_s": 5.000729199999114,
+    "traffic": {
+      "board_openings": 1,
+      "peer_accepts": 1,
+      "reserved": 2
+    },
+    "verdict": "FAIL"
+  },
+  "held": {
+    "boot_to_tail_s": 21.86518360000082,
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "frames": 25,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "device": {
+      "observed_schema": null,
+      "replay": "PASS",
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "handshakes": [
+      {
+        "board_handshake_ack_ms": 8.302,
+        "board_syns": 1,
+        "handshake_ms": 8.302,
+        "peer_synacks": 1,
+        "stream_index": 0,
+        "syn_ms": 0.0
+      },
+      {
+        "board_handshake_ack_ms": 49.32,
+        "board_syns": 1,
+        "handshake_ms": 3.301000000000002,
+        "peer_synacks": 1,
+        "stream_index": 1,
+        "syn_ms": 46.019
+      }
+    ],
+    "metrics": {
+      "cancellation_return_us": 10219,
+      "charged": 1,
+      "due_to_return_us": 15206,
+      "heartbeat_beats": 3,
+      "heartbeat_max_us": 30086,
+      "owned_workers": 0,
+      "preparation_echo_us": 10401,
+      "readmission_denied": 1,
+      "ready_rc": 0,
+      "retire_us": 865508,
+      "return_bound_us": 500000,
+      "setup_rc": 0,
+      "short_wait_rc": 34,
+      "tcp_setup_us": 24841,
+      "unrelated_echo_bound_us": 450000,
+      "unrelated_echo_rc": 0,
+      "unrelated_echo_us": 5700,
+      "unrelated_echo_within_bound": true
+    },
+    "outcome": {
+      "prepared": 1,
+      "recovered": true
+    },
+    "packets": [
+      {
+        "ack": 0,
+        "byte": null,
+        "flags": 2,
+        "length": 0,
+        "ms": 0.0,
+        "sender": "board",
+        "seq": 0,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 18,
+        "length": 0,
+        "ms": 0.125,
+        "sender": "peer",
+        "seq": 0,
+        "stream": 0,
+        "window": 65535
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 8.302,
+        "sender": "board",
+        "seq": 1,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": "P",
+        "flags": 24,
+        "length": 1,
+        "ms": 13.925,
+        "sender": "board",
+        "seq": 1,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 2,
+        "byte": "P",
+        "flags": 24,
+        "length": 1,
+        "ms": 14.045,
+        "sender": "peer",
+        "seq": 1,
+        "stream": 0,
+        "window": 65534
+      },
+      {
+        "ack": 0,
+        "byte": null,
+        "flags": 2,
+        "length": 0,
+        "ms": 46.019,
+        "sender": "board",
+        "seq": 0,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 18,
+        "length": 0,
+        "ms": 46.109,
+        "sender": "peer",
+        "seq": 0,
+        "stream": 1,
+        "window": 65535
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 49.32,
+        "sender": "board",
+        "seq": 1,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 2,
+        "byte": "other",
+        "flags": 24,
+        "length": 1,
+        "ms": 170.385,
+        "sender": "board",
+        "seq": 2,
+        "stream": 0,
+        "window": 5759
+      },
+      {
+        "ack": 3,
+        "byte": "other",
+        "flags": 24,
+        "length": 1,
+        "ms": 170.534,
+        "sender": "peer",
+        "seq": 2,
+        "stream": 0,
+        "window": 65533
+      },
+      {
+        "ack": 3,
+        "byte": null,
+        "flags": 17,
+        "length": 0,
+        "ms": 183.522,
+        "sender": "board",
+        "seq": 3,
+        "stream": 0,
+        "window": 5758
+      },
+      {
+        "ack": 4,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 183.602,
+        "sender": "peer",
+        "seq": 3,
+        "stream": 0,
+        "window": 65533
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 17,
+        "length": 0,
+        "ms": 967.053,
+        "sender": "board",
+        "seq": 1,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 2,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 967.15,
+        "sender": "peer",
+        "seq": 1,
+        "stream": 1,
+        "window": 65535
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 20,
+        "length": 0,
+        "ms": 1069.088,
+        "sender": "board",
+        "seq": 2,
+        "stream": 1,
+        "window": 32790
+      }
+    ],
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "prepared",
+        "accept",
+        "echo"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "prepared": true,
+    "recovery": "PASS",
+    "tail_s": 5.000311200001306,
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  },
+  "linger": {
+    "boot_to_tail_s": 24.220019200000024,
+    "capture": {
+      "continuous": true,
+      "drops": 0,
+      "frames": 39,
+      "interface_bound": true,
+      "scope": "PEER-SIDE ONLY",
+      "whole_device_coverage": "NOT CLAIMED"
+    },
+    "device": {
+      "observed_schema": null,
+      "replay": "PASS",
+      "terminal": [
+        "PASS",
+        0
+      ]
+    },
+    "handshakes": [
+      {
+        "board_handshake_ack_ms": 142.312,
+        "board_syns": 1,
+        "handshake_ms": 142.312,
+        "peer_synacks": 1,
+        "stream_index": 0,
+        "syn_ms": 0.0
+      },
+      {
+        "board_handshake_ack_ms": 200.093,
+        "board_syns": 1,
+        "handshake_ms": 2.593999999999994,
+        "peer_synacks": 1,
+        "stream_index": 1,
+        "syn_ms": 197.499
+      }
+    ],
+    "metrics": {
+      "cancellation_return_us": 10222,
+      "charged": 1,
+      "close_rc": 0,
+      "due_to_return_us": 29017,
+      "heartbeat_beats": 2,
+      "heartbeat_max_us": 30287,
+      "native_bytes": 10880,
+      "native_deferred": 1,
+      "owned_workers": 0,
+      "preparation_echo_us": 15437,
+      "readmission_denied": 1,
+      "ready_rc": 0,
+      "retire_us": 3247437,
+      "return_bound_us": 500000,
+      "setup_rc": 0,
+      "short_wait_rc": 34,
+      "tcp_setup_us": 157555,
+      "unrelated_echo_bound_us": 450000,
+      "unrelated_echo_rc": 0,
+      "unrelated_echo_us": 52633,
+      "unrelated_echo_within_bound": true,
+      "wait_enter": true,
+      "wait_us": 3280227
+    },
+    "outcome": {
+      "prepared": 1,
+      "recovered": true
+    },
+    "packets": [
+      {
+        "ack": 0,
+        "byte": null,
+        "flags": 2,
+        "length": 0,
+        "ms": 0.0,
+        "sender": "board",
+        "seq": 0,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 18,
+        "length": 0,
+        "ms": 0.158,
+        "sender": "peer",
+        "seq": 0,
+        "stream": 0,
+        "window": 2048
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 142.312,
+        "sender": "board",
+        "seq": 1,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": "P",
+        "flags": 24,
+        "length": 1,
+        "ms": 147.55,
+        "sender": "board",
+        "seq": 1,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 2,
+        "byte": "P",
+        "flags": 24,
+        "length": 1,
+        "ms": 147.69,
+        "sender": "peer",
+        "seq": 1,
+        "stream": 0,
+        "window": 2047
+      },
+      {
+        "ack": 0,
+        "byte": null,
+        "flags": 2,
+        "length": 0,
+        "ms": 197.499,
+        "sender": "board",
+        "seq": 0,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 18,
+        "length": 0,
+        "ms": 197.6,
+        "sender": "peer",
+        "seq": 0,
+        "stream": 1,
+        "window": 2048
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 200.093,
+        "sender": "board",
+        "seq": 1,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": "other",
+        "flags": 24,
+        "length": 1024,
+        "ms": 201.024,
+        "sender": "board",
+        "seq": 1,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": "other",
+        "flags": 24,
+        "length": 1024,
+        "ms": 201.024,
+        "sender": "board",
+        "seq": 1025,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 2049,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 201.124,
+        "sender": "peer",
+        "seq": 1,
+        "stream": 1,
+        "window": 2048
+      },
+      {
+        "ack": 1,
+        "byte": "other",
+        "flags": 24,
+        "length": 1024,
+        "ms": 203.733,
+        "sender": "board",
+        "seq": 2049,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": "other",
+        "flags": 24,
+        "length": 1024,
+        "ms": 203.838,
+        "sender": "board",
+        "seq": 3073,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 4097,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 203.868,
+        "sender": "peer",
+        "seq": 1,
+        "stream": 1,
+        "window": 1024
+      },
+      {
+        "ack": 1,
+        "byte": "other",
+        "flags": 24,
+        "length": 1024,
+        "ms": 205.927,
+        "sender": "board",
+        "seq": 4097,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 2,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 230.607,
+        "sender": "board",
+        "seq": 2,
+        "stream": 0,
+        "window": 5759
+      },
+      {
+        "ack": 5121,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 250.552,
+        "sender": "peer",
+        "seq": 1,
+        "stream": 1,
+        "window": 0
+      },
+      {
+        "ack": 2,
+        "byte": "other",
+        "flags": 24,
+        "length": 1,
+        "ms": 592.799,
+        "sender": "board",
+        "seq": 2,
+        "stream": 0,
+        "window": 5759
+      },
+      {
+        "ack": 3,
+        "byte": "other",
+        "flags": 24,
+        "length": 1,
+        "ms": 592.952,
+        "sender": "peer",
+        "seq": 2,
+        "stream": 0,
+        "window": 2046
+      },
+      {
+        "ack": 3,
+        "byte": null,
+        "flags": 17,
+        "length": 0,
+        "ms": 666.012,
+        "sender": "board",
+        "seq": 3,
+        "stream": 0,
+        "window": 5758
+      },
+      {
+        "ack": 4,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 666.064,
+        "sender": "peer",
+        "seq": 3,
+        "stream": 0,
+        "window": 2046
+      },
+      {
+        "ack": 1,
+        "byte": "other",
+        "flags": 16,
+        "length": 1,
+        "ms": 1742.625,
+        "sender": "board",
+        "seq": 5121,
+        "stream": 1,
+        "window": 5760
+      },
+      {
+        "ack": 5121,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 1742.677,
+        "sender": "peer",
+        "seq": 1,
+        "stream": 1,
+        "window": 0
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 20,
+        "length": 0,
+        "ms": 3751.851,
+        "sender": "board",
+        "seq": 5122,
+        "stream": 1,
+        "window": 32790
+      },
+      {
+        "ack": 3,
+        "byte": null,
+        "flags": 20,
+        "length": 0,
+        "ms": 3859.884,
+        "sender": "board",
+        "seq": 4,
+        "stream": 0,
+        "window": 32790
+      }
+    ],
+    "path": {
+      "association": "UNVERIFIED",
+      "serving_ap_band_bssid": "UNVERIFIED"
+    },
+    "peer": {
+      "complete": true,
+      "errors": [],
+      "events": [
+        "accept",
+        "prepared",
+        "accept",
+        "echo"
+      ],
+      "sources_in_ethernet_subnet": true
+    },
+    "prepared": true,
+    "recovery": "PASS",
+    "tail_s": 5.000659299999825,
+    "traffic": {
+      "board_openings": 2,
+      "peer_accepts": 2,
+      "reserved": 2
+    },
+    "verdict": "PASS"
+  }
+}

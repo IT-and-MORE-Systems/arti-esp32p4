@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 import argparse
 
-CASES = ("cold", "underlay", "positive", "identity", "fault", "pending-loss", "channel-loss",
+CASES = ("held", "linger", "cold", "underlay", "positive", "identity", "fault", "pending-loss", "channel-loss",
          "pending-loss-timeout", "channel-loss-timeout", "early-tls-deadline", "early-tcp-error",
          "early-pending-error", "early-link-deadline")
 
@@ -176,6 +176,45 @@ def validate(folder, capture, case):
                 take("pending_loss_requested",1)
             take("link_progress",1)
         retire(heartbeat=case != "early-tls-deadline")
+    elif case in ("held","linger"):
+        candidate = b"stress_setup_start\0" in app
+        if candidate:
+            setup = take("stress_setup_start",positive=True)
+            connected = take("stress_setup_end",low=setup)
+            take("stress_setup_rc",0)
+            take("stress_ready_rc",0)
+            ready = take("stress_ready_at",low=connected)
+            if case == "linger":
+                wait_enter = take("stress_wait_enter",low=ready)
+                wait_exit = take("stress_wait_exit",low=wait_enter+1)
+        if case == "linger":
+            take("stress_native_bytes",positive=True,high=98304)
+            take("stress_native_deferred",1)
+            take("stress_close_rc",0)
+        if not rows or rows[0].get("event") != "rx_peak_bytes":
+            raise ValueError("stress queue measurements")
+        retire()
+        if candidate:
+            io_start = take("stress_io_start",low=ready)
+            submitted = take("stress_submitted",low=io_start)
+            flushed = take("stress_flushed",low=submitted)
+            reply = take("stress_io_end",low=flushed,high=io_start+450000)
+            take("stress_io_rc",0)
+            take("stress_io_charged",1)
+            retire_start = take("stress_retire_start",low=reply)
+        due = take("stress_due",positive=True)
+        call = take("stress_call",low=due)
+        returned = take("stress_return",low=call,high=due+500000)
+        release = take("stress_release",low=call+750000)
+        ack = take("stress_ack",low=release)
+        take("stress_charged",1)
+        take("stress_short",34)
+        take("stress_denied",1)
+        take("stress_beats",positive=True)
+        io_end = take("stress_io",low=returned+1,high=release-1)
+        if candidate and not (ready <= due and returned <= io_start and io_end == reply
+                and retire_start <= ack and (case != "linger" or wait_enter <= due <= reply < wait_exit <= release)):
+            raise ValueError("unmatched stress lifetime")
     elif case == "cold":
         take("cold_denied",1)
         phase(5)

@@ -1,0 +1,9 @@
+{
+  "upstream": "espressif/esp-hosted-mcu 235aca95b52e3501b55eeb610b0275d288edc8c2 (v3.1.0)",
+  "crc_backport": "200b5f5cf97ce3da8b4cd8b971febbcfea5cf77e",
+  "input": {
+    "eh_host_bus_sdio.c": "904665ab35fee95d65df96a3a9cf34b05df59c6c78437e789d359a56bd345d56",
+    "eh_host_mcu_transport_init_event.c": "9112434cff4a8a25f64f3cd8d1c73dc73f4fb4bbd8078887633958019750a47a",
+    "eh_host_port_sdio.c": "6c84036a38af7193103b7e74bb604552d6271c48ed373534997fbc283bbca11f"
+  }
+}

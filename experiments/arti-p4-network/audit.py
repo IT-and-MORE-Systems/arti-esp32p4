@@ -10,6 +10,8 @@ def audit(elf, profile):
     required = {"getrandom::imp::getrandom_inner", "esp_random", "__wrap_esp_random", "__wrap_esp_fill_random", "platform_entropy_fill",
                 "bootloader_random_enable", "esp_wifi_remote_set_storage", "__wrap_esp_wifi_remote_set_storage",
                 "eh_host_wifi_set_storage", "esp_wifi_remote_set_config", "eh_host_wifi_set_config"}
+    if profile == "linger":
+        required.update(("sg58_linger_pending", "__wrap_sys_arch_sem_wait"))
     edges = {k:set() for k in required}
     symbols = set()
     assembly = subprocess.check_output(["riscv32-esp-elf-objdump","-dC",elf], text=True, encoding="utf-8")
@@ -50,6 +52,12 @@ def audit(elf, profile):
             raise ValueError("unverified ring or Rustls fill path")
         if "getrandom::imp::getrandom_inner" not in edges["__wrap_esp_fill_random"]:
             raise ValueError("getrandom bypassed the checked fill adapter")
+    for symbol, enabled in (("network_stress", profile in ("held", "linger")), ("sg58_linger_pending", profile == "linger"), ("__wrap_sys_arch_sem_wait", profile == "linger")):
+        if (symbol in symbols) != enabled:
+            raise ValueError("stress separation: " + symbol)
+    if profile == "linger" and (edges["sg58_linger_pending"] != {"lwip_netconn_do_close_internal"} or
+                                "tcpip_send_msg_wait_sem" not in edges["__wrap_sys_arch_sem_wait"]):
+        raise ValueError("native observation points missing from linked close path")
     if crypto != (profile != "underlay"):
         raise ValueError("TLS curve implementation profile")
     return {"elf_sha256":hashlib.sha256(elf.read_bytes()).hexdigest(),"profile":profile,
@@ -57,7 +65,7 @@ def audit(elf, profile):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("profile", choices=["underlay","channel","fault"])
+    p.add_argument("profile", choices=["underlay","channel","fault","held","linger"])
     p.add_argument("elf",type=Path)
     args = p.parse_args()
     print(json.dumps(audit(args.elf, args.profile), indent=2))

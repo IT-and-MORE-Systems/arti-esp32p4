@@ -92,3 +92,5 @@ Choose and document concrete monitoring intervals when implementing the maintena
 ## Further work
 
 Bridges and pluggable transports are later goals. Security review, compatibility maintenance and dependency updates continue throughout development. Production readiness requires a separate assessment supported by the completed behavior and measurements.
+
+Corrected COM8 execution and pending-loss authenticated replacement have controlled hardware evidence. Authenticated-loss replacement and unrelated socket progress under both cancellation profiles remain open. The deliberate linger profile entered a native wait and exited close. Four Windows hotspot ingress captures qualified. The ten-admission local ledger is fully spent. [Engineering Communication #059](engineering/059-local-hardware-results.md)

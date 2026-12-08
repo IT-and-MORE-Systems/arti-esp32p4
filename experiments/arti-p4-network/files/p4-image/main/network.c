@@ -208,6 +208,13 @@ int arti_runtime_probe(void)
     int64_t ms;
     memcpy(&ms, input + 160, sizeof(ms));
     unsigned generation = network_epoch();
+#ifdef SG58_STRESS
+    extern int network_stress(const uint8_t *, int64_t);
+    if (input[168] != 0) { rc = 61; goto cleanup; }
+    rc = network_stress(input + 102, ms);
+    if (rc == 65) goto retain_network;
+    goto cleanup;
+#endif
     rc = network_diagnostic(input + 102, ms, input[168], &retirement);
     if (input[168] == 4 || input[168] == 5) {
         int64_t terminal = esp_timer_get_time();

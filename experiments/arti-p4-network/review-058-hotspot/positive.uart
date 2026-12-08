@@ -1,0 +1,84 @@
+{"boot_elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525", "revision": 103, "flash_bytes": 33554432, "psram_bytes": 33554432, "cpu_hz": 360000000}
+SG27 {"event":"entropy_init_us","value":8335}
+SG27 {"event":"entropy_ready","value":1}
+{"event": "phase", "seq": 1, "phase": 1, "cycle": 0, "us": 28413, "core": 0, "stack_free_bytes": 16008, "internal_stack": 1, "tasks": 7, "other_fail": 0, "psram": [31628780, 31628780, 31457280, 0], "internal": [419640, 419624, 253952, 0]}
+SG27 {"event":"resource_phase","value":1}
+SG27 {"event":"dma_free","value":380072}
+SG27 {"event":"dma_largest","value":253952}
+SG27 {"event":"dma_min","value":380056}
+SG52 STACK 1 ea90e208 15848
+SG52 STACK 1 608eb806 1232
+SG52 STACK 1 618eb999 1300
+SG52 STACK 1 9e8156cd 3808
+SG52 STACK 1 29909f14 732
+SG52 STACK 1 81a8c892 1692
+SG52 STACK 1 2a90a0a7 720
+SG27 {"event":"resolver_rejected","value":2}
+SG27 {"event":"cp_boot_version","value":0}
+SG27 {"event":"cp_chip","value":13}
+SG27 {"event":"cp_rpc_tag","value":0}
+SG27 {"event":"cp_transfer_size","value":0}
+SG27 {"event":"cp_version_rc","value":-1}
+SG27 {"event":"cp_major","value":0}
+SG27 {"event":"cp_minor","value":0}
+SG27 {"event":"cp_patch","value":0}
+SG27 {"event":"cp_caps","value":13}
+SG27 {"event":"cp_ext_caps","value":0}
+SG27 {"event":"ram_storage_rc","value":0}
+SG27 {"event":"ram_storage_ack","value":1}
+SG52 INPUT
+SG27 {"event":"station_ip_us","value":5748466}
+{"event": "phase", "seq": 2, "phase": 2, "cycle": 0, "us": 14237650, "core": 0, "stack_free_bytes": 15224, "internal_stack": 1, "tasks": 15, "other_fail": 0, "psram": [31625344, 31625344, 31457280, 0], "internal": [372708, 369936, 229376, 0]}
+SG27 {"event":"resource_phase","value":2}
+SG27 {"event":"dma_free","value":333184}
+SG27 {"event":"dma_largest","value":229376}
+SG27 {"event":"dma_min","value":330412}
+SG52 STACK 2 ea90e208 15224
+SG52 STACK 2 608eb806 1200
+SG52 STACK 2 618eb999 1236
+SG52 STACK 2 da9aa9d1 2592
+SG52 STACK 2 81a8c892 1692
+SG52 STACK 2 9e8156cd 3808
+SG52 STACK 2 466b6a05 3324
+SG52 STACK 2 3a66d9f3 1760
+SG52 STACK 2 5fc4f853 3368
+SG52 STACK 2 be3a9cb7 3628
+SG52 STACK 2 5ede86eb 3380
+SG52 STACK 2 3d4205f2 3280
+SG52 STACK 2 17ecfe40 2040
+SG52 STACK 2 2a90a0a7 720
+SG52 STACK 2 29909f14 732
+SG27 {"event":"tcp_us","value":2809879}
+SG27 {"event":"tls_rng_calls","value":4}
+SG27 {"event":"tls_us","value":6589446}
+SG27 {"event":"tls_version","value":772}
+SG27 {"event":"cipher","value":4866}
+SG27 {"event":"group","value":29}
+SG27 {"event":"tls_certificate","value":1}
+SG27 {"event":"link_progress","value":1}
+SG27 {"event":"link_progress","value":2}
+SG27 {"event":"link_progress","value":3}
+SG27 {"event":"certs_verified","value":1}
+SG27 {"event":"link_version","value":5}
+SG27 {"event":"CHANNEL_AUTHENTICATED","value":2180202}
+SG27 {"event":"rx_peak_bytes","value":1024}
+SG27 {"event":"tx_peak_bytes","value":536}
+SG27 {"event":"heartbeat_max_us","value":30034}
+SG27 {"event":"retire_us","value":14914}
+SG27 {"event":"owned_workers","value":0}
+{"event": "phase", "seq": 3, "phase": 5, "cycle": 0, "us": 25916048, "core": 1, "stack_free_bytes": 2472, "internal_stack": 1, "tasks": 17, "other_fail": 0, "psram": [31621144, 31586304, 31457280, 0], "internal": [274596, 249356, 114688, 0]}
+SG27 {"event":"resource_phase","value":6}
+SG27 {"event":"dma_free","value":373192}
+SG27 {"event":"dma_largest","value":118784}
+SG27 {"event":"dma_min","value":209832}
+SG52 STACK 6 ea90e208 15192
+SG52 STACK 6 608eb806 1200
+SG52 STACK 6 618eb999 1204
+SG52 STACK 6 da9aa9d1 2512
+SG52 STACK 6 9e8156cd 3808
+SG52 STACK 6 2a90a0a7 720
+SG52 STACK 6 29909f14 732
+SG52 STACK 6 81a8c892 1692
+{"event": "phase", "seq": 4, "phase": 6, "cycle": 0, "us": 26131019, "core": 0, "stack_free_bytes": 15192, "internal_stack": 1, "tasks": 8, "other_fail": 0, "psram": [31628752, 31586304, 31457280, 0], "internal": [412752, 249356, 118784, 0]}
+SG27 {"event":"storage_calls","value":0}
+{"event": "result", "status": "PASS", "rc": 0, "alloc_fail": 0}

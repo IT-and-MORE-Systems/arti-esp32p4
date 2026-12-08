@@ -1,0 +1,106 @@
+{
+  "archive": "0c405e539b2e738c026f58012ace86ea8be4c557849a0d53cf16e788cea826f8",
+  "cases": {
+    "ps-min": {
+      "application": "d1b795663461bcf28e65f8fb0508d4c5cb78add1a02d64724795dae839196806",
+      "elf": "820884e0c5354e22c481e90035bce82d134cf3d3a1081b8e39a5e74d47790730",
+      "evidence": {
+        "analysis.json": "4582ba863aca51c4aa18158084f1d627dd673b5ac08dee65343a2bfd86361467",
+        "device.uart": "eb1d92651e360608aaec7740815a6ffeb2927d5b92cc85ae5654b1b1d4af18f9",
+        "dumpcap.stderr": "a27d78489baaf5483dce23993700e61090f6bca4733de12dead33a0f0b486277",
+        "hotspot.pcapng": "88299718f9627e5cbe9783d5c71f885f2175da5187638cb38d3c5a95397c12ef",
+        "manifest.json": "39e3e5b8f497e892feefb1d8d997d44a8dda2b186e4ea4dd5400bca64af881f3",
+        "observer.stop": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "peer.json": "3cea617fae0ebfb23ea76b9c2a233cf268fd2950e9c44cf92331a46a0a25a230",
+        "receipt.json": "37dbe77122fba8d1d9ae26d817e66c25bde869660dd1d14cb2ad6175123c609e",
+        "recovery.json": "cd4a9db645986389d28167a12554977da2dbbb8376830c5dde3c7d615a3c2005",
+        "tether.jsonl": "f9029df34d1e0f02a20696a2822cfca038c124da6f505a84e3ef0ddead22ca66",
+        "tether.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "requested_mode": 1
+    },
+    "ps-none": {
+      "application": "6dec2a1ffcc1141cdd7c5712f24175c4d5e8a53cae18964c9eeaae6fe210a1a7",
+      "elf": "64a1870e008e2944bf042996dc530a877c75bd9531102724be75e0f699cc0dd3",
+      "evidence": {
+        "analysis.json": "4b4e0a69ea8ec19d3f6f20678c2b21b866b766b0d2d1269a103c6ea90b4e605b",
+        "device.uart": "e881dfc1f375f8fb3d92e9aaf8351f304678430333b524f75f807b7aa8169a9f",
+        "dumpcap.stderr": "f5faae49a3a6e9a2cc2490c41ed9206edf133ffa18239e51e0ead9f88857f16c",
+        "hotspot.pcapng": "fd0fb454bba76bb2f30549470ea2c301277d190a801d5e129944dd37f7724b6e",
+        "manifest.json": "254f967580c234c707a4e219cf589a232505a6aa78f62aad8f5ca7ce594866f9",
+        "observer.stop": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "peer.json": "b78a4253745aca3488d2efe5e078fc10868cdf4b67ff194de73b71b7d4e15999",
+        "receipt.json": "ac00e954aa065275bc3dd25683b7e2339ad24cbeb876624cee099689a7074d8a",
+        "recovery.json": "cd4a9db645986389d28167a12554977da2dbbb8376830c5dde3c7d615a3c2005",
+        "tether.jsonl": "4d734a79ac1e77b130b71ab1574160a9f58172e8828f7a2347f562cfc3f9249d",
+        "tether.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "requested_mode": 0
+    }
+  },
+  "closed_ledgers": {
+    "058": "2d23279592a4ccad6b1b107bc02e86c2bd89a46cebf71dcdfa4ce09c266baaf2",
+    "062": "ed6ab53c5a19097241f7a28d0a5e094d7d14339d63bb03ca7e417d8e4bae1dc6",
+    "066": "aa6525595ec5480451c3e37462e18f60814ddb095ef1f6dda1d76d3ad745465c"
+  },
+  "generator_revision": "d8ea5c1bc624d20b53101b87a5c08843f1edb074",
+  "host_revision": [
+    "5ab10fbd6a65a76f68f850f1a17a58378b181939"
+  ],
+  "host_sources": {
+    "ps-min": {
+      "../arti-p4-state/hardware.py": "7b2a65c34c16fe83b65f2b3abeb7d2e60dee2b44028f6d84e62af15888169834",
+      "ap_capture.py": "34461781cff11063f52925d55a31952781086dc7b4d1b187aeeb6fc241049ab4",
+      "board.py": "d2a643f5cdf15c3370001cc119068e4201c1fe9e6deb7dbd2bf365a6ae829a52",
+      "capture_analysis.py": "43359ed15645a074d3db2e0095bdac75e771493bbbc03023cff0831523f969cb",
+      "channel_fixture.py": "863b7cfe701fdc60f16f2fb5c32c993f29ca54d5c63d1ad800fcd4cbec4986fc",
+      "hotspot.ps1": "50d20c6309fe50f39adced45cd3b7e5b41737e734ec706247f7b7409946b135b",
+      "hotspot_capture.py": "f0c4ec6f70c430fdc8380f2911fd42360b46bd00caad41c532a562007e931573",
+      "hotspot_evidence.py": "123525e53a54df1d63eb9cb9089389fcdc73318ace78b3047cb03b6777c0133a",
+      "hotspot_observe.ps1": "ba95f2e9d9b01b22e1542a7a4884d1c23a25a5e22cbdaf5a3e64f346db274bcb",
+      "hotspot_station.py": "181bf06ca60459ebb01df50d259f4c0e09ba69a42c882c68d938cdc8f7544856",
+      "local_campaign.py": "28fc556c6e1e8d708e61beae02400278e497264401b0d2792f45b3fc4292234e",
+      "provision.py": "a755965dc7cbcc15a41efb250f69495c2f9c01af3f91ab4826b87343fafa185f",
+      "replay.py": "d305c5e7cf8473aec23cda5f197036fe31648b1477f88fbf8ef6d6e27989f239",
+      "rxdiag/campaign.py": "c25c8b3f1160ca69acb3052dbe7155fa99e2386612e8f0039897387559be515e",
+      "rxdiag/observe.py": "d126bb09bd9e0f13e1e7fb3223410328f4fedb8fe3a9f2045d0eb86e3f11adfe",
+      "rxdiag/peer.py": "cecf121ea3388335e0ac1925a916b6beec29d2a9cb4ed11f720348cef7e241ec",
+      "rxdiag/ps_campaign.py": "91f80e3b45dfa40d3baf9cdcb96689e350b7fd4e70e1aee8b7a705e21e723750",
+      "rxdiag/ps_telemetry.py": "283419cfb14dd85f90608d4bf2789e38bc6b2720f23576662ebc2c9b8ace22ff",
+      "rxdiag/results.py": "3e4f2ef8dfa7f1fc3197d4db9411593507cec4f86eb5da5a135c1921f3c76795",
+      "rxdiag/setup.ps1": "0a37a8a5ff00704e1cedb893fa98337c01cf147715bdb23a5e3ab3e5d9746116"
+    },
+    "ps-none": {
+      "../arti-p4-state/hardware.py": "7b2a65c34c16fe83b65f2b3abeb7d2e60dee2b44028f6d84e62af15888169834",
+      "ap_capture.py": "34461781cff11063f52925d55a31952781086dc7b4d1b187aeeb6fc241049ab4",
+      "board.py": "d2a643f5cdf15c3370001cc119068e4201c1fe9e6deb7dbd2bf365a6ae829a52",
+      "capture_analysis.py": "43359ed15645a074d3db2e0095bdac75e771493bbbc03023cff0831523f969cb",
+      "channel_fixture.py": "863b7cfe701fdc60f16f2fb5c32c993f29ca54d5c63d1ad800fcd4cbec4986fc",
+      "hotspot.ps1": "50d20c6309fe50f39adced45cd3b7e5b41737e734ec706247f7b7409946b135b",
+      "hotspot_capture.py": "f0c4ec6f70c430fdc8380f2911fd42360b46bd00caad41c532a562007e931573",
+      "hotspot_evidence.py": "123525e53a54df1d63eb9cb9089389fcdc73318ace78b3047cb03b6777c0133a",
+      "hotspot_observe.ps1": "ba95f2e9d9b01b22e1542a7a4884d1c23a25a5e22cbdaf5a3e64f346db274bcb",
+      "hotspot_station.py": "181bf06ca60459ebb01df50d259f4c0e09ba69a42c882c68d938cdc8f7544856",
+      "local_campaign.py": "28fc556c6e1e8d708e61beae02400278e497264401b0d2792f45b3fc4292234e",
+      "provision.py": "a755965dc7cbcc15a41efb250f69495c2f9c01af3f91ab4826b87343fafa185f",
+      "replay.py": "d305c5e7cf8473aec23cda5f197036fe31648b1477f88fbf8ef6d6e27989f239",
+      "rxdiag/campaign.py": "c25c8b3f1160ca69acb3052dbe7155fa99e2386612e8f0039897387559be515e",
+      "rxdiag/observe.py": "d126bb09bd9e0f13e1e7fb3223410328f4fedb8fe3a9f2045d0eb86e3f11adfe",
+      "rxdiag/peer.py": "cecf121ea3388335e0ac1925a916b6beec29d2a9cb4ed11f720348cef7e241ec",
+      "rxdiag/ps_campaign.py": "91f80e3b45dfa40d3baf9cdcb96689e350b7fd4e70e1aee8b7a705e21e723750",
+      "rxdiag/ps_telemetry.py": "283419cfb14dd85f90608d4bf2789e38bc6b2720f23576662ebc2c9b8ace22ff",
+      "rxdiag/results.py": "3e4f2ef8dfa7f1fc3197d4db9411593507cec4f86eb5da5a135c1921f3c76795",
+      "rxdiag/setup.ps1": "0a37a8a5ff00704e1cedb893fa98337c01cf147715bdb23a5e3ab3e5d9746116"
+    }
+  },
+  "ledger_072_sha256": "4c9eaba6d7a6dbcdaa0ba72f1fdfdd9fa1451fb6823cbf097049ddf863c7e920",
+  "observations_sha256": "ba4fd3009ec96cad31f162558a1cd3e528fe031a4cee493c1b5528c79bb33af1",
+  "rust_archive": "d8493cd6202b29c6839f5f99b7a490c24f70d60224b4a7fc409634997d9ec3d9",
+  "stage_columns": [
+    "slot",
+    "stage",
+    "elapsed_us",
+    "a",
+    "b"
+  ]
+}

@@ -1,0 +1,325 @@
+{
+  "allocated_section_comparison": {
+    ".dram0.bss": {
+      "address": 1341216864,
+      "bytes": 17400,
+      "changed_offsets": []
+    },
+    ".dram0.data": {
+      "address": 1341203968,
+      "bytes": 12882,
+      "changed_offsets": []
+    },
+    ".dram0.heap_start": {
+      "address": 1341234264,
+      "bytes": 8,
+      "changed_offsets": []
+    },
+    ".dram1.bss": {
+      "address": 1341390848,
+      "bytes": 0,
+      "changed_offsets": []
+    },
+    ".dram1.data": {
+      "address": 1341390848,
+      "bytes": 0,
+      "changed_offsets": []
+    },
+    ".flash.appdesc": {
+      "address": 1208483872,
+      "bytes": 256,
+      "changed_offsets": [
+        84,
+        86,
+        87
+      ]
+    },
+    ".flash.init_array": {
+      "address": 1208664612,
+      "bytes": 280,
+      "changed_offsets": []
+    },
+    ".flash.rodata": {
+      "address": 1208484128,
+      "bytes": 180484,
+      "changed_offsets": []
+    },
+    ".flash.rodata_noload": {
+      "address": 1208664908,
+      "bytes": 52,
+      "changed_offsets": []
+    },
+    ".flash.tbss": {
+      "address": 1208664908,
+      "bytes": 4,
+      "changed_offsets": []
+    },
+    ".flash.tdata": {
+      "address": 1208664892,
+      "bytes": 16,
+      "changed_offsets": []
+    },
+    ".flash.text": {
+      "address": 1207959584,
+      "bytes": 501216,
+      "changed_offsets": [
+        60834
+      ]
+    },
+    ".flash_rodata_dummy": {
+      "address": 1207959584,
+      "bytes": 524288,
+      "changed_offsets": []
+    },
+    ".iram0.text": {
+      "address": 1341128704,
+      "bytes": 75180,
+      "changed_offsets": []
+    },
+    ".iram0.text_end": {
+      "address": 1341203884,
+      "bytes": 84,
+      "changed_offsets": []
+    },
+    ".noinit": {
+      "address": 1341216850,
+      "bytes": 2,
+      "changed_offsets": []
+    },
+    ".rtc.data": {
+      "address": 1343258752,
+      "bytes": 9,
+      "changed_offsets": []
+    },
+    ".rtc.text": {
+      "address": 1343258648,
+      "bytes": 104,
+      "changed_offsets": []
+    },
+    ".rtc_noinit": {
+      "address": 1343258761,
+      "bytes": 3,
+      "changed_offsets": []
+    },
+    ".rtc_reserved": {
+      "address": 1343258624,
+      "bytes": 24,
+      "changed_offsets": []
+    },
+    ".spm.data": {
+      "address": 806355060,
+      "bytes": 64,
+      "changed_offsets": []
+    },
+    ".spm.text": {
+      "address": 806354944,
+      "bytes": 114,
+      "changed_offsets": []
+    }
+  },
+  "patch_sha256": "f52a891dd341afce3979e8506877da45c7cc7b2714a5bdfe762d9bd27325f970",
+  "pinned_source_sha256": {
+    "input": {
+      "eh_host_core.c": "7c771175b8e420016094d4485bb3c0cfff619863108d85edb53eb26b4ceb9c23",
+      "eh_host_feat_rpc.c": "fc6ee18f6ab0f05d7cb37e7606168385cff49f104a1c765937f97017190bb71b",
+      "eh_host_feat_rpc_evt.c": "910e5a3d559dcf5f5c8c187b9e1a4348da08ad8038a1b2bb3a678ceafd64c875",
+      "eh_host_feat_rpc_priv.h": "d28ef89a154673130d0d61f0e23765d333eb8b573a13a87adf2f384601733766",
+      "eh_host_feat_rpc_rx.c": "3d677fd83743cf837ef8975bc328825206fa3464f45bca3b10ff9636d8218ec9",
+      "eh_host_feat_rpc_tx.c": "57fb444970dd477a37139d3738ee70b14f6814123a72aa372c9544600cd37569",
+      "eh_host_feat_rpc_uid.c": "be0afd5a310954dbe19e3cea3cb3ca93b9787da29ae37ab9dd7a93e774a59c53"
+    },
+    "output": {
+      "eh_host_core.c": "45980dad3ba0ca7336cb563eb3ca2e3e742639bb3e8e17a45d1b9f71685bbf38",
+      "eh_host_feat_rpc.c": "919ca075412bcf2c382497e95012a22dc6a2338cb3be75ca5426c612eaec2437",
+      "eh_host_feat_rpc_evt.c": "8bf6237df98e8c35104b990767d7b89569602fece8686394d143614b8e944af7",
+      "eh_host_feat_rpc_priv.h": "bf03cfbf8d7018bc68c841a9ef164cef6a671d0644973712483f307c260235ea",
+      "eh_host_feat_rpc_rx.c": "fb51e78dc1dac8fd0e7ec2c1b042c4184780e8003d753bf7c85a4123ecaefb71",
+      "eh_host_feat_rpc_tx.c": "99e3d00d1624633c681a74d63a2b2b21dca2ef453756783c823d9035ac7068f8",
+      "eh_host_feat_rpc_uid.c": "2b2ad786d35cf4747ee7a82ffd8d9265761c8294ce79aec173139477f0439b31"
+    }
+  },
+  "profiles": {
+    "ps-min": {
+      "link_map_sha256": "a8072da8e2a5595f93a2713a71b44d78ac807e89c50b840e3c9faa1f20142146",
+      "objects": {
+        "eh_host_core.c": {
+          "archive": "eh_host_core/libeh_host_core.a",
+          "linked_exports": {
+            "eh_host_connect_to_slave": 1208022218,
+            "eh_host_core_lifecycle_locks_init": 1208021196,
+            "eh_host_deinit": 1208021882,
+            "eh_host_init": 1208021254
+          },
+          "object_sha256": "62dffe38289b61bb830fefdec5101bd02d64dc447624853349e51e022b244abc",
+          "source_sha256": "45980dad3ba0ca7336cb563eb3ca2e3e742639bb3e8e17a45d1b9f71685bbf38"
+        },
+        "eh_host_feat_rpc.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_host_feat_rpc_deinit": 1208046416,
+            "eh_host_feat_rpc_init": 1208045870,
+            "eh_host_feat_rpc_request": 1208046496,
+            "eh_host_feat_rpc_request_sync": 1208046512,
+            "eh_host_feat_rpc_start": 1208046218,
+            "eh_host_feat_rpc_stop": 1208046328,
+            "eh_rpc_ctx": 1208045372,
+            "eh_rpc_is_inactive": 1208045436,
+            "eh_rpc_is_ready": 1208045382,
+            "eh_rpc_set_state": 1208045850
+          },
+          "object_sha256": "c15538b0f85460925d0c1072c134af7041214a50e76868efbbf8102adb114f86",
+          "source_sha256": "919ca075412bcf2c382497e95012a22dc6a2338cb3be75ca5426c612eaec2437"
+        },
+        "eh_host_feat_rpc_evt.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_host_feat_rpc_register_event": 1208051418,
+            "eh_host_feat_rpc_unregister_event": 1208051562,
+            "eh_rpc_evt_deinit": 1208051228,
+            "eh_rpc_evt_dispatch": 1208051764,
+            "eh_rpc_evt_init": 1208050946
+          },
+          "object_sha256": "f15520e3d8664eb8941325ae0a851453bfca0175be75595ffa3b1c206c131575",
+          "source_sha256": "8bf6237df98e8c35104b990767d7b89569602fece8686394d143614b8e944af7"
+        },
+        "eh_host_feat_rpc_rx.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_rpc_rx_deinit": 1208047098,
+            "eh_rpc_rx_init": 1208047024,
+            "eh_rpc_rx_start": 1208047168,
+            "eh_rpc_rx_stop": 1208047310
+          },
+          "object_sha256": "a8ecf7c98b1e05fbd95258667c73f9811782fed3928e63df2f2294d16e50ef94",
+          "source_sha256": "fb51e78dc1dac8fd0e7ec2c1b042c4184780e8003d753bf7c85a4123ecaefb71"
+        },
+        "eh_host_feat_rpc_tx.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_rpc_tx_begin": 1208048614,
+            "eh_rpc_tx_deinit": 1208048016,
+            "eh_rpc_tx_enqueue_borrowed": 1208048536,
+            "eh_rpc_tx_enqueue_uid": 1208048734,
+            "eh_rpc_tx_init": 1208047898,
+            "eh_rpc_tx_start": 1208048074,
+            "eh_rpc_tx_stop": 1208048288
+          },
+          "object_sha256": "614487b9efdd5914796cc7e6dd01ccbbd7d91f451870e7c033a3d410cba7f165",
+          "source_sha256": "99e3d00d1624633c681a74d63a2b2b21dca2ef453756783c823d9035ac7068f8"
+        },
+        "eh_host_feat_rpc_uid.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_rpc_async_admit": 1208049936,
+            "eh_rpc_async_dispatch": 1208050248,
+            "eh_rpc_async_dispatch_fail": 1208050448,
+            "eh_rpc_corr_cleanup_all": 1208050648,
+            "eh_rpc_sync_clear": 1208049594,
+            "eh_rpc_sync_post": 1208049768,
+            "eh_rpc_sync_register": 1208049164,
+            "eh_rpc_sync_wait": 1208049306,
+            "eh_rpc_uid_alloc": 1208049096,
+            "eh_rpc_uid_deinit": 1208050850,
+            "eh_rpc_uid_init": 1208048970
+          },
+          "object_sha256": "f3d854e178d2e856b5491d1ef13b4f3c961d096c65de7e53501a476a86c72489",
+          "source_sha256": "2b2ad786d35cf4747ee7a82ffd8d9265761c8294ce79aec173139477f0439b31"
+        }
+      },
+      "section_size_changes_since_069": {
+        ".dram0.bss": 16
+      }
+    },
+    "ps-none": {
+      "link_map_sha256": "5f9c0eadc569b592ae854f01d0a20a46885db6560e4aa955afb35ddb82843425",
+      "objects": {
+        "eh_host_core.c": {
+          "archive": "eh_host_core/libeh_host_core.a",
+          "linked_exports": {
+            "eh_host_connect_to_slave": 1208022218,
+            "eh_host_core_lifecycle_locks_init": 1208021196,
+            "eh_host_deinit": 1208021882,
+            "eh_host_init": 1208021254
+          },
+          "object_sha256": "8ea2a82e53b34907f74112deb98829428b713fa553490414b2d744622d8622c1",
+          "source_sha256": "45980dad3ba0ca7336cb563eb3ca2e3e742639bb3e8e17a45d1b9f71685bbf38"
+        },
+        "eh_host_feat_rpc.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_host_feat_rpc_deinit": 1208046416,
+            "eh_host_feat_rpc_init": 1208045870,
+            "eh_host_feat_rpc_request": 1208046496,
+            "eh_host_feat_rpc_request_sync": 1208046512,
+            "eh_host_feat_rpc_start": 1208046218,
+            "eh_host_feat_rpc_stop": 1208046328,
+            "eh_rpc_ctx": 1208045372,
+            "eh_rpc_is_inactive": 1208045436,
+            "eh_rpc_is_ready": 1208045382,
+            "eh_rpc_set_state": 1208045850
+          },
+          "object_sha256": "160783952e3cea5a64112dd24f7b4a131d9f995b11a8a607bf2032c01dc7a8c9",
+          "source_sha256": "919ca075412bcf2c382497e95012a22dc6a2338cb3be75ca5426c612eaec2437"
+        },
+        "eh_host_feat_rpc_evt.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_host_feat_rpc_register_event": 1208051418,
+            "eh_host_feat_rpc_unregister_event": 1208051562,
+            "eh_rpc_evt_deinit": 1208051228,
+            "eh_rpc_evt_dispatch": 1208051764,
+            "eh_rpc_evt_init": 1208050946
+          },
+          "object_sha256": "ce67de5c1fd80ad03f4dc6529f6e48f8c87fea99d18d0f6d8eaae4d3cbb8a2b2",
+          "source_sha256": "8bf6237df98e8c35104b990767d7b89569602fece8686394d143614b8e944af7"
+        },
+        "eh_host_feat_rpc_rx.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_rpc_rx_deinit": 1208047098,
+            "eh_rpc_rx_init": 1208047024,
+            "eh_rpc_rx_start": 1208047168,
+            "eh_rpc_rx_stop": 1208047310
+          },
+          "object_sha256": "b37b5fca348461ec83a275abba62770b02404058ab26171a4c88472f766e1fba",
+          "source_sha256": "fb51e78dc1dac8fd0e7ec2c1b042c4184780e8003d753bf7c85a4123ecaefb71"
+        },
+        "eh_host_feat_rpc_tx.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_rpc_tx_begin": 1208048614,
+            "eh_rpc_tx_deinit": 1208048016,
+            "eh_rpc_tx_enqueue_borrowed": 1208048536,
+            "eh_rpc_tx_enqueue_uid": 1208048734,
+            "eh_rpc_tx_init": 1208047898,
+            "eh_rpc_tx_start": 1208048074,
+            "eh_rpc_tx_stop": 1208048288
+          },
+          "object_sha256": "282dccbe4b47cfb0d01732494fe898f5426a2175679774ee32be682d7b0f714a",
+          "source_sha256": "99e3d00d1624633c681a74d63a2b2b21dca2ef453756783c823d9035ac7068f8"
+        },
+        "eh_host_feat_rpc_uid.c": {
+          "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+          "linked_exports": {
+            "eh_rpc_async_admit": 1208049936,
+            "eh_rpc_async_dispatch": 1208050248,
+            "eh_rpc_async_dispatch_fail": 1208050448,
+            "eh_rpc_corr_cleanup_all": 1208050648,
+            "eh_rpc_sync_clear": 1208049594,
+            "eh_rpc_sync_post": 1208049768,
+            "eh_rpc_sync_register": 1208049164,
+            "eh_rpc_sync_wait": 1208049306,
+            "eh_rpc_uid_alloc": 1208049096,
+            "eh_rpc_uid_deinit": 1208050850,
+            "eh_rpc_uid_init": 1208048970
+          },
+          "object_sha256": "d60896ad466b6f87d815d2b4fd83ca03f0e243dc09ac3ef69bb993d01f304b15",
+          "source_sha256": "2b2ad786d35cf4747ee7a82ffd8d9265761c8294ce79aec173139477f0439b31"
+        }
+      },
+      "section_size_changes_since_069": {
+        ".dram0.bss": 16
+      }
+    }
+  }
+}

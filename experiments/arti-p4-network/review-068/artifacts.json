@@ -1,0 +1,259 @@
+{
+  "archive_sha256": "5c7edfa69db1d5ae630f957f50f93edb4c3c996c120ff94ddae9a549fc2e7247",
+  "generated": {
+    "Cargo.lock": "89be32f69c9ea459e1551bf660a4cfeb58a60fd6dee5fc4e5324dcfa0ae4460c",
+    "p4-image/CMakeLists.txt": "436ec2d24bd8f19be1eba364b3355e0aa52cd29a3dfe37403f74bfb1729c1198",
+    "p4-image/dependencies.lock": "f2e36424ef27b8e3eb5caa2b5c8645a9b45ce4cdc0a9123c12714ce3ff096d1c",
+    "p4-image/main/CMakeLists.txt": "3d488f6624fd7f3bef34df4f571f71d6f93feebacbc9c6fec801c0e8b242e078",
+    "p4-image/main/network.c": "b7238f3ddf0f0569bf7b16e2a83ee2f1a72a386ffb57e5498b274a9e14536bdb",
+    "p4-image/main/rx64/echo.c": "b949639ab6eb779fb0cb1cdb174e8a29e9677d30d93395daad3cd2512bd9fcc1",
+    "p4-image/main/rx64/eh_host_bus_sdio.c": "124824fbb8fe92fd6491da2ccc7e5b17e027d86be1694399784a971a75985614",
+    "p4-image/main/rx64/profile.cmake": "1e675f95e4cdf605a36dbf5c8a9829752c1964fd82369b281a273ba035020134",
+    "p4-image/main/rx64/ps_control.c": "754b747536bd730c0e68962d035884952238c112b606e86cb6af1448f57ed5bb",
+    "p4-image/main/rx64/rxdiag.c": "0371e5d947a9c27a75fa2327b93dcbe40c4d26e0cfc29157169dab4ae16bd77e",
+    "p4-image/main/rx64/rxdiag.h": "eeec539755f6f819e4e8d474eac5654bd5b0e3d356e034dc5b4229d812d49cbc",
+    "p4-image/main/rx64/tcp.c": "d4f0705502503573d69ff1660e91e7968b01d4d31d0281ae615bdc83081c5ea1",
+    "p4-image/main/rx64/tcp_in.c": "cb1d47bb3c186a487c6da002be40246e0347fdfc568444ac1b0129572acf93c1",
+    "p4-image/main/rx64/wlanif.c": "9f588f1c38eed7ce430a40f942dce18e68c00b3db7f765f01a53efaef2c69b6b",
+    "p4-image/sdkconfig.defaults": "4f0834d645b693dc38792d743b2091fc21fd4dcaf403ffaae928ac718f9fe61b",
+    "p4-network/Cargo.toml": "857a560f7f18f8ed11f2d0aafd3485281347a586ba843c0388425f009b6268d5",
+    "p4-network/src/cancel.rs": "77f1bac8d7645d357bf101da79070fc173746d5b1db0ee2c61dffe25fc674700",
+    "p4-network/src/channel.rs": "5ef0160ab04cfe500c65e348fd7c894fa69e3fc67ab64d51632e089259a326a5",
+    "p4-network/src/echo.rs": "ab7961f4746cca1776315a18cd128b8c1fec363baf22143c6aba4e55af3a95f1",
+    "p4-network/src/hardware_stress.rs": "b7c023a667a439faa9e5e5735a6072d5d4ee12b39a42a8558115a10c85c641c8",
+    "p4-network/src/lib.rs": "41f468cbe38fe14b3828a07ca8a3b360a9e960693f9253d08fa779d351c29581",
+    "p4-network/src/outer_test.rs": "3e6985b5e7b25822d32d0f91cf7b0ce37bcbe10e5e4c80775639e8a0d0ede9ed",
+    "p4-network/src/stream.rs": "5567aa88a495db663c93539b0e788e50aee9b676c5ab6e4c4c77d90b38d8e22f"
+  },
+  "generated_archive_sha256": "f108f4dc32978a0d15cf74bc10cb01abb57b493a649dfd95aaa08bb4a0e8fe7d",
+  "generator_revision": "55c3fc5bb00d9a1d70fd51da8bee526ecc5cc912",
+  "historical_disabled": {
+    "channel": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+    "held": "ffe9e0f7aec412ad769af0b3762c6e0a57f834faa5c7aaf44d5db624c1c6be8f",
+    "linger": "60a3636c7e0ba2a7c72d200e7eeb43d509b008be14499cb5fad438c6cbb58a91"
+  },
+  "hosted_sources": {
+    "coprocessor/eh_cp_core/src/eh_cp_core.c": "8445e18e67da64e1daf4947f73203949d1929d3602c1b82de958851f8c12099f",
+    "coprocessor/features/eh_cp_feat_rpc_ext_v2/src/eh_cp_feat_rpc_ext_v2_handler_req_wifi.c": "37dcce04fee464d5cea33523a23fcf74120220a35fb2143f15336b64d9ac533f",
+    "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc.c": "fc6ee18f6ab0f05d7cb37e7606168385cff49f104a1c765937f97017190bb71b",
+    "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_tx.c": "57fb444970dd477a37139d3738ee70b14f6814123a72aa372c9544600cd37569",
+    "host/features/eh_host_feat_wifi/src/eh_host_wifi.c": "f4d41fa885cfab3af67f7006e53a0dd6b4a57e92255428b77ec925de6e7f9e50",
+    "idf_component.yml": "f18561e6d9ef50acada28231ef708a2d7af2c2937915a6aefba4afd86e3cc539",
+    "tools/wifi_coverage/wifi_coverage_manifest.yml": "a92e6108d08af4445432f2159c39d055aa8ab2b5fa125bfd24cf74df00890f75"
+  },
+  "prepared": {
+    "files": 5990,
+    "sha256": "d5379a1407b4bb6ff2e7ff40c68ea4be64746b6929a19791256b2fe47dc421c2"
+  },
+  "profiles": {
+    "ps-min": {
+      "files": {
+        "arti_runtime_probe.bin": "0abd9d63bb318851f034de4f7f0d59a0a9244bfa8fdd962d4bc36ad7f7e30c23",
+        "arti_runtime_probe.elf": "3760ab2896f65990a2640e72b3f62c554c85d74b7b56a4bb0b3d12c50a9a8b2e",
+        "bootloader/bootloader.bin": "4e82a1ecb871505d12f27ea9cdb89467bd6ccbe3f2bd9770a3e08fc34bea61ca",
+        "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+        "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+        "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+      },
+      "image_bytes": 770624,
+      "linked": {
+        "application_sha256": "0abd9d63bb318851f034de4f7f0d59a0a9244bfa8fdd962d4bc36ad7f7e30c23",
+        "callers": {
+          "rx64_arm": [
+            "rx68_compare"
+          ],
+          "rx64_bind": [
+            "tcp_connect"
+          ],
+          "rx64_c_echo": [
+            "rx68_compare"
+          ],
+          "rx64_dump": [
+            "rx68_compare"
+          ],
+          "rx64_first_data": [
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_flow": [
+            "tcp_input",
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_frame": [
+            "sdio_process_rx_task",
+            "sdio_push_aggr_to_queue",
+            "sdio_push_pkt_to_queue",
+            "sdio_streaming_push_data_to_queue",
+            "wlanif_input"
+          ],
+          "rx64_native": [
+            "socket_exchange"
+          ],
+          "rx64_note": [
+            "is_valid_sdio_rx_packet",
+            "rx64_arm",
+            "rx64_bind",
+            "rx64_dump",
+            "rx64_frame",
+            "rx64_native",
+            "rx68_compare",
+            "sdio_process_rx_task",
+            "sdio_push_aggr_to_queue",
+            "sdio_push_pkt_to_queue",
+            "sdio_read_task",
+            "sdio_streaming_push_data_to_queue",
+            "socket_exchange",
+            "tcp_input",
+            "tcp_receive",
+            "wlanif_input"
+          ],
+          "rx64_seq_known": [
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_tuple": [
+            "rx64_frame",
+            "tcp_input"
+          ]
+        },
+        "elf_sha256": "3760ab2896f65990a2640e72b3f62c554c85d74b7b56a4bb0b3d12c50a9a8b2e",
+        "locations": {
+          "eh_host_feat_rpc_request_sync": "48015218",
+          "eh_host_wifi_get_ps": "4801189e",
+          "eh_host_wifi_set_ps": "4801185e",
+          "rx64_arm": "4800e628",
+          "rx64_bind": "4800e684",
+          "rx64_c_echo": "4800ecf2",
+          "rx64_dump": "4800e9ac",
+          "rx64_frame": "4800e6e4",
+          "rx64_native": "4800e8fc",
+          "rx64_note": "4800e590",
+          "rx64_tuple": "4800e500",
+          "rx68_compare": "4800edc6",
+          "rx68_condition": "4800edc2",
+          "rx68_exchange_snapshot": "4800ece6",
+          "socket_exchange": "4800ea8a",
+          "tcp_connect": "480655ce",
+          "tcp_input": "4806819a",
+          "wlanif_input": "4806f9c0"
+        },
+        "profile": "ps-min"
+      },
+      "matched_elf_bytes": 9929600,
+      "requested_mode": 1,
+      "resources_sha256": "f21f0197c51f0af5dd2979fe44036b4d6dc559d9074d719c2257de43be5bd94a",
+      "rust_archive_sha256": "d8493cd6202b29c6839f5f99b7a490c24f70d60224b4a7fc409634997d9ec3d9"
+    },
+    "ps-none": {
+      "files": {
+        "arti_runtime_probe.bin": "b6eb442ae16d36458a2a4c5b58d02e806a03da153562e7dc131531893bceb01f",
+        "arti_runtime_probe.elf": "4112d7ae314e7b498556d9527c3ff96427b055b9b048ffd137c5658f8e9db1e0",
+        "bootloader/bootloader.bin": "9de532d92a1822c11d32ef86f73092613e6287c67025ca34e105205d9d1052a6",
+        "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+        "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+        "sdkconfig": "67bc94a148ea5e4c51ddd867992474ebe790de3ae973493274d98567ef54ae47"
+      },
+      "image_bytes": 770624,
+      "linked": {
+        "application_sha256": "b6eb442ae16d36458a2a4c5b58d02e806a03da153562e7dc131531893bceb01f",
+        "callers": {
+          "rx64_arm": [
+            "rx68_compare"
+          ],
+          "rx64_bind": [
+            "tcp_connect"
+          ],
+          "rx64_c_echo": [
+            "rx68_compare"
+          ],
+          "rx64_dump": [
+            "rx68_compare"
+          ],
+          "rx64_first_data": [
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_flow": [
+            "tcp_input",
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_frame": [
+            "sdio_process_rx_task",
+            "sdio_push_aggr_to_queue",
+            "sdio_push_pkt_to_queue",
+            "sdio_streaming_push_data_to_queue",
+            "wlanif_input"
+          ],
+          "rx64_native": [
+            "socket_exchange"
+          ],
+          "rx64_note": [
+            "is_valid_sdio_rx_packet",
+            "rx64_arm",
+            "rx64_bind",
+            "rx64_dump",
+            "rx64_frame",
+            "rx64_native",
+            "rx68_compare",
+            "sdio_process_rx_task",
+            "sdio_push_aggr_to_queue",
+            "sdio_push_pkt_to_queue",
+            "sdio_read_task",
+            "sdio_streaming_push_data_to_queue",
+            "socket_exchange",
+            "tcp_input",
+            "tcp_receive",
+            "wlanif_input"
+          ],
+          "rx64_seq_known": [
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_tuple": [
+            "rx64_frame",
+            "tcp_input"
+          ]
+        },
+        "elf_sha256": "4112d7ae314e7b498556d9527c3ff96427b055b9b048ffd137c5658f8e9db1e0",
+        "locations": {
+          "eh_host_feat_rpc_request_sync": "48015218",
+          "eh_host_wifi_get_ps": "4801189e",
+          "eh_host_wifi_set_ps": "4801185e",
+          "rx64_arm": "4800e628",
+          "rx64_bind": "4800e684",
+          "rx64_c_echo": "4800ecf2",
+          "rx64_dump": "4800e9ac",
+          "rx64_frame": "4800e6e4",
+          "rx64_native": "4800e8fc",
+          "rx64_note": "4800e590",
+          "rx64_tuple": "4800e500",
+          "rx68_compare": "4800edc6",
+          "rx68_condition": "4800edc2",
+          "rx68_exchange_snapshot": "4800ece6",
+          "socket_exchange": "4800ea8a",
+          "tcp_connect": "480655ce",
+          "tcp_input": "4806819a",
+          "wlanif_input": "4806f9c0"
+        },
+        "profile": "ps-none"
+      },
+      "matched_elf_bytes": 9929600,
+      "requested_mode": 0,
+      "resources_sha256": "f21f0197c51f0af5dd2979fe44036b4d6dc559d9074d719c2257de43be5bd94a",
+      "rust_archive_sha256": "d8493cd6202b29c6839f5f99b7a490c24f70d60224b4a7fc409634997d9ec3d9"
+    }
+  },
+  "source_revisions": {
+    "arti": "1feb307b60d84e6e87d5477728d2465b785e2f42",
+    "idf": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
+    "lwip": "c6f2f878e7b0f86033214b85547d579be43351e3"
+  },
+  "upstream_source_hashes": {
+    "eh_host_bus_sdio.c": "405d16adce1c4b2ae5d4a151aed10fa0a8a797bdaf75b6d3921a98304030bb7f",
+    "tcp.c": "982acb23f0c13de6b586e165b89439319bab9776e07cc0eaee970c753e853fe1",
+    "tcp_in.c": "763b45ee530d10e3b3f8f897601c97fd54a5d386484aec2984b77929c8d51cc4",
+    "wlanif.c": "0e02a9c328e5a4b08d89793b0a11a878fc02be9de007592f0e95ee2048d8f714"
+  }
+}

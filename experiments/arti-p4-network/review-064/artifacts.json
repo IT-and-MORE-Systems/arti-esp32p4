@@ -1,0 +1,229 @@
+{
+  "archive_sha256": "31627943008d03fa4b5efefa12c28712bc477755840b79448980ebef344ba31e",
+  "generated": {
+    "Cargo.lock": "89be32f69c9ea459e1551bf660a4cfeb58a60fd6dee5fc4e5324dcfa0ae4460c",
+    "p4-image/CMakeLists.txt": "436ec2d24bd8f19be1eba364b3355e0aa52cd29a3dfe37403f74bfb1729c1198",
+    "p4-image/dependencies.lock": "f2e36424ef27b8e3eb5caa2b5c8645a9b45ce4cdc0a9123c12714ce3ff096d1c",
+    "p4-image/main/CMakeLists.txt": "5eb004b1081cd52fa0c7e824bdb0275e5a39503b4865213c05259d82cf70ecb3",
+    "p4-image/main/network.c": "d9b00cec72c3279d3d9b53e7ba3b932b070e98ad82fd07a03e4a62453aabfb5a",
+    "p4-image/main/rx64/echo.c": "c21d5b084b05e17ff2be51b6e8d3232d60544809deaf273ac9bc6b0aa16d4f7f",
+    "p4-image/main/rx64/eh_host_bus_sdio.c": "3a7ff2827d31d7d098075248b34e844f9af60c205b62e35415945e37362966e7",
+    "p4-image/main/rx64/profile.cmake": "58b50ff6d30b5338599526aba2cfb22035dbbb5b49a2aa61bfb06dadd82721df",
+    "p4-image/main/rx64/rxdiag.c": "0371e5d947a9c27a75fa2327b93dcbe40c4d26e0cfc29157169dab4ae16bd77e",
+    "p4-image/main/rx64/rxdiag.h": "eeec539755f6f819e4e8d474eac5654bd5b0e3d356e034dc5b4229d812d49cbc",
+    "p4-image/main/rx64/tcp.c": "d4f0705502503573d69ff1660e91e7968b01d4d31d0281ae615bdc83081c5ea1",
+    "p4-image/main/rx64/tcp_in.c": "cb1d47bb3c186a487c6da002be40246e0347fdfc568444ac1b0129572acf93c1",
+    "p4-image/main/rx64/wlanif.c": "9f588f1c38eed7ce430a40f942dce18e68c00b3db7f765f01a53efaef2c69b6b",
+    "p4-image/sdkconfig.defaults": "4f0834d645b693dc38792d743b2091fc21fd4dcaf403ffaae928ac718f9fe61b",
+    "p4-network/Cargo.toml": "857a560f7f18f8ed11f2d0aafd3485281347a586ba843c0388425f009b6268d5",
+    "p4-network/src/cancel.rs": "77f1bac8d7645d357bf101da79070fc173746d5b1db0ee2c61dffe25fc674700",
+    "p4-network/src/channel.rs": "5ef0160ab04cfe500c65e348fd7c894fa69e3fc67ab64d51632e089259a326a5",
+    "p4-network/src/echo.rs": "ab7961f4746cca1776315a18cd128b8c1fec363baf22143c6aba4e55af3a95f1",
+    "p4-network/src/hardware_stress.rs": "b7c023a667a439faa9e5e5735a6072d5d4ee12b39a42a8558115a10c85c641c8",
+    "p4-network/src/lib.rs": "41f468cbe38fe14b3828a07ca8a3b360a9e960693f9253d08fa779d351c29581",
+    "p4-network/src/outer_test.rs": "3e6985b5e7b25822d32d0f91cf7b0ce37bcbe10e5e4c80775639e8a0d0ede9ed",
+    "p4-network/src/stream.rs": "5567aa88a495db663c93539b0e788e50aee9b676c5ab6e4c4c77d90b38d8e22f"
+  },
+  "generated_archive_sha256": "328f7c7d1665f272d94613c0d54b30cf02b0a684e29ffe370768fb2fc3883dda",
+  "historical_disabled": {
+    "channel": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+    "held": "ffe9e0f7aec412ad769af0b3762c6e0a57f834faa5c7aaf44d5db624c1c6be8f",
+    "linger": "60a3636c7e0ba2a7c72d200e7eeb43d509b008be14499cb5fad438c6cbb58a91"
+  },
+  "prepared": {
+    "files": 5989,
+    "sha256": "4d0ff83ed3c07999387a7efa664c13ecef8fc8bc1ba85c84a4ba4b2d7bc3b45e"
+  },
+  "profiles": {
+    "rx-c": {
+      "files": {
+        "arti_runtime_probe.bin": "45b6aa31a8e8be9a41ce696440a4429e0aa69c2553524f24907ac678fee0bbb0",
+        "arti_runtime_probe.elf": "2668570c284505a48f62eac6db889007c34f0044650066d62d90d4eb50282ff6",
+        "bootloader/bootloader.bin": "337bf707a30845b910c12247d80e069dae1ef61fc766586d5cb70edee8b4daaf",
+        "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+        "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+        "sdkconfig": "8b33a89b19883193f856c5ec28b58b8a5febf4e4dd1ce3e8f707e161ddf07ea7"
+      },
+      "linked": {
+        "application_sha256": "45b6aa31a8e8be9a41ce696440a4429e0aa69c2553524f24907ac678fee0bbb0",
+        "callers": {
+          "rx64_arm": [
+            "arti_runtime_probe"
+          ],
+          "rx64_bind": [
+            "tcp_connect"
+          ],
+          "rx64_c_echo": [
+            "arti_runtime_probe"
+          ],
+          "rx64_dump": [
+            "arti_runtime_probe"
+          ],
+          "rx64_first_data": [
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_flow": [
+            "tcp_input",
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_frame": [
+            "sdio_process_rx_task",
+            "sdio_push_aggr_to_queue",
+            "sdio_push_pkt_to_queue",
+            "sdio_streaming_push_data_to_queue",
+            "wlanif_input"
+          ],
+          "rx64_native": [
+            "socket_exchange"
+          ],
+          "rx64_note": [
+            "arti_runtime_probe",
+            "is_valid_sdio_rx_packet",
+            "rx64_arm",
+            "rx64_bind",
+            "rx64_dump",
+            "rx64_frame",
+            "rx64_native",
+            "sdio_process_rx_task",
+            "sdio_push_aggr_to_queue",
+            "sdio_push_pkt_to_queue",
+            "sdio_read_task",
+            "sdio_streaming_push_data_to_queue",
+            "socket_exchange",
+            "tcp_input",
+            "tcp_receive",
+            "wlanif_input"
+          ],
+          "rx64_seq_known": [
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_tuple": [
+            "rx64_frame",
+            "tcp_input"
+          ]
+        },
+        "elf_sha256": "2668570c284505a48f62eac6db889007c34f0044650066d62d90d4eb50282ff6",
+        "locations": {
+          "eh_host_wifi_get_ps": "480116c0",
+          "rx64_arm": "4800e66e",
+          "rx64_bind": "4800e6ca",
+          "rx64_c_echo": "4800ed22",
+          "rx64_dump": "4800e9f2",
+          "rx64_frame": "4800e72a",
+          "rx64_native": "4800e942",
+          "rx64_note": "4800e5d6",
+          "rx64_tuple": "4800e546",
+          "tcp_connect": "480653f0",
+          "tcp_input": "48067fbc",
+          "wlanif_input": "4806f7e2"
+        },
+        "profile": "rx-c"
+      },
+      "resources_sha256": "fdca89539e7784942c9f52175bb67f9c0d4948b6be366e1dc6a64581bc4fee50"
+    },
+    "rx-rust": {
+      "files": {
+        "arti_runtime_probe.bin": "e3202f685f53f701895ca79af643644906e8343e14b7a8ff75abdb9e65ae9d28",
+        "arti_runtime_probe.elf": "5a02312afa2720b505dd4e131f1ff0891a8abd23645666029025a263416ef366",
+        "bootloader/bootloader.bin": "b44abf50850659dd84cb42d497e476c2f29bfd13d2c925b75beca9b8ba66c739",
+        "flasher_args.json": "5b3b00589c01cec17a5c05c4435f9905ae58912e2bac621ce37ec6f2fb9450c3",
+        "partition_table/partition-table.bin": "26b9edbae5deea7ae21283c0b520267dc11438f66430fcde110b9858812cee62",
+        "sdkconfig": "8b33a89b19883193f856c5ec28b58b8a5febf4e4dd1ce3e8f707e161ddf07ea7"
+      },
+      "linked": {
+        "application_sha256": "e3202f685f53f701895ca79af643644906e8343e14b7a8ff75abdb9e65ae9d28",
+        "callers": {
+          "rx64_arm": [
+            "arti_runtime_probe"
+          ],
+          "rx64_bind": [
+            "tcp_connect"
+          ],
+          "rx64_dump": [
+            "arti_runtime_probe"
+          ],
+          "rx64_first_data": [
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_flow": [
+            "tcp_input",
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_frame": [
+            "sdio_process_rx_task",
+            "sdio_push_aggr_to_queue",
+            "sdio_push_pkt_to_queue",
+            "sdio_streaming_push_data_to_queue",
+            "wlanif_input"
+          ],
+          "rx64_native": [
+            "std::sys::backtrace::__rust_begin_short_backtrace::<<p4_network::stream::Provider as tor_rtcompat::traits::NetStreamProvider>::connect::{closure#0}::{closure#2}, ()>"
+          ],
+          "rx64_note": [
+            "<p4_network::stream::Stream as futures_io::if_std::AsyncRead>::poll_read",
+            "arti_runtime_probe",
+            "is_valid_sdio_rx_packet",
+            "rx64_arm",
+            "rx64_bind",
+            "rx64_dump",
+            "rx64_frame",
+            "rx64_native",
+            "sdio_process_rx_task",
+            "sdio_push_aggr_to_queue",
+            "sdio_push_pkt_to_queue",
+            "sdio_read_task",
+            "sdio_streaming_push_data_to_queue",
+            "std::sys::backtrace::__rust_begin_short_backtrace::<<p4_network::stream::Provider as tor_rtcompat::traits::NetStreamProvider>::connect::{closure#0}::{closure#2}, ()>",
+            "tcp_input",
+            "tcp_receive",
+            "wlanif_input"
+          ],
+          "rx64_rust_echo": [
+            "arti_runtime_probe"
+          ],
+          "rx64_seq_known": [
+            "tcp_process",
+            "tcp_receive"
+          ],
+          "rx64_tuple": [
+            "rx64_frame",
+            "tcp_input"
+          ]
+        },
+        "elf_sha256": "5a02312afa2720b505dd4e131f1ff0891a8abd23645666029025a263416ef366",
+        "locations": {
+          "eh_host_wifi_get_ps": "48011512",
+          "rx64_arm": "4800e7f2",
+          "rx64_bind": "4800e84e",
+          "rx64_dump": "4800eb76",
+          "rx64_frame": "4800e8ae",
+          "rx64_native": "4800eac6",
+          "rx64_note": "4800e75a",
+          "rx64_rust_echo": "4802bd6e",
+          "rx64_tuple": "4800e6ca",
+          "tcp_connect": "4807c818",
+          "tcp_input": "4807f3e4",
+          "wlanif_input": "48086c26"
+        },
+        "profile": "rx-rust"
+      },
+      "resources_sha256": "f52f8b9133c1316f3f6abd8b165ed990b50b59090928bc277bf1c65a46542d7d"
+    }
+  },
+  "source_revisions": {
+    "arti": "1feb307b60d84e6e87d5477728d2465b785e2f42",
+    "idf": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
+    "lwip": "c6f2f878e7b0f86033214b85547d579be43351e3"
+  },
+  "upstream_source_hashes": {
+    "eh_host_bus_sdio.c": "405d16adce1c4b2ae5d4a151aed10fa0a8a797bdaf75b6d3921a98304030bb7f",
+    "tcp.c": "982acb23f0c13de6b586e165b89439319bab9776e07cc0eaee970c753e853fe1",
+    "tcp_in.c": "763b45ee530d10e3b3f8f897601c97fd54a5d386484aec2984b77929c8d51cc4",
+    "wlanif.c": "0e02a9c328e5a4b08d89793b0a11a878fc02be9de007592f0e95ee2048d8f714"
+  }
+}

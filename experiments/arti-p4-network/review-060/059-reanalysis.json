@@ -1,0 +1,174 @@
+{
+  "cases": {
+    "channel-loss": {
+      "analysis": {
+        "accepts": 1,
+        "admissions": "MATCH",
+        "application": "FAIL",
+        "association": "PASS",
+        "coverage": "INCONCLUSIVE",
+        "device_replay": "FAIL",
+        "interval_bound": false,
+        "observed": 2,
+        "peer_corroboration": "MISMATCH",
+        "peer_protocol": "FAIL",
+        "policy": "INCONCLUSIVE",
+        "prohibited_observations": 0,
+        "recording": "INCONCLUSIVE",
+        "reserved": 2
+      },
+      "capture_sha256": "a84552bbd888917860bc4872385b79d74ffb7b943f71eaf354a7ed859705c938",
+      "frames": 228,
+      "original_verdict": "INCONCLUSIVE",
+      "packet_span_s": 115.923,
+      "receipt_sha256": "ba57903493536059e2d211360c8446ab359e10bf7fd69a6b1f2e07ec2f34cd38"
+    },
+    "cold": {
+      "analysis": {
+        "accepts": 0,
+        "admissions": "MATCH",
+        "application": "PASS",
+        "association": "INCONCLUSIVE",
+        "coverage": "INCONCLUSIVE",
+        "device_replay": "PASS",
+        "interval_bound": false,
+        "observed": 0,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "PASS",
+        "policy": "INCONCLUSIVE",
+        "prohibited_observations": 0,
+        "recording": "INCONCLUSIVE",
+        "reserved": 0
+      },
+      "capture_sha256": "855328d9484439f8d22becfa611425257615c3370d79ceed0b8e967560081bc4",
+      "frames": 159,
+      "original_verdict": "INCONCLUSIVE",
+      "packet_span_s": 59.012,
+      "receipt_sha256": "7581538fd16272c7c1e1fd733f6ac6b9eb955266e1eb5c45719d541d8274eb79"
+    },
+    "held": {
+      "analysis": {
+        "accepts": 2,
+        "admissions": "MATCH",
+        "application": "FAIL",
+        "association": "PASS",
+        "coverage": "INCONCLUSIVE",
+        "device_replay": "FAIL",
+        "interval_bound": false,
+        "observed": 2,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "FAIL",
+        "policy": "INCONCLUSIVE",
+        "prohibited_observations": 0,
+        "recording": "INCONCLUSIVE",
+        "reserved": 2
+      },
+      "capture_sha256": "6c77e04bb1c126d78d0b746f2ed46b043757d5019b0b6599bb6a7fb5b90984b2",
+      "frames": 43,
+      "original_verdict": "PASS",
+      "packet_span_s": 47.084,
+      "receipt_sha256": "131ea423b0a67005f90d97dcacc046737c4456ca4a010572264562ca075f3fa5"
+    },
+    "identity": {
+      "analysis": {
+        "accepts": 0,
+        "admissions": "MATCH",
+        "application": "FAIL",
+        "association": "INCONCLUSIVE",
+        "coverage": "INCONCLUSIVE",
+        "device_replay": "FAIL",
+        "interval_bound": false,
+        "observed": 1,
+        "peer_corroboration": "MISMATCH",
+        "peer_protocol": "FAIL",
+        "policy": "INCONCLUSIVE",
+        "prohibited_observations": 0,
+        "recording": "INCONCLUSIVE",
+        "reserved": 1
+      },
+      "capture_sha256": "0dac3546bd7568b62a867f52f6d01fc7dac24b3890df05ac1061dc6f3a6df662",
+      "frames": 159,
+      "original_verdict": "INCONCLUSIVE",
+      "packet_span_s": 53.309,
+      "receipt_sha256": "418aed910dcd26a558ae3503c122e2ade909460cf7a27f53ad31d0cffb58ae70"
+    },
+    "linger": {
+      "analysis": {
+        "accepts": 2,
+        "admissions": "MATCH",
+        "application": "FAIL",
+        "association": "PASS",
+        "coverage": "INCONCLUSIVE",
+        "device_replay": "FAIL",
+        "interval_bound": false,
+        "observed": 2,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "PASS",
+        "policy": "INCONCLUSIVE",
+        "prohibited_observations": 0,
+        "recording": "INCONCLUSIVE",
+        "reserved": 2
+      },
+      "capture_sha256": "2341e60f137bc528ad1bc6ceae9631c9f1227356a756978438d60e57320244bd",
+      "frames": 180,
+      "original_verdict": "PASS",
+      "packet_span_s": 54.06,
+      "receipt_sha256": "646588db89c97648b3cc2ec1926583a9d39d23b1eb6bb8343f0d172c5ce404e8"
+    },
+    "pending-loss": {
+      "analysis": {
+        "accepts": 2,
+        "admissions": "MATCH",
+        "application": "PASS",
+        "association": "PASS",
+        "coverage": "INCONCLUSIVE",
+        "device_replay": "PASS",
+        "interval_bound": false,
+        "observed": 2,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "PASS",
+        "policy": "INCONCLUSIVE",
+        "prohibited_observations": 0,
+        "recording": "INCONCLUSIVE",
+        "reserved": 2
+      },
+      "capture_sha256": "c3914a98e9cf4fd496ebc34e6123ffe6a74eb5518477824265a16f72ab119f2e",
+      "frames": 138,
+      "original_verdict": "PASS",
+      "packet_span_s": 46.26,
+      "receipt_sha256": "ef0959704d7d83cf8833347a4bb48e8362a22a82bd48172738cc5a7a4814a1f3"
+    },
+    "positive": {
+      "analysis": {
+        "accepts": 1,
+        "admissions": "MATCH",
+        "application": "PASS",
+        "association": "PASS",
+        "coverage": "INCONCLUSIVE",
+        "device_replay": "PASS",
+        "interval_bound": false,
+        "observed": 1,
+        "peer_corroboration": "MATCH",
+        "peer_protocol": "PASS",
+        "policy": "INCONCLUSIVE",
+        "prohibited_observations": 0,
+        "recording": "INCONCLUSIVE",
+        "reserved": 1
+      },
+      "capture_sha256": "1ba3dbbbaa1614cfed17295ad2f0fd86326b8eb2a620d0f33c92e496dce6549b",
+      "frames": 52,
+      "original_verdict": "PASS",
+      "packet_span_s": 73.633,
+      "receipt_sha256": "c9ed438b9bb8284c2d57ad239b8720ca55119e009428a07fa023465888c9e329"
+    }
+  },
+  "validator_sha256": "17653ebd82990d7f6018282f0a2aca4d820f517e9a07e3675326a294222d0ff1",
+  "validator_sources": {
+    "capture_analysis.py": "d84c5cab5cd9075ee095f11c6e4971a4078fcec819d3675466bbb58ea21cb8aa",
+    "channel_fixture.py": "95c5dae3b8891e1024e2a0f21482e54f0700a8ddecf20a908fcce355eb831a59",
+    "hotspot_evidence.py": "a3673a5849af09efff2b8093ea38bbaee7e443d7d5cc22cf184e4de80f320035",
+    "local_campaign.py": "9db16edf7593c978d4478354f69119c19975d2d45c3da6900e3dfd7521309341",
+    "replay.py": "b3b50645aa6c260f7a64935253d3b41c4cc5f6ecaefb0a4ca841476188f1308a",
+    "review-060/reanalyze.py": "ec288caa2b0f735a5d8e58e610bd90e424fc66d5bd1fd4c7b2dd650f1fc0b068"
+  }
+}
