@@ -357,8 +357,11 @@ def analyze(root, case):
     return result
 
 
-def proceed(verdicts):
-    return (verdicts["image"] == "VERIFIED" and verdicts["retirement"] == "RESOLVED"
+def proceed(analysis):
+    """Progression needs every selected verdict and an empty telemetry issue list.
+    (#074: the selected verdicts alone could hide an explicit telemetry issue.)"""
+    verdicts, issues = analysis["verdicts"], analysis["telemetry"]["issues"]
+    return (issues == [] and verdicts["image"] == "VERIFIED" and verdicts["retirement"] == "RESOLVED"
             and verdicts["restoration"] == "VERIFIED" and verdicts["recovery"] == "PASS"
             and verdicts["terminal"] == "MATCH")
 
@@ -369,7 +372,7 @@ def decide(root, path):
     with closing(database(root)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT INTO gate VALUES('ps-min',?,?,?)",
-                   (local.sha(path.read_bytes()), int(proceed(analysis["verdicts"])), time.time()))
+                   (local.sha(path.read_bytes()), int(proceed(analysis)), time.time()))
 
 
 if __name__ == "__main__":

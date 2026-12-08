@@ -100,11 +100,27 @@ class Verdicts(unittest.TestCase):
     def test_progression_requires_each_condition(self):
         good = dict(image="VERIFIED", retirement="RESOLVED", restoration="VERIFIED",
                     recovery="PASS", terminal="MATCH")
-        self.assertTrue(pc.proceed(good))
+        analysis = lambda verdicts, issues=(): dict(verdicts=verdicts, telemetry=dict(issues=list(issues)))
+        self.assertTrue(pc.proceed(analysis(good)))
         for key, value in (("image","UNVERIFIED"),("retirement","UNRESOLVED"),("retirement","UNKNOWN"),
                            ("restoration","UNVERIFIED"),("restoration","UNNEEDED"),
                            ("recovery","UNVERIFIED"),("terminal","MISMATCH")):
-            self.assertFalse(pc.proceed(dict(good, **{key: value})), (key, value))
+            self.assertFalse(pc.proceed(analysis(dict(good, **{key: value}))), (key, value))
+        # Every selected verdict passes, but telemetry reports an explicit issue.
+        self.assertFalse(pc.proceed(analysis(good, ["missing, duplicate or contradictory SG64 RX_RESULT"])))
+
+    def test_contradictory_terminal_blocks_progression(self):
+        elf = pc.EXPECTED["ps-min"][1]
+        lines = pc.device_lines("ps-min", elf)
+        for record in (b'SG27 {"event":"result","status":"FAIL","rc":0,"alloc_fail":0}',
+                       b'SG27 {"event":"result","status":"OK","rc":0,"alloc_fail":0}',
+                       b'SG27 {"event":"result","status":"FAIL","rc":0,"alloc_fail":3}'):
+            raw, _ = pc.stored(lines[:-1] + [record])
+            t = interpret(raw, "ps-min", elf)
+            verdicts = dict(image=t["image"], retirement=t["retirement"], restoration=t["restoration"],
+                            recovery="PASS", terminal=t["terminal"])
+            self.assertTrue(t["issues"], record)
+            self.assertFalse(pc.proceed(dict(verdicts=verdicts, telemetry=t)), record)
 
     def test_openings_count_board_syn_streams(self):
         row = lambda sender, stream, flags: dict(sender=sender, stream=stream, flags=flags)

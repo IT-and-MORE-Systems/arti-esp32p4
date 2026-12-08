@@ -25,6 +25,7 @@ def interpret(raw, profile, expected_elf):
     sg64 = []
     boots = []
     terminals = []
+    storage = []
     for line in raw.splitlines():
         if line.startswith(b'SG27 {"event":"boot"'):
             try:
@@ -40,10 +41,17 @@ def interpret(raw, profile, expected_elf):
         if line.startswith((b'SG27 {"event":"result"', b'{"event": "result"')):
             try:
                 row = json.loads(line.removeprefix(b"SG27 "))
-                rc = row.get("rc")
-                terminals.append((len(policy), row.get("status"), rc if type(rc) is int else None))
+                rc, alloc = row.get("rc"), row.get("alloc_fail")
+                terminals.append((len(policy), row.get("status"), rc if type(rc) is int else None,
+                                  alloc if type(alloc) is int and alloc >= 0 else None))
             except (ValueError, UnicodeError):
-                terminals.append((len(policy), None, None))
+                terminals.append((len(policy), None, None, None))
+        if line.startswith(b'SG27 {"event":"storage_calls"'):
+            try:
+                value = json.loads(line[5:]).get("value")
+                storage.append((len(terminals), value if type(value) is int else None))
+            except (ValueError, UnicodeError):
+                storage.append((len(terminals), None))
         if line.startswith(b"SG64 "):
             sg64.append(line)
         if line.startswith(b'SG27 {"event":"rx68_'):
@@ -128,25 +136,35 @@ def interpret(raw, profile, expected_elf):
         issues.append(str(exc))
 
     # The device prints the controller result as its terminal rc, after every
-    # policy event. A deadline record carries no rc.
+    # policy event. Firmware contract (main.c): one storage_calls record, then
+    # status PASS exactly when rc == 0, alloc_fail == 0 and storage_calls == 0,
+    # otherwise FAIL. A deadline record carries no rc and no alloc_fail.
     if not terminals:
         issues.append("missing device result")
     elif len(terminals) > 1:
         issues.append("duplicate device result")
         result["terminal"] = "MISMATCH"
     else:
-        at, status, rc = terminals[0]
-        result["device"] = dict(status=status, rc=rc)
+        at, status, rc, alloc = terminals[0]
+        calls = storage[0][1] if len(storage) == 1 and storage[0][0] == 0 else None
+        result["device"] = dict(status=status, rc=rc, alloc_fail=alloc, storage_calls=calls)
         expected = result["expected_controller_rc"]
+        consistent = False
         if at != len(policy):
             issues.append("device result before the last policy event")
-        if rc is None or status not in ("PASS", "FAIL"):
+        if rc is None or alloc is None or status not in ("PASS", "FAIL"):
             issues.append("device deadline or invalid terminal record")
-        elif status == "PASS" and rc != 0:
+        elif calls is None:
+            issues.append("missing, duplicate or late protected storage count")
+        elif status != ("PASS" if rc == 0 and alloc == 0 and calls == 0 else "FAIL"):
             issues.append("contradictory device status")
-        matched = expected is not None and rc == expected and at == len(policy)
+        else:
+            consistent = True
+            if alloc or calls:
+                issues.append("device allocation failure or protected storage call")
+        matched = consistent and expected is not None and rc == expected and at == len(policy)
         result["terminal"] = "MATCH" if matched else "MISMATCH"
-        if not matched and expected is not None and rc is not None and rc != expected:
+        if expected is not None and rc is not None and rc != expected:
             issues.append("device result disagrees with controller")
 
     # RX_RESULT includes worker completion. SG64 stage gaps remain independent

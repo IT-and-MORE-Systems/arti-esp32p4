@@ -1,0 +1,62 @@
+{
+  "ps-min": {
+    "device": {
+      "alloc_fail": 0,
+      "rc": 72,
+      "status": "FAIL",
+      "storage_calls": 0
+    },
+    "issues": [],
+    "progression": true,
+    "uart_sha256": "eb1d92651e360608aaec7740815a6ffeb2927d5b92cc85ae5654b1b1d4af18f9",
+    "unchanged": true,
+    "verdicts_072": {
+      "attempted": true,
+      "exchange": "FAIL",
+      "image": "VERIFIED",
+      "restoration": "VERIFIED",
+      "retirement": "RESOLVED",
+      "setup": "VERIFIED",
+      "terminal": "MATCH"
+    },
+    "verdicts_replayed": {
+      "attempted": true,
+      "exchange": "FAIL",
+      "image": "VERIFIED",
+      "restoration": "VERIFIED",
+      "retirement": "RESOLVED",
+      "setup": "VERIFIED",
+      "terminal": "MATCH"
+    }
+  },
+  "ps-none": {
+    "device": {
+      "alloc_fail": 0,
+      "rc": 72,
+      "status": "FAIL",
+      "storage_calls": 0
+    },
+    "issues": [],
+    "progression": null,
+    "uart_sha256": "e881dfc1f375f8fb3d92e9aaf8351f304678430333b524f75f807b7aa8169a9f",
+    "unchanged": true,
+    "verdicts_072": {
+      "attempted": true,
+      "exchange": "FAIL",
+      "image": "VERIFIED",
+      "restoration": "VERIFIED",
+      "retirement": "RESOLVED",
+      "setup": "VERIFIED",
+      "terminal": "MATCH"
+    },
+    "verdicts_replayed": {
+      "attempted": true,
+      "exchange": "FAIL",
+      "image": "VERIFIED",
+      "restoration": "VERIFIED",
+      "retirement": "RESOLVED",
+      "setup": "VERIFIED",
+      "terminal": "MATCH"
+    }
+  }
+}

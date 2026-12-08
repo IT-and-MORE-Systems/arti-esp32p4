@@ -14,9 +14,13 @@ def boot(elf=ELF, experiment="052"):
                                   "profile":"x","elf_sha256":elf},separators=(",",":")).encode()
 
 
-def device(rc, status=None):
-    status = status or ("PASS" if rc == 0 else "FAIL")
-    return b'SG27 {"event":"result","status":"%s","rc":%d,"alloc_fail":0}' % (status.encode(), rc)
+def device(rc, status=None, alloc=0):
+    status = status or ("PASS" if rc == 0 and alloc == 0 else "FAIL")
+    return b'SG27 {"event":"result","status":"%s","rc":%d,"alloc_fail":%d}' % (status.encode(), rc, alloc)
+
+
+def storage(calls=0):
+    return b'SG27 {"event":"storage_calls","value":%d}' % calls
 
 
 def transcript(events, sg64=b"", head=None, rc=None):
@@ -27,7 +31,7 @@ def transcript(events, sg64=b"", head=None, rc=None):
         lines.append(b"SG27 " + json.dumps({"event":"rx68_" + name,"value":value},
                                            separators=(",",":")).encode())
     if rc is not None:
-        lines.append(device(rc))
+        lines += [storage(), device(rc)]
     return b"\n".join(lines)
 
 
@@ -147,10 +151,56 @@ class DeviceTerminal(unittest.TestCase):
                 self.assertNotEqual(r["terminal"],"MATCH")
                 self.assertEqual(r["exchange"],"PASS")  # Other verdicts stay visible.
         lines = good.split(b"\n")
-        early = b"\n".join(lines[:-2]+[lines[-1],lines[-2]])  # Result before the final policy event.
+        early = b"\n".join(lines[:-3]+[lines[-2],lines[-1],lines[-3]])  # Before the final policy event.
         r = interpret(early,"ps-none",ELF)
         self.assertIn("device result before the last policy event",r["issues"])
         self.assertEqual(r["terminal"],"MISMATCH")
+
+    def test_firmware_status_contract(self):
+        """PASS exactly when rc, alloc_fail and storage_calls are all zero (main.c)."""
+        events, sg = probe_events(0), summary(0)
+        good = transcript(events,sg,rc=0)
+        normalized = lambda status, rc, alloc=0: (
+            b'{"event": "result", "status": "%s", "rc": %d, "alloc_fail": %d}' % (status.encode(), rc, alloc))
+        for record, issue in ((device(0,"FAIL"),"contradictory device status"),
+                              (normalized("FAIL",0),"contradictory device status"),
+                              (device(0,"OK"),"device deadline or invalid terminal record"),
+                              (normalized("OK",0),"device deadline or invalid terminal record"),
+                              (device(0,"PASS",1),"contradictory device status"),
+                              (b'SG27 {"event":"result","status":"PASS","rc":0}',
+                               "device deadline or invalid terminal record")):
+            with self.subTest(record=record):
+                r = interpret(good.replace(device(0),record),"ps-none",ELF)
+                self.assertIn(issue,r["issues"])
+                self.assertEqual(r["terminal"],"MISMATCH")
+        # Contract-consistent device failures bind, but never without an issue.
+        for raw in (good.replace(device(0),device(0,"FAIL",1)),
+                    good.replace(storage(),storage(1)).replace(device(0),device(0,"FAIL"))):
+            r = interpret(raw,"ps-none",ELF)
+            self.assertEqual(r["terminal"],"MATCH")
+            self.assertEqual(r["issues"],["device allocation failure or protected storage call"])
+        for raw, issue in ((good.replace(storage()+b"\n",b""),"missing, duplicate or late protected storage count"),
+                           (good.replace(storage(),storage()+b"\n"+storage()),
+                            "missing, duplicate or late protected storage count"),
+                           (good.replace(storage()+b"\n",b"")+b"\n"+storage(),
+                            "missing, duplicate or late protected storage count")):
+            r = interpret(raw,"ps-none",ELF)
+            self.assertIn(issue,r["issues"])
+            self.assertEqual(r["terminal"],"MISMATCH")
+        # A valid negative outcome keeps binding: FAIL/72 from a failed exchange.
+        failed = transcript(probe_events(1,72,72),summary(72),rc=72)
+        r = interpret(failed,"ps-min",ELF)
+        self.assertEqual((r["issues"],r["terminal"],r["device"]["status"],r["exchange"]),
+                         ([],"MATCH","FAIL","FAIL"))
+        filtered = failed.replace(device(72),normalized("FAIL",72))
+        self.assertEqual(interpret(filtered,"ps-min",ELF)["issues"],[])
+
+    def test_matching_terminal_with_other_issue(self):
+        """A matching terminal does not hide an explicit telemetry issue."""
+        raw = transcript(probe_events(0),summary(0),rc=0).replace(b"SG64 0 22 1 0 0",b"SG64 0 22 1 72 0")
+        r = interpret(raw,"ps-none",ELF)
+        self.assertEqual(r["terminal"],"MATCH")
+        self.assertEqual(r["issues"],["missing, duplicate or contradictory SG64 RX_RESULT"])
 
     def test_quarantine_and_refusal_results(self):
         quarantine = transcript(probe_events(1,0,65),summary(65),rc=65)
