@@ -1,0 +1,101 @@
+{
+  "capture_scope": "peer-side Ethernet only",
+  "cases": {
+    "channel-loss": {
+      "application": "7205513893f128789243d7b5bb11eb60978e54ac74305a3fec24dcb6a0e0af11",
+      "elf": "6266bc5d5d350a4a56a2dd6dc04df953871755dd2f6f412cc24c93290b3ab525",
+      "evidence": {
+        "analysis.json": "d418680e57d2eb0f143d1bb9d0420a3f6daa90abf19fa1a92265ba0d684b1a8a",
+        "device.uart": "f7bee53194e1981422459056c9e59d5cd9a97eb9263d0798557430baae762628",
+        "dumpcap.stderr": "1f003a442d01a10d3217a0d42c3fe8ea1d40d8821c9461fa501f366695ec20cb",
+        "ethernet.pcapng": "cd601a1e9be03321e844d74ae36842e617ebdb9f41abfa3b2bb6d36847dfe01f",
+        "manifest.json": "609d64b7a496a4de2b083399fd7eb2dac2f645ae022d5a653eaa06621c86b1c4",
+        "peer.json": "cf034f4f540251102fc7ccbc4c42d6fcc0f7abe6bf07f58c8cadd4a1b4cb07d7",
+        "receipt.json": "0a90f0d4d88217557759bdf8463de9d3ce8ab13b2a5f77dd6c34b2ed342ad07a",
+        "recovery.json": "cd4a9db645986389d28167a12554977da2dbbb8376830c5dde3c7d615a3c2005"
+      },
+      "host_revision": "b58479a0701547690b30d39518dbc9bf01e07ef8",
+      "image_archive": "55c4c60fb0d70bc3e3db02818331f7382841a220a3becdc81002fe076775ada5",
+      "release_condition": "device station_loss_observed or real EOF; independent departure UNAVAILABLE"
+    },
+    "held": {
+      "application": "aba38b79fbc535d471b78e4fe1dfe2daab47c408ea61bd6b21a15212c45d6aad",
+      "elf": "ffe9e0f7aec412ad769af0b3762c6e0a57f834faa5c7aaf44d5db624c1c6be8f",
+      "evidence": {
+        "analysis.json": "09a86200d53e81cc735d70b603ee5035aea73ccc491c06eb191efc35787c1005",
+        "device.uart": "540b8937d6e0d765a2751699c8ef0fd34347ebdff136e0874bedf7ad64f012db",
+        "dumpcap.stderr": "5be4d838d1b6e3e206431100cf77ae6d2b62b43b20d60aa840bc78ffb2b11865",
+        "ethernet.pcapng": "3637bdd0e54ac49e177f576487ad9625cfcc346da4a10cf0cc726b499fb04e81",
+        "manifest.json": "8703ff18dc73cbac9514ab54aa8dad437fc3087dcc05d1b8a8002f02b2850e9d",
+        "peer.json": "a002e8a2c7cfcf6c646c6f02e7a7e848b0c7b745492eabc497f1e97182e64d2c",
+        "receipt.json": "aa5634dbdaed2378aab4c0c53c7f8657fcb8b2715c4140d36c907c64bf7913d6",
+        "recovery.json": "cd4a9db645986389d28167a12554977da2dbbb8376830c5dde3c7d615a3c2005"
+      },
+      "host_revision": "b58479a0701547690b30d39518dbc9bf01e07ef8",
+      "image_archive": "dfc737490420a527ad73dc404a2518c931da91c0ae6e4b239b29d6b8a3e75dba",
+      "release_condition": null
+    },
+    "linger": {
+      "application": "3b6eaddc171d58395d3a589dc5784ccacf31c426e2d6a8dffc4382aabc48b7f8",
+      "elf": "60a3636c7e0ba2a7c72d200e7eeb43d509b008be14499cb5fad438c6cbb58a91",
+      "evidence": {
+        "analysis.json": "25aebcdae5e599a336f48703f55511c0814e3f49ceab8ce56c4c552ab76533e8",
+        "device.uart": "38e0aa1716c98562ecc437a7f6430ad84ecdc407fae3012e803b0db6fe08ebf3",
+        "dumpcap.stderr": "1046c282a8aceba71355d62098db02fe1cb2e7ccc05e28cd6b2b6bd2dcb0fd64",
+        "ethernet.pcapng": "0b7179bc38670660adb0306c526d6b34c6ed4879e65c75d3bef3c8534c26fe5c",
+        "manifest.json": "926d108f212dff59e7c5eec86ce09fad90d8275ff1abbf44e686780bd64ab65e",
+        "peer.json": "fcd219f39374e2c135a8cae35fe3fcad0322c1bf6a08a780f006443c74ea80d8",
+        "receipt.json": "3eb4cb766cdf8251259f180364c44f85c3e3c99e58006d8cc4fdd25a742ad08a",
+        "recovery.json": "cd4a9db645986389d28167a12554977da2dbbb8376830c5dde3c7d615a3c2005"
+      },
+      "host_revision": "b58479a0701547690b30d39518dbc9bf01e07ef8",
+      "image_archive": "dfc737490420a527ad73dc404a2518c931da91c0ae6e4b239b29d6b8a3e75dba",
+      "release_condition": null
+    }
+  },
+  "closed_ledgers": {
+    "058": "2d23279592a4ccad6b1b107bc02e86c2bd89a46cebf71dcdfa4ce09c266baaf2",
+    "062": "ed6ab53c5a19097241f7a28d0a5e094d7d14339d63bb03ca7e417d8e4bae1dc6",
+    "066": "aa6525595ec5480451c3e37462e18f60814ddb095ef1f6dda1d76d3ad745465c",
+    "072": "4c9eaba6d7a6dbcdaa0ba72f1fdfdd9fa1451fb6823cbf097049ddf863c7e920",
+    "074": "b73d5e99b50d8cceefc56f3451104f7915ef53172849eb2a80b0a74da0e9cbd4"
+  },
+  "ledger": {
+    "halts": [],
+    "outcomes": [
+      {
+        "case": "held",
+        "prepared": true,
+        "recovered": true
+      },
+      {
+        "case": "linger",
+        "prepared": true,
+        "recovered": true
+      },
+      {
+        "case": "channel-loss",
+        "prepared": null,
+        "recovered": true
+      }
+    ],
+    "reserved": [
+      {
+        "case": "held",
+        "legs": 2
+      },
+      {
+        "case": "linger",
+        "legs": 2
+      },
+      {
+        "case": "channel-loss",
+        "legs": 2
+      }
+    ]
+  },
+  "ledger_076_sha256": "6cb575478dfdd2cbd9def4b9346a06d69fbfbc104a0e93be11b338148c543eca",
+  "limit": "images predate the #070 Hosted RPC lifetime correction",
+  "observations_sha256": "7f571ee540b9f4aae9dedf08561de93ba6e16415560b96e78ff6ac1aa475a220",
+  "topology": "infrastructure-wlan-to-ethernet-peer"
+}
