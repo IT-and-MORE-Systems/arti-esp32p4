@@ -436,6 +436,15 @@ def analyze(root, case):
         replay_result = "PASS"
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         replay_result = "FAIL: " + str(exc)
+    observed_schema = None
+    if replay_result != "PASS" and case == "channel-loss":
+        # A failed transcript may still be a complete, known early-failure sequence.
+        for schema in ("early-tcp-error", "early-tls-deadline", "early-link-deadline", "channel-loss-timeout"):
+            try:
+                observed_schema = (schema, replay.validate(matched, raw, schema)["outcome"])
+                break
+            except (ValueError, KeyError, IndexError, TypeError):
+                pass
     peer_ok = not peer["errors"] and complete_events(case, peer["events"])
     terminal = first(events, "result")
     terminal = tuple(terminal) if terminal is not None and r["terminal_basis"] == "device-result" else None
@@ -458,7 +467,7 @@ def analyze(root, case):
     recovery = read(p/"recovery.json") if (p/"recovery.json").is_file() else None
     result = dict(
         case=case, verdict=verdict(case, replay_result == "PASS", peer_ok, terminal, events, prepared),
-        device=dict(terminal=terminal, replay=replay_result),
+        device=dict(terminal=terminal, replay=replay_result, observed_schema=observed_schema),
         prepared=prepared, peer=dict(events=peer["events"], errors=peer["errors"], complete=peer_ok,
                                      sources_in_ethernet_subnet=all(ipaddress.IPv4Address(a) in lan
                                                                     for a in peer["addresses"])),
