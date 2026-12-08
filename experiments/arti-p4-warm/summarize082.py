@@ -54,6 +54,31 @@ def clean(v, key=None):
     return v
 
 
+def updates(events):
+    """Consensus updates after the start: the resource rows before and after
+    each change of the download counters, the lows in between and the stream
+    results around it."""
+    rows = [e for e in events if isinstance(e.get("res"), dict) and "psram" in e["res"]]
+    out, last, since_ready = [], None, False
+    for i, e in enumerate(rows):
+        since_ready = since_ready or e.get("event") == "ready"
+        d = (e.get("observe") or {}).get("dir")
+        if d is None:
+            continue
+        if last is not None and since_ready and d[:2] != last[1][:2]:
+            j = last[0]
+            span = rows[j:i + 1]
+            res = lambda r: {k: r["res"].get(k) for k in ("t_ms", "psram", "alloc_fail", "heap", "failed")}
+            out.append({"before": res(rows[j]), "after": res(e), "dir_before": last[1], "dir_after": d,
+                        "low_psram_free_now": min(r["res"]["psram"][0] for r in span),
+                        "low_psram_watermark": min(r["res"]["psram"][1] for r in span),
+                        "low_largest_block": min(r["res"]["psram"][2] for r in span),
+                        "alloc_fail_delta": e["res"].get("alloc_fail", 0) - rows[j]["res"].get("alloc_fail", 0),
+                        "slot_after": e.get("slot"), "ok_after": e.get("ok"), "failed_after": e.get("failed")})
+        last = (i, d)
+    return out
+
+
 def run(folder, ids, previous):
     receipt = json.loads((folder / "receipt.json").read_text())
     out = {"run": folder.name, "image": receipt["image"], "elf_sha256": receipt["elf_sha256"],
@@ -113,6 +138,7 @@ def run(folder, ids, previous):
     if lows and base:
         # Internal RAM Tor needs at its peak beyond idle Wi-Fi (minimum free against minimum free).
         out["internal_extra_peak"] = base[1] - min(lows)
+    out["updates"] = updates(out["events"])
     out["stacks"] = {n: {p: sorted(v) for p, v in sorted(ph.items())} for n, ph in out["stacks"].items()}
     return out, loaded
 
