@@ -1,0 +1,463 @@
+{
+  "infra-ps-min": {
+    "boot_to_tail_s": 20.352260399999068,
+    "controller": {
+      "check_mode": 1,
+      "check_rc": 0,
+      "exchange_rc": 0,
+      "initial_mode": 1,
+      "initial_rc": 0,
+      "probe_rc": 0,
+      "requested": 1,
+      "restore": 1,
+      "restore_get_rc": 0,
+      "restore_mode": 1,
+      "restore_set_rc": 0,
+      "retired": 1,
+      "set_rc": 0
+    },
+    "device": {
+      "alloc_fail": 0,
+      "rc": 0,
+      "status": "PASS",
+      "storage_calls": 0
+    },
+    "expected_controller_rc": 0,
+    "observation": {
+      "explicit_findings": [],
+      "lost": 0,
+      "missing": [],
+      "observation": "COMPLETE",
+      "recorded": 35
+    },
+    "packets": [
+      {
+        "ack": 0,
+        "byte": null,
+        "flags": 2,
+        "length": 0,
+        "ms": 0.0,
+        "sender": "board",
+        "seq": 0,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 18,
+        "length": 0,
+        "ms": 0.164,
+        "sender": "peer",
+        "seq": 0,
+        "stream": 0,
+        "window": 65535
+      },
+      {
+        "ack": 1,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 6.109,
+        "sender": "board",
+        "seq": 1,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 1,
+        "byte": "P",
+        "flags": 24,
+        "length": 1,
+        "ms": 6.291,
+        "sender": "board",
+        "seq": 1,
+        "stream": 0,
+        "window": 5760
+      },
+      {
+        "ack": 2,
+        "byte": "P",
+        "flags": 24,
+        "length": 1,
+        "ms": 7.579,
+        "sender": "peer",
+        "seq": 1,
+        "stream": 0,
+        "window": 65534
+      },
+      {
+        "ack": 2,
+        "byte": null,
+        "flags": 17,
+        "length": 0,
+        "ms": 20.267,
+        "sender": "board",
+        "seq": 2,
+        "stream": 0,
+        "window": 5759
+      },
+      {
+        "ack": 3,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 20.343,
+        "sender": "peer",
+        "seq": 2,
+        "stream": 0,
+        "window": 65534
+      },
+      {
+        "ack": 3,
+        "byte": null,
+        "flags": 17,
+        "length": 0,
+        "ms": 20.403,
+        "sender": "peer",
+        "seq": 2,
+        "stream": 0,
+        "window": 65534
+      },
+      {
+        "ack": 3,
+        "byte": null,
+        "flags": 16,
+        "length": 0,
+        "ms": 27.99,
+        "sender": "board",
+        "seq": 3,
+        "stream": 0,
+        "window": 5758
+      }
+    ],
+    "peer_events": [
+      "ready",
+      "accept",
+      "validated",
+      "request",
+      "echo",
+      "eof",
+      "terminal"
+    ],
+    "peer_result": {
+      "echo_submit_us": 44,
+      "role": "preparation",
+      "status": "completed"
+    },
+    "provision_rc": 0,
+    "recovery": {
+      "boot_elf": "1de912305670ddcffde4be32695083fec5fe4dfb40069ee58471241723ec5d3f",
+      "status": "PASS",
+      "storage_calls": 0
+    },
+    "stages": [
+      [
+        0,
+        1,
+        1,
+        0,
+        0
+      ],
+      [
+        1,
+        2,
+        239,
+        0,
+        0
+      ],
+      [
+        2,
+        26,
+        24643,
+        0,
+        0
+      ],
+      [
+        3,
+        3,
+        24645,
+        58,
+        0
+      ],
+      [
+        4,
+        25,
+        24646,
+        0,
+        0
+      ],
+      [
+        5,
+        4,
+        24649,
+        0,
+        0
+      ],
+      [
+        6,
+        27,
+        24677,
+        0,
+        0
+      ],
+      [
+        7,
+        10,
+        24678,
+        1,
+        0
+      ],
+      [
+        8,
+        11,
+        24685,
+        1,
+        0
+      ],
+      [
+        9,
+        12,
+        24702,
+        0,
+        0
+      ],
+      [
+        10,
+        6,
+        24703,
+        0,
+        0
+      ],
+      [
+        11,
+        13,
+        24712,
+        24,
+        0
+      ],
+      [
+        12,
+        14,
+        24715,
+        1,
+        0
+      ],
+      [
+        13,
+        15,
+        24717,
+        24,
+        0
+      ],
+      [
+        14,
+        16,
+        24723,
+        2,
+        0
+      ],
+      [
+        15,
+        19,
+        25277,
+        -1,
+        0
+      ],
+      [
+        16,
+        26,
+        28384,
+        1,
+        1
+      ],
+      [
+        17,
+        3,
+        28385,
+        55,
+        0
+      ],
+      [
+        18,
+        25,
+        28386,
+        0,
+        1
+      ],
+      [
+        19,
+        4,
+        28389,
+        0,
+        1
+      ],
+      [
+        20,
+        27,
+        28417,
+        1,
+        1
+      ],
+      [
+        21,
+        10,
+        28418,
+        1,
+        1
+      ],
+      [
+        22,
+        11,
+        28425,
+        1,
+        1
+      ],
+      [
+        23,
+        12,
+        28441,
+        0,
+        1
+      ],
+      [
+        24,
+        6,
+        28442,
+        0,
+        1
+      ],
+      [
+        25,
+        13,
+        28449,
+        21,
+        1
+      ],
+      [
+        26,
+        14,
+        28451,
+        1,
+        1
+      ],
+      [
+        27,
+        15,
+        28452,
+        20,
+        1
+      ],
+      [
+        28,
+        16,
+        28454,
+        4,
+        1
+      ],
+      [
+        29,
+        17,
+        28480,
+        1,
+        5760
+      ],
+      [
+        30,
+        18,
+        28482,
+        1,
+        1
+      ],
+      [
+        31,
+        19,
+        34007,
+        1,
+        0
+      ],
+      [
+        32,
+        21,
+        34008,
+        1,
+        0
+      ],
+      [
+        33,
+        22,
+        38932,
+        0,
+        0
+      ],
+      [
+        34,
+        23,
+        38933,
+        1,
+        8730
+      ]
+    ],
+    "tail_s": 5.000537199999599,
+    "telemetry_issues": [],
+    "terminal_basis": "device-result",
+    "verdicts": {
+      "attempted": true,
+      "capture": {
+        "continuous": true,
+        "drops": 0,
+        "frames": 18,
+        "interface_bound": true,
+        "scope": "PEER-SIDE ONLY",
+        "whole_device_coverage": "NOT CLAIMED"
+      },
+      "exchange": "PASS",
+      "image": "VERIFIED",
+      "path": {
+        "association": "UNVERIFIED",
+        "peer_source_in_ethernet_subnet": true,
+        "serving_ap_band_bssid": "UNVERIFIED",
+        "station_mac_validated_at_accept": true,
+        "topology": "infrastructure-wlan-to-ethernet-peer"
+      },
+      "peer": {
+        "close": [
+          "eof"
+        ],
+        "received_request": true,
+        "submitted_echo": true,
+        "validated": true
+      },
+      "receive": {
+        "first_confirmed": "SDIO byte",
+        "present": [
+          "SDIO byte",
+          "negotiated Hosted checksum mode",
+          "netif byte",
+          "netif up",
+          "pbuf",
+          "TCP header",
+          "TCP checksum",
+          "TCP length",
+          "active PCB",
+          "in-window",
+          "accepted byte",
+          "native byte",
+          "consumer byte",
+          "successful probe"
+        ]
+      },
+      "recovery": "PASS",
+      "restoration": "VERIFIED",
+      "retirement": "RESOLVED",
+      "setup": "VERIFIED",
+      "terminal": "MATCH",
+      "traffic": {
+        "board_openings": 1,
+        "peer_accepts": 1,
+        "reply_acknowledged_by_board": true,
+        "reservations": 1
+      }
+    }
+  }
+}
