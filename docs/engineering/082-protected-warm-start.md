@@ -125,3 +125,27 @@ unless you changed the state or directory code.
 The limit stays at 40 board bootstraps in total. If it gets tight, skip
 window comparisons first, not the acceptance runs. Everything else in
 #082 stays the same.
+
+## Addendum 2 — Overnight soak after a warm start
+
+Do not interrupt F4. Four board attempts are left after it.
+
+F4 starts cold and therefore avoids the fragmentation case. A real device
+nearly always starts warm. So when F4 and its evidence are saved:
+
+1. Run F4b: the same 4-hour soak on the unchanged b6 image, started WARM
+   from the stored state and directory. It must include at least one
+   consensus update. One attempt, no retry, no code change before it.
+2. Record before, during and after each update: free PSRAM, largest free
+   block, allocation failures, whether the update succeeded, whether
+   streams kept working. A failure is a valid result. Keep the full log.
+3. Push the finished commits and the #083 draft before F4b starts, after
+   the privacy check, so that the work is safe overnight.
+4. Then finish #083 with F4 and F4b as separate results. State clearly
+   that a cold-start pass does not cover the warm case.
+5. Add to #083, from existing data and source only: where the 34.7 s of
+   the warm start go, why both PC updates arrived as a full consensus
+   although a diff was requested, and how the microdescriptor text can
+   leave PSRAM after the flash export.
+
+Do not start fixes. They come in #084 after the review.
