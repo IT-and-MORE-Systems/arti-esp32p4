@@ -2,6 +2,8 @@
 
 **The pinned Arti 0.49.0 now runs live on COM8. It bootstraps from the public Tor network, builds three-hop circuits, fetches check.torproject.org over HTTPS through an exit (`IsTor: true`) and loads the Tor Project's v3 onion site. Three cold starts passed, and so did a 30-minute run with one WLAN loss (32 of 32 streams). LAB ONLY: guard state stays in RAM.**
 
+> **Correction (#082).** The onion connections in this report ran without vanguards. The board build used `default-features = false` without the `vanguards` feature, so `VanguardMode` compiled to `Disabled` only. A default Arti client builds onion-service circuits with vanguards-lite. [#083](083-protected-warm-start-results.md) enables the feature and shows lite stems on COM8.
+
 [Assignment #080](080-tor-bootstrap.md) · [Experiment](../../experiments/arti-p4-bootstrap/README.md) · [Run summary](../../experiments/arti-p4-bootstrap/evidence/runs-080.json) · [Flash split](../../experiments/arti-p4-bootstrap/evidence/flash-split.txt)
 
 ## Results
