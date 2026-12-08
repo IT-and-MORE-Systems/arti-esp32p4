@@ -131,11 +131,82 @@ The restore setter reported 0, and its readback reported rc 0 and mode 1, which 
 
 **Capture coverage.** The capture ran on the Windows Ethernet interface with a filter limited to the board's station MAC. It was continuous, recorded 18 frames and dropped none; 9 of them belong to the TCP connection. **This is peer-side coverage only.** It cannot see traffic that the board sent to other destinations on the radio and never bridged to this segment, and the #073 hotspot coverage PASS does not carry over to it. This report therefore makes no whole-device no-leak claim. Raw captures, full UART logs, private manifests, peer records, addresses and backups remain private. No WLAN credential or identifying network value appears in this report or in the published review files.
 
+## Addendum — handshake comparison across published timelines
+
+This addendum was added after the first #075 commit. It uses only published timelines, with no board access, no admission and no rebuild:
+
+- the four #062 flows in [review-064/flows.json](../../experiments/arti-p4-network/review-064/flows.json);
+- the two #066 flows in [review-066](../../experiments/arti-p4-network/review-066/observations.json);
+- the two #072 flows in [review-072](../../experiments/arti-p4-network/review-072/observations.json);
+- the #074 flow in [review-074](../../experiments/arti-p4-network/review-074/observations.json).
+
+Every value below was recomputed from those files.
+
+**Every hotspot flow needed a repeated SYN-ACK.** In all eight hotspot flows, the peer answered the board's SYN within 0.2 ms and then sent the SYN-ACK a second time about one second later. The board sent its handshake ACK only after that repeat, 1,006.256 to 1,168.483 ms after its first SYN. In three flows, the board also repeated its own SYN before the second SYN-ACK arrived. The #074 infrastructure flow completed its handshake in 6.109 ms, with one SYN-ACK and no retransmission of any segment.
+
+Times are milliseconds from the board's first SYN, on the host capture clock.
+
+| Flow | Path | Peer SYN-ACKs | Repeated board SYN | Board handshake ACK |
+| --- | --- | --- | ---: | ---: |
+| #062 B, held | hotspot | 0.089, 1,010.167 | — | 1,147.802 |
+| #062 C, linger | hotspot | 0.106, 1,003.949 | 730.559 | 1,018.597 |
+| #062 D, original leg | hotspot | 0.088, 1,004.238 | — | 1,014.855 |
+| #062 D, replacement leg | hotspot | 0.070, 1,015.223 | — | 1,168.483 |
+| #066 C/lwIP | hotspot | 0.120, 1,013.223 | — | 1,031.366 |
+| #066 Rust | hotspot | 0.173, 1,006.318 | — | 1,012.324 |
+| #072 `ps-min` | hotspot | 0.104, 1,003.107 | 861.818 | 1,008.101 |
+| #072 `ps-none` | hotspot | 0.104, 1,001.646 | 548.287 | 1,006.256 |
+| #074 `infra-ps-min` | infrastructure WLAN | 0.164 | — | 6.109 |
+
+**On the hotspot path, the symptom therefore starts at the handshake, before the one-byte reply exists.** The missing reply in #066 and #072 is a later instance of the same pattern, in which the board did not act on a segment that the peer had sent.
+
+### Peer-to-board segments at the SDIO hook
+
+The four hotspot runs with SG64 instrumentation are #066 C/lwIP, #066 Rust, #072 `ps-min` and #072 `ps-none`. For these runs, the table lists each peer-to-board segment up to the board's FIN. It shows whether a matching record appeared at the first tuple-matched Hosted/SDIO hook.
+
+That hook records each frame's payload length and its sequence offset from the first SYN-ACK it saw. It does not record TCP flags. All four recordings lost no records. None of them contains any record with a payload at that hook.
+
+| Peer segment, in host order | C/lwIP | Rust | `ps-min` | `ps-none` | Basis of the match |
+| --- | --- | --- | --- | --- | --- |
+| 1. First SYN-ACK | not seen | not seen | not seen | not seen | Inferred, see row 2 |
+| 2. Repeated SYN-ACK | seen | seen | seen | seen | **Inferred from timing.** Both SYN-ACKs have identical content |
+| 3. `P` reply (offset 1, 1 byte) | not seen | not seen | not seen | not seen | Content. No 1-byte record exists |
+| 4. Peer pure ACK (offset 2, 0 bytes) | seen | seen | seen | seen | Content and PCB state ESTABLISHED |
+| 5. `P` retransmission (offset 1, 1 byte) | not seen | not seen | not seen | not seen | Content. No 1-byte record exists |
+
+The two SYN-ACKs cannot be told apart by content, so rows 1 and 2 rest on timing. The device recorded its SYN-ACK and its pure ACK this far apart, in ms:
+
+| Run | Device interval | Host interval from repeated SYN-ACK | Host interval from first SYN-ACK |
+| --- | ---: | ---: | ---: |
+| C/lwIP | 1,113.296 | 1,114.042 | 2,127.145 |
+| Rust | 1,121.253 | 1,121.511 | 2,127.656 |
+| `ps-min` | 1,354.155 | 1,354.986 | 2,357.989 |
+| `ps-none` | 1,047.670 | 1,045.969 | 2,047.511 |
+
+The device intervals agree with the repeated SYN-ACK to within 1.7 ms, and they differ from the first by about a second. This is consistent with the board's own behaviour: it sent no handshake ACK until after the repeat.
+
+Up to the board's FIN, the order in all four runs is therefore missed, seen, missed, seen, missed. **This is an observation, not a cause.** The frames that were not seen include both handshake and data segments, and both first transmissions and retransmissions. The data does not show where those frames were lost.
+
+After the board's FIN, the peer sent an ACK and a FIN, 73 to 86 µs apart on the host. C/lwIP and `ps-min` each recorded one 0-byte segment in FIN_WAIT_1, and the timing cannot resolve which of the two it was. Rust and `ps-none` recorded neither.
+
+The single #074 run also had an SG64 recording, but on the infrastructure path. It saw the only SYN-ACK and the `P` reply at the same hook. Its recording ended at the probe result, before the close.
+
+### Limits and historical verdicts
+
+- The infrastructure side of this comparison is one run.
+- The serving access point, band and BSSID of that run are unverified.
+- Its capture is peer-side Ethernet only.
+- Nothing here names Windows, ICS, the AX210 driver or the C6 as the proven cause.
+
+[Report #053](053-network-channel-results.md) already recorded replacement-connection timeouts before any hotspot campaign. On the then-existing WLAN, both replacement connections after a deliberate station loss reached their transmitted VERSIONS cell and timed out before the peer's VERSIONS response. Windows Mobile Hotspot was introduced only later, in #058. The #062 D failure may therefore have a cause independent of the hotspot handshake pattern, even though its two legs also show that pattern. B, C and D keep their historical verdicts: B remains FAIL at preparation, C remains NOT_STIMULATED and D remains FAIL.
+
 ## Conclusion and limits
 
 On the infrastructure WLAN path, with the same `ps-min` image and MIN_MODEM, the missing-reply symptom from #067 and #072 did not occur. The reply reached every P4 receive stage, and the probe completed with rc 0.
 
 **What this supports:** the missing reply is associated with the Windows Mobile Hotspot path, or with that path's interaction with the station. MIN_MODEM by itself is not sufficient to produce it.
+
+On the hotspot path the symptom already starts at the TCP handshake: all eight published hotspot flows needed a repeated SYN-ACK, while the infrastructure flow completed in about 6 ms (see the addendum above).
 
 **What it does not show:**
 
