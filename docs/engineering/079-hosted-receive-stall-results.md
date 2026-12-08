@@ -83,7 +83,9 @@ What still blocks a bootstrap:
 - **Not allowed:** persistent guard and state writes. The Guard partition stays write-protected.
 - **Latent on unpatched hosts:** any board with an old C6 and the pinned host still carries the stall. The corrected overlay or a C6 that sends the TLV is required.
 
-## Upstream issue draft (esp-hosted-mcu, not posted)
+## Upstream issue draft (esp-hosted-mcu, already reported upstream)
+
+This is already reported upstream as espressif/esp-hosted-mcu#259. Its maintainer confirmed the same approach: staging target 0 when the TLV is missing. #259 does not state a fix for the skipped read itself, which our overlay drains. No new upstream issue was opened. The draft below is kept for reference.
 
 > **SDIO host: RX stalls permanently when the co-processor omits the SDIO mode TLV and one read exceeds 1,536 bytes**
 >
