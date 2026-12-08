@@ -1,7 +1,7 @@
 {
  "assignment": "082",
  "attempt_limit": 40,
- "board_attempts": 36,
+ "board_attempts": 37,
  "images": {
   "b2": {
    "app_bytes": 4781584,
@@ -832,6 +832,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320056,
@@ -1956,6 +1957,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320028,
@@ -2443,6 +2445,7 @@
     }
    ],
    "flash_jobs": {},
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     319948,
@@ -2698,6 +2701,7 @@
     }
    ],
    "flash_jobs": {},
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320140,
@@ -2953,6 +2957,7 @@
     }
    ],
    "flash_jobs": {},
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320028,
@@ -3208,6 +3213,7 @@
     }
    ],
    "flash_jobs": {},
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320028,
@@ -3463,6 +3469,7 @@
     }
    ],
    "flash_jobs": {},
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320140,
@@ -4258,6 +4265,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     319996,
@@ -5346,6 +5354,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     319944,
@@ -6378,6 +6387,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320044,
@@ -7382,6 +7392,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320044,
@@ -8386,6 +8397,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320140,
@@ -9391,6 +9403,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320028,
@@ -10408,6 +10421,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320140,
@@ -11244,6 +11258,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     319996,
@@ -12005,6 +12020,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     319884,
@@ -12768,6 +12784,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320028,
@@ -13867,6 +13884,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320028,
@@ -15041,6 +15059,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322052,
     320028,
@@ -16144,6 +16163,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -17180,6 +17200,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -18185,6 +18206,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -19190,6 +19212,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -20194,6 +20217,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -21211,6 +21235,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -22046,6 +22071,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -22808,6 +22834,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -23570,6 +23597,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -24351,6 +24379,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -25119,6 +25148,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -25881,6 +25911,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -26813,6 +26844,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -29204,6 +29236,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -30450,6 +30483,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -31037,6 +31071,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     317172,
     315308,
@@ -35307,6 +35342,7 @@
      "rc_nonzero": 0
     }
    },
+   "host_error": null,
    "idle_wifi_internal": [
     322308,
     320468,
@@ -35738,6 +35774,1742 @@
      ],
      "22": [
       2408
+     ]
+    }
+   },
+   "status": null,
+   "updates": [],
+   "wdt_lines": 0
+  },
+  {
+   "attempt": 37,
+   "elf_sha256": "61b7bd30d79c3453d1cb60882e616eee4e6dd86348d036ea9e61d03e9f0e785f",
+   "events": [
+    {
+     "event": "start",
+     "lab_only": true,
+     "mode": 3,
+     "provision": false,
+     "res": {
+      "alloc_fail": 0,
+      "blocks": 18,
+      "connects": 0,
+      "dma": 273728,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 1530,
+      "heap_peak": 1530,
+      "internal": [
+       313252,
+       313236,
+       172032
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 0,
+      "open_peak": 0,
+      "phase_peak": 1530,
+      "psram": [
+       29038392,
+       29038392,
+       28835840
+      ],
+      "rx": 0,
+      "t_ms": 0,
+      "tasks": 17,
+      "tx": 0,
+      "wdt": 0
+     }
+    },
+    {
+     "event": "state_open",
+     "flash": {
+      "denied": 0,
+      "dir_erase_bytes": 0,
+      "dir_read_bytes": 0,
+      "dir_write_bytes": 0,
+      "jobs": 3,
+      "max_job_us": 35787,
+      "max_state_us": 0,
+      "max_wait_us": 35820,
+      "most_erased_block": 0,
+      "nvs_free": 7832,
+      "nvs_rc": 0,
+      "nvs_used": 232,
+      "owner_stack_free": 2956,
+      "state_bytes": 0,
+      "state_sets": 0
+     },
+     "ms": 134,
+     "stats": {
+      "bytes": 0,
+      "deferred": 0,
+      "largest_record": 0,
+      "max_write_us": 0,
+      "snapshot": 0,
+      "unchanged": 0,
+      "urgent": 0,
+      "writes": 0
+     }
+    },
+    {
+     "confirmed": 2,
+     "event": "guards_loaded",
+     "floor": 1796756400,
+     "matches_previous_run": null,
+     "present": true,
+     "sample": 20
+    },
+    {
+     "event": "dir_loaded",
+     "loaded": {
+      "decode_ms": 6132,
+      "generation": 1,
+      "newest_va": 1796756400,
+      "raw": 8751215,
+      "read_ms": 1021,
+      "rejected": [
+       [
+        1,
+        "no valid header"
+       ]
+      ],
+      "slot": 0,
+      "stored": 2168720,
+      "summary": {
+       "certs": 9,
+       "consensuses": 1,
+       "microdescs": 9943,
+       "newest_usable_valid_after": 1796756400,
+       "text_bytes": 8312666
+      }
+     },
+     "ms": 7175,
+     "res": {
+      "alloc_fail": 0,
+      "blocks": 10011,
+      "connects": 0,
+      "dma": 271952,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 9355133,
+      "heap_peak": 9974028,
+      "internal": [
+       311476,
+       293192,
+       172032
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 0,
+      "open_peak": 0,
+      "phase_peak": 9974028,
+      "psram": [
+       19586828,
+       18917408,
+       18874368
+      ],
+      "rx": 0,
+      "t_ms": 7358,
+      "tasks": 17,
+      "tx": 0,
+      "wdt": 0
+     }
+    },
+    {
+     "event": "constructed",
+     "ms": 63,
+     "res": {
+      "alloc_fail": 0,
+      "blocks": 10345,
+      "connects": 0,
+      "dma": 266512,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 9397259,
+      "heap_peak": 9974028,
+      "internal": [
+       307576,
+       293192,
+       172032
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 0,
+      "open_peak": 0,
+      "phase_peak": 9974028,
+      "psram": [
+       19133324,
+       18917348,
+       18350080
+      ],
+      "rx": 0,
+      "t_ms": 7489,
+      "tasks": 19,
+      "tx": 0,
+      "wdt": 0
+     }
+    },
+    {
+     "event": "bootstrapped",
+     "ms": 26344,
+     "res": {
+      "alloc_fail": 0,
+      "blocks": 57144,
+      "connects": 1,
+      "dma": 261764,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 21992417,
+      "heap_peak": 22247505,
+      "internal": [
+       301288,
+       293192,
+       163840
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 0,
+      "open_peak": 0,
+      "phase_peak": 22247505,
+      "psram": [
+       6231064,
+       5857664,
+       5111808
+      ],
+      "rx": 0,
+      "t_ms": 35371,
+      "tasks": 20,
+      "tx": 0,
+      "wdt": 0
+     }
+    },
+    {
+     "bootstrap_ms": 26344,
+     "event": "ready",
+     "observe": {
+      "dir": [
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "stems": [
+       0,
+       0,
+       0
+      ],
+      "vanguards": [
+       0,
+       0,
+       4294967295,
+       0,
+       0
+      ]
+     },
+     "res": {
+      "alloc_fail": 0,
+      "blocks": 57186,
+      "connects": 1,
+      "dma": 261764,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 21997402,
+      "heap_peak": 22247505,
+      "internal": [
+       301288,
+       293192,
+       163840
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 0,
+      "open_peak": 0,
+      "phase_peak": 22247505,
+      "psram": [
+       6225644,
+       5857664,
+       5111808
+      ],
+      "rx": 0,
+      "t_ms": 35451,
+      "tasks": 20,
+      "tx": 0,
+      "wdt": 0
+     },
+     "since_start_ms": 35403
+    },
+    {
+     "bytes": 347,
+     "connect_ms": 3305,
+     "event": "exit_stream",
+     "hops": 3,
+     "http": 200,
+     "is_tor": true,
+     "ms": 5454,
+     "res": {
+      "alloc_fail": 0,
+      "blocks": 61864,
+      "connects": 2,
+      "dma": 257700,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 24430161,
+      "heap_peak": 24468527,
+      "internal": [
+       297224,
+       292924,
+       155648
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 2,
+      "open_peak": 2,
+      "phase_peak": 24468527,
+      "psram": [
+       3709344,
+       2874468,
+       2162688
+      ],
+      "rx": 18795,
+      "t_ms": 41141,
+      "tasks": 22,
+      "tx": 7637,
+      "wdt": 0
+     },
+     "tag": 0,
+     "tls_ms": 4637
+    },
+    {
+     "confirmed": 2,
+     "event": "guards_after_first_stream",
+     "matches_loaded": true,
+     "present": true,
+     "same_as_loaded": true,
+     "sample": 20,
+     "stats": {
+      "bytes": 7244,
+      "deferred": 0,
+      "largest_record": 6525,
+      "max_write_us": 163010,
+      "snapshot": 7244,
+      "unchanged": 5,
+      "urgent": 0,
+      "writes": 1
+     }
+    },
+    {
+     "bytes": 26394,
+     "connect_ms": 11421,
+     "event": "onion_stream",
+     "hops": 4,
+     "http": 200,
+     "ms": 12787,
+     "observe": {
+      "phases": [
+       [
+        "connect",
+        0,
+        0,
+        "mark"
+       ],
+       [
+        "desc_circ",
+        0,
+        1974,
+        "err"
+       ],
+       [
+        "desc_fetch",
+        0,
+        1974,
+        "err"
+       ],
+       [
+        "desc_circ",
+        1975,
+        944,
+        "ok"
+       ],
+       [
+        "desc_fetch",
+        1975,
+        2900,
+        "ok"
+       ],
+       [
+        "desc_ensure",
+        0,
+        4875,
+        "ok"
+       ],
+       [
+        "rend_circ",
+        4877,
+        1822,
+        "err"
+       ],
+       [
+        "rend_establish",
+        4877,
+        1822,
+        "err"
+       ],
+       [
+        "rend_circ",
+        6699,
+        0,
+        "ok"
+       ],
+       [
+        "rend_establish",
+        6699,
+        482,
+        "ok"
+       ],
+       [
+        "intro_circ",
+        7181,
+        2253,
+        "err"
+       ],
+       [
+        "introduce",
+        7181,
+        2253,
+        "err"
+       ],
+       [
+        "intro_circ",
+        9435,
+        646,
+        "ok"
+       ],
+       [
+        "introduce",
+        9435,
+        1234,
+        "ok"
+       ],
+       [
+        "rend_complete",
+        10670,
+        176,
+        "ok"
+       ],
+       [
+        "intro_rend",
+        4875,
+        5971,
+        "ok"
+       ]
+      ],
+      "stems": [
+       0,
+       9,
+       0
+      ],
+      "vanguards": [
+       9,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "res": {
+      "alloc_fail": 0,
+      "blocks": 62317,
+      "connects": 2,
+      "dma": 254228,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 22371349,
+      "heap_peak": 24748858,
+      "internal": [
+       293752,
+       286484,
+       155648
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 2,
+      "open_peak": 2,
+      "phase_peak": 24748858,
+      "psram": [
+       5774776,
+       2874468,
+       3604480
+      ],
+      "rx": 94601,
+      "t_ms": 54081,
+      "tasks": 22,
+      "tx": 31735,
+      "wdt": 0
+     },
+     "tag": 0
+    },
+    {
+     "bytes": 345,
+     "connect_ms": 374,
+     "event": "exit_stream",
+     "hops": 3,
+     "http": 200,
+     "is_tor": true,
+     "ms": 2264,
+     "res": {
+      "alloc_fail": 16,
+      "blocks": 57530,
+      "connects": 7,
+      "dma": 236388,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18830446,
+      "heap_peak": 24748858,
+      "internal": [
+       275912,
+       263568,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 6,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9312048,
+       2874468,
+       3604480
+      ],
+      "rx": 1536317,
+      "t_ms": 356621,
+      "tasks": 26,
+      "tx": 281110,
+      "wdt": 0
+     },
+     "tag": 1,
+     "tls_ms": 1374
+    },
+    {
+     "event": "slot",
+     "failed": 0,
+     "observe": {
+      "dir": [
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "stems": [
+       0,
+       20,
+       0
+      ],
+      "vanguards": [
+       20,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "ok": 3,
+     "res": {
+      "alloc_fail": 16,
+      "blocks": 57539,
+      "connects": 7,
+      "dma": 236388,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18831154,
+      "heap_peak": 24748858,
+      "internal": [
+       275912,
+       263568,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 6,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9311256,
+       2874468,
+       3604480
+      ],
+      "rx": 1536317,
+      "t_ms": 356701,
+      "tasks": 26,
+      "tx": 281110,
+      "wdt": 0
+     },
+     "slot": 1,
+     "stats": {
+      "bytes": 30871,
+      "deferred": 91,
+      "largest_record": 7471,
+      "max_write_us": 163010,
+      "snapshot": 8298,
+      "unchanged": 107,
+      "urgent": 3,
+      "writes": 4
+     }
+    },
+    {
+     "bytes": 26394,
+     "connect_ms": 1985,
+     "event": "onion_stream",
+     "hops": 4,
+     "http": 200,
+     "ms": 3307,
+     "observe": {
+      "phases": [
+       [
+        "connect",
+        613075,
+        0,
+        "mark"
+       ],
+       [
+        "desc_ensure",
+        613075,
+        0,
+        "ok"
+       ],
+       [
+        "rend_circ",
+        613077,
+        0,
+        "ok"
+       ],
+       [
+        "rend_establish",
+        613077,
+        526,
+        "ok"
+       ],
+       [
+        "intro_circ",
+        613603,
+        403,
+        "ok"
+       ],
+       [
+        "introduce",
+        613603,
+        920,
+        "ok"
+       ],
+       [
+        "rend_complete",
+        614524,
+        73,
+        "ok"
+       ],
+       [
+        "intro_rend",
+        613075,
+        1521,
+        "ok"
+       ]
+      ],
+      "stems": [
+       0,
+       20,
+       0
+      ],
+      "vanguards": [
+       20,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "res": {
+      "alloc_fail": 23,
+      "blocks": 57587,
+      "connects": 8,
+      "dma": 234948,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18837923,
+      "heap_peak": 24748858,
+      "internal": [
+       274472,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 6,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9302868,
+       2874468,
+       3604480
+      ],
+      "rx": 2009549,
+      "t_ms": 657661,
+      "tasks": 26,
+      "tx": 524274,
+      "wdt": 0
+     },
+     "tag": 2
+    },
+    {
+     "event": "slot",
+     "failed": 0,
+     "observe": {
+      "dir": [
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "stems": [
+       0,
+       20,
+       0
+      ],
+      "vanguards": [
+       20,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "ok": 4,
+     "res": {
+      "alloc_fail": 23,
+      "blocks": 57513,
+      "connects": 8,
+      "dma": 234948,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18802702,
+      "heap_peak": 24748858,
+      "internal": [
+       274472,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 6,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9338092,
+       2874468,
+       3604480
+      ],
+      "rx": 2009549,
+      "t_ms": 657761,
+      "tasks": 26,
+      "tx": 524274,
+      "wdt": 0
+     },
+     "slot": 2,
+     "stats": {
+      "bytes": 30871,
+      "deferred": 292,
+      "largest_record": 7471,
+      "max_write_us": 163010,
+      "snapshot": 8298,
+      "unchanged": 107,
+      "urgent": 3,
+      "writes": 4
+     }
+    },
+    {
+     "bytes": 347,
+     "connect_ms": 2424,
+     "event": "exit_stream",
+     "hops": 3,
+     "http": 200,
+     "is_tor": true,
+     "ms": 5404,
+     "res": {
+      "alloc_fail": 31,
+      "blocks": 57524,
+      "connects": 11,
+      "dma": 232564,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18795481,
+      "heap_peak": 24748858,
+      "internal": [
+       272088,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 6,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9346692,
+       2874468,
+       3604480
+      ],
+      "rx": 2349796,
+      "t_ms": 959761,
+      "tasks": 26,
+      "tx": 595007,
+      "wdt": 0
+     },
+     "tag": 3,
+     "tls_ms": 4693
+    },
+    {
+     "event": "slot",
+     "failed": 0,
+     "observe": {
+      "dir": [
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "stems": [
+       0,
+       22,
+       0
+      ],
+      "vanguards": [
+       22,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "ok": 5,
+     "res": {
+      "alloc_fail": 31,
+      "blocks": 57533,
+      "connects": 11,
+      "dma": 232564,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18796187,
+      "heap_peak": 24748858,
+      "internal": [
+       272088,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 6,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9345884,
+       2874468,
+       3604480
+      ],
+      "rx": 2349796,
+      "t_ms": 959841,
+      "tasks": 26,
+      "tx": 595007,
+      "wdt": 0
+     },
+     "slot": 3,
+     "stats": {
+      "bytes": 30871,
+      "deferred": 332,
+      "largest_record": 7471,
+      "max_write_us": 163010,
+      "snapshot": 8298,
+      "unchanged": 107,
+      "urgent": 3,
+      "writes": 4
+     }
+    },
+    {
+     "bytes": 26394,
+     "connect_ms": 395,
+     "event": "onion_stream",
+     "hops": 4,
+     "http": 200,
+     "ms": 1345,
+     "observe": {
+      "phases": [],
+      "stems": [
+       0,
+       22,
+       0
+      ],
+      "vanguards": [
+       22,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "res": {
+      "alloc_fail": 32,
+      "blocks": 57477,
+      "connects": 11,
+      "dma": 233876,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18768512,
+      "heap_peak": 24748858,
+      "internal": [
+       273400,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 3,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9411172,
+       2874468,
+       3604480
+      ],
+      "rx": 2656760,
+      "t_ms": 1255711,
+      "tasks": 23,
+      "tx": 628217,
+      "wdt": 0
+     },
+     "tag": 4
+    },
+    {
+     "event": "slot",
+     "failed": 0,
+     "observe": {
+      "dir": [
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "stems": [
+       0,
+       22,
+       0
+      ],
+      "vanguards": [
+       22,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "ok": 6,
+     "res": {
+      "alloc_fail": 32,
+      "blocks": 57478,
+      "connects": 11,
+      "dma": 233876,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18736594,
+      "heap_peak": 24748858,
+      "internal": [
+       273400,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 3,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9441488,
+       2874468,
+       3604480
+      ],
+      "rx": 2656760,
+      "t_ms": 1255791,
+      "tasks": 23,
+      "tx": 628217,
+      "wdt": 0
+     },
+     "slot": 4,
+     "stats": {
+      "bytes": 30871,
+      "deferred": 347,
+      "largest_record": 7471,
+      "max_write_us": 163010,
+      "snapshot": 8298,
+      "unchanged": 107,
+      "urgent": 3,
+      "writes": 4
+     }
+    },
+    {
+     "bytes": 345,
+     "connect_ms": 452,
+     "event": "exit_stream",
+     "hops": 3,
+     "http": 200,
+     "is_tor": true,
+     "ms": 2832,
+     "res": {
+      "alloc_fail": 32,
+      "blocks": 57273,
+      "connects": 11,
+      "dma": 237200,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18625626,
+      "heap_peak": 24748858,
+      "internal": [
+       276724,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 2,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9578088,
+       2874468,
+       3604480
+      ],
+      "rx": 2705852,
+      "t_ms": 1557191,
+      "tasks": 22,
+      "tx": 653923,
+      "wdt": 0
+     },
+     "tag": 5,
+     "tls_ms": 1470
+    },
+    {
+     "event": "slot",
+     "failed": 0,
+     "observe": {
+      "dir": [
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "stems": [
+       0,
+       22,
+       0
+      ],
+      "vanguards": [
+       22,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "ok": 7,
+     "res": {
+      "alloc_fail": 32,
+      "blocks": 57282,
+      "connects": 11,
+      "dma": 237200,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18642718,
+      "heap_peak": 24748858,
+      "internal": [
+       276724,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 2,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9552720,
+       2874468,
+       3604480
+      ],
+      "rx": 2705852,
+      "t_ms": 1557301,
+      "tasks": 22,
+      "tx": 653923,
+      "wdt": 0
+     },
+     "slot": 5,
+     "stats": {
+      "bytes": 30871,
+      "deferred": 358,
+      "largest_record": 7471,
+      "max_write_us": 163010,
+      "snapshot": 8298,
+      "unchanged": 107,
+      "urgent": 3,
+      "writes": 4
+     }
+    },
+    {
+     "bytes": 26394,
+     "connect_ms": 6195,
+     "event": "onion_stream",
+     "hops": 4,
+     "http": 200,
+     "ms": 7843,
+     "observe": {
+      "phases": [
+       [
+        "connect",
+        1813090,
+        0,
+        "mark"
+       ],
+       [
+        "desc_ensure",
+        1813090,
+        0,
+        "ok"
+       ],
+       [
+        "rend_circ",
+        1813092,
+        0,
+        "ok"
+       ],
+       [
+        "rend_establish",
+        1813092,
+        661,
+        "ok"
+       ],
+       [
+        "intro_circ",
+        1813753,
+        611,
+        "ok"
+       ],
+       [
+        "introduce",
+        1813753,
+        1715,
+        "err"
+       ],
+       [
+        "rend_circ",
+        1815469,
+        0,
+        "ok"
+       ],
+       [
+        "rend_establish",
+        1815469,
+        614,
+        "ok"
+       ],
+       [
+        "intro_circ",
+        1816083,
+        441,
+        "ok"
+       ],
+       [
+        "introduce",
+        1816083,
+        920,
+        "ok"
+       ],
+       [
+        "rend_complete",
+        1817004,
+        549,
+        "ok"
+       ],
+       [
+        "intro_rend",
+        1813090,
+        4463,
+        "ok"
+       ]
+      ],
+      "stems": [
+       0,
+       22,
+       0
+      ],
+      "vanguards": [
+       22,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "res": {
+      "alloc_fail": 35,
+      "blocks": 57236,
+      "connects": 11,
+      "dma": 237852,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18560722,
+      "heap_peak": 24748858,
+      "internal": [
+       277376,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 2,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9634112,
+       2874468,
+       3604480
+      ],
+      "rx": 2881482,
+      "t_ms": 1862211,
+      "tasks": 22,
+      "tx": 692515,
+      "wdt": 0
+     },
+     "tag": 6
+    },
+    {
+     "event": "slot",
+     "failed": 0,
+     "observe": {
+      "dir": [
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "stems": [
+       0,
+       22,
+       0
+      ],
+      "vanguards": [
+       22,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "ok": 8,
+     "res": {
+      "alloc_fail": 35,
+      "blocks": 57125,
+      "connects": 11,
+      "dma": 237852,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18523354,
+      "heap_peak": 24748858,
+      "internal": [
+       277376,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 2,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9671456,
+       2874468,
+       3604480
+      ],
+      "rx": 2881482,
+      "t_ms": 1862321,
+      "tasks": 22,
+      "tx": 693051,
+      "wdt": 0
+     },
+     "slot": 6,
+     "stats": {
+      "bytes": 30871,
+      "deferred": 372,
+      "largest_record": 7471,
+      "max_write_us": 163010,
+      "snapshot": 8298,
+      "unchanged": 107,
+      "urgent": 3,
+      "writes": 4
+     }
+    },
+    {
+     "bytes": 345,
+     "connect_ms": 724,
+     "event": "exit_stream",
+     "hops": 3,
+     "http": 200,
+     "is_tor": true,
+     "ms": 3184,
+     "res": {
+      "alloc_fail": 35,
+      "blocks": 57094,
+      "connects": 11,
+      "dma": 238984,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18512601,
+      "heap_peak": 24748858,
+      "internal": [
+       278508,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 2,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9684088,
+       2874468,
+       3604480
+      ],
+      "rx": 2924142,
+      "t_ms": 2157541,
+      "tasks": 22,
+      "tx": 720901,
+      "wdt": 0
+     },
+     "tag": 7,
+     "tls_ms": 1984
+    },
+    {
+     "event": "slot",
+     "failed": 0,
+     "observe": {
+      "dir": [
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "stems": [
+       0,
+       23,
+       0
+      ],
+      "vanguards": [
+       23,
+       0,
+       1,
+       4,
+       0
+      ]
+     },
+     "ok": 9,
+     "res": {
+      "alloc_fail": 35,
+      "blocks": 57103,
+      "connects": 11,
+      "dma": 238984,
+      "epoch": 3,
+      "failed": 0,
+      "heap": 18513309,
+      "heap_peak": 24748858,
+      "internal": [
+       278508,
+       256620,
+       131072
+      ],
+      "link_refused": 0,
+      "link_up": true,
+      "link_waited": 0,
+      "n": 10,
+      "open": 2,
+      "open_peak": 7,
+      "phase_peak": 24748858,
+      "psram": [
+       9683304,
+       2874468,
+       3604480
+      ],
+      "rx": 2924142,
+      "t_ms": 2157621,
+      "tasks": 22,
+      "tx": 720901,
+      "wdt": 0
+     },
+     "slot": 7,
+     "stats": {
+      "bytes": 39232,
+      "deferred": 377,
+      "largest_record": 7471,
+      "max_write_us": 163010,
+      "snapshot": 8361,
+      "unchanged": 112,
+      "urgent": 3,
+      "writes": 5
+     }
+    }
+   ],
+   "flash_jobs": {
+    "state": {
+     "begin": 5,
+     "end": 5,
+     "max_us": 71106,
+     "rc_nonzero": 0
+    }
+   },
+   "host_error": "serial port lost",
+   "idle_wifi_internal": [
+    322308,
+    320468,
+    180224,
+    0
+   ],
+   "image": "b6",
+   "internal_extra_peak": 63848,
+   "milestones": [
+    {
+     "ms": 31,
+     "pct": 0,
+     "phase": "connecting"
+    },
+    {
+     "ms": 13679,
+     "pct": 30,
+     "phase": "certificates"
+    },
+    {
+     "ms": 26359,
+     "pct": 85,
+     "phase": "ready"
+    }
+   ],
+   "mode": "soak",
+   "panic": false,
+   "register_dumps": 0,
+   "reset": null,
+   "run": "f4b-soak-warm",
+   "seconds": null,
+   "stacks": {
+    "IDLE0": {
+     "1": [
+      1304
+     ],
+     "10": [
+      1240
+     ],
+     "11": [
+      1240
+     ],
+     "12": [
+      1208
+     ],
+     "2": [
+      1240
+     ]
+    },
+    "IDLE1": {
+     "1": [
+      1236
+     ],
+     "10": [
+      1204
+     ],
+     "11": [
+      1204
+     ],
+     "12": [
+      1172
+     ],
+     "2": [
+      1204
+     ]
+    },
+    "Tmr Svc": {
+     "1": [
+      1680
+     ],
+     "10": [
+      1680
+     ],
+     "11": [
+      1680
+     ],
+     "12": [
+      1680
+     ],
+     "2": [
+      1680
+     ]
+    },
+    "esp_timer": {
+     "1": [
+      3812
+     ],
+     "10": [
+      3812
+     ],
+     "11": [
+      3812
+     ],
+     "12": [
+      3812
+     ],
+     "2": [
+      3812
+     ]
+    },
+    "ipc0": {
+     "1": [
+      724
+     ],
+     "10": [
+      724
+     ],
+     "11": [
+      724
+     ],
+     "12": [
+      724
+     ],
+     "2": [
+      724
+     ]
+    },
+    "ipc1": {
+     "1": [
+      720
+     ],
+     "10": [
+      720
+     ],
+     "11": [
+      720
+     ],
+     "12": [
+      720
+     ],
+     "2": [
+      720
+     ]
+    },
+    "main": {
+     "1": [
+      15820
+     ],
+     "10": [
+      9516
+     ],
+     "11": [
+      4732,
+      10012,
+      161844,
+      173240
+     ],
+     "12": [
+      4732,
+      9988,
+      9996,
+      42908,
+      48332,
+      148856
+     ],
+     "2": [
+      15196
+     ]
+    },
+    "rejoin": {
+     "10": [
+      3744
+     ],
+     "11": [
+      3744
+     ],
+     "12": [
+      3744
+     ]
+    },
+    "sdio_process_rx": {
+     "10": [
+      3376
+     ],
+     "11": [
+      3376
+     ],
+     "12": [
+      3328
+     ],
+     "2": [
+      3376
+     ]
+    },
+    "sys_evt": {
+     "10": [
+      2032
+     ],
+     "11": [
+      2032
+     ],
+     "12": [
+      2032
+     ],
+     "2": [
+      2032
+     ]
+    },
+    "task-3a66d9f3": {
+     "10": [
+      1760
+     ],
+     "11": [
+      1760
+     ],
+     "12": [
+      1760
+     ],
+     "2": [
+      1760
+     ]
+    },
+    "task-3d4205f2": {
+     "10": [
+      3292
+     ],
+     "11": [
+      3292
+     ],
+     "12": [
+      3292
+     ],
+     "2": [
+      3292
+     ]
+    },
+    "task-466b6a05": {
+     "10": [
+      3316
+     ],
+     "11": [
+      3316
+     ],
+     "12": [
+      3316
+     ],
+     "2": [
+      3316
+     ]
+    },
+    "task-5fc4f853": {
+     "10": [
+      3364
+     ],
+     "11": [
+      3332
+     ],
+     "12": [
+      3332
+     ],
+     "2": [
+      3364
+     ]
+    },
+    "task-a9654c63": {
+     "10": [
+      3756
+     ],
+     "11": [
+      2700
+     ],
+     "12": [
+      2700
+     ]
+    },
+    "task-be3a9cb7": {
+     "10": [
+      3624
+     ],
+     "11": [
+      3576
+     ],
+     "12": [
+      3576
+     ],
+     "2": [
+      3624
+     ]
+    },
+    "task-da9aa9d1": {
+     "10": [
+      2584
+     ],
+     "11": [
+      2536
+     ],
+     "12": [
+      2536
+     ],
+     "2": [
+      2584
      ]
     }
    },
