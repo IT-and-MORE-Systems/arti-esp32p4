@@ -60,7 +60,7 @@ The two paths differ in more than the access point. Each difference below is a c
 - **Link parameters.** Security mode, band, channel, PHY rate and beacon/DTIM timing were not compared for either path.
 - **Peer interface.** The hotspot peer answered over the hotspot's virtual interface. Here it answered over physical Ethernet, through the access point's bridge.
 - **Capture point.** #072 captured on the pre-ICS host interface; #074 captured on the Ethernet interface. Neither observes the radio.
-- **Radio environment and time.** Different day and RF conditions.
+- **Radio environment and time.** Both #072 cases and the #074 case ran on 2026-12-08, about one hour apart according to the private transcript timestamps. The RF environment was not measured in either run and may have differed.
 - **Sample size.** One case per path.
 
 ## Images and identities
