@@ -1,0 +1,235 @@
+{
+  "accepted_archive_revision": "55c3fc5bb00d9a1d70fd51da8bee526ecc5cc912",
+  "component_registry_digest": "b51f453c587a1846f480e5f1620252ad2516573bce6277d8517893e094b9e60e",
+  "equal_raw": 102,
+  "equal_with_line_endings_normalized": 3278,
+  "extra_prepared_paths": [
+    ".component_hash",
+    "common/serializers/third_party/msg_codec/protobuf-c/.git",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.git",
+    "tools/vendor/esp-idf-kconfig/.git"
+  ],
+  "hosted_commit": "235aca95b52e3501b55eeb610b0275d288edc8c2",
+  "hosted_submodule_commits": {
+    "common/serializers/third_party/msg_codec/protobuf-c": "abc67a11c6db271bedbb9f58be85d6f4e2ea8389",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote": "9de9b3bfaa98124cc2730e0199e0c2e84eb016ce",
+    "tools/vendor/esp-idf-kconfig": "ba86d315178dbd57d423928d85343d67bc11ffba"
+  },
+  "inventory_digest_encoding": "SHA-256 of UTF-8 lines sorted by component-relative path: path, space, lowercase raw SHA-256, LF.",
+  "isolated_sdio_source": {
+    "path": "p4-image/main/rx64/eh_host_bus_sdio.c",
+    "sha256": "124824fbb8fe92fd6491da2ccc7e5b17e027d86be1694399784a971a75985614"
+  },
+  "missing_tracked_paths": [
+    ".github/workflows/build_and_checks.yml",
+    ".github/workflows/upload_component.yml",
+    ".gitlab-ci.yml",
+    "common/serializers/third_party/msg_codec/protobuf-c/.github/workflows/build.yml",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.github/workflows/build.yml",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.github/workflows/build_at.yml",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.github/workflows/build_eppp.yml",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.github/workflows/issue_comment.yml",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.github/workflows/new_issues.yml",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.github/workflows/new_prs.yml",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.github/workflows/pre_commit_check.yml",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.github/workflows/publish.yml",
+    "port/idf_components/esp_wifi_remote/esp_wifi_remote/.github/workflows/smoke_compat.yml",
+    "tools/vendor/esp-idf-kconfig/.github/workflows/create_gh_release.yaml",
+    "tools/vendor/esp-idf-kconfig/.github/workflows/dangerjs.yml",
+    "tools/vendor/esp-idf-kconfig/.github/workflows/jira.yml",
+    "tools/vendor/esp-idf-kconfig/.github/workflows/pre_commit_check.yml",
+    "tools/vendor/esp-idf-kconfig/.github/workflows/release_pypi.yml",
+    "tools/vendor/esp-idf-kconfig/.gitlab-ci.yml",
+    "tools/vendor/esp-idf-kconfig/test/kconfserver/sdkconfig",
+    "tools/vendor/esp-idf-kconfig/test/menuconfig/sdkconfigs/test_indirect_sets/sdkconfig"
+  ],
+  "prepared_file_count": 3384,
+  "prepared_inventory_sha256": "4ddf06043cb60932013885850729f86ecb1947f0a199e80c8293e514626ede2c",
+  "profiles": {
+    "ps-min": {
+      "app_sha256": "0abd9d63bb318851f034de4f7f0d59a0a9244bfa8fdd962d4bc36ad7f7e30c23",
+      "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+      "archive_sha256": "5065cb4a3c275a48a0ae5bfbe01757460d96f0df8c3e46289efebabf3ff8e89f",
+      "compile_commands_sha256": "7f3d6f4e716fefe300bd60624f76520ec4a5dec164be9aab1854aa8304d3601b",
+      "elf_sha256": "3760ab2896f65990a2640e72b3f62c554c85d74b7b56a4bb0b3d12c50a9a8b2e",
+      "map_sha256": "724f16cf10fb347f3373c3a2329a5b53080b0feb1a7553d79b240fbd07e510c6",
+      "objects": {
+        "eh_host_feat_rpc.c": {
+          "linked": {
+            "eh_host_feat_rpc_request": {
+              "address": "0x48015136",
+              "bytes": 226
+            },
+            "eh_host_feat_rpc_request_sync": {
+              "address": "0x48015218",
+              "bytes": 108
+            }
+          },
+          "object": "eh_host_feat_rpc/CMakeFiles/eh_host_feat_rpc.dir/src/eh_host_feat_rpc.c.obj",
+          "sha256": "202299298683c6a6fb7f4ee204e17dd6d6ceeba286d097756ca4e96b1f1c9a1e",
+          "source": "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc.c"
+        },
+        "eh_host_feat_rpc_rx.c": {
+          "linked": {
+            "rx_worker": {
+              "address": "0x4801561e",
+              "bytes": 116
+            }
+          },
+          "object": "eh_host_feat_rpc/CMakeFiles/eh_host_feat_rpc.dir/src/eh_host_feat_rpc_rx.c.obj",
+          "sha256": "de8f6b42a9e9fe1ac998945bf33cd370d0fa60ba6838caba520d7e7a0154bfcc",
+          "source": "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_rx.c"
+        },
+        "eh_host_feat_rpc_tx.c": {
+          "linked": {
+            "tx_enqueue_with_uid": {
+              "address": "0x480153ac",
+              "bytes": 46
+            },
+            "tx_worker": {
+              "address": "0x48015284",
+              "bytes": 296
+            }
+          },
+          "object": "eh_host_feat_rpc/CMakeFiles/eh_host_feat_rpc.dir/src/eh_host_feat_rpc_tx.c.obj",
+          "sha256": "15d4215d1008b6181f154f4aa4f99ce00c4a63644ed8f22bdab4e7fa84dcc999",
+          "source": "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_tx.c"
+        },
+        "eh_host_feat_rpc_uid.c": {
+          "linked": {
+            "eh_rpc_sync_clear": {
+              "address": "0x48015c34",
+              "bytes": 102
+            },
+            "eh_rpc_sync_post": {
+              "address": "0x48015c9a",
+              "bytes": 216
+            },
+            "eh_rpc_sync_register": {
+              "address": "0x48015a90",
+              "bytes": 118
+            },
+            "eh_rpc_sync_wait": {
+              "address": "0x48015b06",
+              "bytes": 302
+            },
+            "eh_rpc_uid_alloc": {
+              "address": "0x48015a46",
+              "bytes": 74
+            }
+          },
+          "object": "eh_host_feat_rpc/CMakeFiles/eh_host_feat_rpc.dir/src/eh_host_feat_rpc_uid.c.obj",
+          "sha256": "52ede479a6a306a89bf34bbf238f906eb76480bc2bc3a0742ec1bf0c9c334324",
+          "source": "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_uid.c"
+        }
+      }
+    },
+    "ps-none": {
+      "app_sha256": "b6eb442ae16d36458a2a4c5b58d02e806a03da153562e7dc131531893bceb01f",
+      "archive": "eh_host_feat_rpc/libeh_host_feat_rpc.a",
+      "archive_sha256": "6ecb7c940f86a87821be0d51d7a9d6b4e84a186768a97f14a3be914f06188ac6",
+      "compile_commands_sha256": "e388314a12248fc90fd045abc88c6b6fa49302ad7b9cee776e1b2e0da9a37051",
+      "elf_sha256": "4112d7ae314e7b498556d9527c3ff96427b055b9b048ffd137c5658f8e9db1e0",
+      "map_sha256": "8b088a69a777d8c88508f4617aee6b4b8f50a833d3166597cfd10abadfa58643",
+      "objects": {
+        "eh_host_feat_rpc.c": {
+          "linked": {
+            "eh_host_feat_rpc_request": {
+              "address": "0x48015136",
+              "bytes": 226
+            },
+            "eh_host_feat_rpc_request_sync": {
+              "address": "0x48015218",
+              "bytes": 108
+            }
+          },
+          "object": "eh_host_feat_rpc/CMakeFiles/eh_host_feat_rpc.dir/src/eh_host_feat_rpc.c.obj",
+          "sha256": "684d4f6f27287d079cee966b109b6bb8c6e18dc8f859ae77a34fca55c2e57b00",
+          "source": "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc.c"
+        },
+        "eh_host_feat_rpc_rx.c": {
+          "linked": {
+            "rx_worker": {
+              "address": "0x4801561e",
+              "bytes": 116
+            }
+          },
+          "object": "eh_host_feat_rpc/CMakeFiles/eh_host_feat_rpc.dir/src/eh_host_feat_rpc_rx.c.obj",
+          "sha256": "2b09268104b2a11f12e37968a877415aed3bb1315094752bdb5d9c76c4e0be13",
+          "source": "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_rx.c"
+        },
+        "eh_host_feat_rpc_tx.c": {
+          "linked": {
+            "tx_enqueue_with_uid": {
+              "address": "0x480153ac",
+              "bytes": 46
+            },
+            "tx_worker": {
+              "address": "0x48015284",
+              "bytes": 296
+            }
+          },
+          "object": "eh_host_feat_rpc/CMakeFiles/eh_host_feat_rpc.dir/src/eh_host_feat_rpc_tx.c.obj",
+          "sha256": "2679fbc8e77cccc194b134c01c52298b6416311f4601efddc774a3840231040d",
+          "source": "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_tx.c"
+        },
+        "eh_host_feat_rpc_uid.c": {
+          "linked": {
+            "eh_rpc_sync_clear": {
+              "address": "0x48015c34",
+              "bytes": 102
+            },
+            "eh_rpc_sync_post": {
+              "address": "0x48015c9a",
+              "bytes": 216
+            },
+            "eh_rpc_sync_register": {
+              "address": "0x48015a90",
+              "bytes": 118
+            },
+            "eh_rpc_sync_wait": {
+              "address": "0x48015b06",
+              "bytes": 302
+            },
+            "eh_rpc_uid_alloc": {
+              "address": "0x48015a46",
+              "bytes": 74
+            }
+          },
+          "object": "eh_host_feat_rpc/CMakeFiles/eh_host_feat_rpc.dir/src/eh_host_feat_rpc_uid.c.obj",
+          "sha256": "85e69806389a855b09d46aafe959fa4a5817d3e06b4da9c6ddc99c00011a9fa4",
+          "source": "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_uid.c"
+        }
+      }
+    }
+  },
+  "rpc_sources": {
+    "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc.c": {
+      "equal_after_crlf_to_lf": true,
+      "git_blob_sha1": "361c1067983851db9ce3736eeb4bd260b3435a5b",
+      "prepared_raw_sha256": "fc6ee18f6ab0f05d7cb37e7606168385cff49f104a1c765937f97017190bb71b",
+      "upstream_raw_sha256": "95e020608b4b0d8396e5be713e9708864b7dffde4fd73f7b140955f841359872"
+    },
+    "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_rx.c": {
+      "equal_after_crlf_to_lf": true,
+      "git_blob_sha1": "7ee1093c4e7c2c1b193a406ef973e277629b0046",
+      "prepared_raw_sha256": "3d677fd83743cf837ef8975bc328825206fa3464f45bca3b10ff9636d8218ec9",
+      "upstream_raw_sha256": "fb51e78dc1dac8fd0e7ec2c1b042c4184780e8003d753bf7c85a4123ecaefb71"
+    },
+    "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_tx.c": {
+      "equal_after_crlf_to_lf": true,
+      "git_blob_sha1": "4beca744321857c20bf26d0768f44e291eb13eb6",
+      "prepared_raw_sha256": "57fb444970dd477a37139d3738ee70b14f6814123a72aa372c9544600cd37569",
+      "upstream_raw_sha256": "44d4b19f37c973250f29a1f4424a1ccd2f928d11cdde43a6b18189f42aad4323"
+    },
+    "host/features/eh_host_feat_rpc/src/eh_host_feat_rpc_uid.c": {
+      "equal_after_crlf_to_lf": true,
+      "git_blob_sha1": "74391134dc2e85c391cf5291a9da9e9af0e2f232",
+      "prepared_raw_sha256": "be0afd5a310954dbe19e3cea3cb3ca93b9787da29ae37ab9dd7a93e774a59c53",
+      "upstream_raw_sha256": "0d4d7c6c960e804a056855db498378b3cf26c20bfce3f14811af8b29e41203d7"
+    }
+  },
+  "substantive_differences": [],
+  "tracked_with_submodules": 3401,
+  "upstream_inventory_sha256": "1b4dd58e54ff770bf06c7fe50f688dfd67f93aab892e25de8225dd84ec03c66b"
+}

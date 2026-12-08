@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import zipfile
 
 from elftools.elf.elffile import ELFFile
@@ -13,6 +14,14 @@ from elftools.elf.elffile import ELFFile
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def member(archive, name):
+    """Extract one archive member in binary form. On Windows `ar p` writes
+    stdout in text mode and rewrites line feeds."""
+    with tempfile.TemporaryDirectory() as work:
+        subprocess.run(["riscv32-esp-elf-ar","x",str(archive),name],cwd=work,check=True)
+        return (Path(work)/name).read_bytes()
 
 
 def read(path):
@@ -75,9 +84,7 @@ def inspect(lab, output, previous):
                 if not archive:
                     raise ValueError("missing linked object: "+file)
                 raw = obj.read_bytes()
-                member = subprocess.check_output(["riscv32-esp-elf-ar","p",
-                                                   str(build/archive[1].strip()),obj.name])
-                if member != raw:
+                if member(build/archive[1].strip(),obj.name) != raw:
                     raise ValueError("linked archive member differs: "+file)
                 symtab = ELFFile(io.BytesIO(raw)).get_section_by_name(".symtab")
                 exports = {sym.name:linked[sym.name] for sym in symtab.iter_symbols()
