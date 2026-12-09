@@ -27,8 +27,11 @@ Arti never reports an error; it just downloads the whole document each time.
 
 A device that keeps its previous consensus asked for an update and received a full
 document each time. After hashing through `directory-signature ` the same device was
-offered a diff by a live Tor cache. (Applying and verifying that diff is recorded in the
-#085 report; fill in the diff size and result there before submitting.)
+offered a diff by a live Tor cache. On the host twin the diff (40,392 B against a full
+3,575,849 B consensus) was applied and passed Arti's unchanged checks ("Applying a consensus
+diff", "Marked consensus usable."). On an ESP32-P4 board three hourly updates on live Tor were
+diffs of 23,455 to 24,647 B, and one after a 13 h old base was 183,959 B; all were applied
+(see #085).
 
 ## Fix
 
