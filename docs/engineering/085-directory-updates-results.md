@@ -63,3 +63,10 @@ Install writes bootloader, partition table and app only; `nvs` and `phy_init` ar
 3. **Warm start 35.1–35.9 s:** about 33 s of it is CPU work on stored text (parse and signature checks); not weakened.
 4. **Shrink candidates** (host twin, settled 12.7 MB; see `evidence/heap-by-type-084.json`): microdescriptors 5.2 MB; relay entries 4.7 MB (a 2.49 MB Vec with about 1.2 MB growth slack, `shrink_to_fit` is a candidate); store index 1.2 MB (a compact array); circuits and channels 1.05 MB; buffers 0.46 MB. Not built.
 5. **Upstream:** the digest report states the diff result of this run (diff of 23.5–184 KB applied and verified). Not submitted.
+
+## Notes added 2026-12-09 (review in [#086](086-smp-over-tor.md))
+
+The report above is unchanged. These two points add to it.
+
+1. **Diff digest test vectors: confirmed.** Both fixed vectors of the digest fix were recomputed independently in the review and are correct.
+2. **Accept-Encoding: the board asks for deflate only.** This changed in #084 and is listed in the lab README, but not in this report. Since #084 the board's directory requests carry `Accept-Encoding: deflate, identity` instead of Arti's usual list with `x-tor-lzma` and `x-zstd`. Reason: the xz decoder can need a dictionary of up to 16 MiB and the zstd decoder up to 2 MiB, in one block each, which a fragmented PSRAM next to the running client may not have; deflate needs a 32 KiB window. Cost: every directory cache the board asks (its Guards and the fallback directories) can see this header, and it differs from a standard Arti or C Tor client, so it marks the board as an unusual client to those caches. Whether the board can accept xz and zstd again like a standard client is measured in [#087](087-smp-over-tor-results.md).
