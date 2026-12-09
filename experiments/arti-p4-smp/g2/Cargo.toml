@@ -8,6 +8,7 @@ publish = false
 liblzma-sys = "=0.4.9"
 zstd-sys = { version = "=2.1.2", features = ["experimental"] }
 flate2 = "1"
+lzma-rs = "=0.3.0"
 
 [profile.release]
 debug = false

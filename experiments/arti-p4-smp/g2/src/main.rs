@@ -110,12 +110,49 @@ fn deflate(input: &[u8]) -> (u64, serde_like::Extra) {
     (total, serde_like::Extra { lib_report: std::mem::size_of::<flate2::Decompress>() as u64, window: 32 * 1024 })
 }
 
+/// Rust heap counter for the pure-Rust decoder (lzma-rs).
+struct RustCount;
+static R_CUR: AtomicUsize = AtomicUsize::new(0);
+static R_PEAK: AtomicUsize = AtomicUsize::new(0);
+unsafe impl std::alloc::GlobalAlloc for RustCount {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let p = unsafe { std::alloc::System.alloc(l) };
+        if !p.is_null() { let n = R_CUR.fetch_add(l.size(), Relaxed) + l.size(); R_PEAK.fetch_max(n, Relaxed); }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { std::alloc::System.dealloc(p, l) }; R_CUR.fetch_sub(l.size(), Relaxed); }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        let q = unsafe { std::alloc::System.realloc(p, l, new) };
+        if !q.is_null() { R_CUR.fetch_sub(l.size(), Relaxed); let n = R_CUR.fetch_add(new, Relaxed) + new; R_PEAK.fetch_max(n, Relaxed); }
+        q
+    }
+}
+#[global_allocator]
+static GA: RustCount = RustCount;
+
+/// lzma-rs: the dictionary grows with the output (up to the declared 8 MiB).
+/// Decodes into a sink; reports the decoder's own peak (output not kept).
+fn lzma_rs(input: &[u8]) -> (u64, serde_like::Extra) {
+    struct Count(u64);
+    impl std::io::Write for Count {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.0 += b.len() as u64; Ok(b.len()) }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+    let base = R_CUR.load(Relaxed);
+    R_PEAK.store(base, Relaxed);
+    let mut out = Count(0);
+    lzma_rs::lzma_decompress(&mut std::io::BufReader::new(input), &mut out).expect("lzma-rs");
+    let peak = R_PEAK.load(Relaxed) - base;
+    PEAK.store(peak, Relaxed);
+    (out.0, serde_like::Extra { lib_report: peak as u64, window: 0 })
+}
+
 mod serde_like { pub struct Extra { pub lib_report: u64, pub window: u64 } }
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let input = std::fs::read(&a[0]).expect("read input");
-    let (out, x) = match a[1].as_str() { "xz" => xz(&input), "zstd" => zstd(&input), "zstd1" => zstd_oneshot(&input), "deflate" => deflate(&input), m => panic!("{m}") };
+    let (out, x) = match a[1].as_str() { "xz" => xz(&input), "zstd" => zstd(&input), "zstd1" => zstd_oneshot(&input), "lzmars" => lzma_rs(&input), "deflate" => deflate(&input), m => panic!("{m}") };
     println!("{{\"file\":{:?},\"method\":{:?},\"in\":{},\"out\":{},\"c_heap_peak\":{},\"c_largest_block\":{},\"c_allocs\":{},\"lib_report\":{},\"window\":{}}}",
              a[0].rsplit('/').next().unwrap_or(""), a[1], input.len(), out, PEAK.load(Relaxed), LARGEST.load(Relaxed),
              CALLS.load(Relaxed), x.lib_report, x.window);
