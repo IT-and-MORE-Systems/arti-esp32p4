@@ -6,3 +6,5 @@ experiments/arti-p4-network/review-058-hotspot/*.uart binary
 experiments/arti-p4-network/review-062/*.uart binary
 # #082: warm.patch carries CRLF lines for lab files that are CRLF; keep its bytes.
 experiments/arti-p4-warm/warm.patch -text
+# #084: warm084.patch also carries CRLF lines.
+experiments/arti-p4-warm/warm084.patch -text
