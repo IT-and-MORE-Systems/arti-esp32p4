@@ -58,7 +58,12 @@ def updates(events):
     """The board's own `update` rows (kind, bytes, duration, PSRAM before, lowest and
     after, failed allocations), plus the directory snapshot rows."""
     keep = ("update", "dir_saved", "dir_save_error", "dir_migrate_skipped")
-    return [e for e in events if e.get("event") in keep]
+    rows = [dict(e) for e in events if e.get("event") in keep]
+    for e in rows:
+        if e.get("event") == "update":
+            # A row with no download request is the cache loaded at start, not a directory update.
+            e["cache_load"] = e.get("requests") == 0
+    return rows
 
 
 def run(folder, ids, previous):
