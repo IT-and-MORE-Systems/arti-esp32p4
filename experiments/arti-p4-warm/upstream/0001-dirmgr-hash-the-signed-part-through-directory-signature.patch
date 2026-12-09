@@ -69,7 +69,7 @@ index 8f16236..c4df058 100644
 +    }
  }
 diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
-index 7a0967e..d9d3e51 100644
+index 7a0967e..83f9632 100644
 --- a/crates/tor-dirmgr/src/state.rs
 +++ b/crates/tor-dirmgr/src/state.rs
 @@ -374,10 +374,6 @@ impl<R: Runtime> GetConsensusState<R> {
@@ -98,3 +98,44 @@ index 7a0967e..d9d3e51 100644
  
              (meta, parsed)
          };
+@@ -1780,6 +1780,40 @@ mod test {
+         });
+     }
+ 
++    /// The digest of the signed part, which consensus diffs are keyed by, covers the
++    /// document through `directory-signature ` (dir-spec).  Vectors computed outside
++    /// Arti (Python hashlib.sha3_256 over testdata/mdconsensus1.txt, 5108 bytes: signed
++    /// part = bytes 0..3601, whole = bytes 0..5108).  The digest of the bytes up to the
++    /// newline before the token, which the previous code produced, is 014ede92...
++    #[test]
++    fn consensus_meta_signed_digest_covers_signature_token() {
++        tor_rtcompat::test_with_one_runtime!(|rt| async move {
++            let rt = make_time_shifted_runtime(test_time(), rt);
++            let cfg = make_dirmgr_config(Some(test_authorities()));
++            let mut state = GetConsensusState::new(
++                rt.clone(),
++                cfg,
++                CacheUsage::CacheOkay,
++                None,
++                #[cfg(feature = "dirfilter")]
++                Arc::new(crate::filter::NilFilter),
++            );
++            let mut changed = false;
++            let meta = state
++                .set_unverified_consensus_text(DocSource::LocalCache, CONSENSUS, None, &mut changed)
++                .unwrap()
++                .clone();
++            assert_eq!(
++                hex::encode(meta.sha3_256_of_signed()),
++                "25ecd2aeb7be3e4c221b039c7ee90872eb6a005227074bc7db7958bc4fa9887a"
++            );
++            assert_eq!(
++                hex::encode(meta.sha3_256_of_whole()),
++                "70def776436a5675f167afeee1c8ff8af0065b522aa392cd7b2d6903a672a607"
++            );
++        });
++    }
++
+     #[test]
+     fn get_microdescs_state() {
+         use parse2::NetdocParseableUnverified as _;
