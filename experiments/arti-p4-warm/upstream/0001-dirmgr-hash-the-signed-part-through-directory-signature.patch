@@ -1,0 +1,100 @@
+diff --git a/crates/tor-dirmgr/src/docmeta.rs b/crates/tor-dirmgr/src/docmeta.rs
+index 8f16236..c4df058 100644
+--- a/crates/tor-dirmgr/src/docmeta.rs
++++ b/crates/tor-dirmgr/src/docmeta.rs
+@@ -14,6 +14,9 @@ use tor_netdoc::doc::{
+ 
+ use std::time::SystemTime;
+ 
++/// The token that ends the signed part of a consensus, including the trailing space.
++pub(crate) const SIGNED_TAIL: &str = "directory-signature ";
++
+ /// Information about a consensus that we have in storage.
+ ///
+ /// This information is ordinarily derived from the consensus, but doesn't
+@@ -55,6 +58,26 @@ impl ConsensusMeta {
+         ConsensusMeta::new(lifetime, sd, wd)
+     }
+ 
++    /// Derive a ConsensusMeta from consensus text whose first `directory-signature`
++    /// item starts at byte `unsigned_body_len` (the offset the parser reports).
++    ///
++    /// dir-spec defines the digest of the signed part, which consensus diffs are
++    /// keyed by, as covering the document through `directory-signature `,
++    /// including the trailing space.  The parser's offset stops before that token.
++    ///
++    /// Returns `None` if the text at that offset is not the token.
++    pub(crate) fn from_parsed_text(
++        text: &str,
++        unsigned_body_len: usize,
++        lifetime: Lifetime,
++    ) -> Option<Self> {
++        if !text.get(unsigned_body_len..)?.starts_with(SIGNED_TAIL) {
++            return None;
++        }
++        let (signed, remainder) = text.split_at_checked(unsigned_body_len + SIGNED_TAIL.len())?;
++        Some(Self::from_text_and_lifetime(signed, remainder, lifetime))
++    }
++
+     /// Derive a new ConsensusMeta from a MdConsensus and the text of its
+     /// signed portion.
+     #[allow(unused)]
+@@ -162,4 +185,28 @@ mod test {
+             assert_eq!(b, sha3_of_whole);
+         }
+     }
++
++    // Fixed vectors, computed outside Arti with Python hashlib.sha3_256 over the bytes
++    // of testdata/mdconsensus2.txt (4415 bytes): the signed part is bytes 0..2908
++    // (through "directory-signature "), the whole document is bytes 0..4415.
++    // Hashing only bytes 0..2888 (through the newline) gives 997b5461...d9931.
++    const VEC_TEXT: &str = include_str!("../testdata/mdconsensus2.txt");
++
++    #[test]
++    fn signed_part_includes_signature_token() {
++        use std::time::Duration;
++        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
++        let lifetime =
++            Lifetime::new(t, t + Duration::from_secs(3600), t + Duration::from_secs(7200)).unwrap();
++        let body_len = VEC_TEXT.find("\ndirectory-signature ").unwrap() + 1;
++        let m = ConsensusMeta::from_parsed_text(VEC_TEXT, body_len, lifetime).unwrap();
++        assert_eq!(
++            hex::encode(m.sha3_256_of_signed()),
++            "1314a6b3778bbe167642e8b749463b5bf8a2279d2334b01fd02733afaa494317"
++        );
++        assert_eq!(
++            hex::encode(m.sha3_256_of_whole()),
++            "b20a351c5af689373c123fb3e9ff2d79a2e02a35c70eb87b9b6a8590914d4910"
++        );
++    }
+ }
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 7a0967e..d9d3e51 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -374,10 +374,6 @@ impl<R: Runtime> GetConsensusState<R> {
+             let input = ParseInput::new(text, &filename);
+             let parsed = parse2::parse_netdoc::<MdConsensusUnverified>(&input)
+                 .map_err(|e| Error::from_parse(source.clone(), e))?;
+-            let (signedval, remainder) = text
+-                .split_at_checked(parsed.sigs.unsigned_body_len)
+-                .ok_or_else(|| internal!("parser returned invalid string index"))?;
+-
+             let lifetime = &parsed.inspect_unverified().0.preamble.lifetime;
+             if let Some(cutoff) = cutoff {
+                 if lifetime.valid_after() < cutoff {
+@@ -385,8 +381,12 @@ impl<R: Runtime> GetConsensusState<R> {
+                 }
+             }
+ 
+-            let meta =
+-                ConsensusMeta::from_text_and_lifetime(signedval, remainder, lifetime.clone());
++            let meta = ConsensusMeta::from_parsed_text(
++                text,
++                parsed.sigs.unsigned_body_len,
++                lifetime.clone(),
++            )
++            .ok_or_else(|| internal!("parser returned invalid signature boundary"))?;
+ 
+             (meta, parsed)
+         };
