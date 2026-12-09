@@ -212,7 +212,13 @@ pub fn counters_json() -> Value {
            "open_timeout":c.open_timeout.load(Relaxed),"open_cancelled":c.open_cancelled.load(Relaxed),
            "not_ready":c.not_ready.load(Relaxed),"live":c.live.load(Relaxed),
            "ended_by_transport":c.ended_by_transport.load(Relaxed),"rx":c.rx.load(Relaxed),"tx":c.tx.load(Relaxed),
-           "groups":lock(&g().groups).0.len()})
+           "groups":lock(&g().groups).0.len(),"streams":streams_json()})
+}
+
+/// One row per live stream (#086 D6).
+pub fn streams_json() -> Value {
+    let live: Vec<Arc<Shared>> = lock(&g().live).iter().filter_map(Weak::upgrade).collect();
+    Value::Array(live.iter().map(|s| { let i = lock(&s.m); i.obs.json(&i) }).collect())
 }
 
 /// Rows for the run log (the board prints them on UART).
@@ -276,6 +282,39 @@ struct Inner {
     /// The send side failed or the stream was ended.
     tx_end: Option<i32>,
     shutdown: bool,
+    /// Observation (#086 D6): where the bytes of this stream are.
+    obs: StreamObs,
+}
+
+/// Per-stream observation: counts and ages only, no data, no addresses.
+struct StreamObs {
+    label: String,
+    purpose: u32,
+    peer_slot: i16,
+    opened: Instant,
+    /// Bytes Arti delivered to the reader task, and bytes the owner read.
+    arti_rx: usize,
+    owner_rx: usize,
+    /// Bytes the owner wrote, and bytes the writer task gave to Arti.
+    owner_tx: usize,
+    arti_tx: usize,
+    last_arti_rx: Option<Instant>,
+    last_owner_read: Option<Instant>,
+    last_owner_write: Option<Instant>,
+    /// The reader task waits because the receive buffer is full.
+    reader_full: bool,
+}
+
+impl StreamObs {
+    fn json(&self, i: &Inner) -> Value {
+        let ago = |t: Option<Instant>| t.map(|t| t.elapsed().as_millis() as u64);
+        json!({"iso":self.label,"purpose":self.purpose,"peer_slot":self.peer_slot,
+               "age_ms":self.opened.elapsed().as_millis() as u64,"rx_buf":i.rx.len(),"tx_buf":i.tx.len(),
+               "arti_rx":self.arti_rx,"owner_rx":self.owner_rx,"owner_tx":self.owner_tx,"arti_tx":self.arti_tx,
+               "arti_rx_ago_ms":ago(self.last_arti_rx),"owner_read_ago_ms":ago(self.last_owner_read),
+               "owner_write_ago_ms":ago(self.last_owner_write),"reader_full":self.reader_full,
+               "rx_end":i.rx_end,"tx_end":i.tx_end,"shutdown":i.shutdown})
+    }
 }
 
 pub struct Shared {
@@ -328,13 +367,23 @@ async fn reader(shared: Arc<Shared>, mut r: futures::io::ReadHalf<Box<dyn ByteSt
             if i.shutdown || i.rx_end.is_some() { return; }
             RX_CAP.saturating_sub(i.rx.len())
         };
-        if room == 0 { shared.space.notified().await; continue; }
+        if room == 0 {
+            lock(&shared.m).obs.reader_full = true;
+            shared.space.notified().await;
+            lock(&shared.m).obs.reader_full = false;
+            continue;
+        }
         let want = room.min(buf.len());
         let res = r.read(&mut buf[..want]).await;
         let mut i = lock(&shared.m);
         match res {
             Ok(0) => { i.rx_end.get_or_insert(CLOSED); }
-            Ok(n) => { i.rx.extend(&buf[..n]); counters().rx.fetch_add(n, Relaxed); }
+            Ok(n) => {
+                i.rx.extend(&buf[..n]);
+                i.obs.arti_rx += n;
+                i.obs.last_arti_rx = Some(Instant::now());
+                counters().rx.fetch_add(n, Relaxed);
+            }
             Err(e) => { i.rx_end.get_or_insert(io_code(&e)); }
         }
         let end = i.rx_end.is_some();
@@ -363,7 +412,7 @@ async fn writer(shared: Arc<Shared>, mut w: futures::io::WriteHalf<Box<dyn ByteS
         let res = match w.write_all(&chunk).await { Ok(()) => w.flush().await, Err(e) => Err(e) };
         let mut i = lock(&shared.m);
         match res {
-            Ok(()) => { i.tx.drain(..chunk.len()); counters().tx.fetch_add(chunk.len(), Relaxed); }
+            Ok(()) => { i.tx.drain(..chunk.len()); i.obs.arti_tx += chunk.len(); counters().tx.fetch_add(chunk.len(), Relaxed); }
             Err(e) => { i.tx_end.get_or_insert(io_code(&e)); }
         }
         drop(i);
@@ -436,7 +485,10 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
     match outcome {
         Ok(conn) => {
             let shared = Arc::new(Shared {
-                m: Mutex::new(Inner { rx: VecDeque::new(), rx_end: None, tx: VecDeque::new(), tx_end: None, shutdown: false }),
+                m: Mutex::new(Inner { rx: VecDeque::new(), rx_end: None, tx: VecDeque::new(), tx_end: None, shutdown: false,
+                    obs: StreamObs { label: label(iso), purpose: iso.purpose, peer_slot: iso.peer_slot, opened: Instant::now(),
+                        arti_rx: 0, owner_rx: 0, owner_tx: 0, arti_tx: 0, last_arti_rx: None, last_owner_read: None,
+                        last_owner_write: None, reader_full: false } }),
                 cv: Condvar::new(),
                 data: tokio::sync::Notify::new(),
                 space: tokio::sync::Notify::new(),
@@ -481,6 +533,8 @@ pub fn read(s: &Stream, buf: &mut [u8], timeout_ms: u32) -> i32 {
         if !i.rx.is_empty() {
             let n = len.min(i.rx.len());
             for (d, b) in buf[..n].iter_mut().zip(i.rx.drain(..n)) { *d = b; }
+            i.obs.owner_rx += n;
+            i.obs.last_owner_read = Some(Instant::now());
             drop(i);
             sh.space.notify_one();
             return n as i32;
@@ -511,6 +565,8 @@ pub fn write(s: &Stream, buf: &[u8], timeout_ms: u32) -> i32 {
         if room > 0 {
             let n = len.min(room);
             i.tx.extend(&buf[..n]);
+            i.obs.owner_tx += n;
+            i.obs.last_owner_write = Some(Instant::now());
             drop(i);
             sh.data.notify_one();
             return n as i32;
