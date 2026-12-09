@@ -108,3 +108,12 @@ What it takes:
 - **sg_transport API v1:** Tor runs in the same process, so nothing crosses a chip link. Streams map onto Arti data streams, isolation tuples onto isolation tokens, `status` onto bootstrap and link state.
 
 Fixes come in #084 after the review. LAB ONLY.
+
+## Notes added 2026-12-09 (review in [#084](084-directory-updates-that-fit.md))
+
+The report above is unchanged. These four points correct or add to it.
+
+1. **Diff digest defect: confirmed in source and against dir-spec.** It is new in tor-dirmgr 0.49.0; 0.48.0 does not use `unsigned_body_len`. The signed part of a consensus runs through `directory-signature ` including the trailing space (Arti's own `tor-consdiff` hashes it that way when it generates a diff). Fixed in #085.
+2. **The 81 s onion connection in F4 has phase counters.** The descriptor was freshly fetched, six introduction attempts failed, and one introduction circuit cost a 60 s timeout. The cause is therefore not only a descriptor cached on the board, and the "most likely" mechanism in the paragraph on the #081 outlier does not explain F4.
+3. **Section G, PSRAM.** `SPIRAM_XIP_FROM_PSRAM` copies code and constants into PSRAM, so Tor costs about 3.9 MB on top of its heap. The Phone's "about 20 MB free" is outdated: its current build has almost no PSRAM reserve left.
+4. **F4b restart.** The CH343 is a separate chip, and a panic halts this build, so USB or power is more likely than firmware as the cause of the restart. Not proven.
