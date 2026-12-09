@@ -10,3 +10,5 @@ experiments/arti-p4-warm/warm.patch -text
 experiments/arti-p4-warm/warm084.patch -text
 # #086: smp086.patch carries CRLF lines for lab files that are CRLF; keep its bytes.
 experiments/arti-p4-smp/lab/smp086.patch -text
+# #088: lab088.patch carries CRLF lines for lab files that are CRLF; keep its bytes.
+experiments/arti-p4-eth/lab/lab088.patch -text
