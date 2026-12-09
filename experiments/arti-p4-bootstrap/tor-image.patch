@@ -1,0 +1,668 @@
+diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
+index 81b01b1..19aa90a 100644
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -1,4 +1,4 @@
+-idf_component_register(SRCS "main.c" "network.c" "resolver.c" "entropy.c" "source.c" "storage_guard.c" PRIV_REQUIRES esp_driver_uart esp_wifi esp_netif esp_event espressif__esp_hosted nvs_flash spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx WHOLE_ARCHIVE)
++idf_component_register(SRCS "main.c" "tor.c" "resolver.c" "entropy.c" "source.c" "storage_guard.c" "posix_ids.c" PRIV_REQUIRES esp_driver_uart esp_wifi esp_netif esp_event espressif__esp_hosted nvs_flash spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx WHOLE_ARCHIVE)
+ if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
+    OR NOT CONFIG_SPIRAM_XIP_FROM_PSRAM OR NOT CONFIG_SPIRAM_USE_CAPS_ALLOC OR NOT CONFIG_SPIRAM_SPEED_200M
+    OR NOT CONFIG_ESP_CONSOLE_UART_DEFAULT OR NOT CONFIG_ESP_CONSOLE_UART_BAUDRATE EQUAL 115200)
+diff --git a/main/main.c b/main/main.c
+index 5fd76d1..d3066b3 100644
+--- a/main/main.c
++++ b/main/main.c
+@@ -37,9 +37,15 @@ static void failed(size_t bytes, uint32_t requested, const char *function)
+     atomic_fetch_add_explicit(&failures[tier], 1, memory_order_relaxed);
+ }
+ 
++/* #080: every Rust allocation goes to PSRAM. Internal RAM stays for DMA,
++ * lwIP, Hosted and task stacks. */
+ void *lab_alloc(size_t bytes, size_t alignment)
+ {
+-    return heap_caps_aligned_alloc(alignment, bytes, caps[bytes >= 1024]);
++    return heap_caps_aligned_alloc(alignment, bytes, caps[1]);
++}
++unsigned lab_alloc_failures(void)
++{
++    return atomic_load(&failures[0]) + atomic_load(&failures[1]) + atomic_load(&failures[2]);
+ }
+ 
+ int lab_external(const void *p) { return esp_ptr_external_ram(p); }
+@@ -96,7 +102,7 @@ void app_main(void)
+     uint32_t flash_bytes = 0;
+     ESP_ERROR_CHECK(esp_flash_get_physical_size(NULL, &flash_bytes));
+     const esp_app_desc_t *app = esp_app_get_description();
+-    printf("SG27 {\"event\":\"boot\",\"experiment\":\"052\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
++    printf("SG27 {\"event\":\"boot\",\"experiment\":\"080\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
+     for (unsigned i = 0; i < sizeof(app->app_elf_sha256); ++i) printf("%02x", app->app_elf_sha256[i]);
+     printf("\",\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"cores\":%d,\"revision\":%u,\"tick_hz\":%d,"
+            "\"irom_span\":%u,\"drom_span\":%u,\"page_bytes\":%d}\n",
+@@ -111,7 +117,8 @@ void app_main(void)
+     esp_timer_handle_t timer;
+     esp_timer_create_args_t args = {.callback = deadline, .name = "lab-deadline"};
+     ESP_ERROR_CHECK(esp_timer_create(&args, &timer));
+-    ESP_ERROR_CHECK(esp_timer_start_once(timer, 240000000));
++    /* Live bootstrap plus a 30-minute soak. */
++    ESP_ERROR_CHECK(esp_timer_start_once(timer, 50ull * 60 * 1000000));
+     esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+     cfg.pin_to_core = 1;
+     cfg.stack_alloc_caps = caps[0];
+diff --git a/main/network.c a/main/network.c
+deleted file mode 100644
+index 35521db..0000000
+--- a/main/network.c
++++ /dev/null
+@@ -1,281 +0,0 @@
+-#include <stdatomic.h>
+-#include <stdint.h>
+-#include <stdio.h>
+-#include <string.h>
+-#include "driver/uart.h"
+-#include "eh_host_core.h"
+-#include "eh_host_event.h"
+-#include "eh_host_sys.h"
+-#include "eh_host_wifi.h"
+-#include "esp_rom_crc.h"
+-#include "esp_event.h"
+-#include "esp_netif.h"
+-#include "esp_heap_caps.h"
+-#include "esp_timer.h"
+-#include "esp_wifi.h"
+-#include "freertos/FreeRTOS.h"
+-#include "freertos/event_groups.h"
+-
+-extern int network_resolver_test(void);
+-extern void lab_event(const char *, int64_t);
+-extern void lab_phase(unsigned, unsigned);
+-struct retirement;
+-extern int network_diagnostic(const uint8_t *, int64_t, unsigned, struct retirement **);
+-extern int network_retire(struct retirement **, uint32_t);
+-extern void h78_emit(unsigned);
+-
+-/* The station owner stays live through a delayed close. A missed deadline
+- * rejects readmission even if a subsequent wait acknowledges retirement. */
+-static int await_retirement(struct retirement **owner)
+-{
+-    int rc = network_retire(owner, 12000);
+-    if (rc != 34) return rc;
+-    lab_event("retirement_timeout", 1);
+-    do { rc = network_retire(owner, 12000); } while (rc == 34);
+-    return rc == 0 ? 34 : rc;
+-}
+-extern uint32_t eh_host_mcu_transport_get_fw_version(void);
+-extern uint8_t eh_host_mcu_transport_get_chip_id(void);
+-extern int eh_host_mcu_transport_verify_chip_match(uint8_t);
+-extern bool eh_host_mcu_transport_peer_advertised_rpc_version(void);
+-extern uint32_t eh_host_mcu_transport_get_cp_transfer_size(void);
+-extern int eh_host_mcu_transport_nw_split_check(void);
+-extern uint8_t eh_host_mcu_transport_get_capabilities(void);
+-extern uint32_t eh_host_mcu_transport_get_ext_capabilities(void);
+-extern unsigned platform_storage_calls(void);
+-/* IDF 6.1 selects esp_wifi_remote_set_storage. Hosted 3.1.0 implements
+- * that glue as an unconditional ESP_OK. Use its actual request/response path. */
+-esp_err_t __wrap_esp_wifi_remote_set_storage(wifi_storage_t storage)
+-{
+-    return eh_host_wifi_set_storage(storage);
+-}
+-int lab_profile(void) { return 'N'; }
+-
+-static EventGroupHandle_t state;
+-static atomic_uint epoch;
+-enum { GOT_IP = 1, LOST = 2, BUS_FAILED = 4, DISCONNECT_ACK = 8, DISCONNECT_ERROR = 16 };
+-static atomic_bool loss_requested;
+-static int64_t loss_call_us;
+-static int64_t loss_event_us;
+-static void disconnect_worker(void *arg)
+-{
+-    loss_call_us = esp_timer_get_time();
+-    esp_err_t rc = esp_wifi_disconnect();
+-    xEventGroupSetBits(state, rc == ESP_OK ? DISCONNECT_ACK : DISCONNECT_ERROR);
+-    vTaskDelete(NULL);
+-}
+-int network_request_loss(void)
+-{
+-    if (atomic_exchange(&loss_requested, true)) return -1;
+-    if (xTaskCreate(disconnect_worker, "local-loss", 4096, NULL, 4, NULL) == pdPASS) return 0;
+-    atomic_store(&loss_requested, false);
+-    return -1;
+-}
+-
+-unsigned network_epoch(void) { return atomic_load(&epoch); }
+-
+-static void event(void *arg, esp_event_base_t base, int32_t id, void *data)
+-{
+-    if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+-        unsigned previous = atomic_load(&epoch);
+-        atomic_store(&epoch, (previous + 2u) | 1u);
+-        xEventGroupSetBits(state, GOT_IP);
+-    } else if ((base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) ||
+-               (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) ||
+-               (base == EH_HOST_EVENT && (id == EH_HOST_EVENT_TRANSPORT_FAILURE || id == EH_HOST_EVENT_TRANSPORT_DOWN))) {
+-        if (base == WIFI_EVENT && atomic_load(&loss_requested)) loss_event_us = esp_timer_get_time();
+-        unsigned previous = atomic_load(&epoch);
+-        atomic_store(&epoch, (previous + 2u) & ~1u);
+-        xEventGroupClearBits(state, GOT_IP);
+-        xEventGroupSetBits(state, base == EH_HOST_EVENT ? BUS_FAILED : LOST);
+-    }
+-}
+-
+-/* IDF reports stack high-water marks in bytes. Keep names out of UART. */
+-static void resources(unsigned phase)
+-{
+-    static TaskStatus_t tasks[32];
+-    unsigned count = uxTaskGetSystemState(tasks, 32, NULL);
+-    lab_event("resource_phase", phase);
+-    lab_event("dma_free", heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+-    lab_event("dma_largest", heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+-    lab_event("dma_min", heap_caps_get_minimum_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+-    for (unsigned i = 0; i < count; i++) {
+-        uint32_t hash = 2166136261u;
+-        for (const char *p = tasks[i].pcTaskName; *p; ++p) hash = (hash ^ (uint8_t)*p) * 16777619u;
+-        printf("SG52 STACK %u %08lx %lu\n", phase, (unsigned long)hash,
+-               (unsigned long)tasks[i].usStackHighWaterMark);
+-    }
+-}
+-
+-static void clear_private(void *data, size_t n)
+-{
+-    volatile uint8_t *p = data;
+-    while (n--) *p++ = 0;
+-}
+-
+-/* Binary payload: magic, lengths, padded SSID/passphrase, endpoint and both
+- * identities, little-endian UTC milliseconds and diagnostic mode. No echo. */
+-static int provision(uint8_t buf[173])
+-{
+-    int64_t until = esp_timer_get_time() + 60000000;
+-    size_t pos = 0;
+-    if (uart_flush_input(UART_NUM_0) != ESP_OK) return 50;
+-    puts("SG52 INPUT");
+-    fflush(stdout);
+-    while (pos < 173 && esp_timer_get_time() < until) {
+-        int n = uart_read_bytes(UART_NUM_0, buf + pos, 173 - pos, pdMS_TO_TICKS(100));
+-        if (n < 0) return 51;
+-        pos += n;
+-    }
+-    if (pos != 173) return 52;
+-    if (memcmp(buf, "SG52", 4)) return 53;
+-    uint32_t crc;
+-    memcpy(&crc, buf + 169, sizeof(crc));
+-    if (esp_rom_crc32_le(0, buf, 169) != crc) return 54;
+-    if (!buf[4] || buf[4] > 32 || buf[5] > 64 || buf[168] > 5) return 55;
+-    return 0;
+-}
+-
+-#define CHECK(call, code) do { if ((call) != 0) { rc = code; goto cleanup; } } while (0)
+-int arti_runtime_probe(void)
+-{
+-    uint8_t input[173] = {0};
+-    wifi_config_t config = {0};
+-    int rc = 1;
+-    struct retirement *retirement = NULL;
+-    int physical = 0;
+-    bool uart = false, loop = false, hosted = false, wifi = false, started = false;
+-    esp_netif_t *netif = NULL;
+-    esp_event_handler_instance_t hooks[3] = {0};
+-    esp_event_base_t bases[] = {EH_HOST_EVENT, WIFI_EVENT, IP_EVENT};
+-    state = xEventGroupCreate();
+-    if (!state) return 2;
+-    resources(1);
+-    CHECK(esp_netif_init(), 3);
+-    CHECK(esp_event_loop_create_default(), 4);
+-    loop = true;
+-    for (unsigned i = 0; i < 3; i++)
+-        CHECK(esp_event_handler_instance_register(bases[i], ESP_EVENT_ANY_ID, event, NULL, &hooks[i]), 5);
+-    CHECK(network_resolver_test(), 25);
+-    CHECK(eh_host_init(NULL), 6);
+-    hosted = true;
+-    CHECK(eh_host_connect_to_slave(), 7);
+-    eh_host_coprocessor_fwver_t version = {0};
+-    unsigned boot_version = eh_host_mcu_transport_get_fw_version();
+-    lab_event("cp_boot_version", boot_version);
+-    lab_event("cp_chip", eh_host_mcu_transport_get_chip_id());
+-    lab_event("cp_rpc_tag", eh_host_mcu_transport_peer_advertised_rpc_version());
+-    lab_event("cp_transfer_size", eh_host_mcu_transport_get_cp_transfer_size());
+-    CHECK(eh_host_mcu_transport_verify_chip_match(eh_host_mcu_transport_get_chip_id()), 23);
+-    CHECK(eh_host_mcu_transport_nw_split_check(), 24);
+-    esp_err_t version_rc = eh_host_sys_get_cp_fw_version(&version);
+-    lab_event("cp_version_rc", version_rc);
+-    lab_event("cp_major", version.major1);
+-    lab_event("cp_minor", version.minor1);
+-    lab_event("cp_patch", version.patch1);
+-    lab_event("cp_caps", eh_host_mcu_transport_get_capabilities());
+-    lab_event("cp_ext_caps", eh_host_mcu_transport_get_ext_capabilities());
+-    h78_emit(0);
+-    /* Legacy peers can omit both version reports. RAM storage still requires a successful RPC. */
+-    netif = esp_netif_create_default_wifi_sta();
+-    if (!netif) { rc = 9; goto cleanup; }
+-    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+-    init.nvs_enable = 0;
+-    CHECK(esp_wifi_init(&init), 10);
+-    wifi = true;
+-    esp_err_t storage = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+-    lab_event("ram_storage_rc", storage);
+-    CHECK(storage, 11);
+-    lab_event("ram_storage_ack", 1);
+-    CHECK(esp_wifi_set_mode(WIFI_MODE_STA), 12);
+-    CHECK(uart_driver_install(UART_NUM_0, 512, 0, 0, NULL, 0), 13);
+-    uart = true;
+-    rc = provision(input);
+-    if (rc) goto cleanup;
+-    memcpy(config.sta.ssid, input + 6, input[4]);
+-    memcpy(config.sta.password, input + 38, input[5]);
+-    clear_private(input + 6, 96);
+-    CHECK(esp_wifi_set_config(WIFI_IF_STA, &config), 15);
+-    clear_private(&config, sizeof(config));
+-    CHECK(esp_wifi_start(), 16);
+-    started = true;
+-    int64_t start = esp_timer_get_time();
+-    CHECK(esp_wifi_connect(), 17);
+-    EventBits_t bits = xEventGroupWaitBits(state, GOT_IP | LOST | BUS_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(20000));
+-    if ((bits & (GOT_IP | LOST | BUS_FAILED)) != GOT_IP) { rc = 18; goto cleanup; }
+-    lab_event("station_ip_us", esp_timer_get_time() - start);
+-    lab_phase(2, 0);
+-    resources(2);
+-    int64_t ms;
+-    memcpy(&ms, input + 160, sizeof(ms));
+-    unsigned generation = network_epoch();
+-    rc = network_diagnostic(input + 102, ms, input[168], &retirement);
+-    h78_emit(1);
+-    if (input[168] == 4 || input[168] == 5) {
+-        int64_t terminal = esp_timer_get_time();
+-        if (!atomic_load(&loss_requested)) { if (!rc) rc = 56; goto cleanup; }
+-        bits = xEventGroupWaitBits(state, DISCONNECT_ACK | DISCONNECT_ERROR, pdFALSE, pdFALSE, pdMS_TO_TICKS(7000));
+-        if (!(bits & (DISCONNECT_ACK | DISCONNECT_ERROR))) {
+-            // The RPC still owns Hosted and its event group. This one-shot image
+-            // retains them until reset instead of racing a late completion.
+-            rc = 60;
+-            goto retain_network;
+-        }
+-        if (bits & DISCONNECT_ACK)
+-            bits = xEventGroupWaitBits(state, LOST | BUS_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(1500));
+-        // The caller already consumed rc and confirmed the station event. Serialize
+-        // the evidence after phase 5 before reporting the captured logical timing.
+-        physical = await_retirement(&retirement);
+-        if (physical) { rc = physical; goto cleanup; }
+-        lab_event("loss_result", rc);
+-        lab_event("loss_bits", bits);
+-        lab_event("loss_call_to_return_us", terminal - loss_call_us);
+-        lab_event("loss_event_to_return_us", loss_event_us ? terminal - loss_event_us : 0);
+-        // EOF/reset can terminate the actual link before the station callback invalidates its epoch.
+-        if ((rc != 30 && rc != 39 && rc != 42 && rc != 45) || generation == network_epoch() ||
+-                !(bits & DISCONNECT_ACK) || !(bits & LOST) || (bits & (DISCONNECT_ERROR | BUS_FAILED))) {
+-            rc = 57;
+-            goto cleanup;
+-        }
+-        lab_event("station_loss_observed", 1);
+-        vTaskDelay(pdMS_TO_TICKS(15000));
+-        xEventGroupClearBits(state, LOST | GOT_IP);
+-        CHECK(esp_wifi_connect(), 58);
+-        bits = xEventGroupWaitBits(state, GOT_IP | LOST | BUS_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(20000));
+-        if ((bits & (GOT_IP | LOST | BUS_FAILED)) != GOT_IP) { rc = 59; goto cleanup; }
+-        generation = network_epoch();
+-        lab_event("station_reconnected", 1);
+-        rc = network_diagnostic(input + 102, ms + (esp_timer_get_time() - start) / 1000, 0, &retirement);
+-        h78_emit(2);
+-    }
+-    if (network_epoch() != generation && rc == 0) rc = 19;
+-cleanup:
+-    physical = await_retirement(&retirement);
+-    if (physical) rc = physical;
+-    h78_emit(3);
+-    if (retirement) goto retain_network;
+-    clear_private(input, sizeof(input));
+-    clear_private(&config, sizeof(config));
+-    if (uart) uart_driver_delete(UART_NUM_0);
+-    if (started && esp_wifi_stop() != ESP_OK && rc == 0) rc = 20;
+-    if (wifi && esp_wifi_deinit() != ESP_OK && rc == 0) rc = 21;
+-    if (netif) esp_netif_destroy_default_wifi(netif);
+-    if (hosted && eh_host_deinit() != 0 && rc == 0) rc = 22;
+-    for (unsigned i = 0; i < 3; i++)
+-        if (hooks[i]) esp_event_handler_instance_unregister(bases[i], ESP_EVENT_ANY_ID, hooks[i]);
+-    if (loop) esp_event_loop_delete_default();
+-    vEventGroupDelete(state);
+-    vTaskDelay(pdMS_TO_TICKS(100));
+-    resources(6);
+-    return rc;
+-retain_network:
+-    /* An unacknowledged RPC or broken diagnostic keeps the one-shot station
+-     * quarantined until reset. Never destroy resources reachable by its worker. */
+-    if (rc == 60) (void)await_retirement(&retirement);
+-    h78_emit(3);
+-    clear_private(input, sizeof(input));
+-    clear_private(&config, sizeof(config));
+-    if (uart) uart_driver_delete(UART_NUM_0);
+-    return rc;
+-}
+diff --git a/main/posix_ids.c b/main/posix_ids.c
+new file mode 100644
+index 0000000..338219f
+--- /dev/null
++++ b/main/posix_ids.c
+@@ -0,0 +1,22 @@
++/* #080 (LAB ONLY): the ESP32-P4 has one process and no user database.
++ * Arti's unix code paths ask for user and group identities (setuid check,
++ * home directory lookup, file-permission policy). This platform answers
++ * with one fixed, non-root identity and an empty user/group database, so
++ * the setuid check sees uid == euid and gid == egid, home lookups find no
++ * entry and no permission policy is relaxed by a fake match. */
++#include <errno.h>
++#include <stddef.h>
++
++#define LAB_ID 1000
++
++unsigned getuid(void) { return LAB_ID; }
++unsigned geteuid(void) { return LAB_ID; }
++unsigned getgid(void) { return LAB_ID; }
++unsigned getegid(void) { return LAB_ID; }
++int getgroups(int size, unsigned *list) { (void)size; (void)list; return 0; }
++
++static int none(void **result) { if (result) *result = NULL; return 0; }
++int getpwuid_r(unsigned uid, void *pwd, char *buf, size_t len, void **result) { (void)uid; (void)pwd; (void)buf; (void)len; return none(result); }
++int getpwnam_r(const char *name, void *pwd, char *buf, size_t len, void **result) { (void)name; (void)pwd; (void)buf; (void)len; return none(result); }
++int getgrgid_r(unsigned gid, void *grp, char *buf, size_t len, void **result) { (void)gid; (void)grp; (void)buf; (void)len; return none(result); }
++int getgrnam_r(const char *name, void *grp, char *buf, size_t len, void **result) { (void)name; (void)grp; (void)buf; (void)len; return none(result); }
+diff --git a/main/tor.c b/main/tor.c
+new file mode 100644
+index 0000000..f1e6bab
+--- /dev/null
++++ b/main/tor.c
+@@ -0,0 +1,297 @@
++#include <stdatomic.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include "driver/uart.h"
++#include "eh_host_core.h"
++#include "eh_host_event.h"
++#include "eh_host_sys.h"
++#include "eh_host_wifi.h"
++#include "esp_rom_crc.h"
++#include "esp_event.h"
++#include "esp_netif.h"
++#include "esp_heap_caps.h"
++#include "esp_pthread.h"
++#include "esp_timer.h"
++#include "esp_wifi.h"
++#include "freertos/FreeRTOS.h"
++#include "freertos/event_groups.h"
++
++/* #080 live Tor client (LAB ONLY). The station owner from #052/#078 with the
++ * Rust Tor client instead of the one-shot channel diagnostic. Credentials and
++ * UTC arrive in the same 173-byte UART record; the endpoint fields are unused.
++ * After a station loss a reconnect worker rejoins with backoff. */
++#include <sys/time.h>
++extern int network_resolver_test(void);
++extern int tor_live(int64_t utc_ms, unsigned mode);
++extern void lab_event(const char *, int64_t);
++extern void lab_phase(unsigned, unsigned);
++extern void h78_emit(unsigned);
++
++extern uint32_t eh_host_mcu_transport_get_fw_version(void);
++extern uint8_t eh_host_mcu_transport_get_chip_id(void);
++extern int eh_host_mcu_transport_verify_chip_match(uint8_t);
++extern bool eh_host_mcu_transport_peer_advertised_rpc_version(void);
++extern uint32_t eh_host_mcu_transport_get_cp_transfer_size(void);
++extern int eh_host_mcu_transport_nw_split_check(void);
++extern uint8_t eh_host_mcu_transport_get_capabilities(void);
++extern uint32_t eh_host_mcu_transport_get_ext_capabilities(void);
++extern unsigned platform_storage_calls(void);
++/* IDF 6.1 selects esp_wifi_remote_set_storage. Hosted 3.1.0 implements
++ * that glue as an unconditional ESP_OK. Use its actual request/response path. */
++esp_err_t __wrap_esp_wifi_remote_set_storage(wifi_storage_t storage)
++{
++    return eh_host_wifi_set_storage(storage);
++}
++int lab_profile(void) { return 'T'; }
++
++static EventGroupHandle_t state;
++static atomic_uint epoch;
++enum { GOT_IP = 1, LOST = 2, BUS_FAILED = 4, DISCONNECT_ACK = 8, DISCONNECT_ERROR = 16 };
++static atomic_bool loss_requested;
++static int64_t loss_call_us;
++static int64_t loss_event_us;
++static void disconnect_worker(void *arg)
++{
++    loss_call_us = esp_timer_get_time();
++    esp_err_t rc = esp_wifi_disconnect();
++    xEventGroupSetBits(state, rc == ESP_OK ? DISCONNECT_ACK : DISCONNECT_ERROR);
++    vTaskDelete(NULL);
++}
++int network_request_loss(void)
++{
++    if (atomic_exchange(&loss_requested, true)) return -1;
++    if (xTaskCreate(disconnect_worker, "local-loss", 4096, NULL, 4, NULL) == pdPASS) return 0;
++    atomic_store(&loss_requested, false);
++    return -1;
++}
++
++unsigned network_epoch(void) { return atomic_load(&epoch); }
++
++static void event(void *arg, esp_event_base_t base, int32_t id, void *data)
++{
++    if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
++        unsigned previous = atomic_load(&epoch);
++        atomic_store(&epoch, (previous + 2u) | 1u);
++        xEventGroupSetBits(state, GOT_IP);
++    } else if ((base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) ||
++               (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) ||
++               (base == EH_HOST_EVENT && (id == EH_HOST_EVENT_TRANSPORT_FAILURE || id == EH_HOST_EVENT_TRANSPORT_DOWN))) {
++        if (base == WIFI_EVENT && atomic_load(&loss_requested)) loss_event_us = esp_timer_get_time();
++        unsigned previous = atomic_load(&epoch);
++        atomic_store(&epoch, (previous + 2u) & ~1u);
++        xEventGroupClearBits(state, GOT_IP);
++        xEventGroupSetBits(state, base == EH_HOST_EVENT ? BUS_FAILED : LOST);
++    }
++}
++
++/* IDF reports stack high-water marks in bytes. Keep names out of UART. */
++static void resources(unsigned phase)
++{
++    static TaskStatus_t tasks[32];
++    unsigned count = uxTaskGetSystemState(tasks, 32, NULL);
++    lab_event("resource_phase", phase);
++    lab_event("dma_free", heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
++    lab_event("dma_largest", heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
++    lab_event("dma_min", heap_caps_get_minimum_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
++    for (unsigned i = 0; i < count; i++) {
++        uint32_t hash = 2166136261u;
++        for (const char *p = tasks[i].pcTaskName; *p; ++p) hash = (hash ^ (uint8_t)*p) * 16777619u;
++        printf("SG52 STACK %u %08lx %lu\n", phase, (unsigned long)hash,
++               (unsigned long)tasks[i].usStackHighWaterMark);
++    }
++}
++
++void tor_stacks(unsigned phase) { resources(phase); }
++
++extern unsigned lab_alloc_failures(void);
++size_t tor_resources(int64_t *out, size_t n)
++{
++    if (n < 10) return 0;
++    multi_heap_info_t in, ps;
++    heap_caps_get_info(&in, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
++    heap_caps_get_info(&ps, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
++    out[0] = in.total_free_bytes; out[1] = in.minimum_free_bytes; out[2] = in.largest_free_block;
++    out[3] = ps.total_free_bytes; out[4] = ps.minimum_free_bytes; out[5] = ps.largest_free_block;
++    out[6] = heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
++    out[7] = uxTaskGetNumberOfTasks();
++    out[8] = atomic_load(&epoch);
++    out[9] = lab_alloc_failures();
++    return 10;
++}
++
++/* Status reporting upstream reads the process clock; keep it equal to the
++ * platform owner's UTC from the UART record. */
++void tor_set_libc_time(int64_t ms)
++{
++    struct timeval tv = {.tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000};
++    settimeofday(&tv, NULL);
++}
++
++static atomic_bool shutting_down;
++static atomic_uint reconnects;
++/* Rejoin after a station loss: 15 s backoff, then at most one attempt per 20 s. */
++static void reconnect_worker(void *arg)
++{
++    (void)arg;
++    for (;;) {
++        EventBits_t bits = xEventGroupWaitBits(state, LOST | BUS_FAILED, pdTRUE, pdFALSE, portMAX_DELAY);
++        if (atomic_load(&shutting_down)) break;
++        if (bits & BUS_FAILED) { lab_event("bus_failed", 1); break; }
++        lab_event("station_lost", atomic_load(&epoch));
++        for (unsigned attempt = 1; attempt <= 20 && !atomic_load(&shutting_down); attempt++) {
++            vTaskDelay(pdMS_TO_TICKS(attempt == 1 ? 15000 : 20000));
++            if (xEventGroupGetBits(state) & GOT_IP) break;
++            int64_t t = esp_timer_get_time();
++            if (esp_wifi_connect() != ESP_OK) continue;
++            EventBits_t got = xEventGroupWaitBits(state, GOT_IP, pdFALSE, pdFALSE, pdMS_TO_TICKS(20000));
++            if (got & GOT_IP) {
++                atomic_fetch_add(&reconnects, 1);
++                lab_event("station_reconnected", attempt);
++                lab_event("reconnect_us", esp_timer_get_time() - t);
++                break;
++            }
++        }
++        atomic_store(&loss_requested, false);
++    }
++    vTaskDelete(NULL);
++}
++
++static void clear_private(void *data, size_t n)
++{
++    volatile uint8_t *p = data;
++    while (n--) *p++ = 0;
++}
++
++/* Binary payload: magic, lengths, padded SSID/passphrase, endpoint and both
++ * identities, little-endian UTC milliseconds and diagnostic mode. No echo. */
++static int provision(uint8_t buf[173])
++{
++    int64_t until = esp_timer_get_time() + 60000000;
++    size_t pos = 0;
++    if (uart_flush_input(UART_NUM_0) != ESP_OK) return 50;
++    puts("SG52 INPUT");
++    fflush(stdout);
++    while (pos < 173 && esp_timer_get_time() < until) {
++        int n = uart_read_bytes(UART_NUM_0, buf + pos, 173 - pos, pdMS_TO_TICKS(100));
++        if (n < 0) return 51;
++        pos += n;
++    }
++    if (pos != 173) return 52;
++    if (memcmp(buf, "SG52", 4)) return 53;
++    uint32_t crc;
++    memcpy(&crc, buf + 169, sizeof(crc));
++    if (esp_rom_crc32_le(0, buf, 169) != crc) return 54;
++    if (!buf[4] || buf[4] > 32 || buf[5] > 64 || buf[168] > 1) return 55;
++    return 0;
++}
++
++#define CHECK(call, code) do { if ((call) != 0) { rc = code; goto cleanup; } } while (0)
++int arti_runtime_probe(void)
++{
++    uint8_t input[173] = {0};
++    wifi_config_t config = {0};
++    int rc = 1;
++    bool uart = false, loop = false, hosted = false, wifi = false, started = false;
++    esp_netif_t *netif = NULL;
++    esp_event_handler_instance_t hooks[3] = {0};
++    esp_event_base_t bases[] = {EH_HOST_EVENT, WIFI_EVENT, IP_EVENT};
++    state = xEventGroupCreate();
++    if (!state) return 2;
++    resources(1);
++    CHECK(esp_netif_init(), 3);
++    CHECK(esp_event_loop_create_default(), 4);
++    loop = true;
++    for (unsigned i = 0; i < 3; i++)
++        CHECK(esp_event_handler_instance_register(bases[i], ESP_EVENT_ANY_ID, event, NULL, &hooks[i]), 5);
++    CHECK(network_resolver_test(), 25);
++    CHECK(eh_host_init(NULL), 6);
++    hosted = true;
++    CHECK(eh_host_connect_to_slave(), 7);
++    eh_host_coprocessor_fwver_t version = {0};
++    unsigned boot_version = eh_host_mcu_transport_get_fw_version();
++    lab_event("cp_boot_version", boot_version);
++    lab_event("cp_chip", eh_host_mcu_transport_get_chip_id());
++    lab_event("cp_rpc_tag", eh_host_mcu_transport_peer_advertised_rpc_version());
++    lab_event("cp_transfer_size", eh_host_mcu_transport_get_cp_transfer_size());
++    CHECK(eh_host_mcu_transport_verify_chip_match(eh_host_mcu_transport_get_chip_id()), 23);
++    CHECK(eh_host_mcu_transport_nw_split_check(), 24);
++    esp_err_t version_rc = eh_host_sys_get_cp_fw_version(&version);
++    lab_event("cp_version_rc", version_rc);
++    lab_event("cp_major", version.major1);
++    lab_event("cp_minor", version.minor1);
++    lab_event("cp_patch", version.patch1);
++    lab_event("cp_caps", eh_host_mcu_transport_get_capabilities());
++    lab_event("cp_ext_caps", eh_host_mcu_transport_get_ext_capabilities());
++    h78_emit(0);
++    /* Legacy peers can omit both version reports. RAM storage still requires a successful RPC. */
++    netif = esp_netif_create_default_wifi_sta();
++    if (!netif) { rc = 9; goto cleanup; }
++    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
++    init.nvs_enable = 0;
++    CHECK(esp_wifi_init(&init), 10);
++    wifi = true;
++    esp_err_t storage = esp_wifi_set_storage(WIFI_STORAGE_RAM);
++    lab_event("ram_storage_rc", storage);
++    CHECK(storage, 11);
++    lab_event("ram_storage_ack", 1);
++    CHECK(esp_wifi_set_mode(WIFI_MODE_STA), 12);
++    CHECK(uart_driver_install(UART_NUM_0, 512, 0, 0, NULL, 0), 13);
++    uart = true;
++    rc = provision(input);
++    if (rc) goto cleanup;
++    int64_t received = esp_timer_get_time();
++    memcpy(config.sta.ssid, input + 6, input[4]);
++    memcpy(config.sta.password, input + 38, input[5]);
++    clear_private(input + 6, 96);
++    CHECK(esp_wifi_set_config(WIFI_IF_STA, &config), 15);
++    clear_private(&config, sizeof(config));
++    CHECK(esp_wifi_start(), 16);
++    started = true;
++    int64_t start = esp_timer_get_time();
++    CHECK(esp_wifi_connect(), 17);
++    EventBits_t bits = xEventGroupWaitBits(state, GOT_IP | LOST | BUS_FAILED, pdFALSE, pdFALSE, pdMS_TO_TICKS(20000));
++    if ((bits & (GOT_IP | LOST | BUS_FAILED)) != GOT_IP) { rc = 18; goto cleanup; }
++    lab_event("station_ip_us", esp_timer_get_time() - start);
++    lab_phase(2, 0);
++    resources(2);
++    int64_t ms;
++    memcpy(&ms, input + 160, sizeof(ms));
++    unsigned mode = input[168];
++    clear_private(input, sizeof(input));
++    /* Account for the time between UART receipt and now. */
++    ms += (esp_timer_get_time() - received) / 1000;
++    if (xTaskCreate(reconnect_worker, "rejoin", 4096, NULL, 4, NULL) != pdPASS) { rc = 62; goto cleanup; }
++    /* #080: Arti's Tokio workers need more stack than internal RAM can spare
++     * (a 64 KiB worker overflowed by about 28 KiB during the first consensus
++     * fetch). Threads created during tor_live take their stacks from PSRAM;
++     * internal RAM stays for DMA, lwIP, Hosted and the FreeRTOS tasks. */
++    esp_pthread_cfg_t threads = esp_pthread_get_default_config();
++    threads.inherit_cfg = true;
++    threads.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
++    if (esp_pthread_set_cfg(&threads) != ESP_OK) { rc = 63; goto cleanup; }
++    rc = tor_live(ms, mode);
++    threads = esp_pthread_get_default_config();
++    esp_pthread_set_cfg(&threads);
++    h78_emit(1);
++    lab_event("reconnects", atomic_load(&reconnects));
++    atomic_store(&shutting_down, true);
++    xEventGroupSetBits(state, LOST);
++    vTaskDelay(pdMS_TO_TICKS(200));
++cleanup:
++    clear_private(input, sizeof(input));
++    clear_private(&config, sizeof(config));
++    if (uart) uart_driver_delete(UART_NUM_0);
++    if (started && esp_wifi_stop() != ESP_OK && rc == 0) rc = 20;
++    if (wifi && esp_wifi_deinit() != ESP_OK && rc == 0) rc = 21;
++    if (netif) esp_netif_destroy_default_wifi(netif);
++    if (hosted && eh_host_deinit() != 0 && rc == 0) rc = 22;
++    for (unsigned i = 0; i < 3; i++)
++        if (hooks[i]) esp_event_handler_instance_unregister(bases[i], ESP_EVENT_ANY_ID, hooks[i]);
++    if (loop) esp_event_loop_delete_default();
++    vEventGroupDelete(state);
++    vTaskDelay(pdMS_TO_TICKS(100));
++    resources(6);
++    return rc;
++}
++

@@ -1,0 +1,12 @@
+# b6 (final image, app 4,600,368 B): flash_split.py on its map
+tor                                2229809  48.5 %
+crypto/tls                          657709  14.3 %
+esp-idf (C)                         451551   9.8 %
+other deps                          389433   8.5 %
+p4_tor constants (unattributed)     231122   5.0 %
+rust std                            183584   4.0 %
+wi-fi/hosted (C)                    166672   3.6 %
+lab                                 105331   2.3 %
+async runtime                        97815   2.1 %
+lwip/netif (C)                       80934   1.8 %
+total                              4593960

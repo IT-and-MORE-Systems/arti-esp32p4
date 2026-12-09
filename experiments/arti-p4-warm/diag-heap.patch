@@ -1,0 +1,32 @@
+#082 diagnostic only (not part of the final image): per-task heap use.
+Apply on top of warm.patch; build profile tordiag = sdkconfig-torwnd plus
+  CONFIG_HEAP_TASK_TRACKING=y
+  CONFIG_HEAP_TRACK_DELETED_TASKS=y
+After tor_live returns, the device prints the per-task heap overview between
+SG82 HEAPTASKS BEGIN and END.
+
+--- a/p4-tor-image/main/tor.c
++++ b/p4-tor-image/main/tor.c
+@@ -22,6 +22,9 @@
+  * UTC arrive in the same 173-byte UART record; the endpoint fields are unused.
+  * After a station loss a reconnect worker rejoins with backoff. */
+ #include <sys/time.h>
++#if CONFIG_HEAP_TASK_TRACKING
++#include "esp_heap_task_info.h"
++#endif
+ extern int network_resolver_test(void);
+ extern int tor_live(int64_t utc_ms, unsigned mode);
+ extern int flash_owner_start(bool markers);
+@@ -285,6 +288,12 @@
+     threads.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+     if (esp_pthread_set_cfg(&threads) != ESP_OK) { rc = 63; goto cleanup; }
+     rc = tor_live(ms, mode);
++#if CONFIG_HEAP_TASK_TRACKING
++    /* #082 diagnostic only (diag-heap.patch): per-task heap use and peak. */
++    printf("SG82 HEAPTASKS BEGIN\n");
++    heap_caps_print_all_task_stat_overview(stdout);
++    printf("SG82 HEAPTASKS END\n");
++#endif
+     threads = esp_pthread_get_default_config();
+     esp_pthread_set_cfg(&threads);
+     h78_emit(1);

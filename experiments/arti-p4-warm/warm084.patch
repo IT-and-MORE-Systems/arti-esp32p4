@@ -1,0 +1,2957 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 8f76e4e..c1be929 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2,6 +2,15 @@
+ # It is not intended for manual editing.
+ version = 4
+ 
++[[package]]
++name = "addr2line"
++version = "0.27.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4"
++dependencies = [
++ "gimli",
++]
++
+ [[package]]
+ name = "adler2"
+ version = "2.0.1"
+@@ -1016,6 +1025,21 @@ dependencies = [
+  "tracing-subscriber",
+ ]
+ 
++[[package]]
++name = "backtrace"
++version = "0.3.77"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "42f4220217f3288537b83684130f42fad43320b1c3b805f1910d683d52ded24f"
++dependencies = [
++ "addr2line",
++ "cfg-if",
++ "libc",
++ "miniz_oxide",
++ "object",
++ "rustc-demangle",
++ "windows-link",
++]
++
+ [[package]]
+ name = "base16ct"
+ version = "0.2.0"
+@@ -2066,7 +2090,7 @@ dependencies = [
+  "quote",
+  "sha3",
+  "strum",
+- "syn 2.0.119",
++ "syn 3.0.9",
+  "unicode-ident",
+  "void",
+ ]
+@@ -2136,6 +2160,22 @@ dependencies = [
+  "unicode-xid",
+ ]
+ 
++[[package]]
++name = "dhat"
++version = "0.3.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "98cd11d84628e233de0ce467de10b8633f4ddaecafadefc86e13b84b8739b827"
++dependencies = [
++ "backtrace",
++ "lazy_static",
++ "mintex",
++ "parking_lot 0.12.5",
++ "rustc-hash",
++ "serde",
++ "serde_json",
++ "thousands",
++]
++
+ [[package]]
+ name = "difflib"
+ version = "0.4.0"
+@@ -2999,6 +3039,12 @@ dependencies = [
+  "syn 2.0.119",
+ ]
+ 
++[[package]]
++name = "gimli"
++version = "0.34.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
++
+ [[package]]
+ name = "glob"
+ version = "0.3.4"
+@@ -4183,6 +4229,12 @@ dependencies = [
+  "simd-adler32",
+ ]
+ 
++[[package]]
++name = "mintex"
++version = "0.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c505b3e17ed6b70a7ed2e67fbb2c560ee327353556120d6e72f5232b6880d536"
++
+ [[package]]
+ name = "mio"
+ version = "1.2.4"
+@@ -4460,6 +4512,15 @@ dependencies = [
+  "objc2-core-foundation",
+ ]
+ 
++[[package]]
++name = "object"
++version = "0.40.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
++dependencies = [
++ "memchr",
++]
++
+ [[package]]
+ name = "once_cell"
+ version = "1.21.4"
+@@ -4744,6 +4805,7 @@ dependencies = [
+  "anyhow",
+  "arti-client",
+  "async-trait",
++ "dhat",
+  "flate2",
+  "futures",
+  "futures-rustls",
+@@ -5294,7 +5356,7 @@ dependencies = [
+  "derive-deftly",
+  "libc",
+  "paste",
+- "thiserror 1.0.69",
++ "thiserror 2.0.21",
+ ]
+ 
+ [[package]]
+@@ -5773,6 +5835,18 @@ dependencies = [
+  "time",
+ ]
+ 
++[[package]]
++name = "rustc-demangle"
++version = "0.1.28"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
++
++[[package]]
++name = "rustc-hash"
++version = "1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
++
+ [[package]]
+ name = "rustc_version"
+ version = "0.4.1"
+@@ -6840,7 +6914,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+ dependencies = [
+  "fastrand",
+- "getrandom 0.3.4",
++ "getrandom 0.4.3",
+  "once_cell",
+  "rustix",
+  "windows-sys 0.61.2",
+@@ -6918,6 +6992,12 @@ dependencies = [
+  "syn 3.0.9",
+ ]
+ 
++[[package]]
++name = "thousands"
++version = "0.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bf63baf9f5039dadc247375c29eb13706706cfde997d0330d05aa63a77d8820"
++
+ [[package]]
+ name = "thread_local"
+ version = "1.1.10"
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index f079fe3..e55af85 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -465,70 +465,48 @@ where
+     S: AsyncRead + Unpin,
+     SP: SleepProvider,
+ {
+-    let buffer_window_size = 1024;
++    // #084: the body is collected in 64 KiB pieces and joined into one block of
++    // exactly its final size at the end. A growing Vec would double its block
++    // (a 4 MiB block for a 3.6 MiB consensus, and a copy of the old one); the
++    // pieces fit wherever there is room, and the one block is allocated with
++    // `try_reserve_exact`, so a failure is an error that Arti retries.
++    const PIECE: usize = 64 * 1024;
++    let oom = || RequestError::IoError(Arc::new(std::io::Error::from(std::io::ErrorKind::OutOfMemory)));
++    let mut pieces: Vec<Vec<u8>> = Vec::new();
++    let mut fill = PIECE; // bytes used in the last piece
+     let mut written_total: usize = 0;
+-    // TODO(cve): This should be configurable.
+-    // Originally, this was set to 10s, however we have bumped it to 60s for
+-    // the following reasons:
+-    // 1. The largest possible netdoc to retrieve is /tor/server/all, which is
+-    //    roughly 30MB = 240 Megabit with an average gzip compression applied.
+-    // 2. Downloading this before the 10s timeout completes would require an
+-    //    internet bandwidth of at least 24Mbit/s.
+-    // 3. According to Wikipedia (Nov. 2026), there are at least 17 countries
+-    //    where the average internet speed is below 24Mbit/s.  Besides, there
+-    //    may be other conditions which might make the connection slower, such
+-    //    as a DoS, sharing a coaxial cable with neighbors, etc.
+-    // 4. Assuming a speed of 5Mbit/s, downloading /tor/server/all compressed
+-    //    would take 48s.  In order to be a bit more tolerant, we round it up
+-    //    to 60s.
+-    //
+-    // I am aware that these estimates are probably unrealistic because
+-    // downloading all plain descriptors is an edge-case that almost no client
+-    // uses.  However, it should still be a reasonable upper bound, given that
+-    // certain bridges may even have a bandwidth as low as 1Mbit/s.
+-    //
+-    // For directory mirrors and authorities, this should not be a problem,
+-    // because they do not download the descriptors in bulk but rather
+-    // individually across multiple requests or potentially not at all, in the
+-    // case of an authority, which may even get the descriptor POSTed to them.
+     let read_timeout = Duration::from_secs(60);
+     let timer = runtime.sleep(read_timeout).fuse();
+     futures::pin_mut!(timer);
+ 
+-    loop {
+-        // allocate buffer for next read
+-        result.resize(written_total + buffer_window_size, 0);
+-        let buf: &mut [u8] = &mut result[written_total..written_total + buffer_window_size];
++    let status: RequestResult<()> = loop {
++        if fill == PIECE {
++            let mut p: Vec<u8> = Vec::new();
++            if p.try_reserve_exact(PIECE).is_err() || pieces.try_reserve(1).is_err() {
++                break Err(oom());
++            }
++            p.resize(PIECE, 0);
++            pieces.push(p);
++            fill = 0;
++        }
++        let Some(last) = pieces.last_mut() else { break Err(oom()) };
++        let buf: &mut [u8] = &mut last[fill..];
+ 
+         let status = futures::select! {
+             status = stream.read(buf).fuse() => status,
+-            _ = timer => {
+-                result.resize(written_total, 0); // truncate as needed
+-                return Err(RequestError::DirTimeout);
+-            }
++            _ = timer => break Err(RequestError::DirTimeout),
+         };
+         let written_in_this_loop = match status {
+             Ok(n) => n,
+-            Err(other) => {
+-                result.resize(written_total, 0); // truncate as needed
+-                return Err(other.into());
+-            }
++            Err(other) => break Err(other.into()),
+         };
+-
++        fill += written_in_this_loop;
+         written_total += written_in_this_loop;
+ 
+         // exit conditions below
+ 
+         if written_in_this_loop == 0 {
+-            /*
+-            in case we read less than `buffer_window_size` in last `read`
+-            we need to shrink result because otherwise we'll return those
+-            un-read 0s
+-            */
+-            if written_total < result.len() {
+-                result.resize(written_total, 0);
+-            }
+-            return Ok(());
++            break Ok(());
+         }
+ 
+         // TODO: It would be good to detect compression bombs, but
+@@ -537,10 +515,34 @@ where
+         // use the maximum length here to prevent an attacker from
+         // filling our RAM.
+         if written_total > maxlen {
+-            result.resize(maxlen, 0);
+-            return Err(RequestError::ResponseTooLong(written_total));
++            written_total = maxlen;
++            break Err(RequestError::ResponseTooLong(written_total));
+         }
++    };
++
++    // Join the pieces: one block of exactly the received size (or the part
++    // up to maxlen), freeing each piece as it is copied.
++    let keep = written_total.min(maxlen);
++    result.clear();
++    if result.try_reserve_exact(keep).is_err() {
++        return Err(oom());
+     }
++    let mut left = keep;
++    let last = pieces.len().saturating_sub(1);
++    for (i, p) in pieces.drain(..).enumerate() {
++        let used = if i == last && fill < PIECE { fill } else { PIECE };
++        let n = used.min(left);
++        result.extend_from_slice(&p[..n]);
++        left -= n;
++    }
++    status
++}
++
++/// #084 laboratory switches.
++pub mod lab {
++    use std::sync::atomic::AtomicBool;
++    /// Advertise only `deflate, identity` in Accept-Encoding.
++    pub static DEFLATE_ONLY: AtomicBool = AtomicBool::new(false);
+ }
+ 
+ /// Retire a directory circuit because of an error we've encountered on it.
+diff --git a/crates/tor-dirclient/src/request.rs b/crates/tor-dirclient/src/request.rs
+index 8535fdd..639414b 100644
+--- a/crates/tor-dirclient/src/request.rs
++++ b/crates/tor-dirclient/src/request.rs
+@@ -863,6 +863,11 @@ const UNIVERSAL_ENCODINGS: &str = "deflate, identity";
+ fn all_encodings() -> String {
+     #[allow(unused_mut)]
+     let mut encodings = UNIVERSAL_ENCODINGS.to_string();
++    // #084 lab: the board accepts deflate only. The xz and zstd decoders allocate
++    // dictionaries of up to 16 MiB and 2 MiB, which a fragmented PSRAM may not have.
++    if crate::lab::DEFLATE_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
++        return encodings;
++    }
+     #[cfg(feature = "xz")]
+     {
+         encodings += ", x-tor-lzma";
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index daebdd9..9e1e1ec 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -165,6 +165,15 @@ fn load_and_apply_documents<R: Runtime>(
+     ///
+     /// TODO: we may well want to tune this.
+     const CHUNK_SIZE: usize = 256;
++    // #084: documents that sit in flash are asked for in flash order (see `lab_sort_missing`).
++    #[cfg(feature = "lab-compact-cache")]
++    let sorted = {
++        let mut v = missing.to_vec();
++        dirmgr.store.lock().expect("store lock poisoned").lab_sort_missing(&mut v);
++        v
++    };
++    #[cfg(feature = "lab-compact-cache")]
++    let missing = &sorted[..];
+     for chunk in missing.chunks(CHUNK_SIZE) {
+         let documents = {
+             let store = dirmgr.store.lock().expect("store lock poisoned");
+@@ -341,10 +350,14 @@ pub(crate) fn make_consensus_request(
+     config: &DirMgrConfig,
+ ) -> Result<ClientRequest> {
+     let mut request = tor_dirclient::request::ConsensusRequest::new(flavor);
++    crate::lab::note_request();
+ 
+     let default_cutoff = crate::default_consensus_cutoff(now, &config.tolerance)?;
+ 
++    let forced_full = crate::lab::take_force_full();
+     match store.latest_consensus_meta(flavor) {
++        // Lab switch (#084): ask for the whole current document.
++        _ if forced_full => {}
+         Ok(Some(meta)) => {
+             let valid_after = meta.lifetime().valid_after();
+             request.set_last_consensus_date(std::cmp::max(valid_after, default_cutoff));
+diff --git a/crates/tor-dirmgr/src/docmeta.rs b/crates/tor-dirmgr/src/docmeta.rs
+index 8f16236..0f4f43f 100644
+--- a/crates/tor-dirmgr/src/docmeta.rs
++++ b/crates/tor-dirmgr/src/docmeta.rs
+@@ -14,6 +14,9 @@ use tor_netdoc::doc::{
+ 
+ use std::time::SystemTime;
+ 
++/// The token that ends the signed part of a consensus, including the space.
++pub(crate) const SIGNED_TAIL: &str = "directory-signature ";
++
+ /// Information about a consensus that we have in storage.
+ ///
+ /// This information is ordinarily derived from the consensus, but doesn't
+@@ -55,6 +58,39 @@ impl ConsensusMeta {
+         ConsensusMeta::new(lifetime, sd, wd)
+     }
+ 
++    /// Derive a ConsensusMeta from consensus text whose first
++    /// `directory-signature` item starts at byte `unsigned_body_len`
++    /// (the offset the parser reports).
++    ///
++    /// The "signed part" of dir-spec, and the digest that consensus diffs
++    /// are keyed by, runs through `directory-signature ` including the
++    /// trailing space.  The parser's offset stops before that token, so the
++    /// token is added here (#084: Arti hashed without it, and Tor's cache
++    /// therefore never found a diff for our digest).
++    ///
++    /// Returns `None` if the text at that offset is not the token.
++    pub(crate) fn from_parsed_text(
++        text: &str,
++        unsigned_body_len: usize,
++        lifetime: Lifetime,
++    ) -> Option<Self> {
++        if !text.get(unsigned_body_len..)?.starts_with(SIGNED_TAIL) {
++            return None;
++        }
++        let end = unsigned_body_len + SIGNED_TAIL.len();
++        let (signed, remainder) = text.split_at_checked(end)?;
++        Some(Self::from_text_and_lifetime(signed, remainder, lifetime))
++    }
++
++    /// Derive a ConsensusMeta from stored consensus text and its lifetime,
++    /// finding the signature boundary the way Tor does: the first
++    /// newline followed by `directory-signature `.  Used when a stored index
++    /// cannot be trusted.
++    pub(crate) fn from_stored_text(text: &str, lifetime: Lifetime) -> Option<Self> {
++        let at = text.find("\ndirectory-signature ")?;
++        Self::from_parsed_text(text, at + 1, lifetime)
++    }
++
+     /// Derive a new ConsensusMeta from a MdConsensus and the text of its
+     /// signed portion.
+     #[allow(unused)]
+@@ -162,4 +198,36 @@ mod test {
+             assert_eq!(b, sha3_of_whole);
+         }
+     }
++
++    // Fixed vectors, computed outside Arti with Python hashlib.sha3_256 over
++    // the bytes of testdata/mdconsensus2.txt (4415 bytes): the signed part is
++    // bytes 0..2908 (through "directory-signature "), the whole is bytes 0..4415.
++    // The pre-#084 code hashed bytes 0..2888 (through the newline) and got 997b5461...d9931.
++    const VEC_TEXT: &str = include_str!("../testdata/mdconsensus2.txt");
++    const VEC_SIGNED: &str = "1314a6b3778bbe167642e8b749463b5bf8a2279d2334b01fd02733afaa494317";
++    const VEC_OLD_SIGNED: &str = "997b546172feb85fa4b88a7204d5339ab68b988d2022540b653c6c25cfcd9931";
++    const VEC_WHOLE: &str = "b20a351c5af689373c123fb3e9ff2d79a2e02a35c70eb87b9b6a8590914d4910";
++
++    fn vec_lifetime() -> Lifetime {
++        use std::time::Duration;
++        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
++        Lifetime::new(t, t + Duration::from_secs(3600), t + Duration::from_secs(7200)).unwrap()
++    }
++
++    #[test]
++    fn signed_part_includes_signature_token() {
++        let body_len = VEC_TEXT.find("\ndirectory-signature ").unwrap() + 1;
++        assert_eq!(body_len, 2888);
++        let m = ConsensusMeta::from_parsed_text(VEC_TEXT, body_len, vec_lifetime()).unwrap();
++        assert_eq!(hex::encode(m.sha3_256_of_signed()), VEC_SIGNED);
++        assert_ne!(hex::encode(m.sha3_256_of_signed()), VEC_OLD_SIGNED);
++        assert_eq!(hex::encode(m.sha3_256_of_whole()), VEC_WHOLE);
++        // The stored-text path (used on load from flash) agrees.
++        let m2 = ConsensusMeta::from_stored_text(VEC_TEXT, vec_lifetime()).unwrap();
++        assert_eq!(m2.sha3_256_of_signed(), m.sha3_256_of_signed());
++        assert_eq!(m2.sha3_256_of_whole(), m.sha3_256_of_whole());
++        // An offset that does not point at the token is refused.
++        assert!(ConsensusMeta::from_parsed_text(VEC_TEXT, body_len - 1, vec_lifetime()).is_none());
++        assert!(ConsensusMeta::from_stored_text("no signatures here\n", vec_lifetime()).is_none());
++    }
+ }
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 22be89c..38a1efe 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -802,7 +802,12 @@ impl<R: Runtime> DirMgr<R> {
+             match reset_at {
+                 Some(t) => {
+                     trace!("Sleeping until {}", time::OffsetDateTime::from(t));
+-                    schedule.sleep_until_wallclock(t).await?;
++                    use futures::FutureExt as _;
++                    // #084 lab: a forced update wakes the loop before `t`.
++                    futures::select_biased! {
++                        r = schedule.sleep_until_wallclock(t).fuse() => r?,
++                        () = lab::Nudge.fuse() => {}
++                    }
+                 }
+                 None => return Ok(()),
+             }
+@@ -1085,7 +1090,19 @@ impl<R: Runtime> DirMgr<R> {
+                         )?;
+                         new_consensus.check_digest()?;
+                         lab::DIFFS_APPLIED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-                        return Ok(new_consensus.to_string());
++                        // One exact allocation, and an error Arti retries if it fails.
++                        use std::fmt::Write as _;
++                        struct Count(usize);
++                        impl std::fmt::Write for Count {
++                            fn write_str(&mut self, s: &str) -> std::fmt::Result { self.0 += s.len(); Ok(()) }
++                        }
++                        let mut count = Count(0);
++                        let _ = write!(count, "{new_consensus}");
++                        let mut out = String::new();
++                        out.try_reserve_exact(count.0)
++                            .map_err(|_| Error::Unwanted("not enough memory to apply the consensus diff"))?;
++                        let _ = write!(out, "{new_consensus}");
++                        return Ok(out);
+                     }
+                 }
+                 return Err(Error::Unwanted(
+@@ -1142,6 +1159,7 @@ impl<R: Runtime> DirMgr<R> {
+                     self.netdir.replace(netdir);
+                     self.events.publish(DirEvent::NewConsensus);
+                     self.events.publish(DirEvent::NewDescriptors);
++                    lab::note_usable();
+ 
+                     info!("Marked consensus usable.");
+                     if !store.is_readonly() {
+@@ -1639,7 +1657,9 @@ replacement line
+ 
+ /// #082 laboratory observation: consensus downloads as full documents or diffs.
+ pub mod lab {
+-    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
++    /// Directory client switches (deflate-only requests).
++    pub use tor_dirclient::lab as dirclient;
+     /// Consensus responses that were full documents.
+     pub static FULL: AtomicU32 = AtomicU32::new(0);
+     /// Consensus responses that were diffs.
+@@ -1652,6 +1672,8 @@ pub mod lab {
+     pub static DIFF_BYTES: AtomicU32 = AtomicU32::new(0);
+     pub(crate) fn note_consensus(diff: bool, len: usize) {
+         let (n, b) = if diff { (&DIFFS, &DIFF_BYTES) } else { (&FULL, &FULL_BYTES) };
++        LAST_DIFF.store(diff, Relaxed);
++        LAST_BYTES.store(len as u32, Relaxed);
+         n.fetch_add(1, Relaxed);
+         b.fetch_add(len as u32, Relaxed);
+     }
+@@ -1659,4 +1681,38 @@ pub mod lab {
+     pub fn snapshot() -> [u32; 5] {
+         [FULL.load(Relaxed), DIFFS.load(Relaxed), DIFFS_APPLIED.load(Relaxed), FULL_BYTES.load(Relaxed), DIFF_BYTES.load(Relaxed)]
+     }
++
++    /// #084: consensus requests made, and consensuses that became usable.
++    pub static REQUESTS: AtomicU32 = AtomicU32::new(0);
++    pub static USABLE: AtomicU32 = AtomicU32::new(0);
++    /// Whether the last consensus response was a diff, and its size.
++    pub static LAST_DIFF: AtomicBool = AtomicBool::new(false);
++    pub static LAST_BYTES: AtomicU32 = AtomicU32::new(0);
++    /// Consensus downloads that failed before a usable result (error or retry).
++    pub static FAILED: AtomicU32 = AtomicU32::new(0);
++    pub(crate) fn note_request() { REQUESTS.fetch_add(1, Relaxed); }
++    pub(crate) fn note_usable() { USABLE.fetch_add(1, Relaxed); }
++    pub(crate) fn note_failed() { FAILED.fetch_add(1, Relaxed); }
++
++    /// Lab switch: the next consensus request asks for the whole document (no
++    /// diff base, no If-Modified-Since), and the download loop wakes up now.
++    static FORCE_FULL: AtomicBool = AtomicBool::new(false);
++    static NUDGE: AtomicBool = AtomicBool::new(false);
++    static WAKER: futures::task::AtomicWaker = futures::task::AtomicWaker::new();
++    pub fn force_full_update() {
++        FORCE_FULL.store(true, Relaxed);
++        NUDGE.store(true, Relaxed);
++        WAKER.wake();
++    }
++    pub(crate) fn take_force_full() -> bool { FORCE_FULL.swap(false, Relaxed) }
++
++    /// Completes when [`force_full_update`] is called.
++    pub(crate) struct Nudge;
++    impl std::future::Future for Nudge {
++        type Output = ();
++        fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
++            WAKER.register(cx.waker());
++            if NUDGE.swap(false, Relaxed) { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
++        }
++    }
+ }
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 7a0967e..a2d44a7 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -374,10 +374,6 @@ impl<R: Runtime> GetConsensusState<R> {
+             let input = ParseInput::new(text, &filename);
+             let parsed = parse2::parse_netdoc::<MdConsensusUnverified>(&input)
+                 .map_err(|e| Error::from_parse(source.clone(), e))?;
+-            let (signedval, remainder) = text
+-                .split_at_checked(parsed.sigs.unsigned_body_len)
+-                .ok_or_else(|| internal!("parser returned invalid string index"))?;
+-
+             let lifetime = &parsed.inspect_unverified().0.preamble.lifetime;
+             if let Some(cutoff) = cutoff {
+                 if lifetime.valid_after() < cutoff {
+@@ -385,8 +381,14 @@ impl<R: Runtime> GetConsensusState<R> {
+                 }
+             }
+ 
+-            let meta =
+-                ConsensusMeta::from_text_and_lifetime(signedval, remainder, lifetime.clone());
++            // The signed part runs through "directory-signature " (dir-spec),
++            // which is what a directory cache keys its diffs by.
++            let meta = ConsensusMeta::from_parsed_text(
++                text,
++                parsed.sigs.unsigned_body_len,
++                lifetime.clone(),
++            )
++            .ok_or_else(|| internal!("parser returned invalid signature boundary"))?;
+ 
+             (meta, parsed)
+         };
+@@ -1780,6 +1782,40 @@ mod test {
+         });
+     }
+ 
++    /// The digest of the signed part, which consensus diffs are keyed by, covers the
++    /// document through `directory-signature ` (dir-spec).  Vectors computed outside
++    /// Arti (Python hashlib.sha3_256 over testdata/mdconsensus1.txt, 5108 bytes: signed
++    /// part = bytes 0..3601, whole = bytes 0..5108).  The digest of the bytes up to the
++    /// newline before the token, which this code produced before #084, is 014ede92...
++    #[test]
++    fn consensus_meta_signed_digest_covers_signature_token() {
++        tor_rtcompat::test_with_one_runtime!(|rt| async move {
++            let rt = make_time_shifted_runtime(test_time(), rt);
++            let cfg = make_dirmgr_config(Some(test_authorities()));
++            let mut state = GetConsensusState::new(
++                rt.clone(),
++                cfg,
++                CacheUsage::CacheOkay,
++                None,
++                #[cfg(feature = "dirfilter")]
++                Arc::new(crate::filter::NilFilter),
++            );
++            let mut changed = false;
++            let meta = state
++                .set_unverified_consensus_text(DocSource::LocalCache, CONSENSUS, None, &mut changed)
++                .unwrap()
++                .clone();
++            assert_eq!(
++                hex::encode(meta.sha3_256_of_signed()),
++                "25ecd2aeb7be3e4c221b039c7ee90872eb6a005227074bc7db7958bc4fa9887a"
++            );
++            assert_eq!(
++                hex::encode(meta.sha3_256_of_whole()),
++                "70def776436a5675f167afeee1c8ff8af0065b522aa392cd7b2d6903a672a607"
++            );
++        });
++    }
++
+     #[test]
+     fn get_microdescs_state() {
+         use parse2::NetdocParseableUnverified as _;
+diff --git a/crates/tor-dirmgr/src/storage.rs b/crates/tor-dirmgr/src/storage.rs
+index c5846ed..718dfab 100644
+--- a/crates/tor-dirmgr/src/storage.rs
++++ b/crates/tor-dirmgr/src/storage.rs
+@@ -248,6 +248,16 @@ pub(crate) trait Store: Send + 'static {
+         None
+     }
+ 
++    /// #084: put the documents the store holds in flash in flash order (RamStore only).
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_sort_missing(&self, _missing: &mut [crate::DocId]) {}
++
++    /// #084: point the documents of a committed snapshot at flash; returns the RAM bytes freed.
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_commit(&mut self, _snap: &lab_snapshot::Snapshot, _at: &lab_snapshot::Placement) -> u64 {
++        0
++    }
++
+     /// Return true if this [`Store`] is opened in read-only mode.
+     fn is_readonly(&self) -> bool;
+     /// Try to upgrade from a read-only connection to a read-write connection.
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 5666344..075efde 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -1,22 +1,28 @@
+-//! #082 flash snapshot of the compact directory store (laboratory).
++//! #082/#084 flash snapshot of the compact directory store (laboratory).
+ //!
+ //! The board writes the store to flash and preloads it at the next boot. This
+-//! module only moves bytes: a preloaded document gets no trust. DirMgr loads it
+-//! through the cache path, which checks consensus signatures and lifetime,
+-//! authority certificates and every microdescriptor digest, exactly as for a
+-//! download. The consensus metadata (lifetime and SHA3 digests) is an index:
+-//! the board protects the whole snapshot with SHA-256, and a consensus whose
+-//! text does not hash to its recorded SHA3 digest is dropped here.
++//! module only moves bytes and keeps the bookkeeping: a preloaded document gets
++//! no trust. DirMgr loads it through the cache path, which checks consensus
++//! signatures and lifetime, authority certificates and every microdescriptor
++//! digest, exactly as for a download. The consensus metadata (lifetime and SHA3
++//! digests) is an index: both digests are recomputed from the text on load.
+ //!
+-//! Format, little-endian: `SGDIRC1\0`, consensus records, certificate records,
+-//! optional protocol recommendations (JSON), microdescriptor records, `SGDIREND`.
++//! #084: after a committed snapshot the store keeps no text for documents that
++//! the snapshot holds. A document is then a locator (`generation`, `offset`,
++//! `length`) into the flash slot, served through the [`Backing`] the board
++//! installs. The next snapshot streams the still-listed documents from the old
++//! slot into the new one, then re-points the store ([`commit`]).
++//!
++//! Slot layout and the writer live in `p4-tor` (`dirflash.rs`); this module
++//! defines the in-memory view and the legacy `SGDIRC1` stream (#082), which is
++//! still read once so that a #082 slot can be loaded and migrated.
+ #![forbid(unsafe_code)]
+ 
+-use super::ram::{Consensus, RamStore};
++use super::ram::{Consensus, MdSlot, RamStore};
+ use super::DynStore;
+ use crate::docmeta::ConsensusMeta;
+-use std::io::{self, Read, Write};
+-use std::sync::{Arc, Mutex, Weak};
++use std::io::{self, Read};
++use std::sync::{Arc, Mutex, RwLock, Weak};
+ use std::time::{Duration, SystemTime, UNIX_EPOCH};
+ use tor_llcrypto::pk::rsa::RsaIdentity;
+ use tor_netdoc::doc::authcert::AuthCertKeyIds;
+@@ -24,16 +30,95 @@ use tor_netdoc::doc::netstatus::{ConsensusFlavor, Lifetime, ProtoStatuses};
+ 
+ const MAGIC: &[u8; 8] = b"SGDIRC1\0";
+ const END: &[u8; 8] = b"SGDIREND";
+-/// Upper bounds on a preload (the board has 32 MiB PSRAM).
++/// Upper bounds on a legacy preload.
+ const MAX_DOC: usize = 16 * 1024 * 1024;
+ const MAX_COUNT: u32 = 200_000;
+ 
+-/// Reference-counted view of the store's documents.
++/// Where the text of a microdescriptor or certificate is.
++#[derive(Clone, Debug)]
++pub enum DocText {
++    /// In PSRAM.
++    Ram(Arc<str>),
++    /// In flash slot generation `gn`, `len` bytes at slot offset `off`.
++    Flash { gn: u32, off: u32, len: u32 },
++}
++
++/// Where the text of a consensus is.
++#[derive(Clone, Debug)]
++pub enum ConsText {
++    /// In PSRAM.
++    Ram(Arc<String>),
++    /// A deflate stream of `len` bytes at slot offset `off` that inflates to `raw` bytes.
++    Flash { gn: u32, off: u32, len: u32, raw: u32 },
++}
++
++/// Read access to the committed flash slots (installed by the board).
++pub trait Backing: Send + Sync {
++    /// Whether generation `gn` is a committed, readable slot.
++    fn has(&self, gn: u32) -> bool;
++    /// Read `buf.len()` bytes at slot offset `off` of generation `gn`.
++    fn read(&self, gn: u32, off: u32, buf: &mut [u8]) -> io::Result<()>;
++    /// Read and inflate a consensus stream. The result has exactly `raw` bytes.
++    fn read_consensus(&self, gn: u32, off: u32, len: u32, raw: u32) -> io::Result<String>;
++}
++
++static BACKING: RwLock<Option<Arc<dyn Backing>>> = RwLock::new(None);
++
++/// Install the flash backing used for [`DocText::Flash`] and [`ConsText::Flash`].
++pub fn set_backing(b: Arc<dyn Backing>) {
++    if let Ok(mut g) = BACKING.write() {
++        *g = Some(b);
++    }
++}
++
++pub(crate) fn backing() -> Option<Arc<dyn Backing>> {
++    BACKING.read().ok().and_then(|g| g.clone())
++}
++
++/// One consensus in a snapshot.
++#[derive(Clone, Debug)]
++pub struct SnapCons {
++    pub flavor: u8,
++    pub pending: bool,
++    /// valid-after, fresh-until, valid-until, Unix seconds.
++    pub times: [u64; 3],
++    /// SHA3-256 through `directory-signature ` (what diffs are keyed by).
++    pub signed: [u8; 32],
++    /// SHA3-256 of the whole document.
++    pub whole: [u8; 32],
++    pub text: ConsText,
++    /// Verified text a loader already inflated; the store hands it out once.
++    pub warm: Option<String>,
++}
++
++/// One authority certificate.
++#[derive(Clone, Debug)]
++pub struct SnapCert {
++    pub id: [u8; 20],
++    pub sk: [u8; 20],
++    pub expires: u64,
++    pub text: Arc<str>,
++}
++
++/// One microdescriptor.
++#[derive(Clone, Debug)]
++pub struct SnapMd {
++    pub digest: [u8; 32],
++    /// Last time it was listed in a consensus, Unix seconds.
++    pub listed: u64,
++    /// Order in which the store got it (kept so that a rewrite stays in consensus order).
++    pub seq: u32,
++    pub text: DocText,
++}
++
++/// A view of the store's documents, cheap to take (no text is copied).
++#[derive(Default, Clone)]
+ pub struct Snapshot {
+-    consensuses: Vec<(u8, bool, [u64; 3], [u8; 32], [u8; 32], Arc<str>)>,
+-    certs: Vec<([u8; 20], [u8; 20], u64, Arc<str>)>,
+-    protocols: Option<(u64, String)>,
+-    microdescs: Vec<([u8; 32], u64, Arc<str>)>,
++    pub consensuses: Vec<SnapCons>,
++    pub certs: Vec<SnapCert>,
++    pub protocols: Option<(u64, String)>,
++    /// Flash-backed entries first in flash order, then RAM entries in arrival order.
++    pub microdescs: Vec<SnapMd>,
+ }
+ 
+ /// What a snapshot holds.
+@@ -47,14 +132,16 @@ pub struct Summary {
+     pub microdescs: u32,
+     /// Bytes of document text.
+     pub text_bytes: u64,
++    /// Of those, bytes held in PSRAM.
++    pub ram_bytes: u64,
+     /// valid-after of the newest usable (not pending) consensus, Unix seconds.
+     pub newest_usable_valid_after: u64,
+ }
+ 
+-fn secs(t: SystemTime) -> u64 {
++pub(crate) fn secs(t: SystemTime) -> u64 {
+     t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+ }
+-fn time(s: u64) -> SystemTime {
++pub(crate) fn time(s: u64) -> SystemTime {
+     UNIX_EPOCH + Duration::from_secs(s)
+ }
+ fn flavor_code(f: ConsensusFlavor) -> u8 {
+@@ -64,6 +151,18 @@ fn flavor_code(f: ConsensusFlavor) -> u8 {
+     }
+ }
+ 
++/// `(signed, whole)` SHA3-256 digests of consensus text, found the way Tor
++/// finds them (first newline plus `directory-signature `). `None` if there is
++/// no signature.
++pub fn consensus_digests(text: &str) -> Option<([u8; 32], [u8; 32])> {
++    let m = ConsensusMeta::from_stored_text(text, dummy_lifetime())?;
++    Some((*m.sha3_256_of_signed(), *m.sha3_256_of_whole()))
++}
++
++fn dummy_lifetime() -> Lifetime {
++    Lifetime::new(time(1), time(2), time(3)).expect("ordered times are a valid lifetime")
++}
++
+ impl Snapshot {
+     pub(crate) fn of(store: &RamStore) -> Self {
+         let consensuses = store
+@@ -71,14 +170,15 @@ impl Snapshot {
+             .iter()
+             .map(|c| {
+                 let l = c.meta.lifetime();
+-                (
+-                    flavor_code(c.flavor),
+-                    c.pending,
+-                    [secs(l.valid_after()), secs(l.fresh_until()), secs(l.valid_until())],
+-                    *c.meta.sha3_256_of_signed(),
+-                    *c.meta.sha3_256_of_whole(),
+-                    c.text.clone(),
+-                )
++                SnapCons {
++                    flavor: flavor_code(c.flavor),
++                    pending: c.pending,
++                    times: [secs(l.valid_after()), secs(l.fresh_until()), secs(l.valid_until())],
++                    signed: *c.meta.sha3_256_of_signed(),
++                    whole: *c.meta.sha3_256_of_whole(),
++                    text: c.text.clone(),
++                    warm: None,
++                }
+             })
+             .collect();
+         let certs = store
+@@ -89,87 +189,65 @@ impl Snapshot {
+                 let mut sk = [0u8; 20];
+                 id.copy_from_slice(ids.id_fingerprint.as_bytes());
+                 sk.copy_from_slice(ids.sk_fingerprint.as_bytes());
+-                (id, sk, secs(*expires), text.clone())
++                SnapCert { id, sk, expires: secs(*expires), text: text.clone() }
+             })
+             .collect();
+         let protocols = store
+             .protocols
+             .as_ref()
+             .and_then(|(t, p)| serde_json::to_string(p).ok().map(|j| (secs(*t), j)));
+-        let microdescs = store
++        let mut microdescs: Vec<SnapMd> = store
+             .microdescs
+             .iter()
+-            .map(|(d, (listed, text))| (*d, secs(*listed), text.clone()))
++            .map(|(d, m)| SnapMd { digest: *d, listed: m.listed, seq: m.seq, text: m.text.clone() })
+             .collect();
++        microdescs.sort_by_key(|m| match m.text {
++            DocText::Flash { off, .. } => (0u8, u64::from(off)),
++            DocText::Ram(_) => (1u8, u64::from(m.seq)),
++        });
+         Snapshot { consensuses, certs, protocols, microdescs }
+     }
+ 
+     /// Counts and sizes.
+     pub fn summary(&self) -> Summary {
++        let (mut text, mut ram) = (0u64, 0u64);
++        for c in &self.consensuses {
++            match &c.text {
++                ConsText::Ram(a) => {
++                    text += a.len() as u64;
++                    ram += a.len() as u64;
++                }
++                ConsText::Flash { raw, .. } => text += u64::from(*raw),
++            }
++        }
++        for c in &self.certs {
++            text += c.text.len() as u64;
++            ram += c.text.len() as u64;
++        }
++        for m in &self.microdescs {
++            match &m.text {
++                DocText::Ram(a) => {
++                    text += a.len() as u64;
++                    ram += a.len() as u64;
++                }
++                DocText::Flash { len, .. } => text += u64::from(*len),
++            }
++        }
+         Summary {
+             consensuses: self.consensuses.len() as u32,
+             certs: self.certs.len() as u32,
+             microdescs: self.microdescs.len() as u32,
+-            text_bytes: self.consensuses.iter().map(|c| c.5.len() as u64).sum::<u64>()
+-                + self.certs.iter().map(|c| c.3.len() as u64).sum::<u64>()
+-                + self.microdescs.iter().map(|m| m.2.len() as u64).sum::<u64>(),
++            text_bytes: text,
++            ram_bytes: ram,
+             newest_usable_valid_after: self
+                 .consensuses
+                 .iter()
+-                .filter(|c| !c.1 && c.0 == 0)
+-                .map(|c| c.2[0])
++                .filter(|c| !c.pending && c.flavor == 0)
++                .map(|c| c.times[0])
+                 .max()
+                 .unwrap_or(0),
+         }
+     }
+-
+-    /// Serialise into `w`. Returns the number of bytes written.
+-    pub fn write_to(&self, w: &mut dyn Write) -> io::Result<u64> {
+-        let mut n = 0u64;
+-        let mut put = |w: &mut dyn Write, b: &[u8]| -> io::Result<()> {
+-            w.write_all(b)?;
+-            n += b.len() as u64;
+-            Ok(())
+-        };
+-        put(w, MAGIC)?;
+-        put(w, &(self.consensuses.len() as u32).to_le_bytes())?;
+-        for (flavor, pending, times, signed, whole, text) in &self.consensuses {
+-            put(w, &[*flavor, u8::from(*pending)])?;
+-            for t in times {
+-                put(w, &t.to_le_bytes())?;
+-            }
+-            put(w, signed)?;
+-            put(w, whole)?;
+-            put(w, &(text.len() as u32).to_le_bytes())?;
+-            put(w, text.as_bytes())?;
+-        }
+-        put(w, &(self.certs.len() as u32).to_le_bytes())?;
+-        for (id, sk, expires, text) in &self.certs {
+-            put(w, id)?;
+-            put(w, sk)?;
+-            put(w, &expires.to_le_bytes())?;
+-            put(w, &(text.len() as u32).to_le_bytes())?;
+-            put(w, text.as_bytes())?;
+-        }
+-        match &self.protocols {
+-            Some((t, json)) => {
+-                put(w, &[1])?;
+-                put(w, &t.to_le_bytes())?;
+-                put(w, &(json.len() as u32).to_le_bytes())?;
+-                put(w, json.as_bytes())?;
+-            }
+-            None => put(w, &[0])?,
+-        }
+-        put(w, &(self.microdescs.len() as u32).to_le_bytes())?;
+-        for (digest, listed, text) in &self.microdescs {
+-            put(w, digest)?;
+-            put(w, &listed.to_le_bytes())?;
+-            put(w, &(text.len() as u32).to_le_bytes())?;
+-            put(w, text.as_bytes())?;
+-        }
+-        put(w, END)?;
+-        Ok(n)
+-    }
+ }
+ 
+ fn bad(what: &'static str) -> io::Error {
+@@ -193,7 +271,7 @@ fn count(r: &mut dyn Read) -> io::Result<u32> {
+     }
+     Ok(n)
+ }
+-fn text(r: &mut dyn Read) -> io::Result<Arc<str>> {
++fn text(r: &mut dyn Read) -> io::Result<String> {
+     let len = u32_(r)? as usize;
+     if len > MAX_DOC {
+         return Err(bad("snapshot document size"));
+@@ -204,41 +282,39 @@ fn text(r: &mut dyn Read) -> io::Result<Arc<str>> {
+     if v.len() != len {
+         return Err(io::ErrorKind::UnexpectedEof.into());
+     }
+-    String::from_utf8(v).map(Arc::from).map_err(|_| bad("snapshot text is not UTF-8"))
++    String::from_utf8(v).map_err(|_| bad("snapshot text is not UTF-8"))
+ }
+ 
+-fn parse(r: &mut dyn Read) -> io::Result<(RamStore, Summary)> {
++/// Parse a legacy `SGDIRC1` stream (#082 slots) into a snapshot whose texts are
++/// all in RAM. The stored signed-part digest is ignored: #082 recorded one that
++/// excluded `directory-signature `, so both digests are recomputed from the text.
++pub fn parse_legacy(r: &mut dyn Read) -> io::Result<Snapshot> {
+     if &arr::<8>(r)? != MAGIC {
+         return Err(bad("snapshot magic"));
+     }
+-    let mut store = RamStore::default();
++    let mut s = Snapshot::default();
+     for _ in 0..count(r)? {
+         let [flavor, pending] = arr::<2>(r)?;
+         let (va, fu, vu) = (u64_(r)?, u64_(r)?, u64_(r)?);
+-        let signed = arr::<32>(r)?;
++        let _stored_signed = arr::<32>(r)?;
+         let whole = arr::<32>(r)?;
+         let text = text(r)?;
+-        let flavor = match flavor {
+-            0 => ConsensusFlavor::Microdesc,
+-            1 => ConsensusFlavor::Plain,
+-            _ => return Err(bad("snapshot flavor")),
+-        };
+-        // The digest of the whole document must match its text; otherwise
+-        // the entry is an unusable index and is dropped.
+-        let actual: [u8; 32] = {
+-            use tor_llcrypto::d::Sha3_256;
+-            use digest::Digest;
+-            Sha3_256::digest(text.as_bytes()).into()
+-        };
+-        let lifetime = Lifetime::new(time(va), time(fu), time(vu)).map_err(|_| bad("snapshot lifetime"))?;
+-        if actual != whole || pending > 1 {
++        if flavor > 1 || pending > 1 {
++            return Err(bad("snapshot flavor"));
++        }
++        Lifetime::new(time(va), time(fu), time(vu)).map_err(|_| bad("snapshot lifetime"))?;
++        let Some((signed, actual)) = consensus_digests(&text) else { continue };
++        if actual != whole {
+             continue;
+         }
+-        store.consensuses.push(Consensus {
+-            meta: ConsensusMeta::new(lifetime, signed, whole),
++        s.consensuses.push(SnapCons {
+             flavor,
+             pending: pending == 1,
+-            text,
++            times: [va, fu, vu],
++            signed,
++            whole,
++            text: ConsText::Ram(Arc::new(text)),
++            warm: None,
+         });
+     }
+     for _ in 0..count(r)? {
+@@ -246,42 +322,74 @@ fn parse(r: &mut dyn Read) -> io::Result<(RamStore, Summary)> {
+         let sk = arr::<20>(r)?;
+         let expires = u64_(r)?;
+         let text = text(r)?;
+-        let ids = AuthCertKeyIds {
+-            id_fingerprint: RsaIdentity::from_bytes(&id).ok_or_else(|| bad("snapshot cert id"))?,
+-            sk_fingerprint: RsaIdentity::from_bytes(&sk).ok_or_else(|| bad("snapshot cert id"))?,
+-        };
+-        store.authcerts.insert(ids, (time(expires), text));
++        s.certs.push(SnapCert { id, sk, expires, text: Arc::from(text) });
+     }
+     match arr::<1>(r)?[0] {
+         0 => {}
+         1 => {
+             let t = u64_(r)?;
+             let json = text(r)?;
+-            let p: ProtoStatuses = serde_json::from_str(&json).map_err(|_| bad("snapshot protocols"))?;
+-            store.protocols = Some((time(t), p));
++            let _: ProtoStatuses = serde_json::from_str(&json).map_err(|_| bad("snapshot protocols"))?;
++            s.protocols = Some((t, json));
+         }
+         _ => return Err(bad("snapshot protocols flag")),
+     }
+-    for _ in 0..count(r)? {
++    for seq in 0..count(r)? {
+         let digest = arr::<32>(r)?;
+         let listed = u64_(r)?;
+         let text = text(r)?;
+-        store.microdescs.insert(digest, (time(listed), text));
++        s.microdescs.push(SnapMd { digest, listed, seq, text: DocText::Ram(Arc::from(text)) });
+     }
+     if &arr::<8>(r)? != END {
+         return Err(bad("snapshot end"));
+     }
+-    let summary = Snapshot::of(&store).summary();
+-    Ok((store, summary))
++    Ok(s)
++}
++
++fn into_store(s: Snapshot) -> io::Result<RamStore> {
++    let mut store = RamStore::default();
++    for c in s.consensuses {
++        let flavor = match c.flavor {
++            0 => ConsensusFlavor::Microdesc,
++            1 => ConsensusFlavor::Plain,
++            _ => return Err(bad("snapshot flavor")),
++        };
++        let lifetime = Lifetime::new(time(c.times[0]), time(c.times[1]), time(c.times[2]))
++            .map_err(|_| bad("snapshot lifetime"))?;
++        store.consensuses.push(Consensus {
++            meta: ConsensusMeta::new(lifetime, c.signed, c.whole),
++            flavor,
++            pending: c.pending,
++            text: c.text,
++            warm: Mutex::new(c.warm),
++        });
++    }
++    for c in s.certs {
++        let ids = AuthCertKeyIds {
++            id_fingerprint: RsaIdentity::from_bytes(&c.id).ok_or_else(|| bad("snapshot cert id"))?,
++            sk_fingerprint: RsaIdentity::from_bytes(&c.sk).ok_or_else(|| bad("snapshot cert id"))?,
++        };
++        store.authcerts.insert(ids, (time(c.expires), c.text));
++    }
++    if let Some((t, json)) = s.protocols {
++        let p: ProtoStatuses = serde_json::from_str(&json).map_err(|_| bad("snapshot protocols"))?;
++        store.protocols = Some((time(t), p));
++    }
++    store.microdescs.reserve(s.microdescs.len());
++    for m in s.microdescs {
++        store.next_seq = store.next_seq.max(m.seq.saturating_add(1));
++        store.microdescs.insert(m.digest, MdSlot { listed: m.listed, seq: m.seq, text: m.text });
++    }
++    Ok(store)
+ }
+ 
+ static PRELOAD: Mutex<Option<RamStore>> = Mutex::new(None);
+ static LIVE: Mutex<Option<Weak<Mutex<DynStore>>>> = Mutex::new(None);
+ 
+-/// Parse a snapshot and keep it for the next `DirMgrStore::compact_memory()`.
+-/// Any format error rejects the whole snapshot.
+-pub fn preload(r: &mut dyn Read) -> io::Result<Summary> {
+-    let (store, summary) = parse(r)?;
++/// Keep a snapshot for the next `DirMgrStore::compact_memory()`. Returns its summary.
++pub fn preload(s: Snapshot) -> io::Result<Summary> {
++    let summary = s.summary();
++    let store = into_store(s)?;
+     *PRELOAD.lock().map_err(|_| bad("preload lock"))? = Some(store);
+     Ok(summary)
+ }
+@@ -302,3 +410,50 @@ pub fn current() -> Option<Snapshot> {
+     let guard = store.lock().ok()?;
+     guard.lab_export()
+ }
++
++/// Where a snapshot's documents were written (parallel to its vectors).
++#[derive(Clone, Debug, Default)]
++pub struct Placement {
++    pub gn: u32,
++    /// Per consensus: offset, stored length, raw length.
++    pub consensuses: Vec<(u32, u32, u32)>,
++    /// Per microdescriptor: offset, length.
++    pub microdescs: Vec<(u32, u32)>,
++}
++
++/// After a snapshot is committed and verified: replace the RAM text of the
++/// documents it holds by locators. Documents that arrived after the snapshot
++/// was taken keep their text. Returns the number of RAM bytes released.
++pub fn commit(snap: &Snapshot, at: &Placement) -> u64 {
++    let Some(store) = LIVE.lock().ok().and_then(|l| l.as_ref().and_then(Weak::upgrade)) else { return 0 };
++    let Ok(mut guard) = store.lock() else { return 0 };
++    guard.lab_commit(snap, at)
++}
++
++impl RamStore {
++    pub(crate) fn commit(&mut self, snap: &Snapshot, at: &Placement) -> u64 {
++        let mut freed = 0u64;
++        for (c, &(off, len, raw)) in snap.consensuses.iter().zip(&at.consensuses) {
++            if let Some(x) = self.consensuses.iter_mut().find(|x| *x.meta.sha3_256_of_whole() == c.whole) {
++                if let ConsText::Ram(a) = &x.text {
++                    freed += a.len() as u64;
++                }
++                x.text = ConsText::Flash { gn: at.gn, off, len, raw };
++                if let Ok(mut w) = x.warm.lock() {
++                    if let Some(s) = w.take() {
++                        freed += s.len() as u64;
++                    }
++                }
++            }
++        }
++        for (m, &(off, len)) in snap.microdescs.iter().zip(&at.microdescs) {
++            if let Some(x) = self.microdescs.get_mut(&m.digest) {
++                if let DocText::Ram(a) = &x.text {
++                    freed += a.len() as u64;
++                }
++                x.text = DocText::Flash { gn: at.gn, off, len };
++            }
++        }
++        freed
++    }
++}
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index 61ad71f..bc1c05e 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -1,196 +1,323 @@
+-//! Compact directory store for the live device laboratory (#080, #082).
+-//!
+-//! It keeps what a running client reads back: consensus text (diff base and
+-//! pending/usable state), authority certificates, protocol recommendations
+-//! and, since #082, microdescriptor text, so that the board can write the
+-//! whole store to flash ([`super::lab_snapshot`]) and preload it at the next
+-//! boot. Preloaded documents are only an input: DirMgr loads them through its
+-//! normal cache path, which checks consensus signatures and lifetime,
+-//! certificate signatures and lifetime, and every microdescriptor digest.
+-#![forbid(unsafe_code)]
+-
+-use super::{ExpirationConfig, InputString, Store};
+-use crate::docmeta::{AuthCertMeta, ConsensusMeta};
+-use crate::Result;
+-use std::collections::HashMap;
+-use std::sync::Arc;
+-use std::time::SystemTime;
+-use tor_netdoc::doc::authcert::AuthCertKeyIds;
+-use tor_netdoc::doc::microdesc::MdDigest;
+-use tor_netdoc::doc::netstatus::{ConsensusFlavor, ProtoStatuses};
+-
+-/// Upper bound on retained authority certificates (there are 9 authorities).
+-const MAX_AUTHCERTS: usize = 32;
+-
+-pub(crate) struct Consensus {
+-    pub(crate) meta: ConsensusMeta,
+-    pub(crate) flavor: ConsensusFlavor,
+-    pub(crate) pending: bool,
+-    pub(crate) text: Arc<str>,
+-}
+-
+-/// See the module documentation.
+-#[derive(Default)]
+-pub(crate) struct RamStore {
+-    pub(crate) consensuses: Vec<Consensus>,
+-    pub(crate) authcerts: HashMap<AuthCertKeyIds, (SystemTime, Arc<str>)>,
+-    pub(crate) protocols: Option<(SystemTime, ProtoStatuses)>,
+-    /// Microdescriptor text by digest, with the time it was last listed.
+-    pub(crate) microdescs: HashMap<MdDigest, (SystemTime, Arc<str>)>,
+-}
+-
+-impl RamStore {
+-    /// Bytes of retained document text (consensus, certificates, microdescriptors).
+-    pub(crate) fn text_bytes(&self) -> usize {
+-        self.consensuses.iter().map(|c| c.text.len()).sum::<usize>()
+-            + self.authcerts.values().map(|(_, t)| t.len()).sum::<usize>()
+-            + self.microdescs.values().map(|(_, t)| t.len()).sum::<usize>()
+-    }
+-
+-    fn latest(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Option<&Consensus> {
+-        self.consensuses.iter()
+-            .filter(|c| c.flavor == flavor && pending.is_none_or(|p| p == c.pending))
+-            .max_by_key(|c| c.meta.lifetime().valid_after())
+-    }
+-
+-    /// Keep at most the newest usable consensus per flavor plus the newest pending
+-    /// one that is newer than it.
+-    fn prune(&mut self) {
+-        let mut keep = Vec::with_capacity(self.consensuses.len());
+-        for flavor in [ConsensusFlavor::Microdesc, ConsensusFlavor::Plain] {
+-            let usable = self.latest(flavor, Some(false)).map(|c| *c.meta.sha3_256_of_whole());
+-            let floor = self.latest(flavor, Some(false)).map(|c| c.meta.lifetime().valid_after());
+-            let pending = self.latest(flavor, Some(true))
+-                .filter(|c| floor.is_none_or(|f| c.meta.lifetime().valid_after() > f))
+-                .map(|c| *c.meta.sha3_256_of_whole());
+-            keep.extend(usable);
+-            keep.extend(pending);
+-        }
+-        self.consensuses.retain(|c| keep.contains(c.meta.sha3_256_of_whole()));
+-    }
+-}
+-
+-impl Store for RamStore {
+-    #[cfg(feature = "lab-private-cache")]
+-    fn lab_cache_cycle(&mut self, _peak: fn()) -> Result<()> { Ok(()) }
+-
+-    fn is_readonly(&self) -> bool { false }
+-    fn upgrade_to_readwrite(&mut self) -> Result<bool> { Ok(true) }
+-
+-    fn expire_all(&mut self, expiration: &ExpirationConfig) -> Result<()> {
+-        // No wall-clock reads here: retention is structural. Certificates that
+-        // expired before the newest consensus was valid are dropped, and so are
+-        // microdescriptors not listed for `expiration.microdescs` before it.
+-        self.prune();
+-        if let Some(va) = self.consensuses.iter().map(|c| c.meta.lifetime().valid_after()).max() {
+-            self.authcerts.retain(|_, (expires, _)| *expires > va);
+-            let keep = std::time::Duration::try_from(expiration.microdescs).unwrap_or_default();
+-            if let Some(cutoff) = va.checked_sub(keep) {
+-                self.microdescs.retain(|_, (listed, _)| *listed >= cutoff);
+-            }
+-        }
+-        Ok(())
+-    }
+-
+-    fn latest_consensus(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Result<Option<InputString>> {
+-        Ok(self.latest(flavor, pending).map(|c| InputString::from(c.text.to_string())))
+-    }
+-
+-    fn latest_consensus_meta(&self, flavor: ConsensusFlavor) -> Result<Option<ConsensusMeta>> {
+-        Ok(self.latest(flavor, Some(false)).map(|c| c.meta.clone()))
+-    }
+-
+-    #[cfg(test)]
+-    fn consensus_by_meta(&self, cmeta: &ConsensusMeta) -> Result<InputString> {
+-        self.consensuses.iter().find(|c| c.meta.sha3_256_of_whole() == cmeta.sha3_256_of_whole())
+-            .map(|c| InputString::from(c.text.to_string()))
+-            .ok_or(crate::Error::CacheCorruption("couldn't find a consensus we thought we had."))
+-    }
+-
+-    fn consensus_by_sha3_digest_of_signed_part(&self, d: &[u8; 32]) -> Result<Option<(InputString, ConsensusMeta)>> {
+-        Ok(self.consensuses.iter().filter(|c| c.meta.sha3_256_of_signed() == d)
+-            .max_by_key(|c| c.meta.lifetime().valid_after())
+-            .map(|c| (InputString::from(c.text.to_string()), c.meta.clone())))
+-    }
+-
+-    fn store_consensus(&mut self, cmeta: &ConsensusMeta, flavor: ConsensusFlavor, pending: bool, contents: &str) -> Result<()> {
+-        self.consensuses.retain(|c| c.meta.sha3_256_of_whole() != cmeta.sha3_256_of_whole());
+-        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text: Arc::from(contents) });
+-        self.prune();
+-        Ok(())
+-    }
+-
+-    fn mark_consensus_usable(&mut self, cmeta: &ConsensusMeta) -> Result<()> {
+-        for c in &mut self.consensuses {
+-            if c.meta.sha3_256_of_whole() == cmeta.sha3_256_of_whole() { c.pending = false; }
+-        }
+-        self.prune();
+-        Ok(())
+-    }
+-
+-    fn delete_consensus(&mut self, cmeta: &ConsensusMeta) -> Result<()> {
+-        self.consensuses.retain(|c| c.meta.sha3_256_of_whole() != cmeta.sha3_256_of_whole());
+-        Ok(())
+-    }
+-
+-    fn authcerts(&self, certs: &[AuthCertKeyIds]) -> Result<HashMap<AuthCertKeyIds, String>> {
+-        Ok(certs.iter().filter_map(|ids| self.authcerts.get(ids).map(|(_, t)| (*ids, t.to_string()))).collect())
+-    }
+-
+-    fn store_authcerts(&mut self, certs: &[(AuthCertMeta, &str)]) -> Result<()> {
+-        for (meta, text) in certs {
+-            self.authcerts.insert(*meta.key_ids(), (meta.expires(), Arc::from(*text)));
+-        }
+-        while self.authcerts.len() > MAX_AUTHCERTS {
+-            let oldest = self.authcerts.iter().min_by_key(|(_, (e, _))| *e).map(|(k, _)| *k);
+-            match oldest { Some(k) => { self.authcerts.remove(&k); } None => break }
+-        }
+-        Ok(())
+-    }
+-
+-    fn microdescs(&self, digests: &[MdDigest]) -> Result<HashMap<MdDigest, String>> {
+-        Ok(digests.iter().filter_map(|d| self.microdescs.get(d).map(|(_, t)| (*d, t.to_string()))).collect())
+-    }
+-    fn store_microdescs(&mut self, digests: &[(&str, &MdDigest)], when: SystemTime) -> Result<()> {
+-        for (text, d) in digests {
+-            self.microdescs.insert(**d, (when, Arc::from(*text)));
+-        }
+-        Ok(())
+-    }
+-    fn update_microdescs_listed(&mut self, digests: &[MdDigest], when: SystemTime) -> Result<()> {
+-        for d in digests {
+-            if let Some((listed, _)) = self.microdescs.get_mut(d) {
+-                if *listed < when { *listed = when; }
+-            }
+-        }
+-        Ok(())
+-    }
+-
+-    #[cfg(feature = "lab-compact-cache")]
+-    fn lab_export(&self) -> Option<super::lab_snapshot::Snapshot> {
+-        Some(super::lab_snapshot::Snapshot::of(self))
+-    }
+-
+-    #[cfg(feature = "routerdesc")]
+-    fn routerdescs(&self, _digests: &[tor_netdoc::doc::routerdesc::RdDigest]) -> Result<HashMap<tor_netdoc::doc::routerdesc::RdDigest, String>> { Ok(HashMap::new()) }
+-    #[cfg(feature = "routerdesc")]
+-    fn store_routerdescs(&mut self, _digests: &[(&str, SystemTime, &tor_netdoc::doc::routerdesc::RdDigest)]) -> Result<()> { Ok(()) }
+-
+-    #[cfg(feature = "bridge-client")]
+-    fn lookup_bridgedesc(&self, _bridge: &crate::bridgedesc::BridgeConfig) -> Result<Option<super::CachedBridgeDescriptor>> { Ok(None) }
+-    #[cfg(feature = "bridge-client")]
+-    fn store_bridgedesc(&mut self, _bridge: &crate::bridgedesc::BridgeConfig, _entry: super::CachedBridgeDescriptor, _until: SystemTime) -> Result<()> { Ok(()) }
+-    #[cfg(feature = "bridge-client")]
+-    fn delete_bridgedesc(&mut self, _bridge: &crate::bridgedesc::BridgeConfig) -> Result<()> { Ok(()) }
+-
+-    fn update_protocol_recommendations(&mut self, valid_after: SystemTime, protocols: &ProtoStatuses) -> Result<()> {
+-        if self.protocols.as_ref().is_none_or(|(t, _)| *t <= valid_after) {
+-            self.protocols = Some((valid_after, protocols.clone()));
+-        }
+-        Ok(())
+-    }
+-
+-    fn cached_protocol_recommendations(&self) -> Result<Option<(SystemTime, ProtoStatuses)>> {
+-        Ok(self.protocols.clone())
+-    }
+-}
++//! Compact directory store for the live device laboratory (#080, #082).
++//!
++//! It keeps what a running client reads back: consensus text (diff base and
++//! pending/usable state), authority certificates, protocol recommendations
++//! and, since #082, microdescriptor text, so that the board can write the
++//! whole store to flash ([`super::lab_snapshot`]) and preload it at the next
++//! boot. Preloaded documents are only an input: DirMgr loads them through its
++//! normal cache path, which checks consensus signatures and lifetime,
++//! certificate signatures and lifetime, and every microdescriptor digest.
++#![forbid(unsafe_code)]
++
++use super::lab_snapshot::{backing, ConsText, DocText};
++use super::{ExpirationConfig, InputString, Store};
++use crate::docmeta::{AuthCertMeta, ConsensusMeta};
++use crate::Result;
++use std::collections::HashMap;
++use std::sync::{Arc, Mutex};
++use std::time::SystemTime;
++use tor_netdoc::doc::authcert::AuthCertKeyIds;
++use tor_netdoc::doc::microdesc::MdDigest;
++use tor_netdoc::doc::netstatus::{ConsensusFlavor, ProtoStatuses};
++
++/// Upper bound on retained authority certificates (there are 9 authorities).
++const MAX_AUTHCERTS: usize = 32;
++/// Reads of neighbouring microdescriptors are merged when at most this far apart.
++const MERGE_GAP: u32 = 2048;
++/// Largest merged read.
++const MERGE_MAX: u32 = 64 * 1024;
++
++pub(crate) struct Consensus {
++    pub(crate) meta: ConsensusMeta,
++    pub(crate) flavor: ConsensusFlavor,
++    pub(crate) pending: bool,
++    pub(crate) text: ConsText,
++    /// Text inflated and verified at load; handed out once to the first reader.
++    pub(crate) warm: Mutex<Option<String>>,
++}
++
++/// A microdescriptor: when it was last listed, arrival order, and where its text is.
++pub(crate) struct MdSlot {
++    pub(crate) listed: u64,
++    pub(crate) seq: u32,
++    pub(crate) text: DocText,
++}
++
++/// See the module documentation.
++#[derive(Default)]
++pub(crate) struct RamStore {
++    pub(crate) consensuses: Vec<Consensus>,
++    pub(crate) authcerts: HashMap<AuthCertKeyIds, (SystemTime, Arc<str>)>,
++    pub(crate) protocols: Option<(SystemTime, ProtoStatuses)>,
++    /// Microdescriptor locators by digest.
++    pub(crate) microdescs: HashMap<MdDigest, MdSlot>,
++    pub(crate) next_seq: u32,
++}
++
++fn try_string(src: &str) -> Option<String> {
++    let mut s = String::new();
++    s.try_reserve_exact(src.len()).ok()?;
++    s.push_str(src);
++    Some(s)
++}
++
++impl RamStore {
++    /// Bytes of document text held in PSRAM (consensus, certificates, microdescriptors).
++    pub(crate) fn text_bytes(&self) -> usize {
++        self.consensuses.iter().map(|c| match &c.text {
++            ConsText::Ram(a) => a.len(),
++            ConsText::Flash { .. } => 0,
++        } + c.warm.lock().map_or(0, |w| w.as_ref().map_or(0, String::len))).sum::<usize>()
++            + self.authcerts.values().map(|(_, t)| t.len()).sum::<usize>()
++            + self.microdescs.values().map(|m| match &m.text {
++                DocText::Ram(a) => a.len(),
++                DocText::Flash { .. } => 0,
++            }).sum::<usize>()
++    }
++
++    /// Whether the text of `c` can be read now.
++    fn available(c: &Consensus) -> bool {
++        match &c.text {
++            ConsText::Ram(_) => true,
++            ConsText::Flash { gn, .. } => {
++                c.warm.lock().is_ok_and(|w| w.is_some()) || backing().is_some_and(|b| b.has(*gn))
++            }
++        }
++    }
++
++    fn latest(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Option<&Consensus> {
++        self.consensuses.iter()
++            .filter(|c| c.flavor == flavor && pending.is_none_or(|p| p == c.pending) && Self::available(c))
++            .max_by_key(|c| c.meta.lifetime().valid_after())
++    }
++
++    /// The text of `c`: from RAM, from the load-time copy, or inflated from flash.
++    /// `take_warm` consumes the load-time copy.
++    fn text_of(c: &Consensus, take_warm: bool) -> Option<String> {
++        if take_warm {
++            if let Some(s) = c.warm.lock().ok().and_then(|mut w| w.take()) {
++                return Some(s);
++            }
++        }
++        match &c.text {
++            ConsText::Ram(a) => try_string(a),
++            ConsText::Flash { gn, off, len, raw } => {
++                let s = backing()?.read_consensus(*gn, *off, *len, *raw).ok()?;
++                // The base must match the metadata in use.
++                let (_, whole) = super::lab_snapshot::consensus_digests(&s)?;
++                (&whole == c.meta.sha3_256_of_whole()).then_some(s)
++            }
++        }
++    }
++
++    /// Keep at most the newest usable consensus per flavor plus the newest pending
++    /// one that is newer than it.
++    fn prune(&mut self) {
++        let mut keep = Vec::with_capacity(self.consensuses.len());
++        for flavor in [ConsensusFlavor::Microdesc, ConsensusFlavor::Plain] {
++            let usable = self.latest(flavor, Some(false)).map(|c| *c.meta.sha3_256_of_whole());
++            let floor = self.latest(flavor, Some(false)).map(|c| c.meta.lifetime().valid_after());
++            let pending = self.latest(flavor, Some(true))
++                .filter(|c| floor.is_none_or(|f| c.meta.lifetime().valid_after() > f))
++                .map(|c| *c.meta.sha3_256_of_whole());
++            keep.extend(usable);
++            keep.extend(pending);
++        }
++        self.consensuses.retain(|c| keep.contains(c.meta.sha3_256_of_whole()));
++    }
++}
++
++impl Store for RamStore {
++    #[cfg(feature = "lab-private-cache")]
++    fn lab_cache_cycle(&mut self, _peak: fn()) -> Result<()> { Ok(()) }
++
++    fn is_readonly(&self) -> bool { false }
++    fn upgrade_to_readwrite(&mut self) -> Result<bool> { Ok(true) }
++
++    fn expire_all(&mut self, expiration: &ExpirationConfig) -> Result<()> {
++        // No wall-clock reads here: retention is structural. Certificates that
++        // expired before the newest consensus was valid are dropped, and so are
++        // microdescriptors not listed for `expiration.microdescs` before it.
++        self.prune();
++        if let Some(va) = self.consensuses.iter().map(|c| c.meta.lifetime().valid_after()).max() {
++            self.authcerts.retain(|_, (expires, _)| *expires > va);
++            let keep = std::time::Duration::try_from(expiration.microdescs).unwrap_or_default();
++            if let Some(cutoff) = va.checked_sub(keep) {
++                let cutoff = super::lab_snapshot::secs(cutoff);
++                self.microdescs.retain(|_, m| m.listed >= cutoff);
++            }
++        }
++        Ok(())
++    }
++
++    fn latest_consensus(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Result<Option<InputString>> {
++        // Only the newest usable document is read back, once, at load or as a diff base.
++        let Some(c) = self.latest(flavor, pending) else { return Ok(None) };
++        Ok(Self::text_of(c, true).map(InputString::from))
++    }
++
++    fn latest_consensus_meta(&self, flavor: ConsensusFlavor) -> Result<Option<ConsensusMeta>> {
++        // A base that cannot be read back is not offered: the request then asks for a full consensus.
++        Ok(self.latest(flavor, Some(false)).map(|c| c.meta.clone()))
++    }
++
++    #[cfg(test)]
++    fn consensus_by_meta(&self, cmeta: &ConsensusMeta) -> Result<InputString> {
++        self.consensuses.iter().find(|c| c.meta.sha3_256_of_whole() == cmeta.sha3_256_of_whole())
++            .and_then(|c| Self::text_of(c, false)).map(InputString::from)
++            .ok_or(crate::Error::CacheCorruption("couldn't find a consensus we thought we had."))
++    }
++
++    fn consensus_by_sha3_digest_of_signed_part(&self, d: &[u8; 32]) -> Result<Option<(InputString, ConsensusMeta)>> {
++        // The text comes back from flash, and its digest is checked against the metadata in use.
++        let Some(c) = self.consensuses.iter().filter(|c| c.meta.sha3_256_of_signed() == d && Self::available(c))
++            .max_by_key(|c| c.meta.lifetime().valid_after()) else { return Ok(None) };
++        Ok(Self::text_of(c, false).map(|t| (InputString::from(t), c.meta.clone())))
++    }
++
++    fn store_consensus(&mut self, cmeta: &ConsensusMeta, flavor: ConsensusFlavor, pending: bool, contents: &str) -> Result<()> {
++        self.consensuses.retain(|c| c.meta.sha3_256_of_whole() != cmeta.sha3_256_of_whole());
++        // A failed copy is an error Arti retries, not an abort.
++        let text = try_string(contents).ok_or(crate::Error::Unwanted("not enough memory to keep the consensus"))?;
++        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text: ConsText::Ram(Arc::new(text)), warm: Mutex::new(None) });
++        self.prune();
++        Ok(())
++    }
++
++    fn mark_consensus_usable(&mut self, cmeta: &ConsensusMeta) -> Result<()> {
++        for c in &mut self.consensuses {
++            if c.meta.sha3_256_of_whole() == cmeta.sha3_256_of_whole() { c.pending = false; }
++        }
++        self.prune();
++        Ok(())
++    }
++
++    fn delete_consensus(&mut self, cmeta: &ConsensusMeta) -> Result<()> {
++        self.consensuses.retain(|c| c.meta.sha3_256_of_whole() != cmeta.sha3_256_of_whole());
++        Ok(())
++    }
++
++    fn authcerts(&self, certs: &[AuthCertKeyIds]) -> Result<HashMap<AuthCertKeyIds, String>> {
++        Ok(certs.iter().filter_map(|ids| self.authcerts.get(ids).map(|(_, t)| (*ids, t.to_string()))).collect())
++    }
++
++    fn store_authcerts(&mut self, certs: &[(AuthCertMeta, &str)]) -> Result<()> {
++        for (meta, text) in certs {
++            self.authcerts.insert(*meta.key_ids(), (meta.expires(), Arc::from(*text)));
++        }
++        while self.authcerts.len() > MAX_AUTHCERTS {
++            let oldest = self.authcerts.iter().min_by_key(|(_, (e, _))| *e).map(|(k, _)| *k);
++            match oldest { Some(k) => { self.authcerts.remove(&k); } None => break }
++        }
++        Ok(())
++    }
++
++    /// Microdescriptors that sit in flash go first, in the order they sit there: Arti
++    /// asks for them in chunks of 256 taken in hash order, which would otherwise read
++    /// every text on its own. Neighbouring texts of a chunk are then one read.
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_sort_missing(&self, missing: &mut [crate::DocId]) {
++        missing.sort_by_cached_key(|id| match id {
++            crate::DocId::Microdesc(d) => match self.microdescs.get(d).map(|m| &m.text) {
++                Some(DocText::Flash { gn, off, .. }) => (0u8, *gn, *off),
++                _ => (1, 0, 0),
++            },
++            _ => (2, 0, 0),
++        });
++    }
++
++    fn microdescs(&self, digests: &[MdDigest]) -> Result<HashMap<MdDigest, String>> {
++        let mut out = HashMap::with_capacity(digests.len());
++        let mut flash: Vec<(u32, u32, u32, MdDigest)> = Vec::new();
++        for d in digests {
++            match self.microdescs.get(d).map(|m| &m.text) {
++                Some(DocText::Ram(t)) => { out.insert(*d, t.to_string()); }
++                Some(DocText::Flash { gn, off, len }) => flash.push((*gn, *off, *len, *d)),
++                None => {}
++            }
++        }
++        if !flash.is_empty() {
++            // Neighbouring texts are read together. A text that cannot be read is
++            // simply missing: Arti downloads it again.
++            if let Some(b) = backing() {
++                flash.sort_unstable_by_key(|&(g, o, _, _)| (g, o));
++                let mut i = 0;
++                let mut buf: Vec<u8> = Vec::new();
++                while i < flash.len() {
++                    let (g, start, _, _) = flash[i];
++                    let mut end = flash[i].1 + flash[i].2;
++                    let mut j = i + 1;
++                    while j < flash.len() && flash[j].0 == g && flash[j].1 <= end.saturating_add(MERGE_GAP)
++                        && flash[j].1 + flash[j].2 - start <= MERGE_MAX {
++                        end = end.max(flash[j].1 + flash[j].2);
++                        j += 1;
++                    }
++                    buf.clear();
++                    if buf.try_reserve_exact((end - start) as usize).is_ok() {
++                        buf.resize((end - start) as usize, 0);
++                        if b.has(g) && b.read(g, start, &mut buf).is_ok() {
++                            for &(_, off, len, d) in &flash[i..j] {
++                                let lo = (off - start) as usize;
++                                if let Some(t) = buf.get(lo..lo + len as usize).and_then(|x| std::str::from_utf8(x).ok()) {
++                                    out.insert(d, t.to_string());
++                                }
++                            }
++                        }
++                    }
++                    i = j;
++                }
++            }
++        }
++        Ok(out)
++    }
++    fn store_microdescs(&mut self, digests: &[(&str, &MdDigest)], when: SystemTime) -> Result<()> {
++        for (text, d) in digests {
++            let seq = self.next_seq;
++            self.next_seq = self.next_seq.wrapping_add(1);
++            self.microdescs.insert(**d, MdSlot { listed: super::lab_snapshot::secs(when), seq, text: DocText::Ram(Arc::from(*text)) });
++        }
++        Ok(())
++    }
++    fn update_microdescs_listed(&mut self, digests: &[MdDigest], when: SystemTime) -> Result<()> {
++        for d in digests {
++            if let Some(m) = self.microdescs.get_mut(d) {
++                let when = super::lab_snapshot::secs(when);
++                if m.listed < when { m.listed = when; }
++            }
++        }
++        Ok(())
++    }
++
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_export(&self) -> Option<super::lab_snapshot::Snapshot> {
++        Some(super::lab_snapshot::Snapshot::of(self))
++    }
++
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_commit(&mut self, snap: &super::lab_snapshot::Snapshot, at: &super::lab_snapshot::Placement) -> u64 {
++        self.commit(snap, at)
++    }
++
++    #[cfg(feature = "routerdesc")]
++    fn routerdescs(&self, _digests: &[tor_netdoc::doc::routerdesc::RdDigest]) -> Result<HashMap<tor_netdoc::doc::routerdesc::RdDigest, String>> { Ok(HashMap::new()) }
++    #[cfg(feature = "routerdesc")]
++    fn store_routerdescs(&mut self, _digests: &[(&str, SystemTime, &tor_netdoc::doc::routerdesc::RdDigest)]) -> Result<()> { Ok(()) }
++
++    #[cfg(feature = "bridge-client")]
++    fn lookup_bridgedesc(&self, _bridge: &crate::bridgedesc::BridgeConfig) -> Result<Option<super::CachedBridgeDescriptor>> { Ok(None) }
++    #[cfg(feature = "bridge-client")]
++    fn store_bridgedesc(&mut self, _bridge: &crate::bridgedesc::BridgeConfig, _entry: super::CachedBridgeDescriptor, _until: SystemTime) -> Result<()> { Ok(()) }
++    #[cfg(feature = "bridge-client")]
++    fn delete_bridgedesc(&mut self, _bridge: &crate::bridgedesc::BridgeConfig) -> Result<()> { Ok(()) }
++
++    fn update_protocol_recommendations(&mut self, valid_after: SystemTime, protocols: &ProtoStatuses) -> Result<()> {
++        if self.protocols.as_ref().is_none_or(|(t, _)| *t <= valid_after) {
++            self.protocols = Some((valid_after, protocols.clone()));
++        }
++        Ok(())
++    }
++
++    fn cached_protocol_recommendations(&self) -> Result<Option<(SystemTime, ProtoStatuses)>> {
++        Ok(self.protocols.clone())
++    }
++}
+diff --git a/p4-tor-image/main/flash_owner.c b/p4-tor-image/main/flash_owner.c
+index e99da3c..7df278d 100644
+--- a/p4-tor-image/main/flash_owner.c
++++ b/p4-tor-image/main/flash_owner.c
+@@ -167,8 +167,19 @@ static const esp_partition_t *dir_part(void)
+ uint32_t tor_dir_size(void) { const esp_partition_t *p = dir_part(); return p ? p->size : 0; }
+ 
+ typedef struct { uint32_t off; void *buf; size_t len; } io_args;
++/* #084: PSRAM targets and sources are moved in 2 KB pieces. esp_flash bounces an
++ * external-RAM buffer through an internal one of up to 16 KB; 2 KB keeps the internal
++ * RAM peak low. */
++#define DIR_IO_PIECE 2048
+ static int do_read(void *a) { io_args *r = a; const esp_partition_t *p = dir_part(); if (!p) return ESP_ERR_NOT_FOUND;
+-    atomic_fetch_add(&dir_read_bytes, r->len); return esp_partition_read(p, r->off, r->buf, r->len); }
++    atomic_fetch_add(&dir_read_bytes, r->len);
++    for (size_t done = 0; done < r->len; ) {
++        size_t n = r->len - done < DIR_IO_PIECE ? r->len - done : DIR_IO_PIECE;
++        esp_err_t rc = esp_partition_read(p, r->off + done, (uint8_t *)r->buf + done, n);
++        if (rc != ESP_OK) return rc;
++        done += n;
++    }
++    return ESP_OK; }
+ static int do_erase(void *a)
+ {
+     io_args *r = a; const esp_partition_t *p = dir_part(); if (!p) return ESP_ERR_NOT_FOUND;
+@@ -182,9 +193,14 @@ static int do_erase(void *a)
+ static int do_write(void *a)
+ {
+     io_args *r = a; const esp_partition_t *p = dir_part(); if (!p) return ESP_ERR_NOT_FOUND;
+-    esp_err_t rc = esp_partition_write(p, r->off, r->buf, r->len);
+-    if (rc == ESP_OK) atomic_fetch_add(&dir_write_bytes, r->len);
+-    return rc;
++    for (size_t done = 0; done < r->len; ) {
++        size_t n = r->len - done < DIR_IO_PIECE ? r->len - done : DIR_IO_PIECE;
++        esp_err_t rc = esp_partition_write(p, r->off + done, (const uint8_t *)r->buf + done, n);
++        if (rc != ESP_OK) return rc;
++        done += n;
++        atomic_fetch_add(&dir_write_bytes, n);
++    }
++    return ESP_OK;
+ }
+ int tor_dir_read(uint32_t off, void *buf, size_t len) { io_args a = {off, buf, len}; return run(do_read, &a, false, NULL, len); }
+ int tor_dir_erase(uint32_t off, size_t len) { io_args a = {off, NULL, len}; return run(do_erase, &a, false, "dir_erase", len); }
+diff --git a/p4-tor-image/main/main.c b/p4-tor-image/main/main.c
+index abd6799..0fb0bb6 100644
+--- a/p4-tor-image/main/main.c
++++ b/p4-tor-image/main/main.c
+@@ -1,3 +1,4 @@
++#include "esp_system.h"
+ #include <inttypes.h>
+ #include <stdatomic.h>
+ #include <stdint.h>
+@@ -118,7 +119,9 @@ void app_main(void)
+     uint32_t flash_bytes = 0;
+     ESP_ERROR_CHECK(esp_flash_get_physical_size(NULL, &flash_bytes));
+     const esp_app_desc_t *app = esp_app_get_description();
+-    printf("SG27 {\"event\":\"boot\",\"experiment\":\"082\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
++    /* #084: why the chip started (before anything is provisioned). */
++    printf("SG27 {\"event\":\"reset_reason\",\"code\":%d}\n", (int)esp_reset_reason());
++    printf("SG27 {\"event\":\"boot\",\"experiment\":\"084\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
+     for (unsigned i = 0; i < sizeof(app->app_elf_sha256); ++i) printf("%02x", app->app_elf_sha256[i]);
+     printf("\",\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"cores\":%d,\"revision\":%u,\"tick_hz\":%d,"
+            "\"irom_span\":%u,\"drom_span\":%u,\"page_bytes\":%d}\n",
+diff --git a/p4-tor-image/main/tor.c b/p4-tor-image/main/tor.c
+index 2f416cc..ecc2d4a 100644
+--- a/p4-tor-image/main/tor.c
++++ b/p4-tor-image/main/tor.c
+@@ -194,7 +194,7 @@ static int provision(uint8_t buf[173])
+     memcpy(&crc, buf + 169, sizeof(crc));
+     if (esp_rom_crc32_le(0, buf, 169) != crc) return 54;
+     unsigned mode = buf[168] & 0x7f;
+-    if (!buf[4] || buf[4] > 32 || buf[5] > 64 || !(mode == 0 || (mode >= 2 && mode <= 5))) return 55;
++    if (!buf[4] || buf[4] > 32 || buf[5] > 64 || !(mode == 0 || (mode >= 2 && mode <= 6))) return 55;
+     return 0;
+ }
+ 
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index 447c592..f1aab69 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -15,6 +15,8 @@ lab-live = ["arti-client/lab-live"]
+ # #082: durable Guard and timeout state, Guards committed before use.
+ durable = ["lab-live", "arti-client/lab-durable"]
+ # Board entry point (ESP-IDF target).
++# D3: heap profile by call site (dhat) on the host twin only.
++profile = ["host", "durable", "dep:dhat"]
+ board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
+ 
+ [dependencies]
+@@ -39,6 +41,8 @@ futures-rustls = { version = "=0.26.0", default-features = false, features = ["r
+ webpki-roots = "=1.0.11"
+ arti-client = { path = "../crates/arti-client", default-features = false, features = ["tokio", "rustls", "onion-service-client", "static-sqlite", "vanguards", "compression"] }
+ 
++dhat = { version = "0.3", optional = true }
++
+ [target.'cfg(target_os = "espidf")'.dependencies]
+ ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
+ 
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index b2ac764..3dc4252 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -8,15 +8,19 @@ use serde_json::{Value, json};
+ use std::sync::{Arc, Mutex, atomic::Ordering::Relaxed};
+ use std::time::{Duration, Instant};
+ 
++#[cfg(not(feature = "profile"))]
+ #[global_allocator]
+ static HEAP: alloc::Counting<std::alloc::System> = alloc::Counting(std::alloc::System);
++#[cfg(feature = "profile")]
++#[global_allocator]
++static HEAP: dhat::Alloc = dhat::Alloc;
+ 
+ struct Host { wire: Arc<wire::Counters>, start: Instant }
+ impl client::Sink for Host {
+     fn emit(&self, row: Value) { println!("P4TOR {row}"); }
+     fn resources(&self) -> Value {
+         let h = alloc::heap();
+-        json!({"t_ms":self.start.elapsed().as_millis() as u64,"heap":h.current,"heap_peak":h.peak,
++        json!({"flash_reads":dirflash::READS.load(Relaxed),"flash_read_bytes":dirflash::READ_BYTES.load(Relaxed),"t_ms":self.start.elapsed().as_millis() as u64,"heap":h.current,"heap_peak":h.peak,
+                "rx":self.wire.rx.load(Relaxed),"tx":self.wire.tx.load(Relaxed),"connects":self.wire.connects.load(Relaxed)})
+     }
+ }
+@@ -26,6 +30,8 @@ fn main() -> anyhow::Result<()> {
+     let dir = std::path::PathBuf::from(args.first().expect("WORKDIR"));
+     let provision = args.get(1).map(String::as_str) == Some("cold");
+     let streams = args.iter().any(|a| a == "streams");
++    #[cfg(feature = "profile")]
++    let profiler = dhat::Profiler::builder().trim_backtraces(None).file_name(dir.join("dhat-heap.json")).build();
+     std::fs::create_dir_all(dir.join("state"))?;
+     // SAFETY: single-threaded at this point.
+     unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", dir.join("state")) };
+@@ -46,11 +52,11 @@ fn main() -> anyhow::Result<()> {
+     };
+     let before = warm::guard_fingerprint(&state)?;
+     sink.emit(json!({"event":"guards_loaded","floor":floor,"present":before.is_some(),"hash":before.as_ref().map(|g| g.2.clone())}));
+-    let flash = dirflash::FileFlash::open(&dir.join("dir.bin"))?;
++    let flash: Arc<dyn dirflash::Flash> = Arc::new(dirflash::FileFlash::open(&dir.join("dir.bin"))?);
+     let t = Instant::now();
+-    let loaded = dirflash::load(&flash);
++    let (loaded, dirs) = dirflash::load(flash);
+     sink.emit(json!({"event":"dir_loaded","ms":t.elapsed().as_millis() as u64,"loaded":loaded}));
+-    let policy = Mutex::new(warm::DirPolicy { interval: Duration::from_secs(3 * 3600),
++    let policy = Mutex::new(warm::DirPolicy { interval: Duration::from_secs(600),
+         last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 }, last_save: None, saves: 0, failures: 0 });
+     use tor_rtcompat::tokio::{PlatformTime, Source};
+     let clock = Arc::new(PlatformTime::cold(true));
+@@ -61,6 +67,13 @@ fn main() -> anyhow::Result<()> {
+         let rt = live::runtime(clock, 8, counters.clone(), Some(wire::Link::new(true)))?;
+         let client = warm::build(rt, None)?;
+         let owner = client.lab_statemgr();
++        if let Some(s) = std::env::var("P4TOR_FORCE_FULL_S").ok().and_then(|v| v.parse::<u64>().ok()) {
++            // Lab switch: a full consensus download on the running client.
++            tokio::spawn(async move {
++                tokio::time::sleep(Duration::from_secs(s)).await;
++                arti_client::lab_observe::dir::force_full_update();
++            });
++        }
+         let boot = client::bootstrap(&client, &sink, true).await?;
+         sink.emit(json!({"event":"ready","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
+         if streams {
+@@ -80,13 +93,16 @@ fn main() -> anyhow::Result<()> {
+                     sink.emit(json!({"event":"exit_error","tick":tick,"error":format!("{e:#}")}));
+                 }
+             }
+-            if let Some(row) = tokio::task::block_in_place(|| warm::maybe_save(&flash, &policy, &owner, false, &|| ())) {
++            if let Some(row) = tokio::task::block_in_place(|| warm::maybe_save(&dirs, &policy, &owner, false, &|| ())) {
+                 sink.emit(row);
+             }
+             sink.emit(json!({"event":"tick","tick":tick,"phase_peak":alloc::heap().phase_peak,"observe":warm::observe(),"res":sink.resources()}));
+             alloc::new_phase();
+         }
+-        let row = tokio::task::block_in_place(|| warm::maybe_save(&flash, &policy, &owner, true, &|| ()));
++        // D3: the profile is the settled state, before the final snapshot write.
++        #[cfg(feature = "profile")]
++        drop(profiler);
++        let row = tokio::task::block_in_place(|| warm::maybe_save(&dirs, &policy, &owner, true, &|| ()));
+         sink.emit(row.unwrap_or(json!({"event":"dir_not_saved"})));
+         owner.flush().map_err(|e| anyhow::anyhow!("{e}"))?;
+         sink.emit(json!({"event":"final","stats":warm::state_stats(&owner),"observe":warm::observe(),"res":sink.resources()}));
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 87d5b1d..4111936 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -9,7 +9,7 @@
+ //! and all output.
+ use crate::{alloc, client, dirflash, live, warm, wire};
+ use serde_json::{Value, json};
+-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+ use std::sync::{Arc, Mutex};
+ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+ use tor_persist::StateMgr;
+@@ -39,10 +39,11 @@ unsafe extern "C" {
+ const SOCKET_SLOTS: usize = 8;
+ /// Memory-quota bound: the P4 has about 29 MB PSRAM and no OS memory figure.
+ const MEMORY_MAX: usize = 8 * 1024 * 1024;
+-/// Directory snapshots at most every three hours (a warm start then fetches a diff).
+-const DIR_INTERVAL: Duration = Duration::from_secs(3 * 3600);
++/// #084: a snapshot follows every new usable consensus, at most every ten minutes. The
++/// documents it holds leave PSRAM, so the interval bounds flash wear, not memory use.
++const DIR_INTERVAL: Duration = Duration::from_secs(600);
+ /// Free PSRAM required before a scheduled snapshot starts.
+-const SAVE_MIN_PSRAM: i64 = 8 * 1024 * 1024;
++const SAVE_MIN_PSRAM: i64 = 5 * 1024 * 1024;
+ 
+ struct Board { wire: Arc<wire::Counters>, link: Arc<wire::Link>, start: Instant }
+ impl client::Sink for Board {
+@@ -65,6 +66,54 @@ impl client::Sink for Board {
+ 
+ fn stacks(phase: u32) { unsafe { tor_stacks(phase) } }
+ 
++fn psram() -> (i64, i64, i64, i64) {
++    let mut r = [0i64; 10];
++    unsafe { tor_resources(r.as_mut_ptr(), r.len()) };
++    (r[3], r[4], r[5], r[9])
++}
++
++/// Emits an `update` row for every directory update: kind, bytes, duration and
++/// the PSRAM free and largest block before, lowest and after, failed allocations.
++async fn watch_updates(sink: Arc<dyn client::Sink>) {
++    use arti_client::lab_observe::dir as d;
++    let t0 = Instant::now();
++    let mut seen_req = d::REQUESTS.load(Relaxed);
++    let mut seen_usable = d::USABLE.load(Relaxed);
++    let mut seen_resp = d::snapshot();
++    // (start, free before, largest before, global min before, failed before, lowest sampled, window end)
++    let mut win: Option<(Instant, i64, i64, i64, i64, i64, Instant)> = None;
++    let mut heap_before = 0usize;
++    loop {
++        tokio::time::sleep(Duration::from_secs(1)).await;
++        let (free, min, largest, failed) = psram();
++        let req = d::REQUESTS.load(Relaxed);
++        let usable = d::USABLE.load(Relaxed);
++        let resp = d::snapshot();
++        let moved = req != seen_req || usable != seen_usable || resp != seen_resp;
++        if moved {
++            let now = Instant::now();
++            if win.is_none() { alloc::new_phase(); heap_before = alloc::heap().current; }
++            let w = win.get_or_insert((now, free, largest, min, failed, free, now));
++            w.6 = now + Duration::from_secs(150);
++            seen_req = req; seen_usable = usable; seen_resp = resp;
++        }
++        if let Some(w) = win.as_mut() {
++            w.5 = w.5.min(free);
++            if Instant::now() >= w.6 {
++                let kind = if d::LAST_DIFF.load(Relaxed) { "diff" } else { "full" };
++                sink.emit(json!({"event":"update","kind":kind,"bytes":d::LAST_BYTES.load(Relaxed),
++                    "requests":req,"usable":usable,"failed_downloads":d::FAILED.load(Relaxed),
++                    "start_ms":w.0.duration_since(t0).as_millis() as u64,"dur_ms":(w.6 - Duration::from_secs(150)).duration_since(w.0).as_millis() as u64,
++                    "psram_free_before":w.1,"largest_before":w.2,"min_before":w.3,"lowest_sampled":w.5,
++                    "min_after":min,"free_after":free,"largest_after":largest,"alloc_failed":failed - w.4,
++                    "heap_before":heap_before,"window_peak":alloc::heap().phase_peak,
++                    "counters":resp,"res":sink.resources()}));
++                win = None;
++            }
++        }
++    }
++}
++
+ fn flash_stats() -> Value {
+     let mut r = [0i64; 12];
+     unsafe { flash_owner_stats(r.as_mut_ptr(), r.len()) };
+@@ -75,6 +124,29 @@ fn flash_stats() -> Value {
+            "owner_stack_free":r[10],"most_erased_block":r[11],"nvs_used":used,"nvs_free":free,"nvs_rc":rc})
+ }
+ 
++/// Streams that failed once and passed on the second attempt.
++static RECOVERED: AtomicU32 = AtomicU32::new(0);
++
++/// One stream. A remote reset after the circuit is up is not Arti's to retry, so the first
++/// failure stays on record (`stream_first_failure`) and one new attempt follows, as an
++/// application makes it. Only the second result counts as the stream's result.
++async fn stream<R: tor_rtcompat::Runtime>(client: &Arc<arti_client::TorClient<R>>, sink: &Arc<dyn client::Sink>,
++                                          what: &str, tag: u32) -> anyhow::Result<()> {
++    async fn once<R: tor_rtcompat::Runtime>(client: &Arc<arti_client::TorClient<R>>, sink: &Arc<dyn client::Sink>,
++                                            what: &str, tag: u32) -> anyhow::Result<()> {
++        if what == "exit" { client::exit_stream(client, sink, tag).await } else { client::onion_stream(client, sink, tag).await }
++    }
++    let first = once(client, sink, what, tag).await;
++    if let Err(e) = &first {
++        sink.emit(json!({"event":"stream_first_failure","tag":tag,"what":what,"error":format!("{e:#}"),"res":sink.resources()}));
++        tokio::time::sleep(Duration::from_secs(5)).await;
++        let second = once(client, sink, what, tag).await;
++        if second.is_ok() { RECOVERED.fetch_add(1, Relaxed); }
++        return second;
++    }
++    first
++}
++
+ fn tally(r: anyhow::Result<()>, what: &str, sink: &Arc<dyn client::Sink>, ok: &mut u32, failed: &mut u32) {
+     match r {
+         Ok(()) => *ok += 1,
+@@ -82,7 +154,8 @@ fn tally(r: anyhow::Result<()>, what: &str, sink: &Arc<dyn client::Sink>, ok: &m
+     }
+ }
+ 
+-/// Modes (low 7 bits): 0 single, 2 onion20, 3 soak4h, 4 state-rewrite, 5 dir-rewrite.
++/// Modes (low 7 bits): 0 single, 2 onion20, 3 soak4h, 4 state-rewrite, 5 dir-rewrite,
++/// 6 forced full consensus download on the running client (#084 E2).
+ /// Bit 7: provision an empty Guard state (explicit cold start).
+ #[unsafe(no_mangle)]
+ pub extern "C" fn tor_live(utc_ms: i64, mode: u32) -> i32 {
+@@ -102,7 +175,9 @@ pub extern "C" fn tor_live(utc_ms: i64, mode: u32) -> i32 {
+ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc<wire::Link>, sink: Arc<dyn client::Sink>) -> anyhow::Result<i32> {
+     let provision = mode_byte & 0x80 != 0;
+     let mode = mode_byte & 0x7f;
+-    if ![0, 2, 3, 4, 5].contains(&mode) { anyhow::bail!("unknown mode"); }
++    if ![0, 2, 3, 4, 5, 6].contains(&mode) { anyhow::bail!("unknown mode"); }
++    // #084: the board asks directory caches for deflate only (see tor-dirclient lab).
++    arti_client::lab_observe::dir::dirclient::DEFLATE_ONLY.store(true, Relaxed);
+     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false)
+         .without_time().with_target(true).try_init();
+     let clock = Arc::new(PlatformTime::cold(true));
+@@ -135,10 +210,11 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+     let t = Instant::now();
+     // On its own thread: the decompressor and the parsers need more than the
+     // 16 KiB main stack, and idle priority keeps the task watchdog fed.
+-    let loaded = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
+-        .spawn(|| { unsafe { tor_lower_priority() }; dirflash::load(&dirflash::Board) })
++    let (loaded, dirs) = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
++        .spawn(|| { unsafe { tor_lower_priority() }; dirflash::load(Arc::new(dirflash::Board)) })
+         .map_err(|e| anyhow::anyhow!("directory load thread: {e}"))?.join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
+     sink.emit(json!({"event":"dir_loaded","ms":t.elapsed().as_millis() as u64,"loaded":loaded,"res":sink.resources()}));
++    let legacy = loaded.slot.is_some() && loaded.format < 3;
+     let policy = Arc::new(Mutex::new(warm::DirPolicy {
+         interval: DIR_INTERVAL, last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 },
+         last_save: loaded.slot.map(|_| Instant::now()), saves: 0, failures: 0 }));
+@@ -162,11 +238,30 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+                 tokio::time::sleep(Duration::from_millis(100)).await;
+             }
+         });
++        // Update watcher: one row per directory update with the PSRAM figures around it.
++        let watch_sink = sink.clone();
++        tokio::spawn(async move { watch_updates(watch_sink).await });
+         let rt = live::runtime(clock.clone(), SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
+         let tc = Instant::now();
+         let client = warm::build(rt, Some(MEMORY_MAX))?;
+         let owner = client.lab_statemgr();
+         sink.emit(json!({"event":"constructed","ms":tc.elapsed().as_millis() as u64,"res":sink.resources()}));
++        // A legacy slot keeps all its text in PSRAM, which leaves no room to apply the
++        // first diff. Write it once in the current format before bootstrapping, so
++        // the store re-points to flash and the text leaves RAM.
++        if legacy {
++            let (policy, owner, sink, dirs) = (policy.clone(), owner.clone(), sink.clone(), dirs.clone());
++            let tm = Instant::now();
++            let row = std::thread::Builder::new().name("dirmig".into()).stack_size(48 * 1024).spawn(move || {
++                unsafe { tor_lower_priority() };
++                warm::maybe_save(&dirs, &policy, &owner, true, &|| std::thread::sleep(Duration::from_millis(20)))
++            })?.join().map_err(|_| anyhow::anyhow!("migration thread panicked"))?;
++            let mut row = row.unwrap_or_else(|| json!({"event":"dir_migrate_skipped"}));
++            row["migration"] = json!(true);
++            row["ms"] = json!(tm.elapsed().as_millis() as u64);
++            row["res"] = sink.resources();
++            sink.emit(row);
++        }
+         let boot = client::bootstrap(&client, &sink, false).await?;
+         sink.emit(json!({"event":"ready","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64,
+                          "observe":warm::observe(),"res":sink.resources()}));
+@@ -176,7 +271,7 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+         let stop = Arc::new(AtomicBool::new(false));
+         let force = Arc::new(AtomicBool::new(false));
+         let snap = {
+-            let (stop, force, policy, owner, sink) = (stop.clone(), force.clone(), policy.clone(), owner.clone(), sink.clone());
++            let (stop, force, policy, owner, sink, dirs) = (stop.clone(), force.clone(), policy.clone(), owner.clone(), sink.clone(), dirs.clone());
+             std::thread::Builder::new().name("dirsnap".into()).stack_size(48 * 1024).spawn(move || {
+                 unsafe { tor_lower_priority() };
+                 let pause = || std::thread::sleep(Duration::from_millis(20));
+@@ -195,7 +290,7 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+                         deferred += 1;
+                         continue;
+                     }
+-                    if let Some(row) = warm::maybe_save(&dirflash::Board, &policy, &owner, forced, &pause) {
++                    if let Some(row) = warm::maybe_save(&dirs, &policy, &owner, forced, &pause) {
+                         let mut row = row;
+                         row["deferred_low_memory"] = json!(deferred);
+                         row["res"] = sink.resources();
+@@ -208,20 +303,20 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+ 
+         let mut ok = 0u32;
+         let mut failed = 0u32;
+-        tally(client::exit_stream(&client, &sink, 0).await, "exit", &sink, &mut ok, &mut failed);
++        tally(stream(&client, &sink, "exit", 0).await, "exit", &sink, &mut ok, &mut failed);
+         let guards_after = warm::guard_fingerprint(&owner)?;
+         sink.emit(json!({"event":"guards_after_first_stream","present":guards_after.is_some(),
+             "same_as_loaded":guards_before.is_some() && guards_before.as_ref().map(|g| &g.2) == guards_after.as_ref().map(|g| &g.2),
+             "sample":guards_after.as_ref().map(|g| g.0),"confirmed":guards_after.as_ref().map(|g| g.1),
+             "hash":guards_after.as_ref().map(|g| g.2.clone()),"stats":warm::state_stats(&owner)}));
+-        tally(client::onion_stream(&client, &sink, 0).await, "onion", &sink, &mut ok, &mut failed);
++        tally(stream(&client, &sink, "onion", 0).await, "onion", &sink, &mut ok, &mut failed);
+         stacks(12);
+         match mode {
+             2 => {
+                 // 20 onion connections, 45 s apart (low request rate).
+                 for i in 1..=20u32 {
+                     tokio::time::sleep(Duration::from_secs(45)).await;
+-                    tally(client::onion_stream(&client, &sink, i).await, "onion", &sink, &mut ok, &mut failed);
++                    tally(stream(&client, &sink, "onion", i).await, "onion", &sink, &mut ok, &mut failed);
+                 }
+             }
+             3 => {
+@@ -231,19 +326,31 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+                     let due = Duration::from_secs(300 * u64::from(slot));
+                     if let Some(wait) = due.checked_sub(begin.elapsed()) { tokio::time::sleep(wait).await; }
+                     let what = if slot % 2 == 1 { "exit" } else { "onion" };
+-                    let r = if what == "exit" { client::exit_stream(&client, &sink, slot).await }
+-                            else { client::onion_stream(&client, &sink, slot).await };
++                    let r = stream(&client, &sink, what, slot).await;
+                     tally(r, what, &sink, &mut ok, &mut failed);
+                     if slot == 12 || slot == 30 {
+                         let before = unsafe { network_epoch() };
+                         let rc = unsafe { network_request_loss() };
+                         sink.emit(json!({"event":"wlan_loss_requested","rc":rc,"epoch":before,"res":sink.resources()}));
+                     }
+-                    sink.emit(json!({"event":"slot","slot":slot,"ok":ok,"failed":failed,"observe":warm::observe(),
++                    sink.emit(json!({"event":"slot","slot":slot,"ok":ok,"failed":failed,"recovered":RECOVERED.load(Relaxed),"observe":warm::observe(),
+                                      "stats":warm::state_stats(&owner),"res":sink.resources()}));
+                     if slot % 12 == 0 { stacks(20 + slot / 12); }
+                 }
+             }
++            6 => {
++                // E2: let the first snapshot settle, then download a full consensus on the
++                // running client and keep streaming every minute during and after it.
++                tokio::time::sleep(Duration::from_secs(240)).await;
++                sink.emit(json!({"event":"force_full","res":sink.resources(),"observe":warm::observe()}));
++                arti_client::lab_observe::dir::force_full_update();
++                for i in 1..=14u32 {
++                    tokio::time::sleep(Duration::from_secs(60)).await;
++                    let what = if i % 2 == 1 { "exit" } else { "onion" };
++                    let r = stream(&client, &sink, what, i).await;
++                    tally(r, what, &sink, &mut ok, &mut failed);
++                }
++            }
+             4 => {
+                 // Reset test: rewrite the whole state blob (it holds the real Guard
+                 // record) every 3 s; the PC resets the board during one write.
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 09e10a7..2c9c9a6 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -1,21 +1,34 @@
+-//! #082 directory snapshots in two flash slots (LAB ONLY).
++//! #082/#084 directory snapshots in two flash slots (LAB ONLY).
+ //!
+-//! The `tor_dir` partition (16 MiB) holds two 8 MiB slots. A slot starts with
+-//! a 64 KiB header block; the deflate-compressed snapshot of the compact
+-//! directory store follows. A write goes to the slot that does not hold the
+-//! newest valid snapshot: erase its header sector first (the slot is then
+-//! invalid), write the payload in 64 KiB chunks, then write the header with
+-//! generation, lengths and the SHA-256 of the payload. An interrupted write
+-//! leaves the other slot as the newest valid one.
++//! The `tor_dir` partition (16 MiB) holds two 8 MiB slots. A slot starts with a
++//! 64 KiB header block; the payload follows. A write goes to the slot that does
++//! not hold the newest valid snapshot: erase its header sector first (the slot
++//! is then invalid), write the payload in 64 KiB chunks, then write the header
++//! (generation, region offsets, SHA-256 of the index) and read everything back.
++//! An interrupted write leaves the other slot as the newest valid one.
+ //!
+-//! Loading picks the valid header with the highest generation, checks the
+-//! SHA-256 and decompresses into `lab_snapshot::preload`, which rejects any
+-//! format error. The documents then go through Arti's normal cache
+-//! validation (signatures, lifetime, digests): flash data gets no extra trust.
+-use arti_client::lab_observe::dir_snapshot::{self, Snapshot, Summary};
++//! `SGTDIR03` (#084), payload regions in write order:
++//!   consensus  one deflate stream per consensus
++//!   microdescs raw texts, one after the other, in consensus order
++//!   index      consensus table, certificates, protocol statuses, and per
++//!              microdescriptor: digest, last-listed time, order, length
++//! The microdescriptor texts are not read at load. The store keeps a locator
++//! (generation, offset, length) per text and reads it from flash when Arti asks
++//! for it (chunks of 256, neighbours merged). Arti checks each text against its
++//! digest like a download, so no extra hash of the region is needed at load.
++//! A save streams the texts that are still listed from the old slot into the
++//! new one and adds the texts that arrived since, then points the store at the
++//! new slot ([`dir_snapshot::commit`]) so that PSRAM holds none of them.
++//!
++//! `SGTDIR02` (#082: one deflate stream of the whole snapshot) is still read,
++//! once, so that a slot written by #082 loads; the next save writes `SGTDIR03`.
++use arti_client::lab_observe::dir_snapshot::{
++    self, Backing, ConsText, DocText, Placement, SnapCert, SnapCons, SnapMd, Snapshot, Summary,
++};
+ use ring::digest::{Context, SHA256};
+ use serde::Serialize;
+ use std::io::{self, Read, Write};
++use std::sync::{Arc, Mutex};
+ use std::time::Instant;
+ 
+ /// One slot.
+@@ -23,12 +36,16 @@ pub const SLOT: u32 = 8 * 1024 * 1024;
+ /// Header block (erase unit 64 KiB keeps payload chunks block-aligned).
+ const HEAD: u32 = 64 * 1024;
+ const CHUNK: usize = 64 * 1024;
+-const MAGIC: &[u8; 8] = b"SGTDIR02";
+-const HEADER_LEN: usize = 8 + 8 + 4 + 4 + 32 + 8 + 4;
+-/// Deflate (miniz_oxide, pure Rust): its state is a few hundred KB in small
+-/// blocks, so it still runs when PSRAM is fragmented after a warm start
+-/// (#082: zstd level 3 needed a 2 MB window block and failed there).
++const MAGIC2: &[u8; 8] = b"SGTDIR02";
++const MAGIC3: &[u8; 8] = b"SGTDIR03";
++const HEADER2_LEN: usize = 8 + 8 + 4 + 4 + 32 + 8 + 4;
++const HEADER3_LEN: usize = 8 + 4 + 8 + 6 * 4 + 32 + 4;
++/// Deflate (miniz_oxide, pure Rust): its state is a few hundred KB in small blocks.
+ const LEVEL: u32 = 4;
++/// Largest index blob and largest inflated consensus accepted at load.
++const MAX_INDEX: u32 = 2 * 1024 * 1024;
++const MAX_CONSENSUS: u32 = 8 * 1024 * 1024;
++const END_MARK: u32 = 0x4449_4753;
+ 
+ /// Raw flash access (the board's flash owner, or a file on the host).
+ pub trait Flash: Send + Sync {
+@@ -38,15 +55,6 @@ pub trait Flash: Send + Sync {
+     fn write(&self, off: u32, data: &[u8]) -> io::Result<()>;
+ }
+ 
+-#[derive(Clone, Copy, Debug)]
+-struct Header {
+-    generation: u64,
+-    stored: u32,
+-    raw: u32,
+-    sha256: [u8; 32],
+-    newest_va: u64,
+-}
+-
+ fn crc32(data: &[u8]) -> u32 {
+     let mut x = !0u32;
+     for &b in data {
+@@ -58,24 +66,93 @@ fn crc32(data: &[u8]) -> u32 {
+     !x
+ }
+ 
++#[derive(Clone, Copy, Debug)]
++struct Header2 {
++    generation: u64,
++    stored: u32,
++    raw: u32,
++    sha256: [u8; 32],
++    newest_va: u64,
++}
++
++#[derive(Clone, Copy, Debug)]
++struct Header3 {
++    generation: u32,
++    newest_va: u64,
++    cons_off: u32,
++    cons_len: u32,
++    md_off: u32,
++    md_len: u32,
++    index_off: u32,
++    index_len: u32,
++    index_sha: [u8; 32],
++}
++
++#[derive(Clone, Copy, Debug)]
++enum Header {
++    V2(Header2),
++    V3(Header3),
++}
++
+ impl Header {
+-    fn encode(&self) -> [u8; HEADER_LEN] {
+-        let mut b = [0u8; HEADER_LEN];
+-        b[..8].copy_from_slice(MAGIC);
+-        b[8..16].copy_from_slice(&self.generation.to_le_bytes());
+-        b[16..20].copy_from_slice(&self.stored.to_le_bytes());
+-        b[20..24].copy_from_slice(&self.raw.to_le_bytes());
+-        b[24..56].copy_from_slice(&self.sha256);
+-        b[56..64].copy_from_slice(&self.newest_va.to_le_bytes());
+-        let c = crc32(&b[..64]);
+-        b[64..68].copy_from_slice(&c.to_le_bytes());
++    fn generation(&self) -> u32 {
++        match self {
++            Header::V2(h) => h.generation.min(u64::from(u32::MAX)) as u32,
++            Header::V3(h) => h.generation,
++        }
++    }
++    fn newest_va(&self) -> u64 {
++        match self {
++            Header::V2(h) => h.newest_va,
++            Header::V3(h) => h.newest_va,
++        }
++    }
++}
++
++impl Header3 {
++    fn encode(&self) -> [u8; HEADER3_LEN] {
++        let mut b = [0u8; HEADER3_LEN];
++        b[..8].copy_from_slice(MAGIC3);
++        b[8..12].copy_from_slice(&self.generation.to_le_bytes());
++        b[12..20].copy_from_slice(&self.newest_va.to_le_bytes());
++        let f = [self.cons_off, self.cons_len, self.md_off, self.md_len, self.index_off, self.index_len];
++        for (i, v) in f.iter().enumerate() {
++            b[20 + 4 * i..24 + 4 * i].copy_from_slice(&v.to_le_bytes());
++        }
++        b[44..76].copy_from_slice(&self.index_sha);
++        let c = crc32(&b[..76]);
++        b[76..80].copy_from_slice(&c.to_le_bytes());
+         b
+     }
+-    fn decode(b: &[u8; HEADER_LEN]) -> Option<Self> {
+-        if &b[..8] != MAGIC || crc32(&b[..64]).to_le_bytes() != b[64..68] {
++    fn decode(b: &[u8]) -> Option<Self> {
++        if b.len() < HEADER3_LEN || &b[..8] != MAGIC3 || crc32(&b[..76]).to_le_bytes() != b[76..80] {
++            return None;
++        }
++        let u = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap_or_default());
++        let h = Header3 {
++            generation: u(8),
++            newest_va: u64::from_le_bytes(b[12..20].try_into().ok()?),
++            cons_off: u(20),
++            cons_len: u(24),
++            md_off: u(28),
++            md_len: u(32),
++            index_off: u(36),
++            index_len: u(40),
++            index_sha: b[44..76].try_into().ok()?,
++        };
++        let ok = |off: u32, len: u32| off >= HEAD && u64::from(off) + u64::from(len) <= u64::from(SLOT);
++        (ok(h.cons_off, h.cons_len) && ok(h.md_off, h.md_len) && ok(h.index_off, h.index_len)
++            && h.index_len > 0 && h.index_len <= MAX_INDEX)
++            .then_some(h)
++    }
++}
++
++impl Header2 {
++    fn decode(b: &[u8]) -> Option<Self> {
++        if b.len() < HEADER2_LEN || &b[..8] != MAGIC2 || crc32(&b[..64]).to_le_bytes() != b[64..68] {
+             return None;
+         }
+-        let h = Header {
++        let h = Header2 {
+             generation: u64::from_le_bytes(b[8..16].try_into().ok()?),
+             stored: u32::from_le_bytes(b[16..20].try_into().ok()?),
+             raw: u32::from_le_bytes(b[20..24].try_into().ok()?),
+@@ -87,34 +164,101 @@ impl Header {
+ }
+ 
+ fn header(flash: &dyn Flash, slot: u32) -> Option<Header> {
+-    let mut b = [0u8; HEADER_LEN];
++    let mut b = [0u8; HEADER3_LEN];
+     flash.read(slot * SLOT, &mut b).ok()?;
+-    Header::decode(&b)
++    Header3::decode(&b).map(Header::V3).or_else(|| Header2::decode(&b).map(Header::V2))
++}
++
++fn bad(what: &'static str) -> io::Error {
++    io::Error::new(io::ErrorKind::InvalidData, what)
++}
++
++/// The two slots and which generation each holds (shared with the store's backing).
++pub struct Dir {
++    flash: Arc<dyn Flash>,
++    valid: Mutex<[Option<u32>; 2]>,
++}
++
++impl Dir {
++    pub fn new(flash: Arc<dyn Flash>) -> Arc<Dir> {
++        Arc::new(Dir { flash, valid: Mutex::new([None, None]) })
++    }
++    fn slot_of(&self, gn: u32) -> Option<u32> {
++        let v = self.valid.lock().ok()?;
++        (0..2u32).find(|&s| v[s as usize] == Some(gn))
++    }
++    fn set(&self, slot: u32, gn: Option<u32>) {
++        if let Ok(mut v) = self.valid.lock() {
++            v[slot as usize] = gn;
++        }
++    }
++    fn newest(&self) -> Option<(u32, u32)> {
++        let v = self.valid.lock().ok()?;
++        (0..2u32).filter_map(|s| v[s as usize].map(|g| (s, g))).max_by_key(|&(_, g)| g)
++    }
++}
++
++impl Backing for Dir {
++    fn has(&self, gn: u32) -> bool {
++        self.slot_of(gn).is_some()
++    }
++    fn read(&self, gn: u32, off: u32, buf: &mut [u8]) -> io::Result<()> {
++        let slot = self.slot_of(gn).ok_or_else(|| bad("slot is not readable"))?;
++        if u64::from(off) + buf.len() as u64 > u64::from(SLOT) {
++            return Err(bad("read beyond the slot"));
++        }
++        self.flash.read(slot * SLOT + off, buf)
++    }
++    fn read_consensus(&self, gn: u32, off: u32, len: u32, raw: u32) -> io::Result<String> {
++        if raw == 0 || raw > MAX_CONSENSUS || len == 0 || len > SLOT {
++            return Err(bad("consensus size"));
++        }
++        let slot = self.slot_of(gn).ok_or_else(|| bad("slot is not readable"))?;
++        inflate_exact(&*self.flash, slot * SLOT + off, len, raw)
++    }
++}
++
++/// Inflate a deflate stream of `len` bytes at flash offset `off` into a string of exactly `raw` bytes.
++fn inflate_exact(flash: &dyn Flash, off: u32, len: u32, raw: u32) -> io::Result<String> {
++    let reader = SlotReader { flash, off, left: len, buf: Vec::new(), pos: 0, sha: None };
++    let mut d = flate2::read::DeflateDecoder::new(reader);
++    let mut v: Vec<u8> = Vec::new();
++    v.try_reserve_exact(raw as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    v.resize(raw as usize, 0);
++    d.read_exact(&mut v)?;
++    let mut extra = [0u8; 1];
++    if d.read(&mut extra)? != 0 {
++        return Err(bad("consensus is longer than recorded"));
++    }
++    String::from_utf8(v).map_err(|_| bad("consensus is not UTF-8"))
+ }
+ 
+ /// Outcome of a boot-time load.
+ #[derive(Debug, Default, Serialize)]
+ pub struct Loaded {
+     pub slot: Option<u32>,
+-    pub generation: u64,
++    pub format: u8,
++    pub generation: u32,
+     pub stored: u32,
+     pub raw: u32,
+     pub newest_va: u64,
+     pub summary: Option<Summary>,
+     /// Slots rejected, with a reason, newest first.
+     pub rejected: Vec<(u32, &'static str)>,
++    /// Reading the index (or, for a legacy slot, the whole payload).
+     pub read_ms: u64,
++    /// Inflating and checking the consensus (or decoding a legacy slot).
+     pub decode_ms: u64,
+ }
+ 
+-/// Reader over a slot's payload in chunks (bounded RAM, through the owner).
++/// Reader over a flash range in chunks (bounded RAM, through the owner).
+ struct SlotReader<'a> {
+     flash: &'a dyn Flash,
+     off: u32,
+     left: u32,
+     buf: Vec<u8>,
+     pos: usize,
+-    sha: Context,
++    sha: Option<Context>,
+ }
+ impl Read for SlotReader<'_> {
+     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+@@ -125,7 +269,9 @@ impl Read for SlotReader<'_> {
+             let n = (self.left as usize).min(CHUNK);
+             self.buf.resize(n, 0);
+             self.flash.read(self.off, &mut self.buf)?;
+-            self.sha.update(&self.buf);
++            if let Some(s) = &mut self.sha {
++                s.update(&self.buf);
++            }
+             self.off += n as u32;
+             self.left -= n as u32;
+             self.pos = 0;
+@@ -137,55 +283,174 @@ impl Read for SlotReader<'_> {
+     }
+ }
+ 
+-fn verify(flash: &dyn Flash, slot: u32, h: &Header) -> io::Result<bool> {
+-    let mut r = SlotReader { flash, off: slot * SLOT + HEAD, left: h.stored, buf: Vec::new(), pos: 0, sha: Context::new(&SHA256) };
++fn sha_of_range(flash: &dyn Flash, off: u32, len: u32) -> io::Result<[u8; 32]> {
++    let mut r = SlotReader { flash, off, left: len, buf: Vec::new(), pos: 0, sha: Some(Context::new(&SHA256)) };
+     io::copy(&mut r, &mut io::sink())?;
+-    Ok(r.sha.finish().as_ref() == h.sha256)
++    let d = r.sha.take().map(Context::finish).ok_or_else(|| bad("digest"))?;
++    d.as_ref().try_into().map_err(|_| bad("digest"))
++}
++
++struct Cur<'a>(&'a [u8]);
++impl<'a> Cur<'a> {
++    fn take(&mut self, n: usize) -> io::Result<&'a [u8]> {
++        if self.0.len() < n {
++            return Err(io::ErrorKind::UnexpectedEof.into());
++        }
++        let (a, b) = self.0.split_at(n);
++        self.0 = b;
++        Ok(a)
++    }
++    fn u8(&mut self) -> io::Result<u8> { Ok(self.take(1)?[0]) }
++    fn u32(&mut self) -> io::Result<u32> { Ok(u32::from_le_bytes(self.take(4)?.try_into().map_err(|_| bad("u32"))?)) }
++    fn u64(&mut self) -> io::Result<u64> { Ok(u64::from_le_bytes(self.take(8)?.try_into().map_err(|_| bad("u64"))?)) }
++    fn arr<const N: usize>(&mut self) -> io::Result<[u8; N]> { self.take(N)?.try_into().map_err(|_| bad("array")) }
+ }
+ 
+-/// Load the newest valid snapshot into `dir_snapshot::preload`.
+-pub fn load(flash: &dyn Flash) -> Loaded {
++fn parse_index(h: &Header3, gn: u32, idx: &[u8]) -> io::Result<Snapshot> {
++    let mut c = Cur(idx);
++    let mut s = Snapshot::default();
++    for _ in 0..c.u32()? {
++        let flavor = c.u8()?;
++        let pending = c.u8()? == 1;
++        let times = [c.u64()?, c.u64()?, c.u64()?];
++        let signed = c.arr::<32>()?;
++        let whole = c.arr::<32>()?;
++        let (off, len, raw) = (c.u32()?, c.u32()?, c.u32()?);
++        if flavor > 1 || u64::from(off) + u64::from(len) > u64::from(SLOT) || raw > MAX_CONSENSUS {
++            return Err(bad("consensus record"));
++        }
++        s.consensuses.push(SnapCons { flavor, pending, times, signed, whole, text: ConsText::Flash { gn, off, len, raw }, warm: None });
++    }
++    for _ in 0..c.u32()? {
++        let id = c.arr::<20>()?;
++        let sk = c.arr::<20>()?;
++        let expires = c.u64()?;
++        let n = c.u32()? as usize;
++        let text = std::str::from_utf8(c.take(n)?).map_err(|_| bad("certificate text"))?;
++        s.certs.push(SnapCert { id, sk, expires, text: Arc::from(text) });
++    }
++    if c.u8()? == 1 {
++        let t = c.u64()?;
++        let n = c.u32()? as usize;
++        let json = std::str::from_utf8(c.take(n)?).map_err(|_| bad("protocol text"))?.to_string();
++        s.protocols = Some((t, json));
++    }
++    let n = c.u32()?;
++    let mut off = u64::from(h.md_off);
++    s.microdescs.reserve_exact(n as usize);
++    for _ in 0..n {
++        let digest = c.arr::<32>()?;
++        let listed = c.u64()?;
++        let seq = c.u32()?;
++        let len = c.u32()?;
++        if off + u64::from(len) > u64::from(h.md_off) + u64::from(h.md_len) {
++            return Err(bad("microdescriptor record"));
++        }
++        s.microdescs.push(SnapMd { digest, listed, seq, text: DocText::Flash { gn, off: off as u32, len } });
++        off += u64::from(len);
++    }
++    if c.u32()? != END_MARK || !c.0.is_empty() {
++        return Err(bad("index end"));
++    }
++    Ok(s)
++}
++
++/// Load the newest valid snapshot into `dir_snapshot::preload` and install the
++/// store's flash backing. Returns the slots' state for the next save.
++pub fn load(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
++    let dir = Dir::new(flash.clone());
+     let mut out = Loaded::default();
+-    let mut slots: Vec<(u32, Header)> = (0..2).filter_map(|s| header(flash, s).map(|h| (s, h))).collect();
+-    slots.sort_by_key(|(_, h)| std::cmp::Reverse(h.generation));
++    let mut slots: Vec<(u32, Header)> = (0..2).filter_map(|s| header(&*flash, s).map(|h| (s, h))).collect();
++    slots.sort_by_key(|(_, h)| std::cmp::Reverse(h.generation()));
+     for s in 0..2 {
+         if !slots.iter().any(|(x, _)| *x == s) {
+             out.rejected.push((s, "no valid header"));
+         }
+     }
+     for (slot, h) in slots {
++        let base = slot * SLOT;
++        let gn = h.generation();
+         let t = Instant::now();
+-        match verify(flash, slot, &h) {
+-            Ok(true) => {}
+-            Ok(false) => { out.rejected.push((slot, "sha256 mismatch")); continue; }
+-            Err(_) => { out.rejected.push((slot, "read error")); continue; }
+-        }
+-        out.read_ms = t.elapsed().as_millis() as u64;
+-        let t = Instant::now();
+-        let reader = SlotReader { flash, off: slot * SLOT + HEAD, left: h.stored, buf: Vec::new(), pos: 0, sha: Context::new(&SHA256) };
+-        let mut d = flate2::read::DeflateDecoder::new(reader);
+-        let parsed = dir_snapshot::preload(&mut d);
+-        out.decode_ms = t.elapsed().as_millis() as u64;
+-        match parsed {
++        let loaded = match h {
++            Header::V3(h3) => load_v3(&*flash, base, gn, &h3, &mut out, t),
++            Header::V2(h2) => load_v2(&*flash, base, &h2, &mut out, t),
++        };
++        match loaded {
+             Ok(summary) => {
++                dir.set(slot, Some(gn));
+                 out.slot = Some(slot);
+-                out.generation = h.generation;
+-                out.stored = h.stored;
+-                out.raw = h.raw;
+-                out.newest_va = h.newest_va;
++                out.generation = gn;
++                out.newest_va = h.newest_va();
+                 out.summary = Some(summary);
+-                return out;
++                dir_snapshot::set_backing(dir.clone());
++                return (out, dir);
+             }
+-            Err(_) => out.rejected.push((slot, "snapshot format")),
++            Err(reason) => out.rejected.push((slot, reason)),
++        }
++    }
++    dir_snapshot::set_backing(dir.clone());
++    (out, dir)
++}
++
++fn load_v2(flash: &dyn Flash, base: u32, h: &Header2, out: &mut Loaded, t: Instant) -> Result<Summary, &'static str> {
++    let sha = sha_of_range(flash, base + HEAD, h.stored).map_err(|_| "read error")?;
++    if sha != h.sha256 {
++        return Err("sha256 mismatch");
++    }
++    out.read_ms = t.elapsed().as_millis() as u64;
++    let t = Instant::now();
++    let reader = SlotReader { flash, off: base + HEAD, left: h.stored, buf: Vec::new(), pos: 0, sha: None };
++    let mut d = flate2::read::DeflateDecoder::new(reader);
++    let snap = dir_snapshot::parse_legacy(&mut d).map_err(|_| "snapshot format")?;
++    let summary = dir_snapshot::preload(snap).map_err(|_| "snapshot format")?;
++    out.decode_ms = t.elapsed().as_millis() as u64;
++    out.format = 2;
++    out.stored = h.stored;
++    out.raw = h.raw;
++    Ok(summary)
++}
++
++fn load_v3(flash: &dyn Flash, base: u32, gn: u32, h: &Header3, out: &mut Loaded, t: Instant) -> Result<Summary, &'static str> {
++    let mut idx = Vec::new();
++    idx.try_reserve_exact(h.index_len as usize).map_err(|_| "out of memory")?;
++    idx.resize(h.index_len as usize, 0);
++    flash.read(base + h.index_off, &mut idx).map_err(|_| "read error")?;
++    let sha = ring::digest::digest(&SHA256, &idx);
++    if sha.as_ref() != h.index_sha {
++        return Err("index sha256 mismatch");
++    }
++    let mut snap = parse_index(h, gn, &idx).map_err(|_| "index format")?;
++    drop(idx);
++    out.read_ms = t.elapsed().as_millis() as u64;
++    // Consensus text: inflated once here, both digests recomputed from it, and
++    // kept for the first reader (Arti loads it right away).
++    let t = Instant::now();
++    let mut kept = Vec::new();
++    for mut c in std::mem::take(&mut snap.consensuses) {
++        let ConsText::Flash { off, len, raw, .. } = c.text.clone() else { continue };
++        let Ok(text) = inflate_exact(flash, base + off, len, raw) else { continue };
++        let Some((signed, whole)) = dir_snapshot::consensus_digests(&text) else { continue };
++        if whole != c.whole {
++            continue;
+         }
++        c.signed = signed;
++        c.warm = Some(text);
++        kept.push(c);
+     }
+-    out
++    snap.consensuses = kept;
++    out.decode_ms = t.elapsed().as_millis() as u64;
++    let summary = dir_snapshot::preload(snap).map_err(|_| "snapshot format")?;
++    out.format = 3;
++    out.stored = h.cons_len + h.md_len + h.index_len;
++    out.raw = h.md_len;
++    Ok(summary)
+ }
+ 
+-/// Writes the compressed stream into a slot in 64 KiB chunks.
++/// Writes the byte stream of a slot payload in 64 KiB chunks.
+ struct SlotWriter<'a> {
+     flash: &'a dyn Flash,
+     base: u32,
++    /// Slot offset of the first byte in `buf`.
+     off: u32,
+     buf: Vec<u8>,
+     sha: Context,
+@@ -193,6 +458,10 @@ struct SlotWriter<'a> {
+     pause: &'a dyn Fn(),
+ }
+ impl SlotWriter<'_> {
++    /// Slot offset of the next byte written.
++    fn pos(&self) -> u32 {
++        self.off + self.buf.len() as u32
++    }
+     fn emit(&mut self) -> io::Result<()> {
+         if self.buf.is_empty() {
+             return Ok(());
+@@ -225,47 +494,199 @@ impl Write for SlotWriter<'_> {
+     }
+ }
+ 
++/// Sequential reads of texts from the old slot through a 64 KiB window.
++struct OldReader<'a> {
++    dir: &'a Dir,
++    gn: u32,
++    win_off: u32,
++    win: Vec<u8>,
++}
++impl OldReader<'_> {
++    fn get(&mut self, off: u32, len: u32) -> io::Result<&[u8]> {
++        let end = off.checked_add(len).ok_or_else(|| bad("range"))?;
++        if off >= SLOT || end > SLOT {
++            return Err(bad("range"));
++        }
++        let have = off >= self.win_off && u64::from(end) <= u64::from(self.win_off) + self.win.len() as u64;
++        if !have {
++            let n = (SLOT - off).min(CHUNK as u32).max(len);
++            if n > SLOT - off {
++                return Err(bad("range"));
++            }
++            self.win.resize(n as usize, 0);
++            self.dir.read(self.gn, off, &mut self.win)?;
++            self.win_off = off;
++        }
++        let lo = (off - self.win_off) as usize;
++        Ok(&self.win[lo..lo + len as usize])
++    }
++}
++
+ /// Outcome of a snapshot write.
+ #[derive(Debug, Default, Serialize)]
+ pub struct Saved {
+     pub slot: u32,
+-    pub generation: u64,
+-    pub raw: u64,
+-    pub stored: u32,
++    pub generation: u32,
++    /// Payload bytes written (consensus streams, texts, index).
++    pub written: u32,
++    pub consensus_bytes: u32,
++    pub md_bytes: u32,
++    pub index_bytes: u32,
+     pub chunks: u32,
+     pub newest_va: u64,
+     pub summary: Option<Summary>,
++    /// Text bytes copied from the old slot, and bytes taken from PSRAM.
++    pub copied_bytes: u64,
++    pub ram_bytes: u64,
++    /// PSRAM text released by pointing the store at the new slot.
++    pub freed_bytes: u64,
+     pub ms: u64,
++    pub readback_ms: u64,
+ }
+ 
+-/// Write `snap` as the next generation. `pause` runs after every chunk.
+-pub fn save(flash: &dyn Flash, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
++fn put_u32(v: &mut Vec<u8>, x: u32) { v.extend_from_slice(&x.to_le_bytes()); }
++fn put_u64(v: &mut Vec<u8>, x: u64) { v.extend_from_slice(&x.to_le_bytes()); }
++
++/// Write `snap` as the next generation and point the store at it. `pause` runs after every chunk.
++pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let t = Instant::now();
++    let flash = &*dir.flash;
+     let summary = snap.summary();
+-    let current: Vec<(u32, Header)> = (0..2).filter_map(|s| header(flash, s).map(|h| (s, h))).collect();
+-    let newest = current.iter().max_by_key(|(_, h)| h.generation);
++    let newest = dir.newest();
+     let slot = match newest { Some((s, _)) => 1 - s, None => 0 };
+-    let generation = newest.map_or(1, |(_, h)| h.generation + 1);
++    let generation = newest.map_or(1, |(_, g)| g.saturating_add(1));
+     let base = slot * SLOT;
+-    // Invalidate the target slot before touching its payload.
++    // The target slot is no longer valid from here on (nothing in the store points into it).
++    dir.set(slot, None);
+     flash.erase(base, 4096)?;
+     let mut w = SlotWriter { flash, base, off: HEAD, buf: Vec::with_capacity(CHUNK), sha: Context::new(&SHA256), chunks: 0, pause };
+-    let raw = {
+-        let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
+-        let raw = snap.write_to(&mut enc)?;
+-        enc.finish()?;
+-        raw
+-    };
++    let mut at = Placement { gn: generation, ..Placement::default() };
++    let (mut copied, mut ram) = (0u64, 0u64);
++
++    // 1. consensus streams
++    let cons_off = w.pos();
++    for c in &snap.consensuses {
++        let start = w.pos();
++        let raw = match &c.text {
++            ConsText::Ram(text) => {
++                let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
++                enc.write_all(text.as_bytes())?;
++                enc.finish()?;
++                ram += text.len() as u64;
++                text.len() as u32
++            }
++            ConsText::Flash { gn, off, len, raw } => {
++                // The stored stream is copied as it is.
++                let mut rd = OldReader { dir, gn: *gn, win_off: 0, win: Vec::new() };
++                let mut done = 0u32;
++                while done < *len {
++                    let n = (*len - done).min(CHUNK as u32);
++                    w.write_all(rd.get(*off + done, n)?)?;
++                    done += n;
++                }
++                copied += u64::from(*len);
++                *raw
++            }
++        };
++        at.consensuses.push((start, w.pos() - start, raw));
++    }
++    let cons_len = w.pos() - cons_off;
++
++    // 2. microdescriptor texts
++    let md_off = w.pos();
++    let mut old: Option<OldReader> = None;
++    for m in &snap.microdescs {
++        let start = w.pos();
++        match &m.text {
++            DocText::Ram(t) => {
++                w.write_all(t.as_bytes())?;
++                ram += t.len() as u64;
++            }
++            DocText::Flash { gn, off, len } => {
++                if old.as_ref().is_none_or(|o| o.gn != *gn) {
++                    old = Some(OldReader { dir, gn: *gn, win_off: 0, win: Vec::new() });
++                }
++                if let Some(o) = old.as_mut() {
++                    w.write_all(o.get(*off, *len)?)?;
++                }
++                copied += u64::from(*len);
++            }
++        }
++        at.microdescs.push((start, w.pos() - start));
++    }
++    let md_len = w.pos() - md_off;
++    drop(old);
++
++    // 3. index
++    let mut idx: Vec<u8> = Vec::new();
++    idx.try_reserve_exact(64 * 1024 + snap.microdescs.len() * 48).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    put_u32(&mut idx, snap.consensuses.len() as u32);
++    for (c, &(off, len, raw)) in snap.consensuses.iter().zip(&at.consensuses) {
++        idx.extend_from_slice(&[c.flavor, u8::from(c.pending)]);
++        for x in c.times { put_u64(&mut idx, x); }
++        idx.extend_from_slice(&c.signed);
++        idx.extend_from_slice(&c.whole);
++        put_u32(&mut idx, off);
++        put_u32(&mut idx, len);
++        put_u32(&mut idx, raw);
++    }
++    put_u32(&mut idx, snap.certs.len() as u32);
++    for c in &snap.certs {
++        idx.extend_from_slice(&c.id);
++        idx.extend_from_slice(&c.sk);
++        put_u64(&mut idx, c.expires);
++        put_u32(&mut idx, c.text.len() as u32);
++        idx.extend_from_slice(c.text.as_bytes());
++    }
++    match &snap.protocols {
++        Some((t, json)) => {
++            idx.push(1);
++            put_u64(&mut idx, *t);
++            put_u32(&mut idx, json.len() as u32);
++            idx.extend_from_slice(json.as_bytes());
++        }
++        None => idx.push(0),
++    }
++    put_u32(&mut idx, snap.microdescs.len() as u32);
++    for (m, &(_, len)) in snap.microdescs.iter().zip(&at.microdescs) {
++        idx.extend_from_slice(&m.digest);
++        put_u64(&mut idx, m.listed);
++        put_u32(&mut idx, m.seq);
++        put_u32(&mut idx, len);
++    }
++    put_u32(&mut idx, END_MARK);
++    if idx.len() as u32 > MAX_INDEX {
++        return Err(io::Error::new(io::ErrorKind::StorageFull, "directory index too large"));
++    }
++    let index_off = w.pos();
++    w.write_all(&idx)?;
++    let index_len = idx.len() as u32;
++    let index_sha: [u8; 32] = ring::digest::digest(&SHA256, &idx).as_ref().try_into().map_err(|_| bad("digest"))?;
++    drop(idx);
+     w.emit()?;
+-    let stored = w.off - HEAD;
++    let end = w.off;
+     let chunks = w.chunks;
+-    let sha256: [u8; 32] = w.sha.finish().as_ref().try_into().map_err(|_| io::Error::other("digest"))?;
+-    let h = Header { generation, stored, raw: raw.min(u64::from(u32::MAX)) as u32, sha256, newest_va: summary.newest_usable_valid_after };
++    let payload_sha: [u8; 32] = w.sha.finish().as_ref().try_into().map_err(|_| bad("digest"))?;
++
++    // 4. header last, then read everything back
++    let h = Header3 { generation, newest_va: summary.newest_usable_valid_after, cons_off, cons_len, md_off, md_len, index_off, index_len, index_sha };
+     flash.write(base, &h.encode())?;
+-    if header(flash, slot).map(|x| x.generation) != Some(generation) || !verify(flash, slot, &h)? {
++    let t_rb = Instant::now();
++    let ok = matches!(header(flash, slot), Some(Header::V3(x)) if x.generation == generation)
++        && sha_of_range(flash, base + HEAD, end - HEAD)? == payload_sha;
++    let readback_ms = t_rb.elapsed().as_millis() as u64;
++    if !ok {
++        // Leave no half-valid slot behind.
++        let _ = flash.erase(base, 4096);
+         return Err(io::Error::new(io::ErrorKind::InvalidData, "directory snapshot readback"));
+     }
+-    Ok(Saved { slot, generation, raw, stored, chunks, newest_va: h.newest_va, summary: Some(summary), ms: t.elapsed().as_millis() as u64 })
++    dir.set(slot, Some(generation));
++    let freed = dir_snapshot::commit(snap, &at);
++    Ok(Saved {
++        slot, generation, written: end - HEAD, consensus_bytes: cons_len, md_bytes: md_len, index_bytes: index_len,
++        chunks, newest_va: h.newest_va, summary: Some(summary), copied_bytes: copied, ram_bytes: ram, freed_bytes: freed,
++        ms: t.elapsed().as_millis() as u64, readback_ms,
++    })
+ }
+ 
+ /// Board flash: the C flash owner (internal stack) runs every operation.
+@@ -292,6 +713,9 @@ impl Flash for Board {
+ 
+ /// Host twin: a 16 MiB file that behaves like NOR flash (erase to 0xff,
+ /// program may only clear bits).
++/// Host twin read counters (calls, bytes): the board pays per call.
++pub static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++pub static READ_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+ pub struct FileFlash(pub std::sync::Mutex<std::fs::File>);
+ impl FileFlash {
+     pub fn open(path: &std::path::Path) -> io::Result<Self> {
+@@ -308,6 +732,8 @@ impl Flash for FileFlash {
+     fn size(&self) -> u32 { 2 * SLOT }
+     fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> {
+         use std::io::{Seek, SeekFrom};
++        READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        READ_BYTES.fetch_add(buf.len(), std::sync::atomic::Ordering::Relaxed);
+         let mut f = self.0.lock().unwrap();
+         f.seek(SeekFrom::Start(off.into()))?;
+         f.read_exact(buf)
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index f1562b0..7618746 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -76,7 +76,7 @@ pub struct DirPolicy {
+ }
+ 
+ /// Write a snapshot if the policy says so (or `force`). Returns the report row.
+-pub fn maybe_save(flash: &dyn dirflash::Flash, policy: &Mutex<DirPolicy>, state: &DurableStateMgr,
++pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &DurableStateMgr,
+                   force: bool, pause: &dyn Fn()) -> Option<Value> {
+     let snap = dirflash::current()?;
+     let summary = snap.summary();
+@@ -87,7 +87,7 @@ pub fn maybe_save(flash: &dyn dirflash::Flash, policy: &Mutex<DirPolicy>, state:
+         if !force && !(newer && due) { return None; }
+         if summary.newest_usable_valid_after == 0 || summary.microdescs == 0 { return None; }
+     }
+-    let result = dirflash::save(flash, &snap, pause);
++    let result = dirflash::save(dir, &snap, pause);
+     drop(snap);
+     let mut p = policy.lock().ok()?;
+     Some(match result {
+@@ -107,7 +107,11 @@ pub fn maybe_save(flash: &dyn dirflash::Flash, policy: &Mutex<DirPolicy>, state:
+ /// Observation counters (no identities).
+ pub fn observe() -> Value {
+     use arti_client::lab_observe::{dir, hs_stems, vanguards};
+-    json!({"dir":dir::snapshot(),"stems":hs_stems::snapshot(),"vanguards":vanguards::snapshot()})
++    use std::sync::atomic::Ordering::Relaxed;
++    // requests, usable consensuses, last was a diff, last size, failed downloads
++    let upd = json!([dir::REQUESTS.load(Relaxed), dir::USABLE.load(Relaxed), dir::LAST_DIFF.load(Relaxed),
++                     dir::LAST_BYTES.load(Relaxed), dir::FAILED.load(Relaxed)]);
++    json!({"dir":dir::snapshot(),"upd":upd,"stems":hs_stems::snapshot(),"vanguards":vanguards::snapshot()})
+ }
+ 
+ /// Durable write accounting.

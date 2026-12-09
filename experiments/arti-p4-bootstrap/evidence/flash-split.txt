@@ -1,0 +1,24 @@
+# tor4
+tor                                2004275  48.7 %
+crypto/tls                          604150  14.7 %
+other deps                          375133   9.1 %
+esp-idf (C)                         335448   8.1 %
+p4_tor constants (unattributed)     222964   5.4 %
+wi-fi/hosted (C)                    166540   4.0 %
+rust std                            161623   3.9 %
+async runtime                        90911   2.2 %
+lwip/netif (C)                       80928   2.0 %
+lab                                  75010   1.8 %
+total                              4116982
+# final
+tor                                2004880  48.7 %
+crypto/tls                          604956  14.7 %
+other deps                          375259   9.1 %
+esp-idf (C)                         335756   8.2 %
+p4_tor constants (unattributed)     223144   5.4 %
+wi-fi/hosted (C)                    166556   4.0 %
+rust std                            161623   3.9 %
+async runtime                        90901   2.2 %
+lwip/netif (C)                       80934   2.0 %
+lab                                  74914   1.8 %
+total                              4118923

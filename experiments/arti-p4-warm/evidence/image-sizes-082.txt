@@ -1,0 +1,11 @@
+# #082 image sizes, same source (b6), TCP window profile torwnd
+# xz: xz -9e of the app binary, an estimate for a compressed OTA image
+# (Espressif bootloader_support_plus); the bootloader was not changed.
+variant                     app bytes   xz -9e bytes
+fast (opt-level 3, all)       5766144        2439692
+size (opt-level s, all)       4427888        1852652
+mix  (s, hot crates at 3)     4600368        1957160   <- final image b6
+# mix minus size: 172480 bytes for speed in crypto, netdoc, consensus diff,
+# dirmgr, checkable, bytes and miniz_oxide.
+# SQLite objects still placed in b6 (static-sqlite feature): 3112 bytes.
+# Directory slot compression zstd -> deflate (b4 -> b6): -183 KB.

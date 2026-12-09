@@ -44,6 +44,8 @@ Then demonstrate both intended stream types: a v3 onion-service connection and a
 
 **Completion evidence:** repeatable live bootstrap and stream tests, with measured resource use and no direct application connection or local DNS fallback.
 
+**Live lab milestone.** On Waveshare COM8 the pinned Arti bootstrapped from the public network, opened an HTTPS exit stream and a v3 onion stream, passed three cold starts and a 30-minute run with one WLAN loss. Guard state stays in RAM. The Rust heap needs about 15 MB of PSRAM, and the Tor stack about 3.5 MB of flash. Open items: Guard persistence with an internal-stack writer, trusted cold-boot time, restoring zstd and xz, task-watchdog load during directory parsing, and an independent packet capture. [Engineering Communication #081](engineering/081-tor-bootstrap-results.md)
+
 ## 5. Integrate with SimpleGo and exercise failures
 
 Implement the application adapter against SimpleGo's frozen transport, entropy and time contracts. Preserve stream isolation between relays, bounded cancellation and explicit connection lifecycle handling.

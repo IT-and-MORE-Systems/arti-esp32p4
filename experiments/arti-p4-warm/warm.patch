@@ -1,0 +1,3348 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 21c735f..8f76e4e 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4744,14 +4744,18 @@ dependencies = [
+  "anyhow",
+  "arti-client",
+  "async-trait",
++ "flate2",
+  "futures",
+  "futures-rustls",
+  "pin-project",
+  "ring",
++ "serde",
+  "serde_json",
+  "socket2 0.6.5",
+  "tokio",
+  "tor-general-addr",
++ "tor-linkspec",
++ "tor-persist",
+  "tor-proto",
+  "tor-rtcompat",
+  "tracing",
+diff --git a/Cargo.toml b/Cargo.toml
+index 6f92cd5..5afacd2 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,189 +1,251 @@
+-[workspace]
+-
+-# Here we declare that this is a workspace, containing several crates
+-# within it.
+-#
+-# Please keep this list topologically sorted by dependency relation, so
+-# that every crate appears _before_ any other crate that depends on it.
+-# This also applies to dev-dependencies.
+-# We depend on this for publishing to crates.io. e.g.
+-# see
+-# https://blog.iany.me/2020/10/gotchas-to-publish-rust-crates-in-a-workspace/#cyclic-dependencies
+-members = [
+-    "p4-tor",
+-    "p4-network",
+-    "p4-runtime-probe",
+-    "crates/oneshot-fused-workaround",
+-    "crates/otlp-file-exporter",
+-    "crates/web-time-compat",
+-    "crates/slotmap-careful",
+-    "crates/test-temp-dir",
+-    "crates/fslock-guard",
+-    "crates/saturating-time",
+-    "crates/hashx",
+-    "crates/equix",
+-    "crates/tor-basic-utils",
+-    "crates/caret",
+-    "crates/fs-mistrust",
+-    "crates/safelog",
+-    "crates/retry-error",
+-    "crates/tor-error",
+-    "crates/tor-general-addr",
+-    "crates/tor-events",
+-    "crates/tor-memquota-cost",
+-    "crates/tor-llcrypto",
+-    "crates/tor-cert-x509",
+-    "crates/tor-rtcompat",
+-    "crates/tor-rtmock",
+-    "crates/futures-copy",
+-    "crates/tor-async-utils",
+-    "crates/tor-config",
+-    "crates/tor-config-path",
+-    "crates/tor-config-shared",
+-    "crates/tor-rpc-connect",
+-    "crates/tor-log-ratelim",
+-    "crates/tor-rpcbase",
+-    "crates/tor-geoip",
+-    "crates/tor-memquota",
+-    "crates/tor-units",
+-    "crates/tor-bytes",
+-    "crates/tor-protover",
+-    "crates/tor-checkable",
+-    "crates/tor-cert",
+-    "crates/tor-key-forge",
+-    "crates/tor-hscrypto",
+-    "crates/tor-socksproto",
+-    "crates/tor-linkspec",
+-    "crates/tor-cell",
+-    "crates/tor-persist",
+-    "crates/tor-keymgr",
+-    "crates/tor-relay-crypto",
+-    "crates/tor-proto",
+-    "crates/tor-netdoc",
+-    "crates/tor-consdiff",
+-    "crates/tor-netdir",
+-    "crates/tor-relay-selection",
+-    "crates/tor-chanmgr",
+-    "crates/tor-ptmgr",
+-    "crates/tor-dircommon",
+-    "crates/tor-dirauth",
+-    "crates/tor-guardmgr",
+-    "crates/tor-circmgr",
+-    "crates/tor-dirclient",
+-    "crates/tor-dirpublish",
+-    "crates/tor-dirmgr",
+-    "crates/tor-dirserver",
+-    "crates/tor-hsclient",
+-    "crates/tor-hsservice",
+-    "crates/tor-hsrproxy",
+-    "crates/arti-client",
+-    "crates/tor-bin-common",
+-    "crates/arti-relay",
+-    "crates/arti-rpcserver",
+-    "crates/arti-config",
+-    "crates/arti",
+-    "crates/arti-bench",
+-    "crates/arti-dirauth",
+-    "crates/arti-testing",
+-    "crates/arti-ureq",
+-
+-    "crates/arti-rpc-client-core",
+-
+-    "maint/fixup-features",
+-    "maint/keygen-client-auth-test",
+-    "maint/keygen-openssh-test",
+-    "maint/dependencies-bodge",
+-
+-    "examples/gsoc2023/connection-checker",
+-    "examples/gsoc2023/dns-resolver",
+-    "examples/gsoc2023/obfs4-checker",
+-    "examples/gsoc2023/pt-proxy",
+-    "examples/hyper-examples",
+-    "examples/axum/axum-hello-world",
+-    "examples/download-manager",
+-    "examples/ureq-examples",
+-]
+-
+-# We have to specify the resolver manually. It can't be inferred from
+-# package.edition as normal, since a virtual workspace doesn't have
+-# one of those.
+-# See https://doc.rust-lang.org/cargo/reference/workspaces.html#virtual-workspace
+-resolver = "3"
+-
+-[profile.dev.package.num-bigint-dig]
+-# Even for testing, we want to optimize num-bigint-dig.
+-# Otherwise, RSA key generation in our tests takes a
+-# ridiculous amount of time.
+-#
+-# When we upgrade to rsa 0.10.* we should revisit this;
+-# a new crypto library may be in use.
+-opt-level = 2
+-
+-[profile.release]
+-# For release builds, we want the most tuned Arti we can get;
+-# that seems to be with these options.
+-lto = true
+-codegen-units = 1
+-
+-[profile.release-small]
+-# We define a separate "small" release profile, for the case where
+-# we care more strongly about download or binary size than we do
+-# about performance.
+-inherits = "release"
+-# By default we'd like to get good performance and a small download size.
+-# (Assuming xz compression on the binary.)
+-#
+-# The biggest win is to run `strip --strip-debug` on the binary after
+-# generating it, to throw out debugging symbols that we inherited from
+-# other libraries.  Don't do `strip --strip-unused`, though, or you'll
+-# break backtraces.  That saves about 21% download size.
+-strip = "debuginfo"
+-#
+-# Using LTO saves a further 14% of download size, and improves performance,
+-# at the cost of compile time.
+-#
+-# We already have `lto = true` in "release".
+-#
+-# Setting codegen-units=1 saves a further 7% download size.  It also
+-# improves performance at the cost of compile time.
+-#
+-# We already have codegen-units = 1 in "release".
+-#
+-# Optimize for size.  [Actually this is even smaller than 'z' on rust
+-# 1.56.  It saves about 11% download size over the default value of '3'.]
+-opt-level = 's'
+-
+-[profile.release.package.slotmap-careful]
+-opt-level = 2
+-
+-# #080: SHA3-256 over the 3.5 MB consensus kept an ESP32-P4 core busy for
+-# more than 5 s at opt-level "s" (task watchdog). Optimise only Keccak.
+-[profile.release.package.keccak]
+-opt-level = 3
+-
+-[profile.quicktest]
+-# This profile is meant to be a compromise between "release" (which
+-# takes a long time to build) and "dev" (which can be too slow to actually
+-# use when connecting over the Tor network).
+-
+-# Start from dev. In particular we want debug assertions etc enabled.
+-inherits = "dev"
+-# Enable just enough optimization to avoid huge performance penalties
+-# for integration tests, usage on the real network, etc.
+-opt-level = 1
+-
+-[profile.bench]
+-# For "cargo bench", which is only used by some crates.
+-# Inherits release build settings, but adds full debug symbols.
+-debug = 2
+-strip = "none"
+-
+-[patch.crates-io]
+-ring = { path = "p4-deps/ring-0.17.14" }
+-async_executors = { path = "p4-deps/async_executors-0.7.0" }
+-coarsetime = { path = "p4-deps/coarsetime-0.1.38" }
+-radium = { path = "p4-deps/radium-0.7.0" }
+-filetime = { path = "p4-deps/filetime-0.2.29" }
+-pwd-grp = { path = "p4-deps/pwd-grp-1.0.2" }
+-libsqlite3-sys = { path = "p4-deps/libsqlite3-sys-0.39.1" }
+-rand08-platform = { package = "rand", path = "p4-deps/rand-0.8.8" }
++[workspace]
++
++# Here we declare that this is a workspace, containing several crates
++# within it.
++#
++# Please keep this list topologically sorted by dependency relation, so
++# that every crate appears _before_ any other crate that depends on it.
++# This also applies to dev-dependencies.
++# We depend on this for publishing to crates.io. e.g.
++# see
++# https://blog.iany.me/2020/10/gotchas-to-publish-rust-crates-in-a-workspace/#cyclic-dependencies
++members = [
++    "p4-tor",
++    "p4-network",
++    "p4-runtime-probe",
++    "crates/oneshot-fused-workaround",
++    "crates/otlp-file-exporter",
++    "crates/web-time-compat",
++    "crates/slotmap-careful",
++    "crates/test-temp-dir",
++    "crates/fslock-guard",
++    "crates/saturating-time",
++    "crates/hashx",
++    "crates/equix",
++    "crates/tor-basic-utils",
++    "crates/caret",
++    "crates/fs-mistrust",
++    "crates/safelog",
++    "crates/retry-error",
++    "crates/tor-error",
++    "crates/tor-general-addr",
++    "crates/tor-events",
++    "crates/tor-memquota-cost",
++    "crates/tor-llcrypto",
++    "crates/tor-cert-x509",
++    "crates/tor-rtcompat",
++    "crates/tor-rtmock",
++    "crates/futures-copy",
++    "crates/tor-async-utils",
++    "crates/tor-config",
++    "crates/tor-config-path",
++    "crates/tor-config-shared",
++    "crates/tor-rpc-connect",
++    "crates/tor-log-ratelim",
++    "crates/tor-rpcbase",
++    "crates/tor-geoip",
++    "crates/tor-memquota",
++    "crates/tor-units",
++    "crates/tor-bytes",
++    "crates/tor-protover",
++    "crates/tor-checkable",
++    "crates/tor-cert",
++    "crates/tor-key-forge",
++    "crates/tor-hscrypto",
++    "crates/tor-socksproto",
++    "crates/tor-linkspec",
++    "crates/tor-cell",
++    "crates/tor-persist",
++    "crates/tor-keymgr",
++    "crates/tor-relay-crypto",
++    "crates/tor-proto",
++    "crates/tor-netdoc",
++    "crates/tor-consdiff",
++    "crates/tor-netdir",
++    "crates/tor-relay-selection",
++    "crates/tor-chanmgr",
++    "crates/tor-ptmgr",
++    "crates/tor-dircommon",
++    "crates/tor-dirauth",
++    "crates/tor-guardmgr",
++    "crates/tor-circmgr",
++    "crates/tor-dirclient",
++    "crates/tor-dirpublish",
++    "crates/tor-dirmgr",
++    "crates/tor-dirserver",
++    "crates/tor-hsclient",
++    "crates/tor-hsservice",
++    "crates/tor-hsrproxy",
++    "crates/arti-client",
++    "crates/tor-bin-common",
++    "crates/arti-relay",
++    "crates/arti-rpcserver",
++    "crates/arti-config",
++    "crates/arti",
++    "crates/arti-bench",
++    "crates/arti-dirauth",
++    "crates/arti-testing",
++    "crates/arti-ureq",
++
++    "crates/arti-rpc-client-core",
++
++    "maint/fixup-features",
++    "maint/keygen-client-auth-test",
++    "maint/keygen-openssh-test",
++    "maint/dependencies-bodge",
++
++    "examples/gsoc2023/connection-checker",
++    "examples/gsoc2023/dns-resolver",
++    "examples/gsoc2023/obfs4-checker",
++    "examples/gsoc2023/pt-proxy",
++    "examples/hyper-examples",
++    "examples/axum/axum-hello-world",
++    "examples/download-manager",
++    "examples/ureq-examples",
++]
++
++# We have to specify the resolver manually. It can't be inferred from
++# package.edition as normal, since a virtual workspace doesn't have
++# one of those.
++# See https://doc.rust-lang.org/cargo/reference/workspaces.html#virtual-workspace
++resolver = "3"
++
++[profile.dev.package.num-bigint-dig]
++# Even for testing, we want to optimize num-bigint-dig.
++# Otherwise, RSA key generation in our tests takes a
++# ridiculous amount of time.
++#
++# When we upgrade to rsa 0.10.* we should revisit this;
++# a new crypto library may be in use.
++opt-level = 2
++
++[profile.release]
++# For release builds, we want the most tuned Arti we can get;
++# that seems to be with these options.
++lto = true
++codegen-units = 1
++
++[profile.release-small]
++# We define a separate "small" release profile, for the case where
++# we care more strongly about download or binary size than we do
++# about performance.
++inherits = "release"
++# By default we'd like to get good performance and a small download size.
++# (Assuming xz compression on the binary.)
++#
++# The biggest win is to run `strip --strip-debug` on the binary after
++# generating it, to throw out debugging symbols that we inherited from
++# other libraries.  Don't do `strip --strip-unused`, though, or you'll
++# break backtraces.  That saves about 21% download size.
++strip = "debuginfo"
++#
++# Using LTO saves a further 14% of download size, and improves performance,
++# at the cost of compile time.
++#
++# We already have `lto = true` in "release".
++#
++# Setting codegen-units=1 saves a further 7% download size.  It also
++# improves performance at the cost of compile time.
++#
++# We already have codegen-units = 1 in "release".
++#
++# Optimize for size.  [Actually this is even smaller than 'z' on rust
++# 1.56.  It saves about 11% download size over the default value of '3'.]
++opt-level = 's'
++
++[profile.release.package.slotmap-careful]
++opt-level = 2
++
++# #082: with the 8 MiB factory partition, hot code is built for speed: the
++# hashes (SHA3 over the consensus, SHA1/SHA2 for cells and digests), AES-CTR,
++# curve and RSA arithmetic, and the directory parsers. The rest stays at "s".
++[profile.release.package.keccak]
++opt-level = 3
++
++[profile.release.package.sha3]
++opt-level = 3
++
++[profile.release.package.sha1]
++opt-level = 3
++
++[profile.release.package.sha2]
++opt-level = 3
++
++[profile.release.package.aes]
++opt-level = 3
++
++[profile.release.package.ctr]
++opt-level = 3
++
++[profile.release.package.cipher]
++opt-level = 3
++
++[profile.release.package.digest]
++opt-level = 3
++
++[profile.release.package.curve25519-dalek]
++opt-level = 3
++
++[profile.release.package.x25519-dalek]
++opt-level = 3
++
++[profile.release.package.ed25519-dalek]
++opt-level = 3
++
++[profile.release.package.rsa]
++opt-level = 3
++
++[profile.release.package.num-bigint-dig]
++opt-level = 3
++
++[profile.release.package.crypto-bigint]
++opt-level = 3
++
++[profile.release.package.tor-llcrypto]
++opt-level = 3
++
++[profile.release.package.tor-bytes]
++opt-level = 3
++
++[profile.release.package.tor-netdoc]
++opt-level = 3
++
++[profile.release.package.tor-consdiff]
++opt-level = 3
++
++[profile.release.package.tor-dirmgr]
++opt-level = 3
++
++[profile.release.package.tor-checkable]
++opt-level = 3
++
++[profile.release.package.miniz_oxide]
++opt-level = 3
++
++
++[profile.quicktest]
++# This profile is meant to be a compromise between "release" (which
++# takes a long time to build) and "dev" (which can be too slow to actually
++# use when connecting over the Tor network).
++
++# Start from dev. In particular we want debug assertions etc enabled.
++inherits = "dev"
++# Enable just enough optimization to avoid huge performance penalties
++# for integration tests, usage on the real network, etc.
++opt-level = 1
++
++[profile.bench]
++# For "cargo bench", which is only used by some crates.
++# Inherits release build settings, but adds full debug symbols.
++debug = 2
++strip = "none"
++
++[patch.crates-io]
++ring = { path = "p4-deps/ring-0.17.14" }
++async_executors = { path = "p4-deps/async_executors-0.7.0" }
++coarsetime = { path = "p4-deps/coarsetime-0.1.38" }
++radium = { path = "p4-deps/radium-0.7.0" }
++filetime = { path = "p4-deps/filetime-0.2.29" }
++pwd-grp = { path = "p4-deps/pwd-grp-1.0.2" }
++libsqlite3-sys = { path = "p4-deps/libsqlite3-sys-0.39.1" }
++rand08-platform = { package = "rand", path = "p4-deps/rand-0.8.8" }
+diff --git a/crates/arti-client/Cargo.toml b/crates/arti-client/Cargo.toml
+index d118c29..4e5f905 100644
+--- a/crates/arti-client/Cargo.toml
++++ b/crates/arti-client/Cargo.toml
+@@ -19,6 +19,9 @@ all-features = true
+ 
+ [features]
+ lab-live = ["tor-persist/lab-device-state", "tor-dirmgr/lab-compact-cache"]
++# #082: the live client with durable Guard and timeout state (NVS, one flash owner)
++# and Guards committed before use. Directory snapshots stay outside Arti (p4-tor).
++lab-durable = ["lab-live", "tor-guardmgr/commit-before-use"]
+ session-observe = ["lab-device-state", "tor-guardmgr/session-observe"]
+ lab-device-state = ["tor-guardmgr/guard-checkpoint", "tor-circmgr/device-session", "tor-persist/lab-device-state", "tor-rtcompat/lab-offline", "tor-dirmgr/lab-private-cache"]
+ default = ["tokio", "native-tls", "compression"]
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index eb6c1ec..bc12ee8 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -79,9 +79,13 @@ use tor_persist::DurableStateMgr as UsingStateMgr;
+ use tor_persist::FsStateMgr as UsingStateMgr;
+ 
+ // #080 live laboratory: Guard and timeout state stay in bounded RAM.
+-#[cfg(all(feature = "lab-live", not(feature = "lab-device-state")))]
++#[cfg(all(feature = "lab-live", not(feature = "lab-device-state"), not(feature = "lab-durable")))]
+ use tor_persist::DeviceStateMgr as UsingStateMgr;
+ 
++// #082: durable state on the live client.
++#[cfg(all(feature = "lab-durable", not(feature = "lab-device-state")))]
++use tor_persist::DurableStateMgr as UsingStateMgr;
++
+ // TODO wasm: This is not the right choice, but at least it compiles.
+ #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+ use tor_persist::TestingStateMgr as UsingStateMgr;
+@@ -1051,6 +1055,14 @@ impl TorClient<tor_rtcompat::tokio::OfflineRuntime> {
+     }
+ }
+ 
++#[cfg(feature = "lab-durable")]
++impl<R: Runtime> TorClient<R> {
++    /// #082: the client's durable state owner (clones share the writer capability).
++    pub fn lab_statemgr(&self) -> tor_persist::DurableStateMgr {
++        self.client.statemgr.clone()
++    }
++}
++
+ impl<R: Runtime> TorClient<R> {
+     /// Return a new builder for creating TorClient objects, with a custom provided [`Runtime`].
+     ///
+@@ -1198,7 +1210,14 @@ impl<R: Runtime> TorClient<R> {
+ 
+     #[cfg(not(feature = "lab-device-state"))]
+     fn statemgr_from_config(config: &TorClientConfig) -> Result<UsingStateMgr, ErrorDetail> {
+-        #[cfg(feature = "lab-live")]
++        #[cfg(feature = "lab-durable")]
++        {
++            // #082: the namespace the board opened (provisioned or validated);
++            // fails closed when it is absent or unreadable.
++            let _ = config;
++            UsingStateMgr::open_existing().map_err(ErrorDetail::StateMgrSetup)
++        }
++        #[cfg(all(feature = "lab-live", not(feature = "lab-durable")))]
+         {
+             // Volatile, bounded and path-free; the configured state_dir is unused.
+             let _ = config;
+diff --git a/crates/arti-client/src/lib.rs b/crates/arti-client/src/lib.rs
+index 1e35389..68b35b2 100644
+--- a/crates/arti-client/src/lib.rs
++++ b/crates/arti-client/src/lib.rs
+@@ -72,6 +72,22 @@ pub use address::{DangerouslyIntoTorAddr, IntoTorAddr, TorAddr, TorAddrError};
+ pub use builder::{MAX_LOCAL_RESOURCE_TIMEOUT, TorClientBuilder};
+ pub use client::{BootstrapBehavior, DormantMode, InertTorClient, StreamPrefs, TorClient};
+ pub use config::TorClientConfig;
++/// #082 laboratory observation counters (no relay identities).
++pub mod lab_observe {
++    /// Onion-service stems per vanguard mode (none, lite, full).
++    pub use tor_circmgr::lab_hs_stems as hs_stems;
++    /// Vanguard picks, mode and set sizes.
++    #[cfg(feature = "vanguards")]
++    pub use tor_guardmgr::vanguards::lab as vanguards;
++    /// Directory download counters (consensus diffs).
++    pub use tor_dirmgr::lab as dir;
++    /// Flash snapshot of the compact directory store.
++    #[cfg(feature = "lab-live")]
++    pub use tor_dirmgr::lab_snapshot as dir_snapshot;
++    /// Onion-service connection phases.
++    #[cfg(feature = "onion-service-client")]
++    pub use tor_hsclient::lab as hs;
++}
+ 
+ pub use tor_circmgr::IsolationToken;
+ pub use tor_circmgr::isolation;
+diff --git a/crates/tor-circmgr/src/lib.rs b/crates/tor-circmgr/src/lib.rs
+index 0faf742..f3f5f1b 100644
+--- a/crates/tor-circmgr/src/lib.rs
++++ b/crates/tor-circmgr/src/lib.rs
+@@ -102,6 +102,8 @@ cfg_if::cfg_if! {
+ 
+ pub use err::Error;
+ pub use isolation::IsolationToken;
++/// #082 laboratory observation: onion-service stems by vanguard mode.
++pub use path::hspath::lab as lab_hs_stems;
+ pub use tor_guardmgr::{ClockSkewEvents, GuardMgrConfig, SkewEstimate};
+ pub use tunnel::{
+     ClientDataTunnel, ClientDirTunnel, ClientOnionServiceDataTunnel, ClientOnionServiceDirTunnel,
+diff --git a/crates/tor-circmgr/src/path/hspath.rs b/crates/tor-circmgr/src/path/hspath.rs
+index 7254556..c8144ec 100644
+--- a/crates/tor-circmgr/src/path/hspath.rs
++++ b/crates/tor-circmgr/src/path/hspath.rs
+@@ -165,6 +165,7 @@ impl HsPathBuilder {
+     ) -> Result<(TorPath<'a>, GuardMonitor, GuardUsable)> {
+         let mode = vanguards.mode();
+         if mode == VanguardMode::Disabled {
++            lab::count(0);
+             return pick_path(self, rng, netdir, guards, config, now);
+         }
+ 
+@@ -207,6 +208,21 @@ impl AnonymousPathBuilder for HsPathBuilder {
+     }
+ }
+ 
++/// #082 observation counters (laboratory): onion-service circuit stems by
++/// vanguard mode (index 0 none, 1 lite, 2 full) and hop count of the latest stem.
++pub mod lab {
++    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++    /// Stems picked per mode.
++    pub static STEMS: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
++    pub(crate) fn count(mode: usize) {
++        STEMS[mode].fetch_add(1, Relaxed);
++    }
++    /// Snapshot of stems per mode.
++    pub fn snapshot() -> [u32; 3] {
++        [STEMS[0].load(Relaxed), STEMS[1].load(Relaxed), STEMS[2].load(Relaxed)]
++    }
++}
++
+ /// A path builder for hidden service circuits that use vanguards.
+ ///
+ /// Used by [`HsPathBuilder`] when vanguards are enabled.
+@@ -277,6 +293,8 @@ impl VanguardHsPathBuilder {
+ 
+         let actual_len = path.len();
+         let expected_len = self.stem_kind.num_hops(mode)?;
++        #[cfg(feature = "vanguards")]
++        lab::count(match mode { VanguardMode::Lite => 1, VanguardMode::Full => 2, _ => 0 });
+         if actual_len != expected_len {
+             return Err(internal!(
+                 "invalid path length for {} {mode}-vanguard circuit (expected {} hops, got {})",
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 7322d9e..22be89c 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -110,6 +110,9 @@ pub use docid::DocId;
+ pub use err::Error;
+ pub use event::{DirBlockage, DirBootstrapEvents, DirBootstrapStatus};
+ pub use storage::DocumentText;
++/// #082 laboratory: flash snapshot of the compact store.
++#[cfg(feature = "lab-compact-cache")]
++pub use storage::lab_snapshot;
+ pub use tor_dircommon::fallback::{FallbackDir, FallbackDirBuilder};
+ pub use tor_netdir::Timeliness;
+ 
+@@ -155,8 +158,12 @@ impl<R: Runtime> DirMgrStore<R> {
+     /// no filesystem policy, consensus text and certificates only.
+     #[cfg(feature = "lab-compact-cache")]
+     pub fn compact_memory() -> Self {
+-        let store: DynStore = Box::new(storage::ram::RamStore::default());
+-        Self { store: Arc::new(Mutex::new(store)), runtime: PhantomData }
++        // #082: start from a preloaded flash snapshot when the board supplied one.
++        let ram = storage::lab_snapshot::take_preloaded().unwrap_or_default();
++        let store: DynStore = Box::new(ram);
++        let store = Arc::new(Mutex::new(store));
++        storage::lab_snapshot::register(&store);
++        Self { store, runtime: PhantomData }
+     }
+ 
+     /// Open the storage, according to the specified configuration
+@@ -1061,6 +1068,7 @@ impl<R: Runtime> DirMgr<R> {
+     /// because it requires access to the store.
+     fn expand_response_text(&self, req: &ClientRequest, text: String) -> Result<String> {
+         if let ClientRequest::Consensus(req) = req {
++            lab::note_consensus(tor_consdiff::looks_like_diff(&text), text.len());
+             if tor_consdiff::looks_like_diff(&text) {
+                 if let Some(old_d) = req.old_consensus_digests().next() {
+                     let db_val = {
+@@ -1076,6 +1084,7 @@ impl<R: Runtime> DirMgr<R> {
+                             tor_consdiff::DiffSizeStrictness::Apply,
+                         )?;
+                         new_consensus.check_digest()?;
++                        lab::DIFFS_APPLIED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                         return Ok(new_consensus.to_string());
+                     }
+                 }
+@@ -1627,3 +1636,27 @@ replacement line
+         });
+     }
+ }
++
++/// #082 laboratory observation: consensus downloads as full documents or diffs.
++pub mod lab {
++    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++    /// Consensus responses that were full documents.
++    pub static FULL: AtomicU32 = AtomicU32::new(0);
++    /// Consensus responses that were diffs.
++    pub static DIFFS: AtomicU32 = AtomicU32::new(0);
++    /// Diffs applied and digest-checked.
++    pub static DIFFS_APPLIED: AtomicU32 = AtomicU32::new(0);
++    /// Bytes of full consensus responses (after decompression).
++    pub static FULL_BYTES: AtomicU32 = AtomicU32::new(0);
++    /// Bytes of diff responses (after decompression).
++    pub static DIFF_BYTES: AtomicU32 = AtomicU32::new(0);
++    pub(crate) fn note_consensus(diff: bool, len: usize) {
++        let (n, b) = if diff { (&DIFFS, &DIFF_BYTES) } else { (&FULL, &FULL_BYTES) };
++        n.fetch_add(1, Relaxed);
++        b.fetch_add(len as u32, Relaxed);
++    }
++    /// Snapshot: full, diffs, applied, full bytes, diff bytes.
++    pub fn snapshot() -> [u32; 5] {
++        [FULL.load(Relaxed), DIFFS.load(Relaxed), DIFFS_APPLIED.load(Relaxed), FULL_BYTES.load(Relaxed), DIFF_BYTES.load(Relaxed)]
++    }
++}
+diff --git a/crates/tor-dirmgr/src/storage.rs b/crates/tor-dirmgr/src/storage.rs
+index 79f3fe6..c5846ed 100644
+--- a/crates/tor-dirmgr/src/storage.rs
++++ b/crates/tor-dirmgr/src/storage.rs
+@@ -29,6 +29,8 @@ use time::Duration;
+ pub(crate) mod sqlite;
+ #[cfg(feature = "lab-compact-cache")]
+ pub(crate) mod ram;
++#[cfg(feature = "lab-compact-cache")]
++pub mod lab_snapshot;
+ 
+ pub(crate) use sqlite::SqliteStore;
+ 
+@@ -240,6 +242,12 @@ pub(crate) trait Store: Send + 'static {
+     #[cfg(feature = "lab-private-cache")]
+     fn lab_cache_cycle(&mut self, peak: fn()) -> Result<()>;
+ 
++    /// #082: a cheap (reference-counted) view of the documents for a flash snapshot.
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_export(&self) -> Option<lab_snapshot::Snapshot> {
++        None
++    }
++
+     /// Return true if this [`Store`] is opened in read-only mode.
+     fn is_readonly(&self) -> bool;
+     /// Try to upgrade from a read-only connection to a read-write connection.
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+new file mode 100644
+index 0000000..5666344
+--- /dev/null
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -0,0 +1,304 @@
++//! #082 flash snapshot of the compact directory store (laboratory).
++//!
++//! The board writes the store to flash and preloads it at the next boot. This
++//! module only moves bytes: a preloaded document gets no trust. DirMgr loads it
++//! through the cache path, which checks consensus signatures and lifetime,
++//! authority certificates and every microdescriptor digest, exactly as for a
++//! download. The consensus metadata (lifetime and SHA3 digests) is an index:
++//! the board protects the whole snapshot with SHA-256, and a consensus whose
++//! text does not hash to its recorded SHA3 digest is dropped here.
++//!
++//! Format, little-endian: `SGDIRC1\0`, consensus records, certificate records,
++//! optional protocol recommendations (JSON), microdescriptor records, `SGDIREND`.
++#![forbid(unsafe_code)]
++
++use super::ram::{Consensus, RamStore};
++use super::DynStore;
++use crate::docmeta::ConsensusMeta;
++use std::io::{self, Read, Write};
++use std::sync::{Arc, Mutex, Weak};
++use std::time::{Duration, SystemTime, UNIX_EPOCH};
++use tor_llcrypto::pk::rsa::RsaIdentity;
++use tor_netdoc::doc::authcert::AuthCertKeyIds;
++use tor_netdoc::doc::netstatus::{ConsensusFlavor, Lifetime, ProtoStatuses};
++
++const MAGIC: &[u8; 8] = b"SGDIRC1\0";
++const END: &[u8; 8] = b"SGDIREND";
++/// Upper bounds on a preload (the board has 32 MiB PSRAM).
++const MAX_DOC: usize = 16 * 1024 * 1024;
++const MAX_COUNT: u32 = 200_000;
++
++/// Reference-counted view of the store's documents.
++pub struct Snapshot {
++    consensuses: Vec<(u8, bool, [u64; 3], [u8; 32], [u8; 32], Arc<str>)>,
++    certs: Vec<([u8; 20], [u8; 20], u64, Arc<str>)>,
++    protocols: Option<(u64, String)>,
++    microdescs: Vec<([u8; 32], u64, Arc<str>)>,
++}
++
++/// What a snapshot holds.
++#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
++pub struct Summary {
++    /// Consensus documents.
++    pub consensuses: u32,
++    /// Authority certificates.
++    pub certs: u32,
++    /// Microdescriptors.
++    pub microdescs: u32,
++    /// Bytes of document text.
++    pub text_bytes: u64,
++    /// valid-after of the newest usable (not pending) consensus, Unix seconds.
++    pub newest_usable_valid_after: u64,
++}
++
++fn secs(t: SystemTime) -> u64 {
++    t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
++}
++fn time(s: u64) -> SystemTime {
++    UNIX_EPOCH + Duration::from_secs(s)
++}
++fn flavor_code(f: ConsensusFlavor) -> u8 {
++    match f {
++        ConsensusFlavor::Microdesc => 0,
++        ConsensusFlavor::Plain => 1,
++    }
++}
++
++impl Snapshot {
++    pub(crate) fn of(store: &RamStore) -> Self {
++        let consensuses = store
++            .consensuses
++            .iter()
++            .map(|c| {
++                let l = c.meta.lifetime();
++                (
++                    flavor_code(c.flavor),
++                    c.pending,
++                    [secs(l.valid_after()), secs(l.fresh_until()), secs(l.valid_until())],
++                    *c.meta.sha3_256_of_signed(),
++                    *c.meta.sha3_256_of_whole(),
++                    c.text.clone(),
++                )
++            })
++            .collect();
++        let certs = store
++            .authcerts
++            .iter()
++            .map(|(ids, (expires, text))| {
++                let mut id = [0u8; 20];
++                let mut sk = [0u8; 20];
++                id.copy_from_slice(ids.id_fingerprint.as_bytes());
++                sk.copy_from_slice(ids.sk_fingerprint.as_bytes());
++                (id, sk, secs(*expires), text.clone())
++            })
++            .collect();
++        let protocols = store
++            .protocols
++            .as_ref()
++            .and_then(|(t, p)| serde_json::to_string(p).ok().map(|j| (secs(*t), j)));
++        let microdescs = store
++            .microdescs
++            .iter()
++            .map(|(d, (listed, text))| (*d, secs(*listed), text.clone()))
++            .collect();
++        Snapshot { consensuses, certs, protocols, microdescs }
++    }
++
++    /// Counts and sizes.
++    pub fn summary(&self) -> Summary {
++        Summary {
++            consensuses: self.consensuses.len() as u32,
++            certs: self.certs.len() as u32,
++            microdescs: self.microdescs.len() as u32,
++            text_bytes: self.consensuses.iter().map(|c| c.5.len() as u64).sum::<u64>()
++                + self.certs.iter().map(|c| c.3.len() as u64).sum::<u64>()
++                + self.microdescs.iter().map(|m| m.2.len() as u64).sum::<u64>(),
++            newest_usable_valid_after: self
++                .consensuses
++                .iter()
++                .filter(|c| !c.1 && c.0 == 0)
++                .map(|c| c.2[0])
++                .max()
++                .unwrap_or(0),
++        }
++    }
++
++    /// Serialise into `w`. Returns the number of bytes written.
++    pub fn write_to(&self, w: &mut dyn Write) -> io::Result<u64> {
++        let mut n = 0u64;
++        let mut put = |w: &mut dyn Write, b: &[u8]| -> io::Result<()> {
++            w.write_all(b)?;
++            n += b.len() as u64;
++            Ok(())
++        };
++        put(w, MAGIC)?;
++        put(w, &(self.consensuses.len() as u32).to_le_bytes())?;
++        for (flavor, pending, times, signed, whole, text) in &self.consensuses {
++            put(w, &[*flavor, u8::from(*pending)])?;
++            for t in times {
++                put(w, &t.to_le_bytes())?;
++            }
++            put(w, signed)?;
++            put(w, whole)?;
++            put(w, &(text.len() as u32).to_le_bytes())?;
++            put(w, text.as_bytes())?;
++        }
++        put(w, &(self.certs.len() as u32).to_le_bytes())?;
++        for (id, sk, expires, text) in &self.certs {
++            put(w, id)?;
++            put(w, sk)?;
++            put(w, &expires.to_le_bytes())?;
++            put(w, &(text.len() as u32).to_le_bytes())?;
++            put(w, text.as_bytes())?;
++        }
++        match &self.protocols {
++            Some((t, json)) => {
++                put(w, &[1])?;
++                put(w, &t.to_le_bytes())?;
++                put(w, &(json.len() as u32).to_le_bytes())?;
++                put(w, json.as_bytes())?;
++            }
++            None => put(w, &[0])?,
++        }
++        put(w, &(self.microdescs.len() as u32).to_le_bytes())?;
++        for (digest, listed, text) in &self.microdescs {
++            put(w, digest)?;
++            put(w, &listed.to_le_bytes())?;
++            put(w, &(text.len() as u32).to_le_bytes())?;
++            put(w, text.as_bytes())?;
++        }
++        put(w, END)?;
++        Ok(n)
++    }
++}
++
++fn bad(what: &'static str) -> io::Error {
++    io::Error::new(io::ErrorKind::InvalidData, what)
++}
++fn arr<const N: usize>(r: &mut dyn Read) -> io::Result<[u8; N]> {
++    let mut b = [0u8; N];
++    r.read_exact(&mut b)?;
++    Ok(b)
++}
++fn u32_(r: &mut dyn Read) -> io::Result<u32> {
++    Ok(u32::from_le_bytes(arr(r)?))
++}
++fn u64_(r: &mut dyn Read) -> io::Result<u64> {
++    Ok(u64::from_le_bytes(arr(r)?))
++}
++fn count(r: &mut dyn Read) -> io::Result<u32> {
++    let n = u32_(r)?;
++    if n > MAX_COUNT {
++        return Err(bad("snapshot count"));
++    }
++    Ok(n)
++}
++fn text(r: &mut dyn Read) -> io::Result<Arc<str>> {
++    let len = u32_(r)? as usize;
++    if len > MAX_DOC {
++        return Err(bad("snapshot document size"));
++    }
++    let mut v = Vec::new();
++    v.try_reserve_exact(len).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    r.take(len as u64).read_to_end(&mut v)?;
++    if v.len() != len {
++        return Err(io::ErrorKind::UnexpectedEof.into());
++    }
++    String::from_utf8(v).map(Arc::from).map_err(|_| bad("snapshot text is not UTF-8"))
++}
++
++fn parse(r: &mut dyn Read) -> io::Result<(RamStore, Summary)> {
++    if &arr::<8>(r)? != MAGIC {
++        return Err(bad("snapshot magic"));
++    }
++    let mut store = RamStore::default();
++    for _ in 0..count(r)? {
++        let [flavor, pending] = arr::<2>(r)?;
++        let (va, fu, vu) = (u64_(r)?, u64_(r)?, u64_(r)?);
++        let signed = arr::<32>(r)?;
++        let whole = arr::<32>(r)?;
++        let text = text(r)?;
++        let flavor = match flavor {
++            0 => ConsensusFlavor::Microdesc,
++            1 => ConsensusFlavor::Plain,
++            _ => return Err(bad("snapshot flavor")),
++        };
++        // The digest of the whole document must match its text; otherwise
++        // the entry is an unusable index and is dropped.
++        let actual: [u8; 32] = {
++            use tor_llcrypto::d::Sha3_256;
++            use digest::Digest;
++            Sha3_256::digest(text.as_bytes()).into()
++        };
++        let lifetime = Lifetime::new(time(va), time(fu), time(vu)).map_err(|_| bad("snapshot lifetime"))?;
++        if actual != whole || pending > 1 {
++            continue;
++        }
++        store.consensuses.push(Consensus {
++            meta: ConsensusMeta::new(lifetime, signed, whole),
++            flavor,
++            pending: pending == 1,
++            text,
++        });
++    }
++    for _ in 0..count(r)? {
++        let id = arr::<20>(r)?;
++        let sk = arr::<20>(r)?;
++        let expires = u64_(r)?;
++        let text = text(r)?;
++        let ids = AuthCertKeyIds {
++            id_fingerprint: RsaIdentity::from_bytes(&id).ok_or_else(|| bad("snapshot cert id"))?,
++            sk_fingerprint: RsaIdentity::from_bytes(&sk).ok_or_else(|| bad("snapshot cert id"))?,
++        };
++        store.authcerts.insert(ids, (time(expires), text));
++    }
++    match arr::<1>(r)?[0] {
++        0 => {}
++        1 => {
++            let t = u64_(r)?;
++            let json = text(r)?;
++            let p: ProtoStatuses = serde_json::from_str(&json).map_err(|_| bad("snapshot protocols"))?;
++            store.protocols = Some((time(t), p));
++        }
++        _ => return Err(bad("snapshot protocols flag")),
++    }
++    for _ in 0..count(r)? {
++        let digest = arr::<32>(r)?;
++        let listed = u64_(r)?;
++        let text = text(r)?;
++        store.microdescs.insert(digest, (time(listed), text));
++    }
++    if &arr::<8>(r)? != END {
++        return Err(bad("snapshot end"));
++    }
++    let summary = Snapshot::of(&store).summary();
++    Ok((store, summary))
++}
++
++static PRELOAD: Mutex<Option<RamStore>> = Mutex::new(None);
++static LIVE: Mutex<Option<Weak<Mutex<DynStore>>>> = Mutex::new(None);
++
++/// Parse a snapshot and keep it for the next `DirMgrStore::compact_memory()`.
++/// Any format error rejects the whole snapshot.
++pub fn preload(r: &mut dyn Read) -> io::Result<Summary> {
++    let (store, summary) = parse(r)?;
++    *PRELOAD.lock().map_err(|_| bad("preload lock"))? = Some(store);
++    Ok(summary)
++}
++
++pub(crate) fn take_preloaded() -> Option<RamStore> {
++    PRELOAD.lock().ok().and_then(|mut p| p.take())
++}
++
++pub(crate) fn register(store: &Arc<Mutex<DynStore>>) {
++    if let Ok(mut live) = LIVE.lock() {
++        *live = Some(Arc::downgrade(store));
++    }
++}
++
++/// A view of the live compact store, if one exists.
++pub fn current() -> Option<Snapshot> {
++    let store = LIVE.lock().ok()?.as_ref()?.upgrade()?;
++    let guard = store.lock().ok()?;
++    guard.lab_export()
++}
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index aeed379..61ad71f 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -1,17 +1,19 @@
+-//! Compact volatile directory store for the live device laboratory (#080).
++//! Compact directory store for the live device laboratory (#080, #082).
+ //!
+-//! The device cache cannot survive a reboot, so it only keeps what a running
+-//! client reads back: consensus text (diff base and pending/usable state),
+-//! authority certificates and protocol recommendations. Microdescriptor text is
+-//! not retained: a running DirMgr copies microdescriptors from the previous
+-//! NetDir (`fill_from_previous_netdir`), and a store miss only causes a
+-//! download. Every document still passes the unchanged DirMgr validation.
++//! It keeps what a running client reads back: consensus text (diff base and
++//! pending/usable state), authority certificates, protocol recommendations
++//! and, since #082, microdescriptor text, so that the board can write the
++//! whole store to flash ([`super::lab_snapshot`]) and preload it at the next
++//! boot. Preloaded documents are only an input: DirMgr loads them through its
++//! normal cache path, which checks consensus signatures and lifetime,
++//! certificate signatures and lifetime, and every microdescriptor digest.
+ #![forbid(unsafe_code)]
+ 
+ use super::{ExpirationConfig, InputString, Store};
+ use crate::docmeta::{AuthCertMeta, ConsensusMeta};
+ use crate::Result;
+ use std::collections::HashMap;
++use std::sync::Arc;
+ use std::time::SystemTime;
+ use tor_netdoc::doc::authcert::AuthCertKeyIds;
+ use tor_netdoc::doc::microdesc::MdDigest;
+@@ -20,26 +22,29 @@ use tor_netdoc::doc::netstatus::{ConsensusFlavor, ProtoStatuses};
+ /// Upper bound on retained authority certificates (there are 9 authorities).
+ const MAX_AUTHCERTS: usize = 32;
+ 
+-struct Consensus {
+-    meta: ConsensusMeta,
+-    flavor: ConsensusFlavor,
+-    pending: bool,
+-    text: String,
++pub(crate) struct Consensus {
++    pub(crate) meta: ConsensusMeta,
++    pub(crate) flavor: ConsensusFlavor,
++    pub(crate) pending: bool,
++    pub(crate) text: Arc<str>,
+ }
+ 
+ /// See the module documentation.
+ #[derive(Default)]
+ pub(crate) struct RamStore {
+-    consensuses: Vec<Consensus>,
+-    authcerts: HashMap<AuthCertKeyIds, (SystemTime, String)>,
+-    protocols: Option<(SystemTime, ProtoStatuses)>,
++    pub(crate) consensuses: Vec<Consensus>,
++    pub(crate) authcerts: HashMap<AuthCertKeyIds, (SystemTime, Arc<str>)>,
++    pub(crate) protocols: Option<(SystemTime, ProtoStatuses)>,
++    /// Microdescriptor text by digest, with the time it was last listed.
++    pub(crate) microdescs: HashMap<MdDigest, (SystemTime, Arc<str>)>,
+ }
+ 
+ impl RamStore {
+-    /// Bytes of retained document text (consensus and certificates).
++    /// Bytes of retained document text (consensus, certificates, microdescriptors).
+     pub(crate) fn text_bytes(&self) -> usize {
+         self.consensuses.iter().map(|c| c.text.len()).sum::<usize>()
+             + self.authcerts.values().map(|(_, t)| t.len()).sum::<usize>()
++            + self.microdescs.values().map(|(_, t)| t.len()).sum::<usize>()
+     }
+ 
+     fn latest(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Option<&Consensus> {
+@@ -72,18 +77,23 @@ impl Store for RamStore {
+     fn is_readonly(&self) -> bool { false }
+     fn upgrade_to_readwrite(&mut self) -> Result<bool> { Ok(true) }
+ 
+-    fn expire_all(&mut self, _expiration: &ExpirationConfig) -> Result<()> {
++    fn expire_all(&mut self, expiration: &ExpirationConfig) -> Result<()> {
+         // No wall-clock reads here: retention is structural. Certificates that
+-        // expired before the newest consensus was valid are dropped.
++        // expired before the newest consensus was valid are dropped, and so are
++        // microdescriptors not listed for `expiration.microdescs` before it.
+         self.prune();
+         if let Some(va) = self.consensuses.iter().map(|c| c.meta.lifetime().valid_after()).max() {
+             self.authcerts.retain(|_, (expires, _)| *expires > va);
++            let keep = std::time::Duration::try_from(expiration.microdescs).unwrap_or_default();
++            if let Some(cutoff) = va.checked_sub(keep) {
++                self.microdescs.retain(|_, (listed, _)| *listed >= cutoff);
++            }
+         }
+         Ok(())
+     }
+ 
+     fn latest_consensus(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Result<Option<InputString>> {
+-        Ok(self.latest(flavor, pending).map(|c| InputString::from(c.text.clone())))
++        Ok(self.latest(flavor, pending).map(|c| InputString::from(c.text.to_string())))
+     }
+ 
+     fn latest_consensus_meta(&self, flavor: ConsensusFlavor) -> Result<Option<ConsensusMeta>> {
+@@ -93,19 +103,19 @@ impl Store for RamStore {
+     #[cfg(test)]
+     fn consensus_by_meta(&self, cmeta: &ConsensusMeta) -> Result<InputString> {
+         self.consensuses.iter().find(|c| c.meta.sha3_256_of_whole() == cmeta.sha3_256_of_whole())
+-            .map(|c| InputString::from(c.text.clone()))
++            .map(|c| InputString::from(c.text.to_string()))
+             .ok_or(crate::Error::CacheCorruption("couldn't find a consensus we thought we had."))
+     }
+ 
+     fn consensus_by_sha3_digest_of_signed_part(&self, d: &[u8; 32]) -> Result<Option<(InputString, ConsensusMeta)>> {
+         Ok(self.consensuses.iter().filter(|c| c.meta.sha3_256_of_signed() == d)
+             .max_by_key(|c| c.meta.lifetime().valid_after())
+-            .map(|c| (InputString::from(c.text.clone()), c.meta.clone())))
++            .map(|c| (InputString::from(c.text.to_string()), c.meta.clone())))
+     }
+ 
+     fn store_consensus(&mut self, cmeta: &ConsensusMeta, flavor: ConsensusFlavor, pending: bool, contents: &str) -> Result<()> {
+         self.consensuses.retain(|c| c.meta.sha3_256_of_whole() != cmeta.sha3_256_of_whole());
+-        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text: contents.to_owned() });
++        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text: Arc::from(contents) });
+         self.prune();
+         Ok(())
+     }
+@@ -124,12 +134,12 @@ impl Store for RamStore {
+     }
+ 
+     fn authcerts(&self, certs: &[AuthCertKeyIds]) -> Result<HashMap<AuthCertKeyIds, String>> {
+-        Ok(certs.iter().filter_map(|ids| self.authcerts.get(ids).map(|(_, t)| (*ids, t.clone()))).collect())
++        Ok(certs.iter().filter_map(|ids| self.authcerts.get(ids).map(|(_, t)| (*ids, t.to_string()))).collect())
+     }
+ 
+     fn store_authcerts(&mut self, certs: &[(AuthCertMeta, &str)]) -> Result<()> {
+         for (meta, text) in certs {
+-            self.authcerts.insert(*meta.key_ids(), (meta.expires(), (*text).to_owned()));
++            self.authcerts.insert(*meta.key_ids(), (meta.expires(), Arc::from(*text)));
+         }
+         while self.authcerts.len() > MAX_AUTHCERTS {
+             let oldest = self.authcerts.iter().min_by_key(|(_, (e, _))| *e).map(|(k, _)| *k);
+@@ -138,9 +148,28 @@ impl Store for RamStore {
+         Ok(())
+     }
+ 
+-    fn microdescs(&self, _digests: &[MdDigest]) -> Result<HashMap<MdDigest, String>> { Ok(HashMap::new()) }
+-    fn store_microdescs(&mut self, _digests: &[(&str, &MdDigest)], _when: SystemTime) -> Result<()> { Ok(()) }
+-    fn update_microdescs_listed(&mut self, _digests: &[MdDigest], _when: SystemTime) -> Result<()> { Ok(()) }
++    fn microdescs(&self, digests: &[MdDigest]) -> Result<HashMap<MdDigest, String>> {
++        Ok(digests.iter().filter_map(|d| self.microdescs.get(d).map(|(_, t)| (*d, t.to_string()))).collect())
++    }
++    fn store_microdescs(&mut self, digests: &[(&str, &MdDigest)], when: SystemTime) -> Result<()> {
++        for (text, d) in digests {
++            self.microdescs.insert(**d, (when, Arc::from(*text)));
++        }
++        Ok(())
++    }
++    fn update_microdescs_listed(&mut self, digests: &[MdDigest], when: SystemTime) -> Result<()> {
++        for d in digests {
++            if let Some((listed, _)) = self.microdescs.get_mut(d) {
++                if *listed < when { *listed = when; }
++            }
++        }
++        Ok(())
++    }
++
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_export(&self) -> Option<super::lab_snapshot::Snapshot> {
++        Some(super::lab_snapshot::Snapshot::of(self))
++    }
+ 
+     #[cfg(feature = "routerdesc")]
+     fn routerdescs(&self, _digests: &[tor_netdoc::doc::routerdesc::RdDigest]) -> Result<HashMap<tor_netdoc::doc::routerdesc::RdDigest, String>> { Ok(HashMap::new()) }
+diff --git a/crates/tor-guardmgr/Cargo.toml b/crates/tor-guardmgr/Cargo.toml
+index 4313950..c8fcd0a 100644
+--- a/crates/tor-guardmgr/Cargo.toml
++++ b/crates/tor-guardmgr/Cargo.toml
+@@ -15,6 +15,8 @@ repository = "https://gitlab.torproject.org/tpo/core/arti.git/"
+ session-observe = ["guard-checkpoint"]
+ guard-checkpoint = ["tor-persist/lab-device-state", "dep:serde_json"]
+ durable-restart-test = ["guard-checkpoint", "tor-persist/gate-test-medium", "tor-persist/lab-device-state", "tor-rtcompat/lab-offline"]
++# #082: write the Guard sets durably before a sampled Guard is returned for use.
++commit-before-use = []
+ default = []
+ full = [
+     "bridge-client",
+diff --git a/crates/tor-guardmgr/src/lib.rs b/crates/tor-guardmgr/src/lib.rs
+index be424ea..8e6248c 100644
+--- a/crates/tor-guardmgr/src/lib.rs
++++ b/crates/tor-guardmgr/src/lib.rs
+@@ -627,7 +627,33 @@ impl<R: Runtime> GuardMgr<R> {
+         usage: GuardUsage,
+     ) -> Result<(FirstHop, GuardMonitor, GuardUsable), PickGuardError> {
+         let mut inner = self.inner.lock().expect("Poisoned lock");
+-        self.select_guard_locked(usage, &mut inner)
++        #[cfg(not(feature = "commit-before-use"))]
++        {
++            self.select_guard_locked(usage, &mut inner)
++        }
++        #[cfg(feature = "commit-before-use")]
++        {
++            // #082: a Guard from the sample is only returned after the Guard
++            // sets that contain it are in durable storage. The storage adapter
++            // writes at once when the sampled identities or the confirmed list
++            // changed; other changes are coalesced. A failure fails closed:
++            // the monitor is dropped (abandoned attempt) and no Guard is used.
++            let selected = self.select_guard_locked(usage, &mut inner)?;
++            if selected.0.sample.is_some() {
++                if !inner.storage.can_store() {
++                    return Err(PickGuardError::Internal(tor_error::internal!(
++                        "Guard state is not writable; refusing to use a Guard that is not committed"
++                    )));
++                }
++                if let Err(e) = inner.storage.store(&inner.guards) {
++                    tracing::error!("Guard state could not be committed; refusing to use the Guard: {}", e);
++                    return Err(PickGuardError::Internal(tor_error::internal!(
++                        "Guard state could not be committed before use"
++                    )));
++                }
++            }
++            Ok(selected)
++        }
+     }
+ 
+     fn select_guard_locked(&self, usage: GuardUsage, inner: &mut GuardMgrInner)
+@@ -1564,14 +1590,14 @@ impl GuardMgrInner {
+         if self.guards.active_set.universe_type() == UniverseType::BridgeSet {
+             // See if we can promote first_hop to a viable CircTarget.
+             let bridges = self.latest_bridge_set().ok_or_else(|| {
+-                PickGuardError::Internal(internal!(
++                PickGuardError::Internal(tor_error::internal!(
+                     "No bridge set available, even though this is the Bridges sample"
+                 ))
+             })?;
+             first_hop.lookup_bridge_circ_target(&bridges);
+ 
+             if usage.kind == GuardUsageKind::Data && !first_hop.contains_circ_target() {
+-                return Err(PickGuardError::Internal(internal!(
++                return Err(PickGuardError::Internal(tor_error::internal!(
+                     "Tried to return a non-circtarget guard with Data usage!"
+                 )));
+             }
+diff --git a/crates/tor-guardmgr/src/vanguards.rs b/crates/tor-guardmgr/src/vanguards.rs
+index d626328..ec35304 100644
+--- a/crates/tor-guardmgr/src/vanguards.rs
++++ b/crates/tor-guardmgr/src/vanguards.rs
+@@ -36,6 +36,26 @@ pub use config::VanguardParams;
+ pub use err::VanguardMgrError;
+ pub use set::Vanguard;
+ 
++/// #082 observation counters (laboratory): vanguard picks per layer, the mode
++/// and the Layer 2 set size seen at the latest pick. No identities are kept.
++pub mod lab {
++    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++    /// Layer 2 picks.
++    pub static L2_PICKS: AtomicU32 = AtomicU32::new(0);
++    /// Layer 3 picks.
++    pub static L3_PICKS: AtomicU32 = AtomicU32::new(0);
++    /// Mode at the latest pick (0 disabled, 1 lite, 2 full).
++    pub static MODE: AtomicU32 = AtomicU32::new(u32::MAX);
++    /// Layer 2 set size at the latest pick.
++    pub static L2_SET: AtomicU32 = AtomicU32::new(0);
++    /// Layer 3 set size at the latest pick.
++    pub static L3_SET: AtomicU32 = AtomicU32::new(0);
++    /// Snapshot as (l2 picks, l3 picks, mode, l2 set, l3 set).
++    pub fn snapshot() -> [u32; 5] {
++        [L2_PICKS.load(Relaxed), L3_PICKS.load(Relaxed), MODE.load(Relaxed), L2_SET.load(Relaxed), L3_SET.load(Relaxed)]
++    }
++}
++
+ /// The key used for storing the vanguard sets to persistent storage using `StateMgr`.
+ const STORAGE_KEY: &str = "vanguards";
+ 
+@@ -280,6 +300,16 @@ impl<R: Runtime> VanguardMgr<R> {
+             });
+         }
+ 
++        {
++            use std::sync::atomic::Ordering::Relaxed;
++            lab::MODE.store(inner.mode as u32, Relaxed);
++            lab::L2_SET.store(inner.vanguard_sets.l2().len() as u32, Relaxed);
++            lab::L3_SET.store(inner.vanguard_sets.l3().len() as u32, Relaxed);
++            match layer {
++                Layer::Layer2 => lab::L2_PICKS.fetch_add(1, Relaxed),
++                Layer::Layer3 => lab::L3_PICKS.fetch_add(1, Relaxed),
++            };
++        }
+         let relay =
+             match (layer, inner.mode) {
+                 (Layer::Layer2, Full) | (Layer::Layer2, Lite) => inner
+diff --git a/crates/tor-guardmgr/src/vanguards/set.rs b/crates/tor-guardmgr/src/vanguards/set.rs
+index 93085c7..cc4b9a5 100644
+--- a/crates/tor-guardmgr/src/vanguards/set.rs
++++ b/crates/tor-guardmgr/src/vanguards/set.rs
+@@ -296,6 +296,11 @@ impl VanguardSet {
+         })
+     }
+ 
++    /// #082: number of vanguards in this set.
++    pub(super) fn len(&self) -> usize {
++        self.vanguards.len()
++    }
++
+     /// Whether this vanguard set is empty.
+     pub(super) fn is_empty(&self) -> bool {
+         self.vanguards.is_empty()
+diff --git a/crates/tor-hsclient/src/connect.rs b/crates/tor-hsclient/src/connect.rs
+index d25f7e6..6eb44ff 100644
+--- a/crates/tor-hsclient/src/connect.rs
++++ b/crates/tor-hsclient/src/connect.rs
+@@ -463,13 +463,14 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+ 
+         let mocks = self.mocks.clone();
+ 
+-        let desc = self
+-            .descriptor_ensure(&mut data.desc, &mut data.hsdirs, None)
++        crate::lab::note("connect", 0, 0);
++        let desc = crate::lab::timed("desc_ensure", self
++            .descriptor_ensure(&mut data.desc, &mut data.hsdirs, None))
+             .await?;
+ 
+         mocks.test_got_desc(desc);
+ 
+-        let tunnel = match self.intro_rend_connect(desc, &mut data.ipts).await {
++        let tunnel = match crate::lab::timed("intro_rend", self.intro_rend_connect(desc, &mut data.ipts)).await {
+             Ok(tunnel) => tunnel,
+             Err(e) => {
+                 let is_intro_nack = |e| {
+@@ -670,7 +671,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+             // fecth from this HsDir again
+             recent_hsdirs.insert(hsdir, now + self.config.retry.hs_dir_requery_interval());
+ 
+-            match self.descriptor_fetch_attempt(relay, params).await {
++            match crate::lab::timed("desc_fetch", self.descriptor_fetch_attempt(relay, params)).await {
+                 Ok(desc) => break desc,
+                 Err(error) => {
+                     if error.should_report_as_suspicious() {
+@@ -776,9 +777,9 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+             request.debug_request()
+         );
+ 
+-        let circuit = self
++        let circuit = crate::lab::timed("desc_circ", self
+             .circpool
+-            .m_get_or_launch_dir(&self.netdir, OwnedCircTarget::from_circ_target(hsdir))
++            .m_get_or_launch_dir(&self.netdir, OwnedCircTarget::from_circ_target(hsdir)))
+             .await?;
+         let n_hops = circuit.m_num_hops()?;
+         let timeout_roundtrip =
+@@ -974,7 +975,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+                         return Ok(None);
+                     };
+ 
+-                    saved_rendezvous = Some(self.establish_rendezvous().await?);
++                    saved_rendezvous = Some(crate::lab::timed("rend_establish", self.establish_rendezvous()).await?);
+                 }
+ 
+                 let Some(ipt) = intro_attempts.next() else {
+@@ -1014,7 +1015,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+                 );
+ 
+                 let (rendezvous, introduced) =
+-                    self.exchange_introduce(desc, ipt, &mut saved_rendezvous, proof_of_work)
++                    crate::lab::timed("introduce", self.exchange_introduce(desc, ipt, &mut saved_rendezvous, proof_of_work))
+                     .await
+                     // TODO: Maybe try, once, to extend-and-reuse the intro circuit.
+                     //
+@@ -1036,7 +1037,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+                 let saved_rendezvous = (); // don't use `saved_rendezvous` any more, use rendezvous
+ 
+                 let rend_pt = rend_pt_identity_for_error(&rendezvous.rend_relay);
+-                let circ = self.complete_rendezvous(ipt, rendezvous, introduced, is_single_onion_service)
++                let circ = crate::lab::timed("rend_complete", self.complete_rendezvous(ipt, rendezvous, introduced, is_single_onion_service))
+                     .await?;
+ 
+                 debug!(
+@@ -1105,9 +1106,9 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+     /// Applies timeouts as appropriate.
+     #[instrument(level = "trace", skip_all)]
+     async fn establish_rendezvous(&'c self) -> Result<Rendezvous<'c, R, M>, FAE> {
+-        let (rend_tunnel, rend_relay) = self
++        let (rend_tunnel, rend_relay) = crate::lab::timed("rend_circ", self
+             .circpool
+-            .m_get_or_launch_client_rend(&self.netdir)
++            .m_get_or_launch_client_rend(&self.netdir))
+             .await
+             .map_err(|error| FAE::RendezvousCircuitObtain { error })?;
+ 
+@@ -1238,12 +1239,12 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+             &self.hsid, intro_index,
+         );
+ 
+-        let intro_circ = self
++        let intro_circ = crate::lab::timed("intro_circ", self
+             .circpool
+             .m_get_or_launch_intro(
+                 &self.netdir,
+                 ipt.intro_target.clone(), // &OwnedCircTarget isn't CircTarget apparently
+-            )
++            ))
+             .await
+             .map_err(|error| FAE::IntroductionCircuitObtain { error, intro_index })?;
+ 
+diff --git a/crates/tor-hsclient/src/lib.rs b/crates/tor-hsclient/src/lib.rs
+index 3736716..5766cfd 100644
+--- a/crates/tor-hsclient/src/lib.rs
++++ b/crates/tor-hsclient/src/lib.rs
+@@ -264,3 +264,58 @@ mod test {
+         assert_eq!(pr, expected);
+     }
+ }
++
++/// #082 laboratory observation: onion-service connection phases with their
++/// durations and outcomes (error kinds only, no relay identities).
++pub mod lab {
++    use std::sync::{Mutex, OnceLock};
++    use std::time::Instant;
++
++    /// One phase record: start offset (ms since the first record), duration
++    /// (ms), name and outcome ("ok" or the error kind).
++    #[derive(Clone, Debug)]
++    pub struct Phase {
++        /// Start, milliseconds since the first record of the process.
++        pub start_ms: u64,
++        /// Duration in milliseconds.
++        pub ms: u64,
++        /// Phase name.
++        pub what: &'static str,
++        /// "ok" or the error kind.
++        pub outcome: String,
++    }
++
++    static EPOCH: OnceLock<Instant> = OnceLock::new();
++    static LOG: Mutex<Vec<Phase>> = Mutex::new(Vec::new());
++    const MAX: usize = 256;
++
++    fn ms(t: Instant) -> u64 {
++        t.duration_since(*EPOCH.get_or_init(Instant::now)).as_millis() as u64
++    }
++
++    /// Record a marker without duration.
++    pub fn note(what: &'static str, _a: i64, _b: i64) {
++        push(Phase { start_ms: ms(Instant::now()), ms: 0, what, outcome: "mark".into() });
++    }
++
++    fn push(p: Phase) {
++        if let Ok(mut log) = LOG.lock() {
++            if log.len() < MAX { log.push(p); }
++        }
++    }
++
++    /// Time one fallible phase.
++    pub async fn timed<T, E: tor_error::HasKind>(what: &'static str, f: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {
++        let start = Instant::now();
++        let start_ms = ms(start);
++        let r = f.await;
++        let outcome = match &r { Ok(_) => "ok".to_string(), Err(e) => format!("{:?}", e.kind()) };
++        push(Phase { start_ms, ms: start.elapsed().as_millis() as u64, what, outcome });
++        r
++    }
++
++    /// Take all records.
++    pub fn drain() -> Vec<Phase> {
++        LOG.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default()
++    }
++}
+diff --git a/crates/tor-persist/src/device.rs b/crates/tor-persist/src/device.rs
+index 2a2ad17..d21fc9f 100644
+--- a/crates/tor-persist/src/device.rs
++++ b/crates/tor-persist/src/device.rs
+@@ -14,7 +14,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError, Weak};
+ 
+ /// Bounds on committed key and serialized value bytes, independent of allocator overhead.
+ const MAX_KEY: usize = 64;
+-const MAX_OBJECT: usize = 16 * 1024;
++// #082: raised from 16 KiB / 64 KiB after measuring live Guard state (see #083).
++const MAX_OBJECT: usize = 32 * 1024;
+ const MAX_TOTAL: usize = 64 * 1024;
+ const MAX_KEYS: usize = 64;
+ 
+diff --git a/crates/tor-persist/src/device/durable.rs b/crates/tor-persist/src/device/durable.rs
+index 26a5787..b41b34b 100644
+--- a/crates/tor-persist/src/device/durable.rs
++++ b/crates/tor-persist/src/device/durable.rs
+@@ -168,7 +168,83 @@ fn read(medium: &dyn Medium) -> io::Result<Vec<u8>> {
+ pub mod gate;
+ pub mod session;
+ 
++/// #082: physical write accounting and rate bound for the live client.
++///
++/// A change to the Guard identities in the sample or to the confirmed list is
++/// written at once (Guards are committed before use). Every other change is
++/// coalesced in RAM and written at most once per [`MIN_INTERVAL`]; the next
++/// store or [`DurableStateMgr::flush`] after that writes the newest bytes.
++#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
++pub struct WriteStats {
++    /// Physical snapshot writes (set, commit, readback).
++    pub writes: u64,
++    /// Writes caused by new Guard identities or a changed confirmed list.
++    pub urgent: u64,
++    /// Stores that were coalesced in RAM instead of written.
++    pub deferred: u64,
++    /// Stores whose bytes equalled the committed snapshot.
++    pub unchanged: u64,
++    /// Bytes written by physical writes.
++    pub bytes: u64,
++    /// Size of the committed snapshot.
++    pub snapshot: u64,
++    /// Largest committed record.
++    pub largest_record: u64,
++    /// Longest physical write in microseconds.
++    pub max_write_us: u64,
++}
++
++/// Minimum spacing of non-urgent physical writes.
++pub const MIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
++
++/// Identities of sampled Guards and the confirmed list, from serialized Guard sets.
++fn guard_identities(value: &[u8]) -> Option<(std::collections::BTreeSet<String>, Vec<String>)> {
++    fn walk(v: &serde_json::Value, ids: &mut std::collections::BTreeSet<String>, confirmed: &mut Vec<String>) {
++        match v {
++            serde_json::Value::Object(map) => {
++                for (k, child) in map {
++                    match (k.as_str(), child) {
++                        ("guards", serde_json::Value::Array(list)) => {
++                            for g in list {
++                                if let Some(id) = g.get("id") { ids.insert(id.to_string()); }
++                            }
++                        }
++                        ("confirmed", serde_json::Value::Array(list)) => {
++                            confirmed.extend(list.iter().map(|c| c.to_string()));
++                        }
++                        _ => {}
++                    }
++                    walk(child, ids, confirmed);
++                }
++            }
++            serde_json::Value::Array(list) => list.iter().for_each(|c| walk(c, ids, confirmed)),
++            _ => {}
++        }
++    }
++    let v: serde_json::Value = serde_json::from_slice(value).ok()?;
++    let (mut ids, mut confirmed) = (Default::default(), Vec::new());
++    walk(&v, &mut ids, &mut confirmed);
++    Some((ids, confirmed))
++}
++
++fn record<'a>(blob: &'a [u8], key: &str) -> Option<&'a [u8]> {
++    records(&blob[HEADER..blob.len() - 4]).filter_map(|r| r.ok()).find(|(k, _)| *k == key).map(|(_, v)| v)
++}
++
++/// Whether replacing the Guard record must reach flash before the Guards are used.
++fn urgent_guards(committed: &[u8], value: &[u8]) -> bool {
++    let old = record(committed, "guards").and_then(guard_identities);
++    let new = guard_identities(value);
++    match (old, new) {
++        (Some((old_ids, old_conf)), Some((new_ids, new_conf))) => !new_ids.is_subset(&old_ids) || old_conf != new_conf,
++        _ => true,
++    }
++}
++
+ struct Namespace {
++    dirty: Option<Vec<u8>>,
++    last_write: Option<std::time::Instant>,
++    stats: WriteStats,
+     session: Option<Arc<session::Control>>,
+     gate: Option<Arc<gate::Control>>,
+     guard_revision: u32,
+@@ -194,6 +270,21 @@ impl Namespace {
+     }
+ 
+     fn persist(&mut self, staged: Vec<u8>) -> io::Result<()> {
++        let started = std::time::Instant::now();
++        let len = staged.len() as u64;
++        self.persist_inner(staged)?;
++        let us = started.elapsed().as_micros() as u64;
++        self.last_write = Some(std::time::Instant::now());
++        self.stats.writes += 1;
++        self.stats.bytes += len;
++        self.stats.snapshot = len;
++        self.stats.max_write_us = self.stats.max_write_us.max(us);
++        self.stats.largest_record = records(&self.committed[HEADER..self.committed.len() - 4])
++            .filter_map(|r| r.ok()).map(|(_, v)| v.len() as u64).max().unwrap_or(0);
++        Ok(())
++    }
++
++    fn persist_inner(&mut self, staged: Vec<u8>) -> io::Result<()> {
+         // Reserve readback before the first potentially mutating call.
+         let mut verified = reserve(staged.len())?;
+         verified.resize(staged.len(), 0);
+@@ -217,6 +308,7 @@ impl Namespace {
+             return Err(e);
+         }
+         self.committed = staged;
++        self.dirty = None;
+         Ok(())
+     }
+ }
+@@ -260,6 +352,9 @@ impl DurableStateMgr {
+         } else {
+             let medium = physical(provision)?;
+             let mut ns = Namespace {
++                dirty: None,
++                last_write: None,
++                stats: WriteStats::default(),
+                 medium,
+                 committed: Vec::new(),
+                 owner: Weak::new(),
+@@ -305,6 +400,20 @@ impl DurableStateMgr {
+     pub fn health(&self) -> Result<()> {
+         self.lock().map(drop).map_err(|e| err(Action::Loading, e))
+     }
++    /// #082: write accounting of the namespace.
++    pub fn stats(&self) -> Result<WriteStats> {
++        self.lock().map(|ns| ns.stats).map_err(|e| err(Action::Loading, e))
++    }
++    /// #082: write coalesced changes now (the owner only). No-op when clean.
++    pub fn flush(&self) -> Result<()> {
++        let error = |e: io::Error| err(Action::Storing, e);
++        let mut ns = self.lock().map_err(error)?;
++        self.owner_epoch(&ns)?;
++        if let Some(staged) = ns.dirty.take() {
++            ns.persist(staged).map_err(error)?;
++        }
++        Ok(())
++    }
+     /// Acquire the constructor's exclusive capability.
+     pub fn acquire(&self) -> Result<()> {
+         if self.try_lock()?.held() {
+@@ -329,7 +438,8 @@ impl StateMgr for DurableStateMgr {
+         let bytes = {
+             let ns = self.lock().map_err(|e| error(e.into()))?;
+             let mut found = None;
+-            for record in records(&ns.committed[HEADER..ns.committed.len() - 4]) {
++            let current = ns.dirty.as_deref().unwrap_or(&ns.committed);
++            for record in records(&current[HEADER..current.len() - 4]) {
+                 let (k, v) = record.map_err(|e| error(e.into()))?;
+                 if k == key {
+                     let mut copy = reserve(v.len()).map_err(|e| error(e.into()))?;
+@@ -366,10 +476,21 @@ impl StateMgr for DurableStateMgr {
+         if (ns.session.is_some() && matches!(key, "guards" | "circuit_timeouts")) || (key == "guards" && ns.gate.is_some()) || self.owner_epoch(&ns)? != epoch {
+             return Err(error(ErrorSource::NoLock));
+         }
+-        let staged = stage(Some(&ns.committed), Some((key, &candidate.bytes)))
++        let staged = stage(Some(ns.dirty.as_deref().unwrap_or(&ns.committed)), Some((key, &candidate.bytes)))
+             .map_err(|e| error(e.into()))?;
+-        if staged != ns.committed {
++        if staged == ns.committed {
++            ns.stats.unchanged += 1;
++            ns.dirty = None;
++            return Ok(());
++        }
++        let urgent = key == "guards" && urgent_guards(&ns.committed, &candidate.bytes);
++        let due = ns.last_write.is_none_or(|t| t.elapsed() >= MIN_INTERVAL);
++        if urgent || due {
++            if urgent { ns.stats.urgent += 1; }
+             ns.persist(staged).map_err(|e| error(e.into()))?;
++        } else {
++            ns.stats.deferred += 1;
++            ns.dirty = Some(staged);
+         }
+         Ok(())
+     }
+diff --git a/crates/tor-persist/src/lib.rs b/crates/tor-persist/src/lib.rs
+index cb5c577..144a1c5 100644
+--- a/crates/tor-persist/src/lib.rs
++++ b/crates/tor-persist/src/lib.rs
+@@ -74,7 +74,7 @@ use std::sync::Arc;
+ type Result<T> = std::result::Result<T, crate::Error>;
+ 
+ #[cfg(feature = "lab-device-state")]
+-pub use device::{DeviceStateMgr, durable::{gate, session, DurableStateMgr}};
++pub use device::{DeviceStateMgr, durable::{gate, session, DurableStateMgr, WriteStats, MIN_INTERVAL}};
+ #[cfg(feature = "lab-device-state")]
+ mod state_blob;
+ pub use err::{Error, ErrorSource};
+diff --git a/p4-tor-image/main/CMakeLists.txt b/p4-tor-image/main/CMakeLists.txt
+index 1ba14a2..c5ea54a 100644
+--- a/p4-tor-image/main/CMakeLists.txt
++++ b/p4-tor-image/main/CMakeLists.txt
+@@ -1,4 +1,4 @@
+-idf_component_register(SRCS "main.c" "tor.c" "resolver.c" "entropy.c" "source.c" "storage_guard.c" "posix_ids.c" PRIV_REQUIRES esp_driver_uart esp_wifi esp_netif esp_event espressif__esp_hosted nvs_flash spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx WHOLE_ARCHIVE)
++idf_component_register(SRCS "main.c" "tor.c" "resolver.c" "entropy.c" "source.c" "flash_owner.c" "posix_ids.c" PRIV_REQUIRES esp_driver_uart esp_wifi esp_netif esp_event espressif__esp_hosted nvs_flash spi_flash esp_psram bootloader_support esp_app_format pthread esp_timer lwip vfs esp_hw_support cxx WHOLE_ARCHIVE)
+ if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
+    OR NOT CONFIG_SPIRAM_XIP_FROM_PSRAM OR NOT CONFIG_SPIRAM_USE_CAPS_ALLOC OR NOT CONFIG_SPIRAM_SPEED_200M
+    OR NOT CONFIG_ESP_CONSOLE_UART_DEFAULT OR NOT CONFIG_ESP_CONSOLE_UART_BAUDRATE EQUAL 115200)
+@@ -7,7 +7,7 @@ endif()
+ if(NOT IS_ABSOLUTE "${PROBE_ARCHIVE}")
+     message(FATAL_ERROR "Set PROBE_ARCHIVE to the cross-built libp4_runtime_probe.a")
+ endif()
+-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_wifi_remote_set_storage,--wrap=getaddrinfo,--wrap=lwip_getaddrinfo,--wrap=gethostbyname,--wrap=lwip_gethostbyname,--wrap=gethostbyname_r,--wrap=lwip_gethostbyname_r,--wrap=getnameinfo,--wrap=esp_random,--wrap=esp_fill_random,--wrap=nvs_set_blob,--wrap=nvs_open_from_partition,--wrap=nvs_flash_init_partition,--wrap=nvs_commit")
++target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_wifi_remote_set_storage,--wrap=getaddrinfo,--wrap=lwip_getaddrinfo,--wrap=gethostbyname,--wrap=lwip_gethostbyname,--wrap=gethostbyname_r,--wrap=lwip_gethostbyname_r,--wrap=getnameinfo,--wrap=esp_random,--wrap=esp_fill_random,--wrap=nvs_set_blob,--wrap=nvs_open_from_partition,--wrap=nvs_flash_init_partition,--wrap=nvs_commit,--wrap=esp_partition_write,--wrap=esp_partition_write_raw,--wrap=esp_partition_erase_range")
+ if(PLATFORM_FAULT_PROBE)
+     target_compile_definitions(${COMPONENT_LIB} PRIVATE PLATFORM_FAULT_PROBE=1)
+ endif()
+diff --git a/p4-tor-image/main/flash_owner.c b/p4-tor-image/main/flash_owner.c
+new file mode 100644
+index 0000000..e99da3c
+--- /dev/null
++++ b/p4-tor-image/main/flash_owner.c
+@@ -0,0 +1,217 @@
++#include <stdatomic.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include "esp_err.h"
++#include "esp_heap_caps.h"
++#include "esp_partition.h"
++#include "esp_timer.h"
++#include "freertos/FreeRTOS.h"
++#include "freertos/queue.h"
++#include "freertos/semphr.h"
++#include "freertos/task.h"
++#include "nvs.h"
++#include "nvs_flash.h"
++
++/* #082 (LAB ONLY): the one owner of all flash access after boot.
++ *
++ * Every NVS operation on tor_state and every read, erase and write of tor_dir
++ * runs on this task. Its stack is internal RAM, so callers may sit on PSRAM
++ * stacks (Tokio workers). Guard state jobs are served before directory jobs,
++ * and directory writes arrive in chunks of at most 64 KiB, so a Guard commit
++ * waits for at most one directory chunk. The link-time wraps below refuse NVS
++ * and partition writes from any other task. */
++
++extern esp_err_t __real_nvs_set_blob(nvs_handle_t, const char *, const void *, size_t);
++extern esp_err_t __real_nvs_commit(nvs_handle_t);
++extern esp_err_t __real_nvs_flash_init_partition(const char *);
++extern esp_err_t __real_nvs_open_from_partition(const char *, const char *, nvs_open_mode_t, nvs_handle_t *);
++extern esp_err_t __real_esp_partition_write(const esp_partition_t *, size_t, const void *, size_t);
++extern esp_err_t __real_esp_partition_write_raw(const esp_partition_t *, size_t, const void *, size_t);
++extern esp_err_t __real_esp_partition_erase_range(const esp_partition_t *, size_t, size_t);
++
++typedef int (*job_fn)(void *);
++typedef struct { job_fn fn; void *arg; int rc; SemaphoreHandle_t done; const char *kind; size_t len; } job_t;
++
++static TaskHandle_t owner;
++static QueueHandle_t high, low;
++static SemaphoreHandle_t work;
++static atomic_uint denied;
++static atomic_uint_least64_t n_jobs, n_state_sets, state_bytes, dir_erase_bytes, dir_write_bytes, dir_read_bytes, max_job_us, max_state_us, max_wait_us;
++static uint16_t block_erases[256]; /* tor_dir 64 KiB blocks */
++static bool markers;
++
++static bool mine(void) { return owner && xTaskGetCurrentTaskHandle() == owner; }
++static esp_err_t refuse(void) { atomic_fetch_add(&denied, 1); return ESP_ERR_NOT_SUPPORTED; }
++
++esp_err_t __wrap_nvs_set_blob(nvs_handle_t h, const char *k, const void *v, size_t n) { return mine() ? __real_nvs_set_blob(h, k, v, n) : refuse(); }
++esp_err_t __wrap_nvs_commit(nvs_handle_t h) { return mine() ? __real_nvs_commit(h) : refuse(); }
++esp_err_t __wrap_nvs_flash_init_partition(const char *p) { return mine() ? __real_nvs_flash_init_partition(p) : refuse(); }
++esp_err_t __wrap_nvs_open_from_partition(const char *p, const char *n, nvs_open_mode_t m, nvs_handle_t *h)
++{ return mine() ? __real_nvs_open_from_partition(p, n, m, h) : refuse(); }
++esp_err_t __wrap_esp_partition_write(const esp_partition_t *p, size_t o, const void *s, size_t n) { return mine() ? __real_esp_partition_write(p, o, s, n) : refuse(); }
++esp_err_t __wrap_esp_partition_write_raw(const esp_partition_t *p, size_t o, const void *s, size_t n) { return mine() ? __real_esp_partition_write_raw(p, o, s, n) : refuse(); }
++esp_err_t __wrap_esp_partition_erase_range(const esp_partition_t *p, size_t o, size_t n) { return mine() ? __real_esp_partition_erase_range(p, o, n) : refuse(); }
++unsigned platform_storage_calls(void) { return atomic_load(&denied); }
++
++static void bump_max(atomic_uint_least64_t *m, uint64_t v)
++{
++    uint64_t old = atomic_load(m);
++    while (v > old && !atomic_compare_exchange_weak(m, &old, v)) {}
++}
++
++static void owner_task(void *arg)
++{
++    (void)arg;
++    for (;;) {
++        job_t *j = NULL;
++        xSemaphoreTake(work, portMAX_DELAY);
++        if (xQueueReceive(high, &j, 0) != pdTRUE && xQueueReceive(low, &j, 0) != pdTRUE) continue;
++        if (markers && j->kind) printf("SG82 FLASH {\"op\":\"begin\",\"kind\":\"%s\",\"len\":%u}\n", j->kind, (unsigned)j->len);
++        int64_t t = esp_timer_get_time();
++        j->rc = j->fn(j->arg);
++        uint64_t us = esp_timer_get_time() - t;
++        if (markers && j->kind) printf("SG82 FLASH {\"op\":\"end\",\"kind\":\"%s\",\"rc\":%d,\"us\":%llu}\n", j->kind, j->rc, (unsigned long long)us);
++        atomic_fetch_add(&n_jobs, 1);
++        bump_max(&max_job_us, us);
++        xSemaphoreGive(j->done);
++    }
++}
++
++int flash_owner_start(bool with_markers)
++{
++    if (owner) return 0;
++    markers = with_markers;
++    high = xQueueCreate(4, sizeof(job_t *));
++    low = xQueueCreate(4, sizeof(job_t *));
++    work = xSemaphoreCreateCounting(8, 0);
++    if (!high || !low || !work) return -1;
++    /* Internal stack (xTaskCreate allocates from internal RAM), core 0. #082
++     * measured at most 1.4 KiB used during NVS commits and tor_dir writes. */
++    return xTaskCreatePinnedToCore(owner_task, "flashown", 4096, NULL, 6, &owner, 0) == pdPASS ? 0 : -2;
++}
++
++static int run(job_fn fn, void *arg, bool urgent, const char *kind, size_t len)
++{
++    if (!owner) return ESP_ERR_INVALID_STATE;
++    if (mine()) return fn(arg);
++    job_t j = {.fn = fn, .arg = arg, .rc = -1, .done = xSemaphoreCreateBinary(), .kind = kind, .len = len};
++    if (!j.done) return ESP_ERR_NO_MEM;
++    job_t *p = &j;
++    int64_t t = esp_timer_get_time();
++    if (xQueueSend(urgent ? high : low, &p, portMAX_DELAY) != pdTRUE) { vSemaphoreDelete(j.done); return ESP_FAIL; }
++    xSemaphoreGive(work);
++    xSemaphoreTake(j.done, portMAX_DELAY);
++    bump_max(&max_wait_us, esp_timer_get_time() - t);
++    vSemaphoreDelete(j.done);
++    return j.rc;
++}
++
++/* ---- tor_state (NVS), the medium of tor-persist's durable manager ---- */
++static nvs_handle_t handle;
++static bool mounted;
++typedef struct { bool provision; } mount_args;
++static int do_mount(void *a)
++{
++    bool provision = ((mount_args *)a)->provision;
++    const char *part = "tor_state";
++    const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, part);
++    if (!p || p->address != 0x810000 || p->size != 0x40000) return ESP_ERR_INVALID_SIZE;
++    if (handle) { nvs_close(handle); handle = 0; }
++    if (mounted) {
++        esp_err_t err = nvs_flash_deinit_partition(part);
++        if (err != ESP_OK) return err;
++        mounted = false;
++    }
++    esp_err_t err = nvs_flash_init_partition(part);
++    if (err != ESP_OK) return err;
++    mounted = true;
++    if (!provision) {
++        nvs_handle_t existing;
++        err = nvs_open_from_partition(part, "arti", NVS_READONLY, &existing);
++        if (err != ESP_OK) return err;
++        nvs_close(existing);
++    }
++    return nvs_open_from_partition(part, "arti", NVS_READWRITE, &handle);
++}
++esp_err_t state_mount(bool provision) { mount_args a = {provision}; return run(do_mount, &a, true, NULL, 0); }
++
++typedef struct { uint8_t *out; size_t *len; } get_args;
++static int do_get(void *a) { get_args *g = a; return nvs_get_blob(handle, "snapshot", g->out, g->len); }
++esp_err_t state_get(uint8_t *out, size_t *len) { get_args a = {out, len}; return run(do_get, &a, true, NULL, 0); }
++
++typedef struct { const uint8_t *bytes; size_t len; } set_args;
++static int do_set(void *a)
++{
++    set_args *s = a;
++    int64_t t = esp_timer_get_time();
++    esp_err_t rc = nvs_set_blob(handle, "snapshot", s->bytes, s->len);
++    bump_max(&max_state_us, esp_timer_get_time() - t);
++    atomic_fetch_add(&n_state_sets, 1);
++    atomic_fetch_add(&state_bytes, s->len);
++    return rc;
++}
++esp_err_t state_set(const uint8_t *bytes, size_t len) { set_args a = {bytes, len}; return run(do_set, &a, true, "state", len); }
++static int do_commit(void *a) { (void)a; return nvs_commit(handle); }
++esp_err_t state_commit(void) { return run(do_commit, NULL, true, NULL, 0); }
++
++/* ---- tor_dir: two directory slots ---- */
++static const esp_partition_t *dir_part(void)
++{
++    static const esp_partition_t *p;
++    if (!p) p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, "tor_dir");
++    if (!p || p->address != 0x850000 || p->size != 0x1000000) return NULL;
++    return p;
++}
++uint32_t tor_dir_size(void) { const esp_partition_t *p = dir_part(); return p ? p->size : 0; }
++
++typedef struct { uint32_t off; void *buf; size_t len; } io_args;
++static int do_read(void *a) { io_args *r = a; const esp_partition_t *p = dir_part(); if (!p) return ESP_ERR_NOT_FOUND;
++    atomic_fetch_add(&dir_read_bytes, r->len); return esp_partition_read(p, r->off, r->buf, r->len); }
++static int do_erase(void *a)
++{
++    io_args *r = a; const esp_partition_t *p = dir_part(); if (!p) return ESP_ERR_NOT_FOUND;
++    esp_err_t rc = esp_partition_erase_range(p, r->off, r->len);
++    if (rc == ESP_OK) {
++        atomic_fetch_add(&dir_erase_bytes, r->len);
++        for (uint32_t o = r->off; o < r->off + r->len; o += 4096) block_erases[o >> 16]++;
++    }
++    return rc;
++}
++static int do_write(void *a)
++{
++    io_args *r = a; const esp_partition_t *p = dir_part(); if (!p) return ESP_ERR_NOT_FOUND;
++    esp_err_t rc = esp_partition_write(p, r->off, r->buf, r->len);
++    if (rc == ESP_OK) atomic_fetch_add(&dir_write_bytes, r->len);
++    return rc;
++}
++int tor_dir_read(uint32_t off, void *buf, size_t len) { io_args a = {off, buf, len}; return run(do_read, &a, false, NULL, len); }
++int tor_dir_erase(uint32_t off, size_t len) { io_args a = {off, NULL, len}; return run(do_erase, &a, false, "dir_erase", len); }
++int tor_dir_write(uint32_t off, const void *buf, size_t len) { io_args a = {off, (void *)buf, len}; return run(do_write, &a, false, "dir_write", len); }
++
++/* jobs, state sets, state bytes, dir erase bytes, dir write bytes, dir read bytes,
++ * max job us, max state set us, max caller wait us, denied, owner stack low water,
++ * most-erased tor_dir block count */
++size_t flash_owner_stats(int64_t *out, size_t n)
++{
++    if (n < 12) return 0;
++    out[0] = atomic_load(&n_jobs); out[1] = atomic_load(&n_state_sets); out[2] = atomic_load(&state_bytes);
++    out[3] = atomic_load(&dir_erase_bytes); out[4] = atomic_load(&dir_write_bytes); out[5] = atomic_load(&dir_read_bytes);
++    out[6] = atomic_load(&max_job_us); out[7] = atomic_load(&max_state_us); out[8] = atomic_load(&max_wait_us);
++    out[9] = atomic_load(&denied); out[10] = owner ? (int64_t)uxTaskGetStackHighWaterMark(owner) : -1;
++    uint16_t most = 0; for (unsigned i = 0; i < 256; i++) if (block_erases[i] > most) most = block_erases[i];
++    out[11] = most;
++    return 12;
++}
++
++/* NVS statistics of tor_state, read on the owner. */
++typedef struct { size_t used, free_entries; } stats_args;
++static int do_stats(void *a) { stats_args *s = a; nvs_stats_t st; esp_err_t rc = nvs_get_stats("tor_state", &st);
++    if (rc == ESP_OK) { s->used = st.used_entries; s->free_entries = st.free_entries; } return rc; }
++esp_err_t state_stats(size_t *used, size_t *free_entries)
++{ stats_args a = {0, 0}; esp_err_t rc = run(do_stats, &a, true, NULL, 0); *used = a.used; *free_entries = a.free_entries; return rc; }
++
++/* tor-persist's gate worker hooks are unused by the live client. */
++void gate_set_begin(size_t len) { (void)len; }
++void gate_set_end(void) {}
+diff --git a/p4-tor-image/main/h78/fix/eh_host_bus_sdio.c b/p4-tor-image/main/h78/fix/eh_host_bus_sdio.c
+index a68e80f..58352c0 100644
+--- a/p4-tor-image/main/h78/fix/eh_host_bus_sdio.c
++++ b/p4-tor-image/main/h78/fix/eh_host_bus_sdio.c
+@@ -45,6 +45,7 @@
+ 
+ #include "esp_err.h"
+ #include "esp_log.h"
++#include "esp_heap_caps.h"
+ 
+ #include "eh_host_port_err.h"
+ #include "eh_host_port_dma.h"
+@@ -1945,7 +1946,10 @@ static void sdio_process_rx_task(void *pvParameters)
+ 				(buf_handle->if_type == ESP_AP_IF)) {
+ 				if (chan_arr[buf_handle->if_type] && chan_arr[buf_handle->if_type]->rx) {
+ 					/* TODO: abstract heap_caps_malloc */
+-					uint8_t * copy_payload = (uint8_t *)malloc(buf_handle->payload_len);
++					/* #082: the copy stays queued in lwIP until the application reads it;
++					 * PSRAM keeps it out of internal RAM (falls back to internal). */
++					uint8_t * copy_payload = (uint8_t *)heap_caps_malloc_prefer(buf_handle->payload_len, 2,
++							MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+ 					assert(buf_handle->payload_len);
+ 					assert(buf_handle->payload);
+ 					if (!copy_payload) {
+diff --git a/p4-tor-image/main/main.c b/p4-tor-image/main/main.c
+index 84aeafe..abd6799 100644
+--- a/p4-tor-image/main/main.c
++++ b/p4-tor-image/main/main.c
+@@ -43,6 +43,22 @@ void *lab_alloc(size_t bytes, size_t alignment)
+ {
+     return heap_caps_aligned_alloc(alignment, bytes, caps[1]);
+ }
++/* #082: the C libraries inside the Tor archive (zstd, liblzma, SQLite and
++ * Rust std's System allocator) call malloc, which SPIRAM_USE_CAPS_ALLOC keeps
++ * in internal RAM. build-tor.ps1 renames their malloc/calloc/realloc to these,
++ * so they allocate from PSRAM like every Rust allocation; free() handles both. */
++void *tor_c_malloc(size_t bytes)
++{
++    return heap_caps_malloc(bytes, caps[1]);
++}
++void *tor_c_calloc(size_t n, size_t bytes)
++{
++    return heap_caps_calloc(n, bytes, caps[1]);
++}
++void *tor_c_realloc(void *p, size_t bytes)
++{
++    return heap_caps_realloc(p, bytes, caps[1]);
++}
+ unsigned lab_alloc_failures(void)
+ {
+     return atomic_load(&failures[0]) + atomic_load(&failures[1]) + atomic_load(&failures[2]);
+@@ -102,7 +118,7 @@ void app_main(void)
+     uint32_t flash_bytes = 0;
+     ESP_ERROR_CHECK(esp_flash_get_physical_size(NULL, &flash_bytes));
+     const esp_app_desc_t *app = esp_app_get_description();
+-    printf("SG27 {\"event\":\"boot\",\"experiment\":\"080\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
++    printf("SG27 {\"event\":\"boot\",\"experiment\":\"082\",\"board\":\"waveshare-p4-poe\",\"profile\":\"%c\",\"elf_sha256\":\"", lab_profile());
+     for (unsigned i = 0; i < sizeof(app->app_elf_sha256); ++i) printf("%02x", app->app_elf_sha256[i]);
+     printf("\",\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"cores\":%d,\"revision\":%u,\"tick_hz\":%d,"
+            "\"irom_span\":%u,\"drom_span\":%u,\"page_bytes\":%d}\n",
+@@ -117,8 +133,8 @@ void app_main(void)
+     esp_timer_handle_t timer;
+     esp_timer_create_args_t args = {.callback = deadline, .name = "lab-deadline"};
+     ESP_ERROR_CHECK(esp_timer_create(&args, &timer));
+-    /* Live bootstrap plus a 30-minute soak. */
+-    ESP_ERROR_CHECK(esp_timer_start_once(timer, 50ull * 60 * 1000000));
++    /* #082: live bootstrap plus at most a 4-hour run. */
++    ESP_ERROR_CHECK(esp_timer_start_once(timer, 300ull * 60 * 1000000));
+     esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+     cfg.pin_to_core = 1;
+     cfg.stack_alloc_caps = caps[0];
+diff --git a/p4-tor-image/main/tor.c b/p4-tor-image/main/tor.c
+index 24a6471..2f416cc 100644
+--- a/p4-tor-image/main/tor.c
++++ b/p4-tor-image/main/tor.c
+@@ -24,6 +24,15 @@
+ #include <sys/time.h>
+ extern int network_resolver_test(void);
+ extern int tor_live(int64_t utc_ms, unsigned mode);
++extern int flash_owner_start(bool markers);
++static atomic_uint wdt_events;
++/* #082: count task-watchdog events (the TWDT calls this from its ISR). */
++void esp_task_wdt_isr_user_handler(void) { atomic_fetch_add(&wdt_events, 1); }
++unsigned tor_wdt_events(void) { return atomic_load(&wdt_events); }
++/* #082: Tor runtime threads run at idle priority, so long parsing or hashing
++ * time-slices with the idle tasks (which feed the task watchdog) and yields
++ * to every other task instead of occupying a core. */
++void tor_lower_priority(void) { vTaskPrioritySet(NULL, tskIDLE_PRIORITY); }
+ extern void lab_event(const char *, int64_t);
+ extern void lab_phase(unsigned, unsigned);
+ extern void h78_emit(unsigned);
+@@ -130,17 +139,19 @@ void tor_set_libc_time(int64_t ms)
+ 
+ static atomic_bool shutting_down;
+ static atomic_uint reconnects;
+-/* Rejoin after a station loss: 15 s backoff, then at most one attempt per 20 s. */
++/* #082: rejoin promptly after a station loss: 1, 2, 4, 8, 15 s, then at most
++ * one attempt per 20 s. Rust sees the link state through the station epoch. */
+ static void reconnect_worker(void *arg)
+ {
+     (void)arg;
++    static const uint16_t backoff_ms[] = {1000, 2000, 4000, 8000, 15000};
+     for (;;) {
+         EventBits_t bits = xEventGroupWaitBits(state, LOST | BUS_FAILED, pdTRUE, pdFALSE, portMAX_DELAY);
+         if (atomic_load(&shutting_down)) break;
+         if (bits & BUS_FAILED) { lab_event("bus_failed", 1); break; }
+         lab_event("station_lost", atomic_load(&epoch));
+-        for (unsigned attempt = 1; attempt <= 20 && !atomic_load(&shutting_down); attempt++) {
+-            vTaskDelay(pdMS_TO_TICKS(attempt == 1 ? 15000 : 20000));
++        for (unsigned attempt = 1; attempt <= 40 && !atomic_load(&shutting_down); attempt++) {
++            vTaskDelay(pdMS_TO_TICKS(attempt <= 5 ? backoff_ms[attempt - 1] : 20000));
+             if (xEventGroupGetBits(state) & GOT_IP) break;
+             int64_t t = esp_timer_get_time();
+             if (esp_wifi_connect() != ESP_OK) continue;
+@@ -182,7 +193,8 @@ static int provision(uint8_t buf[173])
+     uint32_t crc;
+     memcpy(&crc, buf + 169, sizeof(crc));
+     if (esp_rom_crc32_le(0, buf, 169) != crc) return 54;
+-    if (!buf[4] || buf[4] > 32 || buf[5] > 64 || buf[168] > 1) return 55;
++    unsigned mode = buf[168] & 0x7f;
++    if (!buf[4] || buf[4] > 32 || buf[5] > 64 || !(mode == 0 || (mode >= 2 && mode <= 5))) return 55;
+     return 0;
+ }
+ 
+@@ -262,6 +274,8 @@ int arti_runtime_probe(void)
+     /* Account for the time between UART receipt and now. */
+     ms += (esp_timer_get_time() - received) / 1000;
+     if (xTaskCreate(reconnect_worker, "rejoin", 4096, NULL, 4, NULL) != pdPASS) { rc = 62; goto cleanup; }
++    /* #082: the flash owner (internal stack) before any Tor code. */
++    if (flash_owner_start(true) != 0) { rc = 64; goto cleanup; }
+     /* #080: Arti's Tokio workers need more stack than internal RAM can spare
+      * (a 64 KiB worker overflowed by about 28 KiB during the first consensus
+      * fetch). Threads created during tor_live take their stacks from PSRAM;
+diff --git a/p4-tor-image/partitions.csv b/p4-tor-image/partitions.csv
+index ef1afab..3f93559 100644
+--- a/p4-tor-image/partitions.csv
++++ b/p4-tor-image/partitions.csv
+@@ -1,5 +1,7 @@
+ # Name, Type, SubType, Offset, Size, Flags
++# #082: factory 8 MiB, tor_state unchanged, tor_dir holds two 8 MiB directory slots.
+ nvs, data, nvs, 0x9000, 0x6000,
+ phy_init, data, phy, 0xf000, 0x1000,
+-factory, app, factory, 0x10000, 4M,
++factory, app, factory, 0x10000, 8M,
+ tor_state, data, nvs, 0x810000, 256K,
++tor_dir, data, 0x40, 0x850000, 16M,
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index 8bb342e..447c592 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -12,8 +12,10 @@ crate-type = ["rlib", "staticlib"]
+ host = ["tokio/rt-multi-thread", "tokio/net", "dep:tracing-subscriber", "tracing-subscriber/env-filter", "arti-client/compression"]
+ # RAM guard state and the compact RAM directory store (the device storage design).
+ lab-live = ["arti-client/lab-live"]
++# #082: durable Guard and timeout state, Guards committed before use.
++durable = ["lab-live", "arti-client/lab-durable"]
+ # Board entry point (ESP-IDF target).
+-board = ["lab-live", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
++board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
+ 
+ [dependencies]
+ anyhow = "1"
+@@ -21,6 +23,11 @@ async-trait = "0.1"
+ futures = "0.3"
+ pin-project = "1"
+ serde_json = "1.0.154"
++serde = { version = "1", features = ["derive"] }
++flate2 = "1.1.10"
++ring = "=0.17.14"
++tor-linkspec = { path = "../crates/tor-linkspec" }
++tor-persist = { path = "../crates/tor-persist" }
+ socket2 = "0.6"
+ tracing = "0.1"
+ tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros"] }
+@@ -30,7 +37,7 @@ tor-general-addr = { path = "../crates/tor-general-addr" }
+ tor-proto = { path = "../crates/tor-proto", features = ["stream-ctrl"] }
+ futures-rustls = { version = "=0.26.0", default-features = false, features = ["ring", "tls12"] }
+ webpki-roots = "=1.0.11"
+-arti-client = { path = "../crates/arti-client", default-features = false, features = ["tokio", "rustls", "onion-service-client", "static-sqlite"] }
++arti-client = { path = "../crates/arti-client", default-features = false, features = ["tokio", "rustls", "onion-service-client", "static-sqlite", "vanguards", "compression"] }
+ 
+ [target.'cfg(target_os = "espidf")'.dependencies]
+ ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
+@@ -38,3 +45,7 @@ ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
+ [[bin]]
+ name = "host-measure"
+ required-features = ["host"]
++
++[[bin]]
++name = "host-warm"
++required-features = ["host", "durable"]
+diff --git a/p4-tor/src/bin/host-measure.rs b/p4-tor/src/bin/host-measure.rs
+index 1a9134c..6d9cb84 100644
+--- a/p4-tor/src/bin/host-measure.rs
++++ b/p4-tor/src/bin/host-measure.rs
+@@ -65,12 +65,12 @@ fn main() -> anyhow::Result<()> {
+         clock.update(ms, Source::Manual, false)?;
+         let tokio_rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_time().build()?;
+         tokio_rt.block_on(async {
+-            let rt = live::runtime(clock, 8, counters.clone())?;
++            let rt = live::runtime(clock, 8, counters.clone(), None)?;
+             session(rt, dir, streams, sink.clone()).await
+         })?;
+     } else {
+         let base = PreferredRuntime::create()?;
+-        let rt = base.with_tcp_provider(wire::Counted { inner: base.clone(), counters: counters.clone() });
++        let rt = base.with_tcp_provider(wire::Counted { inner: base.clone(), counters: counters.clone(), link: None });
+         base.block_on(session(rt, dir, streams, sink.clone()))?;
+     }
+     println!("P4TOR {}", json!({"event":"largest","sizes":alloc::largest(),"bins":alloc::large_bins(),
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+new file mode 100644
+index 0000000..b2ac764
+--- /dev/null
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -0,0 +1,96 @@
++//! Host twin of the #082 board session: durable state in WORKDIR/state, a
++//! 16 MiB file as the two directory slots, the board's live runtime.
++//! Usage: host-warm WORKDIR cold|warm [streams] [hold=MINUTES]
++//! hold: keep running, one exit stream per 5 min, resources every 30 s and
++//! the board's snapshot policy (newer consensus, at most every 3 h).
++use p4_tor::{alloc, client, dirflash, live, warm, wire};
++use serde_json::{Value, json};
++use std::sync::{Arc, Mutex, atomic::Ordering::Relaxed};
++use std::time::{Duration, Instant};
++
++#[global_allocator]
++static HEAP: alloc::Counting<std::alloc::System> = alloc::Counting(std::alloc::System);
++
++struct Host { wire: Arc<wire::Counters>, start: Instant }
++impl client::Sink for Host {
++    fn emit(&self, row: Value) { println!("P4TOR {row}"); }
++    fn resources(&self) -> Value {
++        let h = alloc::heap();
++        json!({"t_ms":self.start.elapsed().as_millis() as u64,"heap":h.current,"heap_peak":h.peak,
++               "rx":self.wire.rx.load(Relaxed),"tx":self.wire.tx.load(Relaxed),"connects":self.wire.connects.load(Relaxed)})
++    }
++}
++
++fn main() -> anyhow::Result<()> {
++    let args: Vec<String> = std::env::args().skip(1).collect();
++    let dir = std::path::PathBuf::from(args.first().expect("WORKDIR"));
++    let provision = args.get(1).map(String::as_str) == Some("cold");
++    let streams = args.iter().any(|a| a == "streams");
++    std::fs::create_dir_all(dir.join("state"))?;
++    // SAFETY: single-threaded at this point.
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", dir.join("state")) };
++    if std::env::var_os("P4TOR_LOG").is_some() {
++        tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_env("P4TOR_LOG"))
++            .with_writer(std::io::stderr).init();
++    }
++    let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
++    let counters = Arc::new(wire::Counters::default());
++    let sink: Arc<dyn client::Sink> = Arc::new(Host { wire: counters.clone(), start: Instant::now() });
++    let t0 = Instant::now();
++    let state = warm::open_state(provision)?;
++    // P4TOR_CLOCK_BACK_S: test the stored lower time bound with a clock set back.
++    let back = std::env::var("P4TOR_CLOCK_BACK_S").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
++    let floor = match warm::check_floor(&state, std::time::SystemTime::now() - Duration::from_secs(back)) {
++        Ok(f) => f,
++        Err(e) => { sink.emit(json!({"event":"clock_refused","error":format!("{e:#}"),"connects":counters.connects.load(Relaxed)})); std::process::exit(4); }
++    };
++    let before = warm::guard_fingerprint(&state)?;
++    sink.emit(json!({"event":"guards_loaded","floor":floor,"present":before.is_some(),"hash":before.as_ref().map(|g| g.2.clone())}));
++    let flash = dirflash::FileFlash::open(&dir.join("dir.bin"))?;
++    let t = Instant::now();
++    let loaded = dirflash::load(&flash);
++    sink.emit(json!({"event":"dir_loaded","ms":t.elapsed().as_millis() as u64,"loaded":loaded}));
++    let policy = Mutex::new(warm::DirPolicy { interval: Duration::from_secs(3 * 3600),
++        last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 }, last_save: None, saves: 0, failures: 0 });
++    use tor_rtcompat::tokio::{PlatformTime, Source};
++    let clock = Arc::new(PlatformTime::cold(true));
++    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
++    clock.update(ms, Source::Manual, false)?;
++    let tokio_rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_time().build()?;
++    tokio_rt.block_on(async {
++        let rt = live::runtime(clock, 8, counters.clone(), Some(wire::Link::new(true)))?;
++        let client = warm::build(rt, None)?;
++        let owner = client.lab_statemgr();
++        let boot = client::bootstrap(&client, &sink, true).await?;
++        sink.emit(json!({"event":"ready","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
++        if streams {
++            if let Err(e) = client::exit_stream(&client, &sink, 1).await { sink.emit(json!({"event":"exit_error","error":format!("{e:#}")})); }
++            let after = warm::guard_fingerprint(&owner)?;
++            sink.emit(json!({"event":"guards_after","same":before.as_ref().map(|g| &g.2) == after.as_ref().map(|g| &g.2),"stats":warm::state_stats(&owner)}));
++            if let Err(e) = client::onion_stream(&client, &sink, 1).await { sink.emit(json!({"event":"onion_error","error":format!("{e:#}")})); }
++        }
++        let hold = args.iter().find_map(|a| a.strip_prefix("hold=")).and_then(|m| m.parse::<u64>().ok()).unwrap_or(0);
++        let until = Instant::now() + Duration::from_secs(hold * 60);
++        let mut tick = 0u64;
++        while Instant::now() < until {
++            tokio::time::sleep(Duration::from_secs(30)).await;
++            tick += 1;
++            if tick % 10 == 0 {
++                if let Err(e) = client::exit_stream(&client, &sink, tick as u32).await {
++                    sink.emit(json!({"event":"exit_error","tick":tick,"error":format!("{e:#}")}));
++                }
++            }
++            if let Some(row) = tokio::task::block_in_place(|| warm::maybe_save(&flash, &policy, &owner, false, &|| ())) {
++                sink.emit(row);
++            }
++            sink.emit(json!({"event":"tick","tick":tick,"phase_peak":alloc::heap().phase_peak,"observe":warm::observe(),"res":sink.resources()}));
++            alloc::new_phase();
++        }
++        let row = tokio::task::block_in_place(|| warm::maybe_save(&flash, &policy, &owner, true, &|| ()));
++        sink.emit(row.unwrap_or(json!({"event":"dir_not_saved"})));
++        owner.flush().map_err(|e| anyhow::anyhow!("{e}"))?;
++        sink.emit(json!({"event":"final","stats":warm::state_stats(&owner),"observe":warm::observe(),"res":sink.resources()}));
++        Ok::<_, anyhow::Error>(())
++    })?;
++    Ok(())
++}
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 24b3520..87d5b1d 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -1,146 +1,295 @@
+-//! ESP32-P4 entry point (#080). LAB ONLY: Guard and timeout state live in RAM
+-//! and are lost at reset; nothing is written to flash.
+-//!
+-//! C owns the station (Hosted/C6), the UART record and the reconnect policy.
+-//! Rust owns the clock instance, the runtime, the Tor client and all output.
+-use crate::{alloc, client, live, wire};
+-use arti_client::TorClient;
+-use serde_json::{Value, json};
+-use std::sync::{Arc, atomic::Ordering::Relaxed};
+-use std::time::{Duration, Instant};
+-use tor_rtcompat::tokio::{PlatformTime, Source};
+-
+-#[path = "../../p4-runtime-probe/src/allocator.rs"]
+-#[allow(dead_code)]
+-mod capability;
+-
+-#[global_allocator]
+-static HEAP: alloc::Counting<capability::CapabilityHeap> = alloc::Counting(capability::CapabilityHeap);
+-
+-unsafe extern "C" {
+-    /// internal free/min/largest, PSRAM free/min/largest, DMA free, tasks, station epoch, alloc failures
+-    fn tor_resources(out: *mut i64, n: usize) -> usize;
+-    /// Prints hashed task names and stack reserves for one phase.
+-    fn tor_stacks(phase: u32);
+-    fn network_request_loss() -> i32;
+-    fn network_epoch() -> u32;
+-    fn tor_set_libc_time(ms: i64);
+-}
+-
+-const SOCKET_SLOTS: usize = 8;
+-/// Memory-quota bound: the P4 has about 29 MB PSRAM and no OS memory figure.
+-const MEMORY_MAX: usize = 8 * 1024 * 1024;
+-
+-struct Board { wire: Arc<wire::Counters>, start: Instant }
+-impl client::Sink for Board {
+-    fn emit(&self, row: Value) { println!("SG80 {row}"); }
+-    fn resources(&self) -> Value {
+-        let mut r = [0i64; 10];
+-        let n = unsafe { tor_resources(r.as_mut_ptr(), r.len()) };
+-        let h = alloc::heap();
+-        json!({"t_ms":self.start.elapsed().as_millis() as u64,
+-               "internal":[r[0],r[1],r[2]],"psram":[r[3],r[4],r[5]],"dma":r[6],"tasks":r[7],
+-               "epoch":r[8],"alloc_fail":r[9],"n":n,
+-               "heap":h.current,"heap_peak":h.peak,"phase_peak":h.phase_peak,"blocks":h.blocks,
+-               "rx":self.wire.rx.load(Relaxed),"tx":self.wire.tx.load(Relaxed),
+-               "connects":self.wire.connects.load(Relaxed),"failed":self.wire.failed.load(Relaxed),
+-               "open":self.wire.open.load(Relaxed),"open_peak":self.wire.open_peak.load(Relaxed)})
+-    }
+-}
+-
+-fn stacks(phase: u32) { unsafe { tor_stacks(phase) } }
+-
+-fn tally(r: anyhow::Result<()>, what: &str, sink: &Arc<dyn client::Sink>, ok: &mut u32, failed: &mut u32) {
+-    match r {
+-        Ok(()) => *ok += 1,
+-        Err(e) => { *failed += 1; sink.emit(json!({"event":"stream_error","what":what,"error":format!("{e:#}"),"res":sink.resources()})); }
+-    }
+-}
+-
+-/// Run one board session. `mode` 0: bootstrap, exit stream, onion stream.
+-/// `mode` 1: the same, then 30 minutes with one stream per minute and one
+-/// local station loss at minute 10.
+-#[unsafe(no_mangle)]
+-pub extern "C" fn tor_live(utc_ms: i64, mode: u32) -> i32 {
+-    let counters = Arc::new(wire::Counters::default());
+-    let sink: Arc<dyn client::Sink> = Arc::new(Board { wire: counters.clone(), start: Instant::now() });
+-    match session(utc_ms, mode, counters, sink.clone()) {
+-        Ok(rc) => rc,
+-        Err(e) => {
+-            // Error chains from Arti scrub relay addresses; keep only the text.
+-            sink.emit(json!({"event":"error","error":format!("{e:#}"),"res":sink.resources()}));
+-            1
+-        }
+-    }
+-}
+-
+-fn session(utc_ms: i64, mode: u32, counters: Arc<wire::Counters>, sink: Arc<dyn client::Sink>) -> anyhow::Result<i32> {
+-    if mode > 1 { anyhow::bail!("unknown mode"); }
+-    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false)
+-        .without_time().with_target(true).try_init();
+-    let clock = Arc::new(PlatformTime::cold(true));
+-    clock.update(utc_ms, Source::Manual, false)?;
+-    // Some upstream code reads the process clock (status reporting); keep it equal.
+-    unsafe { tor_set_libc_time(utc_ms) };
+-    if futures_rustls::rustls::crypto::ring::default_provider().install_default().is_err() {
+-        anyhow::bail!("crypto provider");
+-    }
+-    sink.emit(json!({"event":"start","mode":mode,"lab_only":true,"res":sink.resources()}));
+-    stacks(10);
+-    let tokio_rt = tokio::runtime::Builder::new_multi_thread()
+-        .worker_threads(2).max_blocking_threads(2).thread_stack_size(200 * 1024)
+-        .enable_time().build()?;
+-    // #080: the session future is large. Run it as a spawned task (heap
+-    // allocated, polled on a worker stack), not on the caller's 16 KiB stack.
+-    let task = tokio_rt.spawn(async move {
+-        let rt = live::runtime(clock.clone(), SOCKET_SLOTS, counters.clone())?;
+-        let client = TorClient::with_runtime(rt).config(client::config(std::path::Path::new("/tor"), Some(MEMORY_MAX))?)
+-            .bootstrap_behavior(arti_client::BootstrapBehavior::Manual)
+-            .create_unbootstrapped()?;
+-        sink.emit(json!({"event":"constructed","res":sink.resources()}));
+-        client::bootstrap(&client, &sink, false).await?;
+-        stacks(11);
+-        let mut ok = 0u32;
+-        let mut failed = 0u32;
+-        tally(client::exit_stream(&client, &sink, 0).await, "exit", &sink, &mut ok, &mut failed);
+-        tally(client::onion_stream(&client, &sink, 0).await, "onion", &sink, &mut ok, &mut failed);
+-        stacks(12);
+-        if mode == 1 {
+-            let begin = Instant::now();
+-            let mut minute = 1u32;
+-            while minute <= 30 {
+-                let due = Duration::from_secs(60 * u64::from(minute));
+-                if let Some(wait) = due.checked_sub(begin.elapsed()) { tokio::time::sleep(wait).await; }
+-                let what = if minute % 2 == 1 { "exit" } else { "onion" };
+-                let r = if what == "exit" { client::exit_stream(&client, &sink, minute).await }
+-                        else { client::onion_stream(&client, &sink, minute).await };
+-                tally(r, what, &sink, &mut ok, &mut failed);
+-                if minute == 10 {
+-                    // One WLAN loss right after this minute's stream: the station
+-                    // rejoins after its 15 s backoff, and every later stream
+-                    // measures recovery of the existing guard channel and circuits.
+-                    let before = unsafe { network_epoch() };
+-                    let rc = unsafe { network_request_loss() };
+-                    sink.emit(json!({"event":"wlan_loss_requested","rc":rc,"epoch":before,"res":sink.resources()}));
+-                }
+-                sink.emit(json!({"event":"minute","minute":minute,"ok":ok,"failed":failed,"res":sink.resources()}));
+-                if minute % 10 == 0 { stacks(20 + minute / 10); }
+-                minute += 1;
+-            }
+-        } else {
+-            for i in 1..=3 {
+-                tokio::time::sleep(Duration::from_secs(20)).await;
+-                sink.emit(json!({"event":"settle","i":i,"res":sink.resources()}));
+-            }
+-        }
+-        drop(client);
+-        tokio::time::sleep(Duration::from_secs(3)).await;
+-        sink.emit(json!({"event":"summary","ok":ok,"failed":failed,"largest":alloc::largest(),
+-                         "bins":alloc::large_bins(),"res":sink.resources()}));
+-        Ok::<_, anyhow::Error>(if failed == 0 { 0 } else { 2 })
+-    });
+-    let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("session task: {e}")));
+-    tokio_rt.shutdown_timeout(Duration::from_secs(5));
+-    stacks(13);
+-    result
+-}
++//! ESP32-P4 entry point (#082, LAB ONLY).
++//!
++//! Guard and circuit-timeout state are durable (tor_state, NVS) and Guards are
++//! committed before use; the directory store is written to two flash slots
++//! (tor_dir) and preloaded at boot. All flash access runs on the C flash owner.
++//!
++//! C owns the station (Hosted/C6), the UART record, the reconnect policy and
++//! the flash owner. Rust owns the clock instance, the runtime, the Tor client
++//! and all output.
++use crate::{alloc, client, dirflash, live, warm, wire};
++use serde_json::{Value, json};
++use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
++use tor_persist::StateMgr;
++use tor_rtcompat::tokio::{PlatformTime, Source};
++
++#[path = "../../p4-runtime-probe/src/allocator.rs"]
++#[allow(dead_code)]
++mod capability;
++
++#[global_allocator]
++static HEAP: alloc::Counting<capability::CapabilityHeap> = alloc::Counting(capability::CapabilityHeap);
++
++unsafe extern "C" {
++    /// internal free/min/largest, PSRAM free/min/largest, DMA free, tasks, station epoch, alloc failures
++    fn tor_resources(out: *mut i64, n: usize) -> usize;
++    /// Prints hashed task names and stack reserves for one phase.
++    fn tor_stacks(phase: u32);
++    fn network_request_loss() -> i32;
++    fn network_epoch() -> u32;
++    fn tor_set_libc_time(ms: i64);
++    fn flash_owner_stats(out: *mut i64, n: usize) -> usize;
++    fn state_stats(used: *mut usize, free: *mut usize) -> i32;
++    fn tor_wdt_events() -> u32;
++    fn tor_lower_priority();
++}
++
++const SOCKET_SLOTS: usize = 8;
++/// Memory-quota bound: the P4 has about 29 MB PSRAM and no OS memory figure.
++const MEMORY_MAX: usize = 8 * 1024 * 1024;
++/// Directory snapshots at most every three hours (a warm start then fetches a diff).
++const DIR_INTERVAL: Duration = Duration::from_secs(3 * 3600);
++/// Free PSRAM required before a scheduled snapshot starts.
++const SAVE_MIN_PSRAM: i64 = 8 * 1024 * 1024;
++
++struct Board { wire: Arc<wire::Counters>, link: Arc<wire::Link>, start: Instant }
++impl client::Sink for Board {
++    fn emit(&self, row: Value) { println!("SG82 {row}"); }
++    fn resources(&self) -> Value {
++        let mut r = [0i64; 10];
++        let n = unsafe { tor_resources(r.as_mut_ptr(), r.len()) };
++        let h = alloc::heap();
++        json!({"t_ms":self.start.elapsed().as_millis() as u64,
++               "internal":[r[0],r[1],r[2]],"psram":[r[3],r[4],r[5]],"dma":r[6],"tasks":r[7],
++               "epoch":r[8],"alloc_fail":r[9],"n":n,
++               "heap":h.current,"heap_peak":h.peak,"phase_peak":h.phase_peak,"blocks":h.blocks,
++               "rx":self.wire.rx.load(Relaxed),"tx":self.wire.tx.load(Relaxed),
++               "connects":self.wire.connects.load(Relaxed),"failed":self.wire.failed.load(Relaxed),
++               "open":self.wire.open.load(Relaxed),"open_peak":self.wire.open_peak.load(Relaxed),
++               "link_up":self.link.is_up(),"link_waited":self.link.waited.load(Relaxed),
++               "link_refused":self.link.refused.load(Relaxed),"wdt":unsafe { tor_wdt_events() }})
++    }
++}
++
++fn stacks(phase: u32) { unsafe { tor_stacks(phase) } }
++
++fn flash_stats() -> Value {
++    let mut r = [0i64; 12];
++    unsafe { flash_owner_stats(r.as_mut_ptr(), r.len()) };
++    let (mut used, mut free) = (0usize, 0usize);
++    let rc = unsafe { state_stats(&mut used, &mut free) };
++    json!({"jobs":r[0],"state_sets":r[1],"state_bytes":r[2],"dir_erase_bytes":r[3],"dir_write_bytes":r[4],
++           "dir_read_bytes":r[5],"max_job_us":r[6],"max_state_us":r[7],"max_wait_us":r[8],"denied":r[9],
++           "owner_stack_free":r[10],"most_erased_block":r[11],"nvs_used":used,"nvs_free":free,"nvs_rc":rc})
++}
++
++fn tally(r: anyhow::Result<()>, what: &str, sink: &Arc<dyn client::Sink>, ok: &mut u32, failed: &mut u32) {
++    match r {
++        Ok(()) => *ok += 1,
++        Err(e) => { *failed += 1; sink.emit(json!({"event":"stream_error","what":what,"error":format!("{e:#}"),"res":sink.resources()})); }
++    }
++}
++
++/// Modes (low 7 bits): 0 single, 2 onion20, 3 soak4h, 4 state-rewrite, 5 dir-rewrite.
++/// Bit 7: provision an empty Guard state (explicit cold start).
++#[unsafe(no_mangle)]
++pub extern "C" fn tor_live(utc_ms: i64, mode: u32) -> i32 {
++    let counters = Arc::new(wire::Counters::default());
++    let link = wire::Link::new(unsafe { network_epoch() } & 1 == 1);
++    let sink: Arc<dyn client::Sink> = Arc::new(Board { wire: counters.clone(), link: link.clone(), start: Instant::now() });
++    match session(utc_ms, mode, counters, link, sink.clone()) {
++        Ok(rc) => rc,
++        Err(e) => {
++            // Error chains from Arti scrub relay addresses; keep only the text.
++            sink.emit(json!({"event":"error","error":format!("{e:#}"),"res":sink.resources()}));
++            1
++        }
++    }
++}
++
++fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc<wire::Link>, sink: Arc<dyn client::Sink>) -> anyhow::Result<i32> {
++    let provision = mode_byte & 0x80 != 0;
++    let mode = mode_byte & 0x7f;
++    if ![0, 2, 3, 4, 5].contains(&mode) { anyhow::bail!("unknown mode"); }
++    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false)
++        .without_time().with_target(true).try_init();
++    let clock = Arc::new(PlatformTime::cold(true));
++    clock.update(utc_ms, Source::Manual, false)?;
++    unsafe { tor_set_libc_time(utc_ms) };
++    if futures_rustls::rustls::crypto::ring::default_provider().install_default().is_err() {
++        anyhow::bail!("crypto provider");
++    }
++    let t0 = Instant::now();
++    sink.emit(json!({"event":"start","mode":mode,"provision":provision,"lab_only":true,"res":sink.resources()}));
++    stacks(10);
++
++    // 1. Durable state: provisioned on request, otherwise validated or refused.
++    let state = match warm::open_state(provision) {
++        Ok(s) => s,
++        Err(e) => { sink.emit(json!({"event":"state_refused","error":format!("{e:#}"),"res":sink.resources()})); return Ok(3); }
++    };
++    sink.emit(json!({"event":"state_open","ms":t0.elapsed().as_millis() as u64,"stats":warm::state_stats(&state),"flash":flash_stats()}));
++    // 2. Lower time bound.
++    let now = UNIX_EPOCH + Duration::from_millis(utc_ms as u64);
++    let floor = match warm::check_floor(&state, now) {
++        Ok(f) => f,
++        Err(e) => { sink.emit(json!({"event":"clock_refused","error":format!("{e:#}")})); return Ok(4); }
++    };
++    let guards_before = warm::guard_fingerprint(&state)?;
++    sink.emit(json!({"event":"guards_loaded","floor":floor,"present":guards_before.is_some(),
++        "sample":guards_before.as_ref().map(|g| g.0),"confirmed":guards_before.as_ref().map(|g| g.1),
++        "hash":guards_before.as_ref().map(|g| g.2.clone())}));
++    // 3. Directory snapshot (preload only; Arti validates on load).
++    let t = Instant::now();
++    // On its own thread: the decompressor and the parsers need more than the
++    // 16 KiB main stack, and idle priority keeps the task watchdog fed.
++    let loaded = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
++        .spawn(|| { unsafe { tor_lower_priority() }; dirflash::load(&dirflash::Board) })
++        .map_err(|e| anyhow::anyhow!("directory load thread: {e}"))?.join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
++    sink.emit(json!({"event":"dir_loaded","ms":t.elapsed().as_millis() as u64,"loaded":loaded,"res":sink.resources()}));
++    let policy = Arc::new(Mutex::new(warm::DirPolicy {
++        interval: DIR_INTERVAL, last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 },
++        last_save: loaded.slot.map(|_| Instant::now()), saves: 0, failures: 0 }));
++
++    let tokio_rt = tokio::runtime::Builder::new_multi_thread()
++        .worker_threads(2).max_blocking_threads(2).thread_stack_size(200 * 1024)
++        .on_thread_start(|| unsafe { tor_lower_priority() })
++        .enable_time().build()?;
++    let run_sink = sink.clone();
++    let task = tokio_rt.spawn(async move {
++        let sink = run_sink;
++        // Link monitor: the station epoch is odd while it has an IP.
++        let mon_link = link.clone();
++        let mon_sink = sink.clone();
++        let monitor = tokio::spawn(async move {
++            loop {
++                let up = unsafe { network_epoch() } & 1 == 1;
++                if mon_link.set(up) {
++                    mon_sink.emit(json!({"event":"link","up":up,"res":mon_sink.resources()}));
++                }
++                tokio::time::sleep(Duration::from_millis(100)).await;
++            }
++        });
++        let rt = live::runtime(clock.clone(), SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
++        let tc = Instant::now();
++        let client = warm::build(rt, Some(MEMORY_MAX))?;
++        let owner = client.lab_statemgr();
++        sink.emit(json!({"event":"constructed","ms":tc.elapsed().as_millis() as u64,"res":sink.resources()}));
++        let boot = client::bootstrap(&client, &sink, false).await?;
++        sink.emit(json!({"event":"ready","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64,
++                         "observe":warm::observe(),"res":sink.resources()}));
++        stacks(11);
++
++        // Snapshot thread: compression and flash waits stay off the Tokio workers.
++        let stop = Arc::new(AtomicBool::new(false));
++        let force = Arc::new(AtomicBool::new(false));
++        let snap = {
++            let (stop, force, policy, owner, sink) = (stop.clone(), force.clone(), policy.clone(), owner.clone(), sink.clone());
++            std::thread::Builder::new().name("dirsnap".into()).stack_size(48 * 1024).spawn(move || {
++                unsafe { tor_lower_priority() };
++                let pause = || std::thread::sleep(Duration::from_millis(20));
++                let mut next = Instant::now() + Duration::from_secs(20);
++                let mut deferred = 0u32;
++                while !stop.load(Relaxed) {
++                    std::thread::sleep(Duration::from_millis(500));
++                    let forced = force.swap(false, Relaxed);
++                    if !forced && Instant::now() < next { continue; }
++                    next = Instant::now() + Duration::from_secs(60);
++                    // Compression needs about 4.5 MB PSRAM; wait while Arti
++                    // itself needs the memory (for example during an update).
++                    let mut r = [0i64; 10];
++                    unsafe { tor_resources(r.as_mut_ptr(), r.len()) };
++                    if !forced && r[3] < SAVE_MIN_PSRAM {
++                        deferred += 1;
++                        continue;
++                    }
++                    if let Some(row) = warm::maybe_save(&dirflash::Board, &policy, &owner, forced, &pause) {
++                        let mut row = row;
++                        row["deferred_low_memory"] = json!(deferred);
++                        row["res"] = sink.resources();
++                        row["flash"] = flash_stats();
++                        sink.emit(row);
++                    }
++                }
++            })?
++        };
++
++        let mut ok = 0u32;
++        let mut failed = 0u32;
++        tally(client::exit_stream(&client, &sink, 0).await, "exit", &sink, &mut ok, &mut failed);
++        let guards_after = warm::guard_fingerprint(&owner)?;
++        sink.emit(json!({"event":"guards_after_first_stream","present":guards_after.is_some(),
++            "same_as_loaded":guards_before.is_some() && guards_before.as_ref().map(|g| &g.2) == guards_after.as_ref().map(|g| &g.2),
++            "sample":guards_after.as_ref().map(|g| g.0),"confirmed":guards_after.as_ref().map(|g| g.1),
++            "hash":guards_after.as_ref().map(|g| g.2.clone()),"stats":warm::state_stats(&owner)}));
++        tally(client::onion_stream(&client, &sink, 0).await, "onion", &sink, &mut ok, &mut failed);
++        stacks(12);
++        match mode {
++            2 => {
++                // 20 onion connections, 45 s apart (low request rate).
++                for i in 1..=20u32 {
++                    tokio::time::sleep(Duration::from_secs(45)).await;
++                    tally(client::onion_stream(&client, &sink, i).await, "onion", &sink, &mut ok, &mut failed);
++                }
++            }
++            3 => {
++                // 4 hours, one stream every 5 minutes, WLAN losses after minutes 60 and 150.
++                let begin = Instant::now();
++                for slot in 1..=48u32 {
++                    let due = Duration::from_secs(300 * u64::from(slot));
++                    if let Some(wait) = due.checked_sub(begin.elapsed()) { tokio::time::sleep(wait).await; }
++                    let what = if slot % 2 == 1 { "exit" } else { "onion" };
++                    let r = if what == "exit" { client::exit_stream(&client, &sink, slot).await }
++                            else { client::onion_stream(&client, &sink, slot).await };
++                    tally(r, what, &sink, &mut ok, &mut failed);
++                    if slot == 12 || slot == 30 {
++                        let before = unsafe { network_epoch() };
++                        let rc = unsafe { network_request_loss() };
++                        sink.emit(json!({"event":"wlan_loss_requested","rc":rc,"epoch":before,"res":sink.resources()}));
++                    }
++                    sink.emit(json!({"event":"slot","slot":slot,"ok":ok,"failed":failed,"observe":warm::observe(),
++                                     "stats":warm::state_stats(&owner),"res":sink.resources()}));
++                    if slot % 12 == 0 { stacks(20 + slot / 12); }
++                }
++            }
++            4 => {
++                // Reset test: rewrite the whole state blob (it holds the real Guard
++                // record) every 3 s; the PC resets the board during one write.
++                sink.emit(json!({"event":"rewrite_ready","kind":"state"}));
++                for i in 1..=20u32 {
++                    owner.store("lab_touch", &i).map_err(|e| anyhow::anyhow!("touch: {e}"))?;
++                    owner.flush().map_err(|e| anyhow::anyhow!("flush: {e}"))?;
++                    tokio::time::sleep(Duration::from_secs(3)).await;
++                }
++            }
++            5 => {
++                // Reset test: force directory snapshots; the PC resets during one.
++                sink.emit(json!({"event":"rewrite_ready","kind":"dir"}));
++                for _ in 0..3 {
++                    force.store(true, Relaxed);
++                    tokio::time::sleep(Duration::from_secs(60)).await;
++                }
++            }
++            _ => {
++                // Single: give a cold start time to write its first snapshot.
++                for i in 1..=6 {
++                    tokio::time::sleep(Duration::from_secs(20)).await;
++                    if i == 6 || policy.lock().map(|p| p.saves > 0 || p.last_va > 0).unwrap_or(false) && i >= 3 { break; }
++                }
++            }
++        }
++        stop.store(true, Relaxed);
++        let _ = tokio::task::spawn_blocking(move || snap.join()).await;
++        let flush = owner.flush().map_err(|e| e.to_string());
++        let policy_row = policy.lock().map(|p| json!({"saves":p.saves,"failures":p.failures,"last_va":p.last_va})).unwrap_or(Value::Null);
++        sink.emit(json!({"event":"final","ok":ok,"failed":failed,"flush_ok":flush.is_ok(),"observe":warm::observe(),
++            "stats":warm::state_stats(&owner),"flash":flash_stats(),"dir":policy_row,
++            "link":{"downs":link.downs.load(Relaxed),"waited":link.waited.load(Relaxed),"refused":link.refused.load(Relaxed)},
++            "res":sink.resources()}));
++        monitor.abort();
++        drop(owner);
++        drop(client);
++        tokio::time::sleep(Duration::from_secs(3)).await;
++        sink.emit(json!({"event":"summary","ok":ok,"failed":failed,"largest":alloc::largest(),
++                         "bins":alloc::large_bins(),"res":sink.resources()}));
++        Ok::<_, anyhow::Error>(if failed == 0 { 0 } else { 2 })
++    });
++    let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("session task: {e}")));
++    tokio_rt.shutdown_timeout(Duration::from_secs(5));
++    drop(state);
++    stacks(13);
++    let _ = SystemTime::now();
++    result
++}
+diff --git a/p4-tor/src/client.rs b/p4-tor/src/client.rs
+index 96397ff..60805c6 100644
+--- a/p4-tor/src/client.rs
++++ b/p4-tor/src/client.rs
+@@ -82,6 +82,18 @@ fn hops(stream: &DataStream) -> Option<usize> {
+     stream.client_stream_ctrl()?.tunnel()?.n_hops().ok()
+ }
+ 
++/// #082: SHA-256 of the first hop's RSA identity (private UART only; public
++/// summaries carry only whether it matched across boots).
++pub fn first_hop_hash(stream: &DataStream) -> Option<String> {
++    use tor_linkspec::HasRelayIds;
++    use tor_proto::client::stream::ClientStreamCtrl;
++    let tunnel = stream.client_stream_ctrl()?.tunnel()?;
++    let hop = tunnel.as_single_circ().ok()?.first_hop().ok()?;
++    let id = hop.rsa_identity()?;
++    let d = ring::digest::digest(&ring::digest::SHA256, id.as_bytes());
++    Some(d.as_ref().iter().map(|b| format!("{b:02x}")).collect())
++}
++
+ /// Read a whole HTTP/1.1 response (Connection: close), at most `limit` bytes.
+ async fn exchange<S>(mut s: S, host: &str, path: &str, limit: usize) -> anyhow::Result<(u16, Vec<u8>)>
+ where S: futures::AsyncRead + futures::AsyncWrite + Unpin {
+@@ -135,6 +147,7 @@ pub async fn exit_stream<R: Runtime>(client: &Arc<TorClient<R>>, sink: &Arc<dyn
+     let stream = client.connect((EXIT_HOST, 443)).await.context("exit connect")?;
+     let connect_ms = start.elapsed().as_millis() as u64;
+     let n_hops = hops(&stream);
++    let first_hop = first_hop_hash(&stream);
+     let name = rustls::pki_types::ServerName::try_from(EXIT_HOST)?.to_owned();
+     let tls = futures_rustls::TlsConnector::from(https_config(client.runtime())?)
+         .connect(name, stream).await.context("exit TLS")?;
+@@ -143,7 +156,7 @@ pub async fn exit_stream<R: Runtime>(client: &Arc<TorClient<R>>, sink: &Arc<dyn
+     let text = String::from_utf8_lossy(&body);
+     let is_tor = text.contains("\"IsTor\":true");
+     sink.emit(json!({"event":"exit_stream","tag":tag,"http":code,"is_tor":is_tor,"bytes":body.len(),
+-        "hops":n_hops,"connect_ms":connect_ms,"tls_ms":tls_ms,"ms":start.elapsed().as_millis() as u64,
++        "hops":n_hops,"first_hop":first_hop,"connect_ms":connect_ms,"tls_ms":tls_ms,"ms":start.elapsed().as_millis() as u64,
+         "res":sink.resources()}));
+     if code != 200 || !is_tor { bail!("check.torproject.org did not confirm Tor (HTTP {code})"); }
+     Ok(())
+@@ -154,12 +167,24 @@ pub async fn onion_stream<R: Runtime>(client: &Arc<TorClient<R>>, sink: &Arc<dyn
+     let start = Instant::now();
+     let mut prefs = arti_client::StreamPrefs::new();
+     prefs.connect_to_onion_services(arti_client::config::BoolOrAuto::Explicit(true));
+-    let stream = client.connect_with_prefs((ONION_HOST, 80), &prefs).await.context("onion connect")?;
++    let connected = client.connect_with_prefs((ONION_HOST, 80), &prefs).await;
+     let connect_ms = start.elapsed().as_millis() as u64;
++    // #082: onion-service phases of this connect, and vanguard use so far.
++    let phases: Vec<Value> = arti_client::lab_observe::hs::drain().into_iter()
++        .map(|p| json!([p.what, p.start_ms, p.ms, p.outcome])).collect();
++    let observe = json!({"phases":phases,"stems":arti_client::lab_observe::hs_stems::snapshot(),
++        "vanguards":arti_client::lab_observe::vanguards::snapshot()});
++    let stream = match connected {
++        Ok(s) => s,
++        Err(e) => {
++            sink.emit(json!({"event":"onion_phases","tag":tag,"connect_ms":connect_ms,"ok":false,"observe":observe}));
++            return Err(e).context("onion connect");
++        }
++    };
+     let n_hops = hops(&stream);
+     let (code, body) = exchange(stream, ONION_HOST, "/", 512 * 1024).await.context("onion HTTP")?;
+     sink.emit(json!({"event":"onion_stream","tag":tag,"http":code,"bytes":body.len(),"hops":n_hops,
+-        "connect_ms":connect_ms,"ms":start.elapsed().as_millis() as u64,"res":sink.resources()}));
++        "connect_ms":connect_ms,"ms":start.elapsed().as_millis() as u64,"observe":observe,"res":sink.resources()}));
+     if !(200..400).contains(&code) { bail!("onion HTTP {code}"); }
+     Ok(())
+ }
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+new file mode 100644
+index 0000000..09e10a7
+--- /dev/null
++++ b/p4-tor/src/dirflash.rs
+@@ -0,0 +1,336 @@
++//! #082 directory snapshots in two flash slots (LAB ONLY).
++//!
++//! The `tor_dir` partition (16 MiB) holds two 8 MiB slots. A slot starts with
++//! a 64 KiB header block; the deflate-compressed snapshot of the compact
++//! directory store follows. A write goes to the slot that does not hold the
++//! newest valid snapshot: erase its header sector first (the slot is then
++//! invalid), write the payload in 64 KiB chunks, then write the header with
++//! generation, lengths and the SHA-256 of the payload. An interrupted write
++//! leaves the other slot as the newest valid one.
++//!
++//! Loading picks the valid header with the highest generation, checks the
++//! SHA-256 and decompresses into `lab_snapshot::preload`, which rejects any
++//! format error. The documents then go through Arti's normal cache
++//! validation (signatures, lifetime, digests): flash data gets no extra trust.
++use arti_client::lab_observe::dir_snapshot::{self, Snapshot, Summary};
++use ring::digest::{Context, SHA256};
++use serde::Serialize;
++use std::io::{self, Read, Write};
++use std::time::Instant;
++
++/// One slot.
++pub const SLOT: u32 = 8 * 1024 * 1024;
++/// Header block (erase unit 64 KiB keeps payload chunks block-aligned).
++const HEAD: u32 = 64 * 1024;
++const CHUNK: usize = 64 * 1024;
++const MAGIC: &[u8; 8] = b"SGTDIR02";
++const HEADER_LEN: usize = 8 + 8 + 4 + 4 + 32 + 8 + 4;
++/// Deflate (miniz_oxide, pure Rust): its state is a few hundred KB in small
++/// blocks, so it still runs when PSRAM is fragmented after a warm start
++/// (#082: zstd level 3 needed a 2 MB window block and failed there).
++const LEVEL: u32 = 4;
++
++/// Raw flash access (the board's flash owner, or a file on the host).
++pub trait Flash: Send + Sync {
++    fn size(&self) -> u32;
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()>;
++    fn erase(&self, off: u32, len: u32) -> io::Result<()>;
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()>;
++}
++
++#[derive(Clone, Copy, Debug)]
++struct Header {
++    generation: u64,
++    stored: u32,
++    raw: u32,
++    sha256: [u8; 32],
++    newest_va: u64,
++}
++
++fn crc32(data: &[u8]) -> u32 {
++    let mut x = !0u32;
++    for &b in data {
++        x ^= u32::from(b);
++        for _ in 0..8 {
++            x = (x >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(x & 1));
++        }
++    }
++    !x
++}
++
++impl Header {
++    fn encode(&self) -> [u8; HEADER_LEN] {
++        let mut b = [0u8; HEADER_LEN];
++        b[..8].copy_from_slice(MAGIC);
++        b[8..16].copy_from_slice(&self.generation.to_le_bytes());
++        b[16..20].copy_from_slice(&self.stored.to_le_bytes());
++        b[20..24].copy_from_slice(&self.raw.to_le_bytes());
++        b[24..56].copy_from_slice(&self.sha256);
++        b[56..64].copy_from_slice(&self.newest_va.to_le_bytes());
++        let c = crc32(&b[..64]);
++        b[64..68].copy_from_slice(&c.to_le_bytes());
++        b
++    }
++    fn decode(b: &[u8; HEADER_LEN]) -> Option<Self> {
++        if &b[..8] != MAGIC || crc32(&b[..64]).to_le_bytes() != b[64..68] {
++            return None;
++        }
++        let h = Header {
++            generation: u64::from_le_bytes(b[8..16].try_into().ok()?),
++            stored: u32::from_le_bytes(b[16..20].try_into().ok()?),
++            raw: u32::from_le_bytes(b[20..24].try_into().ok()?),
++            sha256: b[24..56].try_into().ok()?,
++            newest_va: u64::from_le_bytes(b[56..64].try_into().ok()?),
++        };
++        (h.stored > 0 && h.stored <= SLOT - HEAD).then_some(h)
++    }
++}
++
++fn header(flash: &dyn Flash, slot: u32) -> Option<Header> {
++    let mut b = [0u8; HEADER_LEN];
++    flash.read(slot * SLOT, &mut b).ok()?;
++    Header::decode(&b)
++}
++
++/// Outcome of a boot-time load.
++#[derive(Debug, Default, Serialize)]
++pub struct Loaded {
++    pub slot: Option<u32>,
++    pub generation: u64,
++    pub stored: u32,
++    pub raw: u32,
++    pub newest_va: u64,
++    pub summary: Option<Summary>,
++    /// Slots rejected, with a reason, newest first.
++    pub rejected: Vec<(u32, &'static str)>,
++    pub read_ms: u64,
++    pub decode_ms: u64,
++}
++
++/// Reader over a slot's payload in chunks (bounded RAM, through the owner).
++struct SlotReader<'a> {
++    flash: &'a dyn Flash,
++    off: u32,
++    left: u32,
++    buf: Vec<u8>,
++    pos: usize,
++    sha: Context,
++}
++impl Read for SlotReader<'_> {
++    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
++        if self.pos == self.buf.len() {
++            if self.left == 0 {
++                return Ok(0);
++            }
++            let n = (self.left as usize).min(CHUNK);
++            self.buf.resize(n, 0);
++            self.flash.read(self.off, &mut self.buf)?;
++            self.sha.update(&self.buf);
++            self.off += n as u32;
++            self.left -= n as u32;
++            self.pos = 0;
++        }
++        let n = out.len().min(self.buf.len() - self.pos);
++        out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
++        self.pos += n;
++        Ok(n)
++    }
++}
++
++fn verify(flash: &dyn Flash, slot: u32, h: &Header) -> io::Result<bool> {
++    let mut r = SlotReader { flash, off: slot * SLOT + HEAD, left: h.stored, buf: Vec::new(), pos: 0, sha: Context::new(&SHA256) };
++    io::copy(&mut r, &mut io::sink())?;
++    Ok(r.sha.finish().as_ref() == h.sha256)
++}
++
++/// Load the newest valid snapshot into `dir_snapshot::preload`.
++pub fn load(flash: &dyn Flash) -> Loaded {
++    let mut out = Loaded::default();
++    let mut slots: Vec<(u32, Header)> = (0..2).filter_map(|s| header(flash, s).map(|h| (s, h))).collect();
++    slots.sort_by_key(|(_, h)| std::cmp::Reverse(h.generation));
++    for s in 0..2 {
++        if !slots.iter().any(|(x, _)| *x == s) {
++            out.rejected.push((s, "no valid header"));
++        }
++    }
++    for (slot, h) in slots {
++        let t = Instant::now();
++        match verify(flash, slot, &h) {
++            Ok(true) => {}
++            Ok(false) => { out.rejected.push((slot, "sha256 mismatch")); continue; }
++            Err(_) => { out.rejected.push((slot, "read error")); continue; }
++        }
++        out.read_ms = t.elapsed().as_millis() as u64;
++        let t = Instant::now();
++        let reader = SlotReader { flash, off: slot * SLOT + HEAD, left: h.stored, buf: Vec::new(), pos: 0, sha: Context::new(&SHA256) };
++        let mut d = flate2::read::DeflateDecoder::new(reader);
++        let parsed = dir_snapshot::preload(&mut d);
++        out.decode_ms = t.elapsed().as_millis() as u64;
++        match parsed {
++            Ok(summary) => {
++                out.slot = Some(slot);
++                out.generation = h.generation;
++                out.stored = h.stored;
++                out.raw = h.raw;
++                out.newest_va = h.newest_va;
++                out.summary = Some(summary);
++                return out;
++            }
++            Err(_) => out.rejected.push((slot, "snapshot format")),
++        }
++    }
++    out
++}
++
++/// Writes the compressed stream into a slot in 64 KiB chunks.
++struct SlotWriter<'a> {
++    flash: &'a dyn Flash,
++    base: u32,
++    off: u32,
++    buf: Vec<u8>,
++    sha: Context,
++    chunks: u32,
++    pause: &'a dyn Fn(),
++}
++impl SlotWriter<'_> {
++    fn emit(&mut self) -> io::Result<()> {
++        if self.buf.is_empty() {
++            return Ok(());
++        }
++        if self.off + self.buf.len() as u32 > SLOT {
++            return Err(io::Error::new(io::ErrorKind::StorageFull, "directory snapshot exceeds its slot"));
++        }
++        // One 64 KiB block per chunk: erase, then program.
++        self.flash.erase(self.base + self.off, CHUNK as u32)?;
++        self.flash.write(self.base + self.off, &self.buf)?;
++        self.sha.update(&self.buf);
++        self.off += self.buf.len() as u32;
++        self.buf.clear();
++        self.chunks += 1;
++        (self.pause)();
++        Ok(())
++    }
++}
++impl Write for SlotWriter<'_> {
++    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
++        let n = data.len().min(CHUNK - self.buf.len());
++        self.buf.extend_from_slice(&data[..n]);
++        if self.buf.len() == CHUNK {
++            self.emit()?;
++        }
++        Ok(n)
++    }
++    fn flush(&mut self) -> io::Result<()> {
++        Ok(())
++    }
++}
++
++/// Outcome of a snapshot write.
++#[derive(Debug, Default, Serialize)]
++pub struct Saved {
++    pub slot: u32,
++    pub generation: u64,
++    pub raw: u64,
++    pub stored: u32,
++    pub chunks: u32,
++    pub newest_va: u64,
++    pub summary: Option<Summary>,
++    pub ms: u64,
++}
++
++/// Write `snap` as the next generation. `pause` runs after every chunk.
++pub fn save(flash: &dyn Flash, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
++    let t = Instant::now();
++    let summary = snap.summary();
++    let current: Vec<(u32, Header)> = (0..2).filter_map(|s| header(flash, s).map(|h| (s, h))).collect();
++    let newest = current.iter().max_by_key(|(_, h)| h.generation);
++    let slot = match newest { Some((s, _)) => 1 - s, None => 0 };
++    let generation = newest.map_or(1, |(_, h)| h.generation + 1);
++    let base = slot * SLOT;
++    // Invalidate the target slot before touching its payload.
++    flash.erase(base, 4096)?;
++    let mut w = SlotWriter { flash, base, off: HEAD, buf: Vec::with_capacity(CHUNK), sha: Context::new(&SHA256), chunks: 0, pause };
++    let raw = {
++        let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
++        let raw = snap.write_to(&mut enc)?;
++        enc.finish()?;
++        raw
++    };
++    w.emit()?;
++    let stored = w.off - HEAD;
++    let chunks = w.chunks;
++    let sha256: [u8; 32] = w.sha.finish().as_ref().try_into().map_err(|_| io::Error::other("digest"))?;
++    let h = Header { generation, stored, raw: raw.min(u64::from(u32::MAX)) as u32, sha256, newest_va: summary.newest_usable_valid_after };
++    flash.write(base, &h.encode())?;
++    if header(flash, slot).map(|x| x.generation) != Some(generation) || !verify(flash, slot, &h)? {
++        return Err(io::Error::new(io::ErrorKind::InvalidData, "directory snapshot readback"));
++    }
++    Ok(Saved { slot, generation, raw, stored, chunks, newest_va: h.newest_va, summary: Some(summary), ms: t.elapsed().as_millis() as u64 })
++}
++
++/// Board flash: the C flash owner (internal stack) runs every operation.
++#[cfg(target_os = "espidf")]
++pub struct Board;
++#[cfg(target_os = "espidf")]
++unsafe extern "C" {
++    fn tor_dir_size() -> u32;
++    fn tor_dir_read(off: u32, buf: *mut u8, len: usize) -> i32;
++    fn tor_dir_erase(off: u32, len: usize) -> i32;
++    fn tor_dir_write(off: u32, buf: *const u8, len: usize) -> i32;
++}
++#[cfg(target_os = "espidf")]
++fn rc(code: i32) -> io::Result<()> {
++    if code == 0 { Ok(()) } else { Err(io::Error::other(format!("tor_dir flash error {code:#x}"))) }
++}
++#[cfg(target_os = "espidf")]
++impl Flash for Board {
++    fn size(&self) -> u32 { unsafe { tor_dir_size() } }
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> { rc(unsafe { tor_dir_read(off, buf.as_mut_ptr(), buf.len()) }) }
++    fn erase(&self, off: u32, len: u32) -> io::Result<()> { rc(unsafe { tor_dir_erase(off, len as usize) }) }
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()> { rc(unsafe { tor_dir_write(off, data.as_ptr(), data.len()) }) }
++}
++
++/// Host twin: a 16 MiB file that behaves like NOR flash (erase to 0xff,
++/// program may only clear bits).
++pub struct FileFlash(pub std::sync::Mutex<std::fs::File>);
++impl FileFlash {
++    pub fn open(path: &std::path::Path) -> io::Result<Self> {
++        use std::io::{Seek, SeekFrom};
++        let mut f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
++        if f.metadata()?.len() != u64::from(2 * SLOT) {
++            f.seek(SeekFrom::Start(0))?;
++            f.write_all(&vec![0xff; (2 * SLOT) as usize])?;
++        }
++        Ok(FileFlash(std::sync::Mutex::new(f)))
++    }
++}
++impl Flash for FileFlash {
++    fn size(&self) -> u32 { 2 * SLOT }
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> {
++        use std::io::{Seek, SeekFrom};
++        let mut f = self.0.lock().unwrap();
++        f.seek(SeekFrom::Start(off.into()))?;
++        f.read_exact(buf)
++    }
++    fn erase(&self, off: u32, len: u32) -> io::Result<()> {
++        use std::io::{Seek, SeekFrom};
++        let mut f = self.0.lock().unwrap();
++        f.seek(SeekFrom::Start(off.into()))?;
++        f.write_all(&vec![0xff; len as usize])
++    }
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()> {
++        use std::io::{Seek, SeekFrom};
++        let mut old = vec![0u8; data.len()];
++        let mut f = self.0.lock().unwrap();
++        f.seek(SeekFrom::Start(off.into()))?;
++        f.read_exact(&mut old)?;
++        let new: Vec<u8> = old.iter().zip(data).map(|(o, d)| o & d).collect();
++        f.seek(SeekFrom::Start(off.into()))?;
++        f.write_all(&new)
++    }
++}
++
++/// Snapshot of the live store, if the client has one.
++pub fn current() -> Option<Snapshot> {
++    dir_snapshot::current()
++}
+diff --git a/p4-tor/src/lib.rs b/p4-tor/src/lib.rs
+index ce2683d..c86fc96 100644
+--- a/p4-tor/src/lib.rs
++++ b/p4-tor/src/lib.rs
+@@ -1,10 +1,13 @@
+-//! Live Tor client for the ESP32-P4 laboratory (#080) and its host twin.
+-//!
+-//! The same `client` and `live` code runs on the host and on the board.
+-//! LAB ONLY: Guard state stays in RAM and is lost at reset.
+-pub mod alloc;
+-pub mod client;
+-pub mod live;
+-pub mod wire;
+-#[cfg(feature = "board")]
+-pub mod board;
++//! Live Tor client for the ESP32-P4 laboratory (#080, #082) and its host twin.
++//!
++//! The same `client`, `live`, `dirflash` and `warm` code runs on the host and
++//! on the board. LAB ONLY. Since #082 Guard and timeout state are durable and
++//! the directory store is kept in two flash slots.
++pub mod alloc;
++pub mod client;
++pub mod dirflash;
++pub mod live;
++pub mod warm;
++pub mod wire;
++#[cfg(feature = "board")]
++pub mod board;
+diff --git a/p4-tor/src/live.rs b/p4-tor/src/live.rs
+index 5377827..196e472 100644
+--- a/p4-tor/src/live.rs
++++ b/p4-tor/src/live.rs
+@@ -72,10 +72,11 @@ impl UdpProvider for Refuse {
+ pub type Tcp = wire::Counted<stream::Provider>;
+ pub type LiveRuntime = CompoundRuntime<TokioRustlsRuntime, PlatformSleep, RealCoarseTimeProvider, Tcp, Refuse, RustlsProvider, Refuse>;
+ 
+-/// Build the live runtime inside a running Tokio runtime.
+-pub fn runtime(clock: Arc<PlatformTime>, slots: usize, counters: Arc<wire::Counters>) -> io::Result<LiveRuntime> {
++/// Build the live runtime inside a running Tokio runtime. `link` gates
++/// connects on the station's link state (#082).
++pub fn runtime(clock: Arc<PlatformTime>, slots: usize, counters: Arc<wire::Counters>, link: Option<Arc<wire::Link>>) -> io::Result<LiveRuntime> {
+     let tokio = TokioRustlsRuntime::current()?;
+-    let tcp = wire::Counted { inner: stream::Provider::relays(slots), counters };
++    let tcp = wire::Counted { inner: stream::Provider::relays(slots), counters, link };
+     let tls = RustlsProvider::with_time_provider(Arc::new(TlsClock(clock.clone())));
+     Ok(CompoundRuntime::new(tokio.clone(), PlatformSleep { rt: tokio, clock }, RealCoarseTimeProvider::new(),
+                             tcp, Refuse, tls, Refuse))
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+new file mode 100644
+index 0000000..f1562b0
+--- /dev/null
++++ b/p4-tor/src/warm.rs
+@@ -0,0 +1,123 @@
++//! #082 session shared by the board and the host twin (LAB ONLY).
++//!
++//! Order at start:
++//! 1. open the durable state (explicit provisioning for a cold start; any
++//!    other failure stops here: no new Guards are picked silently),
++//! 2. refuse a clock older than the stored lower bound,
++//! 3. load the newest valid directory snapshot from flash (preload only),
++//! 4. build the client (it shares the durable namespace) and bootstrap; Arti
++//!    validates the cached documents as it would a download.
++//!
++//! While running, a snapshot task writes the directory store to the other
++//! flash slot when it has a newer usable consensus and the last write is at
++//! least `dir_interval` old (or no snapshot exists), then raises the stored
++//! time bound to that consensus's valid-after.
++use crate::{client, dirflash};
++use anyhow::{Context as _, anyhow, bail};
++use arti_client::TorClient;
++use serde_json::{Value, json};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
++use tor_persist::{DurableStateMgr, StateMgr};
++use tor_rtcompat::Runtime;
++
++/// Key of the stored lower time bound (Unix seconds).
++pub const FLOOR_KEY: &str = "clock_floor";
++
++/// Open the durable state. `provision` creates it and refuses an existing one.
++pub fn open_state(provision: bool) -> anyhow::Result<DurableStateMgr> {
++    let r = if provision { DurableStateMgr::provision() } else { DurableStateMgr::open_existing() };
++    r.map_err(|e| anyhow!("Guard state {}: {e}; refusing to start (no new Guards are picked without explicit provisioning)",
++        if provision { "provisioning failed" } else { "is absent or unreadable" }))
++}
++
++/// Refuse a wall clock older than the stored bound. Returns the bound.
++pub fn check_floor(state: &DurableStateMgr, now: SystemTime) -> anyhow::Result<u64> {
++    let floor: u64 = state.load(FLOOR_KEY).map_err(|e| anyhow!("time bound unreadable: {e}"))?.unwrap_or(0);
++    let now_s = now.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
++    if now_s < floor {
++        bail!("clock is {}s older than the stored lower bound (valid-after of the last good consensus); refusing to start", floor - now_s);
++    }
++    Ok(floor)
++}
++
++/// Sampled Guard identities in sample order and the confirmed list, as
++/// canonical JSON, and its SHA-256 (private).
++pub fn guard_fingerprint(state: &DurableStateMgr) -> anyhow::Result<Option<(usize, usize, String)>> {
++    let Some(v) = state.load::<Value>("guards").map_err(|e| anyhow!("Guard record: {e}"))? else { return Ok(None) };
++    fn walk(v: &Value, ids: &mut Vec<String>, confirmed: &mut Vec<String>) {
++        match v {
++            Value::Object(map) => for (k, c) in map {
++                match (k.as_str(), c) {
++                    ("guards", Value::Array(l)) => ids.extend(l.iter().filter_map(|g| g.get("id")).map(|i| i.to_string())),
++                    ("confirmed", Value::Array(l)) => confirmed.extend(l.iter().map(|c| c.to_string())),
++                    _ => {}
++                }
++                walk(c, ids, confirmed);
++            },
++            Value::Array(l) => l.iter().for_each(|c| walk(c, ids, confirmed)),
++            _ => {}
++        }
++    }
++    let (mut ids, mut confirmed) = (Vec::new(), Vec::new());
++    walk(&v, &mut ids, &mut confirmed);
++    let canon = serde_json::to_vec(&json!({"sample":ids,"confirmed":confirmed}))?;
++    let d = ring::digest::digest(&ring::digest::SHA256, &canon);
++    Ok(Some((ids.len(), confirmed.len(), d.as_ref().iter().map(|b| format!("{b:02x}")).collect())))
++}
++
++/// Snapshot policy and bookkeeping.
++pub struct DirPolicy {
++    pub interval: Duration,
++    pub last_va: u64,
++    pub last_save: Option<Instant>,
++    pub saves: u32,
++    pub failures: u32,
++}
++
++/// Write a snapshot if the policy says so (or `force`). Returns the report row.
++pub fn maybe_save(flash: &dyn dirflash::Flash, policy: &Mutex<DirPolicy>, state: &DurableStateMgr,
++                  force: bool, pause: &dyn Fn()) -> Option<Value> {
++    let snap = dirflash::current()?;
++    let summary = snap.summary();
++    {
++        let p = policy.lock().ok()?;
++        let newer = summary.newest_usable_valid_after > p.last_va;
++        let due = p.last_save.is_none_or(|t| t.elapsed() >= p.interval) || p.last_va == 0;
++        if !force && !(newer && due) { return None; }
++        if summary.newest_usable_valid_after == 0 || summary.microdescs == 0 { return None; }
++    }
++    let result = dirflash::save(flash, &snap, pause);
++    drop(snap);
++    let mut p = policy.lock().ok()?;
++    Some(match result {
++        Ok(saved) => {
++            p.last_va = saved.newest_va;
++            p.last_save = Some(Instant::now());
++            p.saves += 1;
++            // Raise the stored time bound (owner handle; coalesced write).
++            let floor = state.load::<u64>(FLOOR_KEY).ok().flatten().unwrap_or(0);
++            let floor_rc = if saved.newest_va > floor { state.store(FLOOR_KEY, &saved.newest_va).map_err(|e| e.to_string()) } else { Ok(()) };
++            json!({"event":"dir_saved","saved":saved,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err()})
++        }
++        Err(e) => { p.failures += 1; json!({"event":"dir_save_error","error":e.to_string()}) }
++    })
++}
++
++/// Observation counters (no identities).
++pub fn observe() -> Value {
++    use arti_client::lab_observe::{dir, hs_stems, vanguards};
++    json!({"dir":dir::snapshot(),"stems":hs_stems::snapshot(),"vanguards":vanguards::snapshot()})
++}
++
++/// Durable write accounting.
++pub fn state_stats(state: &DurableStateMgr) -> Value {
++    match state.stats() { Ok(s) => serde_json::to_value(s).unwrap_or(Value::Null), Err(e) => json!({"error":e.to_string()}) }
++}
++
++/// Construct the client on the shared durable namespace.
++pub fn build<R: Runtime>(rt: R, memory_max: Option<usize>) -> anyhow::Result<Arc<TorClient<R>>> {
++    TorClient::with_runtime(rt).config(client::config(std::path::Path::new("/tor"), memory_max)?)
++        .bootstrap_behavior(arti_client::BootstrapBehavior::Manual)
++        .create_unbootstrapped().context("client construction (durable state)")
++}
+diff --git a/p4-tor/src/wire.rs b/p4-tor/src/wire.rs
+index 8f405df..f861133 100644
+--- a/p4-tor/src/wire.rs
++++ b/p4-tor/src/wire.rs
+@@ -21,7 +21,55 @@ pub struct Counters {
+ }
+ 
+ #[derive(Clone, Debug)]
+-pub struct Counted<P> { pub inner: P, pub counters: Arc<Counters> }
++pub struct Counted<P> { pub inner: P, pub counters: Arc<Counters>, pub link: Option<Arc<Link>> }
++
++/// #082 link state. While the station has no IP, a connect waits for the link
++/// (at most `LINK_WAIT`) instead of failing at once, so that Arti's retries do
++/// not spin against a dead interface; when the link returns, waiting connects
++/// proceed immediately.
++#[derive(Debug, Default)]
++pub struct Link {
++    up: std::sync::atomic::AtomicBool,
++    changed: tokio::sync::Notify,
++    /// Connects that found the link down.
++    pub waited: AtomicUsize,
++    /// Connects refused after waiting `LINK_WAIT`.
++    pub refused: AtomicUsize,
++    /// Transitions to down.
++    pub downs: AtomicUsize,
++}
++pub const LINK_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
++impl Link {
++    pub fn new(up: bool) -> Arc<Self> {
++        let l = Arc::new(Self::default());
++        l.up.store(up, Relaxed);
++        l
++    }
++    pub fn is_up(&self) -> bool { self.up.load(Relaxed) }
++    /// Returns true when the state changed.
++    pub fn set(&self, up: bool) -> bool {
++        let was = self.up.swap(up, Relaxed);
++        if was != up {
++            if !up { self.downs.fetch_add(1, Relaxed); }
++            self.changed.notify_waiters();
++        }
++        was != up
++    }
++    async fn wait_up(&self) -> io::Result<()> {
++        if self.is_up() { return Ok(()); }
++        self.waited.fetch_add(1, Relaxed);
++        let deadline = tokio::time::Instant::now() + LINK_WAIT;
++        while !self.is_up() {
++            let notified = self.changed.notified();
++            if self.is_up() { break; }
++            if tokio::time::timeout_at(deadline, notified).await.is_err() {
++                self.refused.fetch_add(1, Relaxed);
++                return Err(io::ErrorKind::NetworkUnreachable.into());
++            }
++        }
++        Ok(())
++    }
++}
+ 
+ #[pin_project::pin_project(PinnedDrop)]
+ pub struct Stream<S> { #[pin] inner: S, counters: Arc<Counters> }
+@@ -63,6 +111,7 @@ where P: NetStreamProvider<SocketAddr> + Send + Sync,
+     type Stream = Stream<P::Stream>;
+     type Listener = NoListener<P::Stream>;
+     async fn connect(&self, addr: &SocketAddr, opts: &Self::ConnectOptions) -> io::Result<Self::Stream> {
++        if let Some(link) = &self.link { link.wait_up().await?; }
+         self.counters.connects.fetch_add(1, Relaxed);
+         match self.inner.connect(addr, opts).await {
+             Ok(inner) => {

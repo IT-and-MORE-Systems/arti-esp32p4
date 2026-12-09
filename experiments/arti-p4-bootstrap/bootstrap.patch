@@ -1,0 +1,1218 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 76f1650..f9e5d96 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4737,6 +4737,28 @@ dependencies = [
+  "tor-rtcompat",
+ ]
+ 
++[[package]]
++name = "p4-tor"
++version = "0.1.0"
++dependencies = [
++ "anyhow",
++ "arti-client",
++ "async-trait",
++ "futures",
++ "futures-rustls",
++ "pin-project",
++ "ring",
++ "serde_json",
++ "socket2 0.6.5",
++ "tokio",
++ "tor-general-addr",
++ "tor-proto",
++ "tor-rtcompat",
++ "tracing",
++ "tracing-subscriber",
++ "webpki-roots",
++]
++
+ [[package]]
+ name = "p521"
+ version = "0.13.3"
+diff --git a/Cargo.toml b/Cargo.toml
+index 035c97e..0991edf 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -10,6 +10,7 @@
+ # see
+ # https://blog.iany.me/2020/10/gotchas-to-publish-rust-crates-in-a-workspace/#cyclic-dependencies
+ members = [
++    "p4-tor",
+     "p4-network",
+     "p4-runtime-probe",
+     "crates/oneshot-fused-workaround",
+@@ -155,6 +156,11 @@ opt-level = 's'
+ [profile.release.package.slotmap-careful]
+ opt-level = 2
+ 
++# #080: SHA3-256 over the 3.5 MB consensus kept an ESP32-P4 core busy for
++# more than 5 s at opt-level "s" (task watchdog). Optimise only Keccak.
++[profile.release.package.keccak]
++opt-level = 3
++
+ [profile.quicktest]
+ # This profile is meant to be a compromise between "release" (which
+ # takes a long time to build) and "dev" (which can be too slow to actually
+diff --git a/crates/arti-client/Cargo.toml b/crates/arti-client/Cargo.toml
+index f41a037..6fd88ad 100644
+--- a/crates/arti-client/Cargo.toml
++++ b/crates/arti-client/Cargo.toml
+@@ -18,6 +18,7 @@ all-features = true
+ # @@ test-all-crates conditional-option minimal --features=tokio,native-tls
+ 
+ [features]
++lab-live = ["tor-persist/lab-device-state", "tor-dirmgr/lab-compact-cache"]
+ session-observe = ["lab-device-state", "tor-guardmgr/session-observe"]
+ lab-device-state = ["tor-guardmgr/guard-checkpoint", "tor-circmgr/device-session", "tor-persist/lab-device-state", "tor-rtcompat/lab-offline", "tor-dirmgr/lab-private-cache"]
+ default = ["tokio", "native-tls", "compression"]
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index 091a9fc..9d4bd11 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -74,10 +74,14 @@ use tracing::{debug, info, instrument, warn};
+ #[cfg(feature = "lab-device-state")]
+ use tor_persist::DurableStateMgr as UsingStateMgr;
+ 
+-#[cfg(not(feature = "lab-device-state"))]
++#[cfg(not(any(feature = "lab-device-state", feature = "lab-live")))]
+ #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+ use tor_persist::FsStateMgr as UsingStateMgr;
+ 
++// #080 live laboratory: Guard and timeout state stay in bounded RAM.
++#[cfg(all(feature = "lab-live", not(feature = "lab-device-state")))]
++use tor_persist::DeviceStateMgr as UsingStateMgr;
++
+ // TODO wasm: This is not the right choice, but at least it compiles.
+ #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+ use tor_persist::TestingStateMgr as UsingStateMgr;
+@@ -329,6 +333,14 @@ impl InertTorClient {
+     ///
+     /// Returns `Ok(None)` if keystore use is disabled.
+     fn create_keymgr(config: &TorClientConfig) -> StdResult<Option<Arc<KeyMgr>>, ErrorDetail> {
++        // #080 live laboratory: no filesystem keystore. Onion-service client
++        // connections without client authorization need no stored keys.
++        #[cfg(feature = "lab-live")]
++        if true {
++            let _ = config;
++            info!("Running without a keystore");
++            return Ok(None);
++        }
+         let keystore = config.storage.keystore();
+         let permissions = config.storage.permissions();
+         let primary_store: Box<dyn Keystore> = match keystore.primary_kind() {
+@@ -1122,7 +1134,9 @@ impl<R: Runtime> TorClient<R> {
+ 
+         #[cfg(feature = "lab-device-state")]
+         let dirmgr_store = DirMgrStore::private_memory().map_err(ErrorDetail::DirMgrSetup)?;
+-        #[cfg(not(feature = "lab-device-state"))]
++        #[cfg(all(feature = "lab-live", not(feature = "lab-device-state")))]
++        let dirmgr_store = DirMgrStore::compact_memory();
++        #[cfg(not(any(feature = "lab-device-state", feature = "lab-live")))]
+         let dirmgr_store = DirMgrStore::new(&config.dir_mgr_config()?, runtime.clone(), false)
+             .map_err(ErrorDetail::DirMgrSetup)?;
+ 
+@@ -1184,7 +1198,13 @@ impl<R: Runtime> TorClient<R> {
+ 
+     #[cfg(not(feature = "lab-device-state"))]
+     fn statemgr_from_config(config: &TorClientConfig) -> Result<UsingStateMgr, ErrorDetail> {
+-        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
++        #[cfg(feature = "lab-live")]
++        {
++            // Volatile, bounded and path-free; the configured state_dir is unused.
++            let _ = config;
++            Ok(UsingStateMgr::open())
++        }
++        #[cfg(all(not(feature = "lab-live"), not(all(target_arch = "wasm32", target_os = "unknown"))))]
+         {
+             use tor_persist::FsStateMgr;
+ 
+@@ -2665,7 +2685,9 @@ impl<R: Runtime> ClientShared<R> {
+         // TODO wasm: This ins't really how things should be long term,
+         // but once we have a more generic notion of configuring storage
+         // we can change this to comply with it.
+-        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
++        #[cfg(feature = "lab-live")]
++        let _ = state_cfg;
++        #[cfg(not(any(feature = "lab-live", all(target_arch = "wasm32", target_os = "unknown"))))]
+         {
+             if state_cfg != self.statemgr.path() {
+                 how.cannot_change("storage.state_dir").map_err(wrap_err)?;
+diff --git a/crates/tor-dirmgr/Cargo.toml b/crates/tor-dirmgr/Cargo.toml
+index 9a2be2c..407ca6d 100644
+--- a/crates/tor-dirmgr/Cargo.toml
++++ b/crates/tor-dirmgr/Cargo.toml
+@@ -16,6 +16,7 @@ all-features = true
+ 
+ [features]
+ lab-private-cache = []
++lab-compact-cache = []
+ default = ["mmap", "compression"]
+ full = [
+     "routerdesc",
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 93adb84..313779b 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -151,6 +151,14 @@ impl<R: Runtime> DirMgrStore<R> {
+         Ok(Self { store: Arc::new(Mutex::new(store)), runtime: PhantomData })
+     }
+ 
++    /// Open the compact volatile store of the live device laboratory: no path,
++    /// no filesystem policy, consensus text and certificates only.
++    #[cfg(feature = "lab-compact-cache")]
++    pub fn compact_memory() -> Self {
++        let store: DynStore = Box::new(storage::ram::RamStore::default());
++        Self { store: Arc::new(Mutex::new(store)), runtime: PhantomData }
++    }
++
+     /// Open the storage, according to the specified configuration
+     pub fn new(config: &DirMgrConfig, runtime: R, offline: bool) -> Result<Self> {
+         let store = Arc::new(Mutex::new(config.open_store(offline)?));
+@@ -203,8 +211,9 @@ impl<R: Runtime> NetDirProvider for DirMgr<R> {
+                 .extend_lifetime(netdir.lifetime()),
+             Timeliness::Unchecked => return Ok(netdir),
+         };
+-        // TODO #2384 -- we have a runtime here; we should use it.
+-        let now = SystemTime::get();
++        // #080: the runtime wall clock (the platform UTC owner on the device), as
++        // upstream TODO #2384 asks, instead of the process clock.
++        let now = tor_rtcompat::SleepProvider::wallclock(&self.runtime);
+         if lifetime.valid_after() > now {
+             Err(NetDirError::DirNotYetValid)
+         } else if lifetime.valid_until() < now {
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+new file mode 100644
+index 0000000..6ed22d9
+--- /dev/null
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -0,0 +1,167 @@
++//! Compact volatile directory store for the live device laboratory (#080).
++//!
++//! The device cache cannot survive a reboot, so it only keeps what a running
++//! client reads back: consensus text (diff base and pending/usable state),
++//! authority certificates and protocol recommendations. Microdescriptor text is
++//! not retained: a running DirMgr copies microdescriptors from the previous
++//! NetDir (`fill_from_previous_netdir`), and a store miss only causes a
++//! download. Every document still passes the unchanged DirMgr validation.
++#![forbid(unsafe_code)]
++
++use super::{ExpirationConfig, InputString, Store};
++use crate::docmeta::{AuthCertMeta, ConsensusMeta};
++use crate::Result;
++use std::collections::HashMap;
++use std::time::SystemTime;
++use tor_netdoc::doc::authcert::AuthCertKeyIds;
++use tor_netdoc::doc::microdesc::MdDigest;
++use tor_netdoc::doc::netstatus::{ConsensusFlavor, ProtoStatuses};
++
++/// Upper bound on retained authority certificates (there are 9 authorities).
++const MAX_AUTHCERTS: usize = 32;
++
++struct Consensus {
++    meta: ConsensusMeta,
++    flavor: ConsensusFlavor,
++    pending: bool,
++    text: String,
++}
++
++/// See the module documentation.
++#[derive(Default)]
++pub(crate) struct RamStore {
++    consensuses: Vec<Consensus>,
++    authcerts: HashMap<AuthCertKeyIds, (SystemTime, String)>,
++    protocols: Option<(SystemTime, ProtoStatuses)>,
++}
++
++impl RamStore {
++    /// Bytes of retained document text (consensus and certificates).
++    pub(crate) fn text_bytes(&self) -> usize {
++        self.consensuses.iter().map(|c| c.text.len()).sum::<usize>()
++            + self.authcerts.values().map(|(_, t)| t.len()).sum::<usize>()
++    }
++
++    fn latest(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Option<&Consensus> {
++        self.consensuses.iter()
++            .filter(|c| c.flavor == flavor && pending.is_none_or(|p| p == c.pending))
++            .max_by_key(|c| c.meta.lifetime().valid_after())
++    }
++
++    /// Keep at most the newest usable consensus per flavor plus the newest pending
++    /// one that is newer than it.
++    fn prune(&mut self) {
++        let mut keep = Vec::with_capacity(self.consensuses.len());
++        for flavor in [ConsensusFlavor::Microdesc, ConsensusFlavor::Plain] {
++            let usable = self.latest(flavor, Some(false)).map(|c| *c.meta.sha3_256_of_whole());
++            let floor = self.latest(flavor, Some(false)).map(|c| c.meta.lifetime().valid_after());
++            let pending = self.latest(flavor, Some(true))
++                .filter(|c| floor.is_none_or(|f| c.meta.lifetime().valid_after() > f))
++                .map(|c| *c.meta.sha3_256_of_whole());
++            keep.extend(usable);
++            keep.extend(pending);
++        }
++        self.consensuses.retain(|c| keep.contains(c.meta.sha3_256_of_whole()));
++    }
++}
++
++impl Store for RamStore {
++    #[cfg(feature = "lab-private-cache")]
++    fn lab_cache_cycle(&mut self, _peak: fn()) -> Result<()> { Ok(()) }
++
++    fn is_readonly(&self) -> bool { false }
++    fn upgrade_to_readwrite(&mut self) -> Result<bool> { Ok(true) }
++
++    fn expire_all(&mut self, _expiration: &ExpirationConfig) -> Result<()> {
++        // No wall-clock reads here: retention is structural. Certificates that
++        // expired before the newest consensus was valid are dropped.
++        self.prune();
++        if let Some(va) = self.consensuses.iter().map(|c| c.meta.lifetime().valid_after()).max() {
++            self.authcerts.retain(|_, (expires, _)| *expires > va);
++        }
++        Ok(())
++    }
++
++    fn latest_consensus(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Result<Option<InputString>> {
++        Ok(self.latest(flavor, pending).map(|c| InputString::from(c.text.clone())))
++    }
++
++    fn latest_consensus_meta(&self, flavor: ConsensusFlavor) -> Result<Option<ConsensusMeta>> {
++        Ok(self.latest(flavor, Some(false)).map(|c| c.meta.clone()))
++    }
++
++    #[cfg(test)]
++    fn consensus_by_meta(&self, cmeta: &ConsensusMeta) -> Result<InputString> {
++        self.consensuses.iter().find(|c| c.meta.sha3_256_of_whole() == cmeta.sha3_256_of_whole())
++            .map(|c| InputString::from(c.text.clone()))
++            .ok_or(crate::Error::CacheCorruption("couldn't find a consensus we thought we had."))
++    }
++
++    fn consensus_by_sha3_digest_of_signed_part(&self, d: &[u8; 32]) -> Result<Option<(InputString, ConsensusMeta)>> {
++        Ok(self.consensuses.iter().filter(|c| c.meta.sha3_256_of_signed() == d)
++            .max_by_key(|c| c.meta.lifetime().valid_after())
++            .map(|c| (InputString::from(c.text.clone()), c.meta.clone())))
++    }
++
++    fn store_consensus(&mut self, cmeta: &ConsensusMeta, flavor: ConsensusFlavor, pending: bool, contents: &str) -> Result<()> {
++        self.consensuses.retain(|c| c.meta.sha3_256_of_whole() != cmeta.sha3_256_of_whole());
++        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text: contents.to_owned() });
++        self.prune();
++        Ok(())
++    }
++
++    fn mark_consensus_usable(&mut self, cmeta: &ConsensusMeta) -> Result<()> {
++        for c in &mut self.consensuses {
++            if c.meta.sha3_256_of_whole() == cmeta.sha3_256_of_whole() { c.pending = false; }
++        }
++        self.prune();
++        Ok(())
++    }
++
++    fn delete_consensus(&mut self, cmeta: &ConsensusMeta) -> Result<()> {
++        self.consensuses.retain(|c| c.meta.sha3_256_of_whole() != cmeta.sha3_256_of_whole());
++        Ok(())
++    }
++
++    fn authcerts(&self, certs: &[AuthCertKeyIds]) -> Result<HashMap<AuthCertKeyIds, String>> {
++        Ok(certs.iter().filter_map(|ids| self.authcerts.get(ids).map(|(_, t)| (*ids, t.clone()))).collect())
++    }
++
++    fn store_authcerts(&mut self, certs: &[(AuthCertMeta, &str)]) -> Result<()> {
++        for (meta, text) in certs {
++            self.authcerts.insert(*meta.key_ids(), (meta.expires(), (*text).to_owned()));
++        }
++        while self.authcerts.len() > MAX_AUTHCERTS {
++            let oldest = self.authcerts.iter().min_by_key(|(_, (e, _))| *e).map(|(k, _)| *k);
++            match oldest { Some(k) => { self.authcerts.remove(&k); } None => break }
++        }
++        Ok(())
++    }
++
++    fn microdescs(&self, _digests: &[MdDigest]) -> Result<HashMap<MdDigest, String>> { Ok(HashMap::new()) }
++    fn store_microdescs(&mut self, _digests: &[(&str, &MdDigest)], _when: SystemTime) -> Result<()> { Ok(()) }
++    fn update_microdescs_listed(&mut self, _digests: &[MdDigest], _when: SystemTime) -> Result<()> { Ok(()) }
++
++    #[cfg(feature = "routerdesc")]
++    fn routerdescs(&self, _digests: &[tor_netdoc::doc::routerdesc::RdDigest]) -> Result<HashMap<tor_netdoc::doc::routerdesc::RdDigest, String>> { Ok(HashMap::new()) }
++    #[cfg(feature = "routerdesc")]
++    fn store_routerdescs(&mut self, _digests: &[(&str, SystemTime, &tor_netdoc::doc::routerdesc::RdDigest)]) -> Result<()> { Ok(()) }
++
++    #[cfg(feature = "bridge-client")]
++    fn lookup_bridgedesc(&self, _bridge: &crate::bridgedesc::BridgeConfig) -> Result<Option<super::CachedBridgeDescriptor>> { Ok(None) }
++    #[cfg(feature = "bridge-client")]
++    fn store_bridgedesc(&mut self, _bridge: &crate::bridgedesc::BridgeConfig, _entry: super::CachedBridgeDescriptor, _until: SystemTime) -> Result<()> { Ok(()) }
++    #[cfg(feature = "bridge-client")]
++    fn delete_bridgedesc(&mut self, _bridge: &crate::bridgedesc::BridgeConfig) -> Result<()> { Ok(()) }
++
++    fn update_protocol_recommendations(&mut self, valid_after: SystemTime, protocols: &ProtoStatuses) -> Result<()> {
++        if self.protocols.as_ref().is_none_or(|(t, _)| *t <= valid_after) {
++            self.protocols = Some((valid_after, protocols.clone()));
++        }
++        Ok(())
++    }
++
++    fn cached_protocol_recommendations(&self) -> Result<Option<(SystemTime, ProtoStatuses)>> {
++        Ok(self.protocols.clone())
++    }
++}
+diff --git a/crates/tor-dirmgr/src/storage.rs b/crates/tor-dirmgr/src/storage.rs
+index b99f006..a1c4522 100644
+--- a/crates/tor-dirmgr/src/storage.rs
++++ b/crates/tor-dirmgr/src/storage.rs
+@@ -27,6 +27,8 @@ use std::time::SystemTime;
+ use time::Duration;
+ 
+ pub(crate) mod sqlite;
++#[cfg(feature = "lab-compact-cache")]
++pub(crate) mod ram;
+ 
+ pub(crate) use sqlite::SqliteStore;
+ 
+diff --git a/crates/tor-error/src/internal.rs b/crates/tor-error/src/internal.rs
+index feb7e85..7210ae5 100644
+--- a/crates/tor-error/src/internal.rs
++++ b/crates/tor-error/src/internal.rs
+@@ -8,7 +8,7 @@ use void::Void;
+ 
+ use super::*;
+ 
+-#[cfg(all(feature = "backtrace", not(miri)))]
++#[cfg(all(feature = "backtrace", not(miri), not(target_os = "espidf")))]
+ /// Backtrace implementation for when the feature is enabled
+ mod ie_backtrace {
+     use super::*;
+@@ -30,7 +30,7 @@ mod ie_backtrace {
+     }
+ }
+ 
+-#[cfg(any(not(feature = "backtrace"), miri))]
++#[cfg(any(not(feature = "backtrace"), miri, target_os = "espidf"))]
+ /// Backtrace implementation for when the feature is disabled
+ mod ie_backtrace {
+     use super::*;
+diff --git a/p4-network/src/stream.rs b/p4-network/src/stream.rs
+index edd5df3..bd35216 100644
+--- a/p4-network/src/stream.rs
++++ b/p4-network/src/stream.rs
+@@ -11,17 +11,23 @@ use std::{
+     thread,
+     time::Duration,
+ };
+-use tor_rtcompat::{NetStreamListener, NetStreamProvider, StreamOps};
++use tor_rtcompat::{NetStreamListener, NetStreamProvider, StreamOps, TcpListenOptions};
+ 
+ const CAPACITY: usize = 4096;
+ const SLOTS: usize = 6;
+-const TICK: Duration = Duration::from_millis(5);
++// #080: at least one FreeRTOS tick (CONFIG_FREERTOS_HZ=100). ESP-IDF serves a
++// shorter usleep with esp_rom_delay_us, so a 5 ms idle poll busy-waited and
++// kept a core fully occupied for every open socket.
++const TICK: Duration = Duration::from_millis(10);
+ 
+ #[derive(Clone)]
+ pub struct Provider {
+     #[cfg(any(feature = "held", feature = "linger"))]
+     pub(crate) stress: Option<Arc<dyn Fn(TcpStream) -> io::Result<()> + Send + Sync>>,
+     endpoint: SocketAddr,
++    /// #080 live client: any public unicast IPv4 relay address instead of one endpoint.
++    relays: bool,
++    slots: usize,
+     active: Arc<AtomicUsize>,
+     peaks: Arc<QueuePeaks>,
+     #[cfg(test)]
+@@ -30,7 +36,27 @@ pub struct Provider {
+ 
+ impl Provider {
+     pub fn new(endpoint: SocketAddr) -> Self {
+-        Self { #[cfg(any(feature = "held", feature = "linger"))] stress: None, endpoint, active: Arc::default(), peaks: Arc::default(), #[cfg(test)] connect_barrier: None }
++        Self { #[cfg(any(feature = "held", feature = "linger"))] stress: None, endpoint, relays: false, slots: SLOTS, active: Arc::default(), peaks: Arc::default(), #[cfg(test)] connect_barrier: None }
++    }
++    /// Live Tor client (#080): admit public unicast IPv4 addresses chosen by
++    /// Arti (relays and fallback directories), with `slots` concurrent sockets.
++    /// Private, loopback, link-local, multicast, broadcast, documentation and
++    /// unspecified addresses are refused before any native call.
++    pub fn relays(slots: usize) -> Self {
++        Self { relays: true, slots, ..Self::new(SocketAddr::from(([0, 0, 0, 0], 0))) }
++    }
++    fn admitted(&self, addr: &SocketAddr) -> bool {
++        match addr {
++            SocketAddr::V4(a) if self.relays => {
++                let ip = a.ip();
++                a.port() != 0 && !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_multicast()
++                    || ip.is_broadcast() || ip.is_documentation() || ip.is_unspecified()
++                    || ip.octets()[0] == 0 || ip.octets()[0] >= 240
++                    || (ip.octets()[0] == 100 && (ip.octets()[1] & 0xc0) == 64))
++            }
++            SocketAddr::V4(_) => *addr == self.endpoint,
++            SocketAddr::V6(_) => false,
++        }
+     }
+     pub fn queue_peaks(&self) -> (usize, usize) {
+         (self.peaks.rx.load(Ordering::Relaxed), self.peaks.tx.load(Ordering::Relaxed))
+@@ -181,15 +207,16 @@ impl NetStreamListener for Listener {
+ #[async_trait]
+ impl NetStreamProvider for Provider {
+     type ConnectOptions = ();
+-    type ListenOptions = ();
++    type ListenOptions = TcpListenOptions;
+     type Stream = Stream;
+     type Listener = Listener;
+-    async fn listen(&self, _: &SocketAddr, _: &()) -> io::Result<Listener> {
++    async fn listen(&self, _: &SocketAddr, _: &TcpListenOptions) -> io::Result<Listener> {
+         Err(ErrorKind::PermissionDenied.into())
+     }
+     async fn connect(&self, addr: &SocketAddr, _: &()) -> io::Result<Stream> {
+-        if *addr != self.endpoint || !addr.is_ipv4() { return Err(ErrorKind::PermissionDenied.into()); }
+-        self.active.try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < SLOTS).then_some(n + 1))
++        if !self.admitted(addr) { return Err(ErrorKind::PermissionDenied.into()); }
++        let slots = self.slots;
++        self.active.try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < slots).then_some(n + 1))
+             .map_err(|_| io::Error::from(ErrorKind::WouldBlock))?;
+         let active = self.active.clone();
+         let stream = Stream(Arc::new(Shared { peaks: self.peaks.clone(), ..Default::default() }));
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+new file mode 100644
+index 0000000..a8d54a8
+--- /dev/null
++++ b/p4-tor/Cargo.toml
+@@ -0,0 +1,40 @@
++[package]
++name = "p4-tor"
++version = "0.1.0"
++edition = "2024"
++publish = false
++
++[lib]
++crate-type = ["rlib", "staticlib"]
++
++[features]
++# Host measurement binary: real Tokio + rustls runtime from tor-rtcompat.
++host = ["tokio/rt-multi-thread", "tokio/net", "dep:tracing-subscriber", "tracing-subscriber/env-filter", "arti-client/compression"]
++# RAM guard state and the compact RAM directory store (the device storage design).
++lab-live = ["arti-client/lab-live"]
++# Board entry point (ESP-IDF target).
++board = ["lab-live", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
++
++[dependencies]
++anyhow = "1"
++async-trait = "0.1"
++futures = "0.3"
++pin-project = "1"
++serde_json = "1.0.154"
++socket2 = "0.6"
++tracing = "0.1"
++tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros"] }
++tracing-subscriber = { version = "0.3", optional = true, default-features = false, features = ["fmt", "std"] }
++tor-rtcompat = { path = "../crates/tor-rtcompat", default-features = false, features = ["tokio", "rustls", "lab-offline"] }
++tor-general-addr = { path = "../crates/tor-general-addr" }
++tor-proto = { path = "../crates/tor-proto", features = ["stream-ctrl"] }
++futures-rustls = { version = "=0.26.0", default-features = false, features = ["ring", "tls12"] }
++webpki-roots = "=1.0.11"
++arti-client = { path = "../crates/arti-client", default-features = false, features = ["tokio", "rustls", "onion-service-client", "static-sqlite"] }
++
++[target.'cfg(target_os = "espidf")'.dependencies]
++ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
++
++[[bin]]
++name = "host-measure"
++required-features = ["host"]
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+new file mode 100644
+index 0000000..da4d7bb
+--- /dev/null
++++ b/p4-tor/src/alloc.rs
+@@ -0,0 +1,88 @@
++//! Counting wrapper for a global allocator: current, peak, phase peak and the
++//! largest single requests. No allocation happens inside the hooks.
++use std::alloc::{GlobalAlloc, Layout};
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++
++pub struct Counting<A>(pub A);
++
++static CURRENT: AtomicUsize = AtomicUsize::new(0);
++static PEAK: AtomicUsize = AtomicUsize::new(0);
++static PHASE_PEAK: AtomicUsize = AtomicUsize::new(0);
++static CALLS: AtomicUsize = AtomicUsize::new(0);
++static BLOCKS: AtomicUsize = AtomicUsize::new(0);
++static BLOCKS_PEAK: AtomicUsize = AtomicUsize::new(0);
++fn block_in() { let n = BLOCKS.fetch_add(1, Relaxed) + 1; BLOCKS_PEAK.fetch_max(n, Relaxed); }
++const TOP: usize = 12;
++const LARGE: usize = 64 * 1024;
++static LARGEST: Mutex<[usize; TOP]> = Mutex::new([0; TOP]);
++/// Requests of at least 64 KiB, by power of two from 64 KiB to 32 MiB.
++static LARGE_BINS: [AtomicUsize; 10] = [const { AtomicUsize::new(0) }; 10];
++
++fn note(size: usize, delta_in: usize, delta_out: usize) {
++    let now = CURRENT.fetch_add(delta_in, Relaxed) + delta_in - delta_out;
++    if delta_out != 0 { CURRENT.fetch_sub(delta_out, Relaxed); }
++    PEAK.fetch_max(now, Relaxed);
++    PHASE_PEAK.fetch_max(now, Relaxed);
++    CALLS.fetch_add(1, Relaxed);
++    if size >= LARGE {
++        let bin = (usize::BITS - (size / LARGE).leading_zeros() - 1).min(9) as usize;
++        LARGE_BINS[bin].fetch_add(1, Relaxed);
++        if let Ok(mut top) = LARGEST.try_lock() {
++            if let Some(min) = top.iter_mut().min() {
++                if size > *min { *min = size; }
++            }
++        }
++    }
++}
++
++unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
++    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
++        let p = unsafe { self.0.alloc(l) };
++        if !p.is_null() { note(l.size(), l.size(), 0); block_in(); }
++        p
++    }
++    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
++        let p = unsafe { self.0.alloc_zeroed(l) };
++        if !p.is_null() { note(l.size(), l.size(), 0); block_in(); }
++        p
++    }
++    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
++        unsafe { self.0.dealloc(p, l) };
++        CURRENT.fetch_sub(l.size(), Relaxed);
++        BLOCKS.fetch_sub(1, Relaxed);
++    }
++    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
++        let q = unsafe { self.0.realloc(p, l, new) };
++        if !q.is_null() { note(new, new, l.size()); }
++        q
++    }
++}
++
++/// Snapshot of the counters.
++#[derive(Clone, Debug, Default)]
++pub struct Heap {
++    pub current: usize,
++    pub peak: usize,
++    pub phase_peak: usize,
++    pub calls: usize,
++    pub blocks: usize,
++    pub blocks_peak: usize,
++}
++
++pub fn heap() -> Heap {
++    Heap { current: CURRENT.load(Relaxed), peak: PEAK.load(Relaxed),
++           phase_peak: PHASE_PEAK.load(Relaxed), calls: CALLS.load(Relaxed),
++           blocks: BLOCKS.load(Relaxed), blocks_peak: BLOCKS_PEAK.load(Relaxed) }
++}
++/// Start a new phase: the phase peak restarts at the current level.
++pub fn new_phase() { PHASE_PEAK.store(CURRENT.load(Relaxed), Relaxed); }
++pub fn largest() -> Vec<usize> {
++    let mut v = LARGEST.lock().map(|t| t.to_vec()).unwrap_or_default();
++    v.retain(|&n| n != 0);
++    v.sort_unstable_by(|a, b| b.cmp(a));
++    v
++}
++pub fn large_bins() -> Vec<(usize, usize)> {
++    LARGE_BINS.iter().enumerate().map(|(i, n)| (LARGE << i, n.load(Relaxed))).filter(|(_, n)| *n != 0).collect()
++}
+diff --git a/p4-tor/src/bin/host-measure.rs b/p4-tor/src/bin/host-measure.rs
+new file mode 100644
+index 0000000..70c61de
+--- /dev/null
++++ b/p4-tor/src/bin/host-measure.rs
+@@ -0,0 +1,79 @@
++//! Host twin of the board client (#080): a real bootstrap from the public Tor
++//! network with a counting allocator and a byte-counting TCP provider.
++//! Usage: host-measure WORKDIR [streams] [live]
++//!   live: the board runtime (platform clock, p4-network relay sockets, rustls
++//!         with platform time) instead of the stock Tokio runtime.
++use arti_client::TorClient;
++use p4_tor::{alloc, client, live, wire};
++use serde_json::{Value, json};
++use std::sync::{Arc, atomic::Ordering::Relaxed};
++use std::time::{Duration, Instant};
++use tor_rtcompat::{PreferredRuntime, Runtime, RuntimeSubstExt, ToplevelBlockOn};
++
++#[global_allocator]
++static HEAP: alloc::Counting<std::alloc::System> = alloc::Counting(std::alloc::System);
++
++struct Host { wire: Arc<wire::Counters>, start: Instant }
++impl client::Sink for Host {
++    fn emit(&self, row: Value) { println!("P4TOR {row}"); }
++    fn resources(&self) -> Value {
++        let h = alloc::heap();
++        json!({"t_ms":self.start.elapsed().as_millis() as u64,"heap":h.current,"heap_peak":h.peak,
++               "phase_peak":h.phase_peak,"blocks":h.blocks,"blocks_peak":h.blocks_peak,
++               "rx":self.wire.rx.load(Relaxed),"tx":self.wire.tx.load(Relaxed),
++               "connects":self.wire.connects.load(Relaxed),"open":self.wire.open.load(Relaxed)})
++    }
++}
++
++async fn session<R: Runtime>(rt: R, dir: std::path::PathBuf, streams: bool, sink: Arc<dyn client::Sink>) -> anyhow::Result<()> {
++    let client = TorClient::with_runtime(rt).config(client::config(&dir, None)?)
++        .bootstrap_behavior(arti_client::BootstrapBehavior::Manual)
++        .create_unbootstrapped()?;
++    sink.emit(json!({"event":"constructed","res":sink.resources()}));
++    client::bootstrap(&client, &sink, true).await?;
++    if streams {
++        if let Err(e) = client::exit_stream(&client, &sink, 1).await { sink.emit(json!({"event":"exit_error","error":format!("{e:#}")})); }
++        if let Err(e) = client::onion_stream(&client, &sink, 1).await { sink.emit(json!({"event":"onion_error","error":format!("{e:#}")})); }
++    }
++    for i in 1..=3 {
++        tokio::time::sleep(Duration::from_secs(20)).await;
++        sink.emit(json!({"event":"settle","i":i,"res":sink.resources()}));
++    }
++    drop(client);
++    tokio::time::sleep(Duration::from_secs(2)).await;
++    sink.emit(json!({"event":"dropped","res":sink.resources()}));
++    Ok(())
++}
++
++fn main() -> anyhow::Result<()> {
++    let args: Vec<String> = std::env::args().skip(1).collect();
++    let dir = std::path::PathBuf::from(args.first().expect("WORKDIR"));
++    let streams = args.iter().any(|a| a == "streams");
++    let use_live = args.iter().any(|a| a == "live");
++    if std::env::var_os("P4TOR_LOG").is_some() {
++        tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_env("P4TOR_LOG"))
++            .with_writer(std::io::stderr).init();
++    }
++    let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
++    let counters = Arc::new(wire::Counters::default());
++    let sink: Arc<dyn client::Sink> = Arc::new(Host { wire: counters.clone(), start: Instant::now() });
++    sink.emit(json!({"event":"start","lab_live":cfg!(feature="lab-live"),"live_runtime":use_live,"res":sink.resources()}));
++    if use_live {
++        use tor_rtcompat::tokio::{PlatformTime, Source};
++        let clock = Arc::new(PlatformTime::cold(true));
++        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
++        clock.update(ms, Source::Manual, false)?;
++        let tokio_rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_time().build()?;
++        tokio_rt.block_on(async {
++            let rt = live::runtime(clock, 8, counters.clone())?;
++            session(rt, dir, streams, sink.clone()).await
++        })?;
++    } else {
++        let base = PreferredRuntime::create()?;
++        let rt = base.with_tcp_provider(wire::Counted { inner: base.clone(), counters: counters.clone() });
++        base.block_on(session(rt, dir, streams, sink.clone()))?;
++    }
++    println!("P4TOR {}", json!({"event":"largest","sizes":alloc::largest(),"bins":alloc::large_bins(),
++        "open_peak":counters.open_peak.load(Relaxed),"failed":counters.failed.load(Relaxed)}));
++    Ok(())
++}
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+new file mode 100644
+index 0000000..74a889b
+--- /dev/null
++++ b/p4-tor/src/board.rs
+@@ -0,0 +1,146 @@
++//! ESP32-P4 entry point (#080). LAB ONLY: Guard and timeout state live in RAM
++//! and are lost at reset; nothing is written to flash.
++//!
++//! C owns the station (Hosted/C6), the UART record and the reconnect policy.
++//! Rust owns the clock instance, the runtime, the Tor client and all output.
++use crate::{alloc, client, live, wire};
++use arti_client::TorClient;
++use serde_json::{Value, json};
++use std::sync::{Arc, atomic::Ordering::Relaxed};
++use std::time::{Duration, Instant};
++use tor_rtcompat::tokio::{PlatformTime, Source};
++
++#[path = "../../p4-runtime-probe/src/allocator.rs"]
++#[allow(dead_code)]
++mod capability;
++
++#[global_allocator]
++static HEAP: alloc::Counting<capability::CapabilityHeap> = alloc::Counting(capability::CapabilityHeap);
++
++unsafe extern "C" {
++    /// internal free/min/largest, PSRAM free/min/largest, DMA free, tasks, station epoch, alloc failures
++    fn tor_resources(out: *mut i64, n: usize) -> usize;
++    /// Prints hashed task names and stack reserves for one phase.
++    fn tor_stacks(phase: u32);
++    fn network_request_loss() -> i32;
++    fn network_epoch() -> u32;
++    fn tor_set_libc_time(ms: i64);
++}
++
++const SOCKET_SLOTS: usize = 8;
++/// Memory-quota bound: the P4 has about 29 MB PSRAM and no OS memory figure.
++const MEMORY_MAX: usize = 8 * 1024 * 1024;
++
++struct Board { wire: Arc<wire::Counters>, start: Instant }
++impl client::Sink for Board {
++    fn emit(&self, row: Value) { println!("SG80 {row}"); }
++    fn resources(&self) -> Value {
++        let mut r = [0i64; 10];
++        let n = unsafe { tor_resources(r.as_mut_ptr(), r.len()) };
++        let h = alloc::heap();
++        json!({"t_ms":self.start.elapsed().as_millis() as u64,
++               "internal":[r[0],r[1],r[2]],"psram":[r[3],r[4],r[5]],"dma":r[6],"tasks":r[7],
++               "epoch":r[8],"alloc_fail":r[9],"n":n,
++               "heap":h.current,"heap_peak":h.peak,"phase_peak":h.phase_peak,"blocks":h.blocks,
++               "rx":self.wire.rx.load(Relaxed),"tx":self.wire.tx.load(Relaxed),
++               "connects":self.wire.connects.load(Relaxed),"failed":self.wire.failed.load(Relaxed),
++               "open":self.wire.open.load(Relaxed),"open_peak":self.wire.open_peak.load(Relaxed)})
++    }
++}
++
++fn stacks(phase: u32) { unsafe { tor_stacks(phase) } }
++
++fn tally(r: anyhow::Result<()>, what: &str, sink: &Arc<dyn client::Sink>, ok: &mut u32, failed: &mut u32) {
++    match r {
++        Ok(()) => *ok += 1,
++        Err(e) => { *failed += 1; sink.emit(json!({"event":"stream_error","what":what,"error":format!("{e:#}"),"res":sink.resources()})); }
++    }
++}
++
++/// Run one board session. `mode` 0: bootstrap, exit stream, onion stream.
++/// `mode` 1: the same, then 30 minutes with one stream per minute and one
++/// local station loss at minute 10.
++#[unsafe(no_mangle)]
++pub extern "C" fn tor_live(utc_ms: i64, mode: u32) -> i32 {
++    let counters = Arc::new(wire::Counters::default());
++    let sink: Arc<dyn client::Sink> = Arc::new(Board { wire: counters.clone(), start: Instant::now() });
++    match session(utc_ms, mode, counters, sink.clone()) {
++        Ok(rc) => rc,
++        Err(e) => {
++            // Error chains from Arti scrub relay addresses; keep only the text.
++            sink.emit(json!({"event":"error","error":format!("{e:#}"),"res":sink.resources()}));
++            1
++        }
++    }
++}
++
++fn session(utc_ms: i64, mode: u32, counters: Arc<wire::Counters>, sink: Arc<dyn client::Sink>) -> anyhow::Result<i32> {
++    if mode > 1 { anyhow::bail!("unknown mode"); }
++    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false)
++        .without_time().with_target(true).try_init();
++    let clock = Arc::new(PlatformTime::cold(true));
++    clock.update(utc_ms, Source::Manual, false)?;
++    // Some upstream code reads the process clock (status reporting); keep it equal.
++    unsafe { tor_set_libc_time(utc_ms) };
++    if futures_rustls::rustls::crypto::ring::default_provider().install_default().is_err() {
++        anyhow::bail!("crypto provider");
++    }
++    sink.emit(json!({"event":"start","mode":mode,"lab_only":true,"res":sink.resources()}));
++    stacks(10);
++    let tokio_rt = tokio::runtime::Builder::new_multi_thread()
++        .worker_threads(2).max_blocking_threads(2).thread_stack_size(200 * 1024)
++        .enable_time().build()?;
++    // #080: the session future is large. Run it as a spawned task (heap
++    // allocated, polled on a worker stack), not on the caller's 16 KiB stack.
++    let task = tokio_rt.spawn(async move {
++        let rt = live::runtime(clock.clone(), SOCKET_SLOTS, counters.clone())?;
++        let client = TorClient::with_runtime(rt).config(client::config(std::path::Path::new("/tor"), Some(MEMORY_MAX))?)
++            .bootstrap_behavior(arti_client::BootstrapBehavior::Manual)
++            .create_unbootstrapped()?;
++        sink.emit(json!({"event":"constructed","res":sink.resources()}));
++        client::bootstrap(&client, &sink, false).await?;
++        stacks(11);
++        let mut ok = 0u32;
++        let mut failed = 0u32;
++        tally(client::exit_stream(&client, &sink, 0).await, "exit", &sink, &mut ok, &mut failed);
++        tally(client::onion_stream(&client, &sink, 0).await, "onion", &sink, &mut ok, &mut failed);
++        stacks(12);
++        if mode == 1 {
++            let begin = Instant::now();
++            let mut minute = 1u32;
++            while minute <= 30 {
++                let due = Duration::from_secs(60 * u64::from(minute));
++                if let Some(wait) = due.checked_sub(begin.elapsed()) { tokio::time::sleep(wait).await; }
++                let what = if minute % 2 == 1 { "exit" } else { "onion" };
++                let r = if what == "exit" { client::exit_stream(&client, &sink, minute).await }
++                        else { client::onion_stream(&client, &sink, minute).await };
++                tally(r, what, &sink, &mut ok, &mut failed);
++                if minute == 10 {
++                    // One WLAN loss right after this minute's stream: the station
++                    // rejoins after its 15 s backoff, and every later stream
++                    // measures recovery of the existing guard channel and circuits.
++                    let before = unsafe { network_epoch() };
++                    let rc = unsafe { network_request_loss() };
++                    sink.emit(json!({"event":"wlan_loss_requested","rc":rc,"epoch":before,"res":sink.resources()}));
++                }
++                sink.emit(json!({"event":"minute","minute":minute,"ok":ok,"failed":failed,"res":sink.resources()}));
++                if minute % 10 == 0 { stacks(20 + minute / 10); }
++                minute += 1;
++            }
++        } else {
++            for i in 1..=3 {
++                tokio::time::sleep(Duration::from_secs(20)).await;
++                sink.emit(json!({"event":"settle","i":i,"res":sink.resources()}));
++            }
++        }
++        drop(client);
++        tokio::time::sleep(Duration::from_secs(3)).await;
++        sink.emit(json!({"event":"summary","ok":ok,"failed":failed,"largest":alloc::largest(),
++                         "bins":alloc::large_bins(),"res":sink.resources()}));
++        Ok::<_, anyhow::Error>(if failed == 0 { 0 } else { 2 })
++    });
++    let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("session task: {e}")));
++    tokio_rt.shutdown_timeout(Duration::from_secs(5));
++    stacks(13);
++    result
++}
+diff --git a/p4-tor/src/client.rs b/p4-tor/src/client.rs
+new file mode 100644
+index 0000000..4abd80e
+--- /dev/null
++++ b/p4-tor/src/client.rs
+@@ -0,0 +1,165 @@
++//! Client steps shared by the host twin and the board: bootstrap with progress,
++//! an exit stream (HTTPS to check.torproject.org) and an onion stream.
++use anyhow::{Context as _, anyhow, bail};
++use arti_client::{DataStream, TorClient};
++use futures::{AsyncReadExt, AsyncWriteExt, StreamExt};
++use futures_rustls::rustls;
++use serde_json::{Value, json};
++use std::sync::Arc;
++use std::time::{Duration, Instant, SystemTime};
++use tor_rtcompat::Runtime;
++
++/// Exit target: the Tor Project's own check service.
++pub const EXIT_HOST: &str = "check.torproject.org";
++/// The Tor Project's own website, v3 onion, from https://onion.torproject.org/.
++pub const ONION_HOST: &str = "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion";
++
++/// Client configuration shared by host and board. Storage paths are literal and,
++/// with `lab-live`, never touched: Guard state and the directory cache live in
++/// RAM, and the keystore is disabled (no client authorization keys).
++/// `memory_max` bounds the memory-quota tracker (queued cells and streams);
++/// None keeps Arti's automatic value, which falls back to 1 GiB without OS figures.
++pub fn config(base: &std::path::Path, memory_max: Option<usize>) -> anyhow::Result<arti_client::TorClientConfig> {
++    use arti_client::config::CfgPath;
++    let mut cfg = arti_client::TorClientConfig::builder();
++    cfg.storage().cache_dir(CfgPath::new_literal(base.join("cache")))
++        .state_dir(CfgPath::new_literal(base.join("state")));
++    cfg.storage().permissions().dangerously_trust_everyone();
++    if let Some(max) = memory_max { cfg.system().memory().max(max); }
++    Ok(cfg.build()?)
++}
++
++/// Where measurements go. The board adds PSRAM, internal RAM and stack figures.
++pub trait Sink: Send + Sync + 'static {
++    fn emit(&self, row: Value);
++    fn resources(&self) -> Value;
++}
++
++/// Coarse, address-free phase name for public logs.
++pub fn phase_of(status: &str) -> &'static str {
++    let s = status.to_ascii_lowercase();
++    if s.contains("microdesc") { "microdescriptors" }
++    else if s.contains("certificate") { "certificates" }
++    else if s.contains("consensus") { "consensus" }
++    else if s.contains("can") && s.contains("reach") { "blocked" }
++    else if s.contains("usable") || s.contains("ready") { "ready" }
++    else { "connecting" }
++}
++
++/// Bootstrap to "ready for traffic", reporting every status change.
++pub async fn bootstrap<R: Runtime>(client: &Arc<TorClient<R>>, sink: &Arc<dyn Sink>, private_status: bool) -> anyhow::Result<Duration> {
++    let start = Instant::now();
++    let mut events = client.bootstrap_events();
++    let watch_sink = sink.clone();
++    let watcher = tokio::spawn(async move {
++        let mut last = (u32::MAX, "");
++        while let Some(st) = events.next().await {
++            let pct = (st.as_frac() * 100.0).round() as u32;
++            let text = st.to_string();
++            let phase = phase_of(&text);
++            if (pct, phase) == last { continue; }
++            last = (pct, phase);
++            crate::alloc::new_phase();
++            let mut row = json!({"event":"bootstrap","pct":pct,"phase":phase,
++                                 "ms":start.elapsed().as_millis() as u64,"res":watch_sink.resources()});
++            if private_status { row["status"] = text.into(); }
++            if let Some(b) = st.blocked() { row["blocked"] = b.to_string().into(); }
++            watch_sink.emit(row);
++        }
++    });
++    let result = client.bootstrap().await;
++    let elapsed = start.elapsed();
++    // Let the watcher print the final status before stopping it.
++    tokio::time::sleep(Duration::from_millis(200)).await;
++    watcher.abort();
++    result.context("bootstrap")?;
++    sink.emit(json!({"event":"bootstrapped","ms":elapsed.as_millis() as u64,"res":sink.resources()}));
++    Ok(elapsed)
++}
++
++fn hops(stream: &DataStream) -> Option<usize> {
++    use tor_proto::client::stream::ClientStreamCtrl;
++    stream.client_stream_ctrl()?.tunnel()?.n_hops().ok()
++}
++
++/// Read a whole HTTP/1.1 response (Connection: close), at most `limit` bytes.
++async fn exchange<S>(mut s: S, host: &str, path: &str, limit: usize) -> anyhow::Result<(u16, Vec<u8>)>
++where S: futures::AsyncRead + futures::AsyncWrite + Unpin {
++    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: p4-tor\r\nAccept: */*\r\nConnection: close\r\n\r\n");
++    s.write_all(req.as_bytes()).await?;
++    s.flush().await?;
++    let mut body = Vec::new();
++    let mut buf = [0u8; 2048];
++    loop {
++        let n = match s.read(&mut buf).await {
++            Ok(n) => n,
++            // A peer that drops the TCP connection without TLS close_notify after a
++            // complete Connection: close response is common; keep what arrived.
++            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !body.is_empty() => 0,
++            Err(e) => return Err(e.into()),
++        };
++        if n == 0 { break; }
++        body.extend_from_slice(&buf[..n]);
++        if body.len() > limit { bail!("response over {limit} bytes"); }
++    }
++    let line = body.split(|&b| b == b'\n').next().unwrap_or_default();
++    let code = std::str::from_utf8(line).ok().and_then(|l| l.split_whitespace().nth(1))
++        .and_then(|c| c.parse().ok()).ok_or_else(|| anyhow!("no HTTP status line"))?;
++    Ok((code, body))
++}
++
++/// rustls clock from the runtime's wall clock (the platform UTC owner on the board).
++#[derive(Debug)]
++struct WallClock<R: Runtime>(R);
++impl<R: Runtime> rustls::time_provider::TimeProvider for WallClock<R> {
++    fn current_time(&self) -> Option<rustls::pki_types::UnixTime> {
++        let t = self.0.wallclock().duration_since(SystemTime::UNIX_EPOCH).ok()?;
++        Some(rustls::pki_types::UnixTime::since_unix_epoch(t))
++    }
++}
++
++fn https_config<R: Runtime>(rt: &R) -> anyhow::Result<Arc<rustls::ClientConfig>> {
++    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
++    let provider = Arc::new(rustls::crypto::ring::default_provider());
++    let cfg = rustls::ClientConfig::builder_with_details(provider, Arc::new(WallClock(rt.clone())))
++        .with_safe_default_protocol_versions()?
++        .with_root_certificates(roots)
++        .with_no_client_auth();
++    Ok(Arc::new(cfg))
++}
++
++/// Exit stream: HTTPS to check.torproject.org through Tor. The hostname goes to
++/// the exit; there is no local resolution.
++pub async fn exit_stream<R: Runtime>(client: &Arc<TorClient<R>>, sink: &Arc<dyn Sink>, tag: u32) -> anyhow::Result<()> {
++    let start = Instant::now();
++    let stream = client.connect((EXIT_HOST, 443)).await.context("exit connect")?;
++    let connect_ms = start.elapsed().as_millis() as u64;
++    let n_hops = hops(&stream);
++    let name = rustls::pki_types::ServerName::try_from(EXIT_HOST)?.to_owned();
++    let tls = futures_rustls::TlsConnector::from(https_config(client.runtime())?)
++        .connect(name, stream).await.context("exit TLS")?;
++    let tls_ms = start.elapsed().as_millis() as u64;
++    let (code, body) = exchange(tls, EXIT_HOST, "/api/ip", 64 * 1024).await.context("exit HTTP")?;
++    let text = String::from_utf8_lossy(&body);
++    let is_tor = text.contains("\"IsTor\":true");
++    sink.emit(json!({"event":"exit_stream","tag":tag,"http":code,"is_tor":is_tor,"bytes":body.len(),
++        "hops":n_hops,"connect_ms":connect_ms,"tls_ms":tls_ms,"ms":start.elapsed().as_millis() as u64,
++        "res":sink.resources()}));
++    if code != 200 || !is_tor { bail!("check.torproject.org did not confirm Tor (HTTP {code})"); }
++    Ok(())
++}
++
++/// Onion stream: plain HTTP to the Tor Project's v3 onion site.
++pub async fn onion_stream<R: Runtime>(client: &Arc<TorClient<R>>, sink: &Arc<dyn Sink>, tag: u32) -> anyhow::Result<()> {
++    let start = Instant::now();
++    let mut prefs = arti_client::StreamPrefs::new();
++    prefs.connect_to_onion_services(arti_client::config::BoolOrAuto::Explicit(true));
++    let stream = client.connect_with_prefs((ONION_HOST, 80), &prefs).await.context("onion connect")?;
++    let connect_ms = start.elapsed().as_millis() as u64;
++    let n_hops = hops(&stream);
++    let (code, body) = exchange(stream, ONION_HOST, "/", 512 * 1024).await.context("onion HTTP")?;
++    sink.emit(json!({"event":"onion_stream","tag":tag,"http":code,"bytes":body.len(),"hops":n_hops,
++        "connect_ms":connect_ms,"ms":start.elapsed().as_millis() as u64,"res":sink.resources()}));
++    if !(200..400).contains(&code) { bail!("onion HTTP {code}"); }
++    Ok(())
++}
+diff --git a/p4-tor/src/lib.rs b/p4-tor/src/lib.rs
+new file mode 100644
+index 0000000..62109ca
+--- /dev/null
++++ b/p4-tor/src/lib.rs
+@@ -0,0 +1,10 @@
++//! Live Tor client for the ESP32-P4 laboratory (#080) and its host twin.
++//!
++//! The same `client` and `live` code runs on the host and on the board.
++//! LAB ONLY: Guard state stays in RAM and is lost at reset.
++pub mod alloc;
++pub mod client;
++pub mod live;
++pub mod wire;
++#[cfg(feature = "board")]
++pub mod board;
+diff --git a/p4-tor/src/live.rs b/p4-tor/src/live.rs
+new file mode 100644
+index 0000000..2e5deba
+--- /dev/null
++++ b/p4-tor/src/live.rs
+@@ -0,0 +1,82 @@
++//! The live runtime shared by the board and the host twin (#080).
++//!
++//! Tokio supplies tasks and timers (no I/O driver is used). Wall-clock time is
++//! the platform UTC owner. TCP goes through the p4-network socket provider in
++//! relay mode (public IPv4 only, bounded slots), wrapped by a byte counter.
++//! TLS is rustls with ring and the platform clock. Unix sockets and UDP are
++//! refused. There is no resolver: Arti sends hostnames to the exit.
++use crate::wire;
++use async_trait::async_trait;
++use std::io::{self, ErrorKind};
++use std::net::SocketAddr;
++use std::sync::Arc;
++use std::time::{Duration, SystemTime, UNIX_EPOCH};
++use tor_rtcompat::tls::RustlsProvider;
++use tor_rtcompat::tokio::{PlatformTime, TokioRustlsRuntime, Validity};
++use tor_rtcompat::{CompoundRuntime, NetStreamProvider, RealCoarseTimeProvider, SleepProvider, UdpProvider};
++use futures_rustls::rustls;
++
++#[path = "../../p4-network/src/stream.rs"]
++#[allow(unexpected_cfgs, dead_code)]
++pub mod stream;
++
++/// Sleep from Tokio, wall clock from the platform owner. A revoked or unset
++/// clock reads as the epoch, so every validity check fails closed.
++#[derive(Clone)]
++pub struct PlatformSleep { rt: TokioRustlsRuntime, clock: Arc<PlatformTime> }
++impl std::fmt::Debug for PlatformSleep {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("PlatformSleep") }
++}
++impl SleepProvider for PlatformSleep {
++    type SleepFuture = <TokioRustlsRuntime as SleepProvider>::SleepFuture;
++    fn sleep(&self, d: Duration) -> Self::SleepFuture { self.rt.sleep(d) }
++    fn wallclock(&self) -> SystemTime { utc(&self.clock).unwrap_or(UNIX_EPOCH) }
++}
++
++fn utc(clock: &PlatformTime) -> Option<SystemTime> {
++    let s = clock.snapshot();
++    if s.validity == Validity::Trusted { s.utc } else { None }
++}
++
++/// rustls certificate time from the same owner (Tor link certificates are
++/// checked by Arti; this clock serves the HTTPS exit check too).
++pub struct TlsClock(pub Arc<PlatformTime>);
++impl std::fmt::Debug for TlsClock {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("platform UTC") }
++}
++impl rustls::time_provider::TimeProvider for TlsClock {
++    fn current_time(&self) -> Option<rustls::pki_types::UnixTime> {
++        Some(rustls::pki_types::UnixTime::since_unix_epoch(utc(&self.0)?.duration_since(UNIX_EPOCH).ok()?))
++    }
++}
++
++/// Refuses Unix-domain streams and UDP before any native call.
++#[derive(Clone, Debug, Default)]
++pub struct Refuse;
++type UnixAddr = tor_general_addr::unix::SocketAddr;
++#[async_trait]
++impl NetStreamProvider<UnixAddr> for Refuse {
++    type ConnectOptions = <TokioRustlsRuntime as NetStreamProvider<UnixAddr>>::ConnectOptions;
++    type ListenOptions = <TokioRustlsRuntime as NetStreamProvider<UnixAddr>>::ListenOptions;
++    type Stream = <TokioRustlsRuntime as NetStreamProvider<UnixAddr>>::Stream;
++    type Listener = <TokioRustlsRuntime as NetStreamProvider<UnixAddr>>::Listener;
++    async fn connect(&self, _: &UnixAddr, _: &Self::ConnectOptions) -> io::Result<Self::Stream> { Err(ErrorKind::PermissionDenied.into()) }
++    async fn listen(&self, _: &UnixAddr, _: &Self::ListenOptions) -> io::Result<Self::Listener> { Err(ErrorKind::PermissionDenied.into()) }
++}
++#[async_trait]
++impl UdpProvider for Refuse {
++    type UdpSocket = <TokioRustlsRuntime as UdpProvider>::UdpSocket;
++    async fn bind(&self, _: &SocketAddr) -> io::Result<Self::UdpSocket> { Err(ErrorKind::PermissionDenied.into()) }
++}
++
++pub type Tcp = wire::Counted<stream::Provider>;
++pub type LiveRuntime = CompoundRuntime<TokioRustlsRuntime, PlatformSleep, RealCoarseTimeProvider, Tcp, Refuse, RustlsProvider, Refuse>;
++
++/// Build the live runtime inside a running Tokio runtime.
++pub fn runtime(clock: Arc<PlatformTime>, slots: usize, counters: Arc<wire::Counters>) -> io::Result<LiveRuntime> {
++    let tokio = TokioRustlsRuntime::current()?;
++    let tcp = wire::Counted { inner: stream::Provider::relays(slots), counters };
++    let tls = RustlsProvider::with_time_provider(Arc::new(TlsClock(clock.clone())));
++    Ok(CompoundRuntime::new(tokio.clone(), PlatformSleep { rt: tokio, clock }, RealCoarseTimeProvider::new(),
++                            tcp, Refuse, tls, Refuse))
++}
+diff --git a/p4-tor/src/wire.rs b/p4-tor/src/wire.rs
+new file mode 100644
+index 0000000..1817617
+--- /dev/null
++++ b/p4-tor/src/wire.rs
+@@ -0,0 +1,88 @@
++//! Byte-counting wrapper around any TCP stream provider. Counts what crosses
++//! the socket boundary (TLS records included): the real wire cost.
++use async_trait::async_trait;
++use futures::io::{AsyncRead, AsyncWrite};
++use std::io;
++use std::net::SocketAddr;
++use std::pin::Pin;
++use std::sync::Arc;
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++use std::task::{Context, Poll};
++use tor_rtcompat::{NetStreamListener, NetStreamProvider, StreamOps};
++
++#[derive(Default, Debug)]
++pub struct Counters {
++    pub rx: AtomicUsize,
++    pub tx: AtomicUsize,
++    pub connects: AtomicUsize,
++    pub failed: AtomicUsize,
++    pub open: AtomicUsize,
++    pub open_peak: AtomicUsize,
++}
++
++#[derive(Clone, Debug)]
++pub struct Counted<P> { pub inner: P, pub counters: Arc<Counters> }
++
++#[pin_project::pin_project(PinnedDrop)]
++pub struct Stream<S> { #[pin] inner: S, counters: Arc<Counters> }
++
++#[pin_project::pinned_drop]
++impl<S> PinnedDrop for Stream<S> {
++    fn drop(self: Pin<&mut Self>) { self.counters.open.fetch_sub(1, Relaxed); }
++}
++
++impl<S: AsyncRead> AsyncRead for Stream<S> {
++    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<io::Result<usize>> {
++        let this = self.project();
++        let r = this.inner.poll_read(cx, buf);
++        if let Poll::Ready(Ok(n)) = &r { this.counters.rx.fetch_add(*n, Relaxed); }
++        r
++    }
++}
++impl<S: AsyncWrite> AsyncWrite for Stream<S> {
++    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
++        let this = self.project();
++        let r = this.inner.poll_write(cx, buf);
++        if let Poll::Ready(Ok(n)) = &r { this.counters.tx.fetch_add(*n, Relaxed); }
++        r
++    }
++    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> { self.project().inner.poll_flush(cx) }
++    fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> { self.project().inner.poll_close(cx) }
++}
++impl<S: StreamOps> StreamOps for Stream<S> {
++    fn set_tcp_notsent_lowat(&self, n: u32) -> io::Result<()> { self.inner.set_tcp_notsent_lowat(n) }
++    fn new_handle(&self) -> Box<dyn StreamOps + Send + Unpin> { self.inner.new_handle() }
++}
++
++#[async_trait]
++impl<P> NetStreamProvider<SocketAddr> for Counted<P>
++where P: NetStreamProvider<SocketAddr> + Send + Sync,
++{
++    type ConnectOptions = P::ConnectOptions;
++    type ListenOptions = P::ListenOptions;
++    type Stream = Stream<P::Stream>;
++    type Listener = NoListener<P::Stream>;
++    async fn connect(&self, addr: &SocketAddr, opts: &Self::ConnectOptions) -> io::Result<Self::Stream> {
++        self.counters.connects.fetch_add(1, Relaxed);
++        match self.inner.connect(addr, opts).await {
++            Ok(inner) => {
++                let open = self.counters.open.fetch_add(1, Relaxed) + 1;
++                self.counters.open_peak.fetch_max(open, Relaxed);
++                Ok(Stream { inner, counters: self.counters.clone() })
++            }
++            Err(e) => { self.counters.failed.fetch_add(1, Relaxed); Err(e) }
++        }
++    }
++    async fn listen(&self, _: &SocketAddr, _: &Self::ListenOptions) -> io::Result<Self::Listener> {
++        Err(io::ErrorKind::PermissionDenied.into())
++    }
++}
++
++/// Listening is refused; this type has no values.
++pub struct NoListener<S>(std::convert::Infallible, std::marker::PhantomData<fn() -> S>);
++impl<S: AsyncRead + AsyncWrite + StreamOps + Send + Sync + Unpin + 'static> NetStreamListener for NoListener<S> {
++    type Stream = Stream<S>;
++    type Incoming = futures::stream::Empty<io::Result<(Stream<S>, SocketAddr)>>;
++    fn incoming(self) -> Self::Incoming { match self.0 {} }
++    fn local_addr(&self) -> io::Result<SocketAddr> { match self.0 {} }
++}

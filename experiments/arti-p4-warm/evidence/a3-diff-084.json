@@ -1,0 +1,13 @@
+{
+ "what": "A3: a real consensus diff received from a Tor directory cache, applied and verified by Arti's unchanged checks (host twin, live Tor, 2026-12-09)",
+ "runs": [
+  {"store": "old (all text in RAM, digest fix only)", "base_age_min": 82, "diff_bytes": 40392, "full_bytes": 3575849,
+   "log": ["Applying a consensus diff", "Marked consensus usable."],
+   "heap_before": 21023845, "heap_peak_window": 32156142, "note": "peak of the whole run, includes the diff, its output and the snapshot write"},
+  {"store": "new (flash locators, SGTDIR03)", "base_age_min": 92, "diff_bytes": 33975, "full_bytes": 3569023,
+   "log": ["Applying a consensus diff", "Marked consensus usable."],
+   "heap_before": 12520045, "heap_after": 12511146, "heap_peak_window": 23788063,
+   "note": "the 30 s window also holds the next snapshot write (deflate buffers); the board rows in runs-084.json measure the update window"}
+ ],
+ "bug_check": "before the fix (#083 runs) every update was the full consensus of about 3.57 MB"
+}

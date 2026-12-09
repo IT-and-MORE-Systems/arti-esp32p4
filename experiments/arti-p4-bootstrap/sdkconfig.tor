@@ -1,0 +1,3 @@
+# #080 tor profile: the #078 sdkconfig-fix with these lines replaced (LAB ONLY).
+CONFIG_ESP_SYSTEM_PANIC_PRINT_HALT=y
+# CONFIG_ESP_SYSTEM_PANIC_SILENT_REBOOT is not set
