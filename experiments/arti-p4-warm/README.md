@@ -47,3 +47,24 @@ least 60 s apart), the raw UART captures and the credentials.
 numbers, fixed names and error categories only; Guard fingerprints are compared
 privately and published as match / no match. `privacy082.py` runs before every
 push.
+
+## #084: directory updates that fit
+
+[Assignment #084](../../docs/engineering/084-directory-updates-that-fit.md),
+[results #085](../../docs/engineering/085-directory-updates-results.md). `warm084.patch` is
+the complete diff of the lab against the #082 lab state (`prepare.py` applies it after
+`warm.patch`).
+
+| Area | Change |
+| --- | --- |
+| Consensus diffs | `ConsensusMeta::from_parsed_text` hashes the signed part through `directory-signature ` (with the trailing space), as dir-spec and `tor-consdiff` define it. Arti hashed up to the newline before the token, so a cache never found the base and always sent the full consensus. Two tests with fixed vectors fail on the old code. [`upstream/`](upstream/) holds the minimal patch and a draft report (not submitted). |
+| Directory store | Documents are locators (slot, offset, length) into flash after a committed snapshot; only the index stays in PSRAM. Microdescriptors are read in flash order (Arti asks for them in chunks of 256 in hash order, so the store sorts the request first) and merged into 64 KiB reads. The consensus is inflated from flash only as a diff base or at load, and its digest must match the metadata in use. Flash format `SGTDIR03` (legacy `SGTDIR02` and `SGDIRC1` still load and migrate once). |
+| Downloads | A response is read in 64 KiB pieces and then moved to one exactly sized block, so a full consensus needs no doubling buffer. An out-of-memory result is a retryable error. The board asks for deflate only (xz and zstd dictionaries need up to 16 MiB). |
+| Flash owner | Reads and writes into PSRAM go in 2 KiB pieces (no 16 KiB bounce buffer). |
+| Lab switches | `force_full_update` makes the next update a full download (E2). An update watcher writes one `update` row per update. `esp_reset_reason` is printed at every boot. A failed stream is tried once more by the application (the first failure is kept as `stream_first_failure`). |
+| Host twin | `host-warm` reports flash reads; `--features profile` builds it with a dhat heap profile for [`heap_by_type.py`](heap_by_type.py). |
+
+`run084.py` (idf 6.1 Python, esptool 5.x) replaces `run082.py`: at most 30 board
+bootstraps, at least 60 s apart, every boot's reset reason recorded, and a serial
+loss is reopened by the runner itself without touching DTR or RTS. `summarize084.py PRIVATE
+evidence/runs-084.json` writes the public summary; `privacy082.py` still runs before every push.
