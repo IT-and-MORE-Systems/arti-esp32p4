@@ -25,6 +25,9 @@ LINK = re.compile(rb"SG86 LINK(?:FULL)? (\S+)")
 # Public literals in test code: a public resolver as an IPv4 exit target, documentation ranges.
 ALLOWED_IPV4 = base.ALLOWED_IPV4 | {b"1.1.1.1"}
 DOC_NETS = (b"192.0.2.", b"198.51.100.", b"203.0.113.")
+# Public on purpose: our own relay's DNS name, named in the archived assignment #086.
+# Its key, its onion address and every other relay value stay needles.
+PUBLIC = {b"smp.simplego.dev"}
 
 
 def needles(private_dirs):
@@ -51,7 +54,7 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     repo = HERE.parents[1]
-    secret = needles([Path(p) for p in sys.argv[1:]])
+    secret = needles([Path(p) for p in sys.argv[1:]]) - PUBLIC
     bad = count = 0
     for name, data in base.staged(repo):
         count += 1
