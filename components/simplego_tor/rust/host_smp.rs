@@ -240,6 +240,11 @@ fn main() -> anyhow::Result<()> {
     let hold = args.iter().find_map(|a| a.strip_prefix("hold=")).and_then(|m| m.parse::<u64>().ok()).unwrap_or(0);
     let probe = args.iter().find_map(|a| a.strip_prefix("probe=")).and_then(|m| m.parse::<u32>().ok()).unwrap_or(0);
     unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", dir.join("state")) };
+    // Arti's own log on stderr when P4TOR_LOG is set (an EnvFilter, e.g. tor_hsclient=debug).
+    if std::env::var_os("P4TOR_LOG").is_some() {
+        tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_env("P4TOR_LOG"))
+            .with_writer(std::io::stderr).init();
+    }
     let _ = rustls::crypto::ring::default_provider().install_default();
     let counters = Arc::new(wire::Counters::default());
     let sink: Arc<dyn client::Sink> = Arc::new(Host { wire: counters.clone(), start: Instant::now() });
