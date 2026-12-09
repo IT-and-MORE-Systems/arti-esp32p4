@@ -56,6 +56,14 @@ record, the relay list, the attempt ledger, raw UART captures and the CLI profil
 Receipts hold numbers and hashes only: message text is never printed by the board,
 only its length and an FNV-1a 64 hash; invitation links stay in the private capture.
 
+D2's CLI reaches the onion relay through the official Tor (the board's invitation
+names only the onion address). Lab setup on D: (not part of the repository):
+Tor Expert Bundle for Windows from torproject.org, signature checked with
+`gpg --verify` against the Tor Browser Developers key
+(EF6E 286D DA85 EA2A 4BA7 DE68 4E2C 6E87 9329 8290), a torrc with
+`SocksPort 127.0.0.1:9056`, `ClientOnly 1`, `ORPort 0`, `ExitRelay 0`. `run086.py`
+starts and stops it for D2 (`TOR_EXE`, `TORRC`).
+
 ## G2
 
 ```powershell

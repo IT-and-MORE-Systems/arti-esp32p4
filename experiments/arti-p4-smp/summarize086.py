@@ -26,6 +26,14 @@ def rows(uart):
     return out
 
 
+# Runs that ended without a receipt: what happened, from the runner output and the UART.
+NO_RECEIPT = {
+    "d5-r1": "fail, PC: the CLI refused its restart (server added twice, UNIQUE constraint); board fine",
+    "d6-r1": "fail, PC: Windows reset both CLI WebSocket connections (WinError 64); runner stopped",
+    "d2-r1": "fail, PC: the CLI (direct, DNS name) cannot join an invitation that names only the onion address; stopped by hand",
+}
+
+
 def mb(x):
     return None if x is None else round(x / MB, 2)
 
@@ -99,10 +107,12 @@ def main():
         updates = [x for x in r if x.get("event") == "update" and x.get("requests")]
         saves = [x for x in r if x.get("event") in ("dir_saved", "dir_save_error")]
         entry = {"run": folder.name, "receipt": rec is not None}
+        if folder.name in NO_RECEIPT:
+            entry["outcome"] = NO_RECEIPT[folder.name]
         if rec:
             for k in ("scenario", "image", "attempt", "first_relay_s", "tor_ready_s", "bootstrap_ms", "contact1",
                       "contact2", "contacts", "messages", "once", "d4", "panic", "unexplained_restart", "seconds",
-                      "loss_s", "cli_drops", "error"):
+                      "loss_s", "cli_drops", "error", "d2_cli_path", "cli_join_resp", "invite_s"):
                 if k in rec:
                     entry[k] = rec[k]
             if isinstance(entry.get("contacts"), dict):
