@@ -151,9 +151,33 @@ fn socks(port: u16, sink: Arc<dyn client::Sink>) -> anyhow::Result<()> {
             let r = (|| -> anyhow::Result<()> {
                 let mut h = [0u8; 2];
                 c.read_exact(&mut h)?;
+                anyhow::ensure!(h[0] == 5, "SOCKS version");
                 let mut m = vec![0u8; h[1] as usize];
                 c.read_exact(&mut m)?;
-                c.write_all(&[5, 0])?;
+                // The SimpleX CLI isolates its sessions by SOCKS username and password
+                // (as Tor's IsolateSOCKSAuth): they become part of the isolation key.
+                let mut auth = Vec::new();
+                if m.contains(&2) {
+                    c.write_all(&[5, 2])?;
+                    let mut v = [0u8; 2];
+                    c.read_exact(&mut v)?;
+                    anyhow::ensure!(v[0] == 1, "auth version");
+                    let mut u = vec![0u8; v[1] as usize];
+                    c.read_exact(&mut u)?;
+                    let mut pl = [0u8; 1];
+                    c.read_exact(&mut pl)?;
+                    let mut pw = vec![0u8; pl[0] as usize];
+                    c.read_exact(&mut pw)?;
+                    c.write_all(&[1, 0])?;
+                    auth.extend_from_slice(&u);
+                    auth.push(0);
+                    auth.extend_from_slice(&pw);
+                } else if m.contains(&0) {
+                    c.write_all(&[5, 0])?;
+                } else {
+                    c.write_all(&[5, 0xff])?;
+                    anyhow::bail!("no acceptable method");
+                }
                 let mut q = [0u8; 4];
                 c.read_exact(&mut q)?;
                 anyhow::ensure!(q[0] == 5 && q[1] == 1, "only CONNECT");
@@ -165,9 +189,13 @@ fn socks(port: u16, sink: Arc<dyn client::Sink>) -> anyhow::Result<()> {
                 let mut p = [0u8; 2];
                 c.read_exact(&mut p)?;
                 let port = u16::from_be_bytes(p);
-                // One isolation tuple per destination: the CLI's relays never share a circuit.
+                // One isolation tuple per destination and SOCKS credentials: the CLI's
+                // relays and sessions never share a circuit.
                 let mut key = [0u8; 32];
-                key.copy_from_slice(ring::digest::digest(&ring::digest::SHA256, format!("{host}:{port}").as_bytes()).as_ref());
+                let mut id_in = format!("{host}:{port}").into_bytes();
+                id_in.push(0);
+                id_in.extend_from_slice(&auth);
+                key.copy_from_slice(ring::digest::digest(&ring::digest::SHA256, &id_in).as_ref());
                 let t0 = Instant::now();
                 let s = match t::open(&host, port, &iso(&key, 3, -1, 0), 120_000) {
                     Ok(s) => s,
