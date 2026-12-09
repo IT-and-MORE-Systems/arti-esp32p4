@@ -14,7 +14,7 @@ Scenarios
   d6     60 min soak: a message every 5 min both ways (contacts alternate),
          one local WLAN loss, directory updates counted
   d2     fresh core NVS, onion image: as D1 with CLI C, which reaches the
-         onion relay through the PC twin's SOCKS port (host-smp)
+         onion relay through the official Tor's SOCKS port (client only)
 
 Limits as in #084: at most 30 board bootstraps, 60 s apart; the attempt
 ledger is PRIVATE/attempts.json. The private folder holds UART captures, CLI
@@ -46,6 +46,10 @@ from board086 import ELF, FILES, layout  # noqa: E402
 LIMIT = 30
 CLI_EXE = "D:/SimpleGo/tools/simplex-chat-7.1.5/simplex-chat.exe"
 HOST_SMP = "D:/t82/target-host2/release/host-smp.exe"
+# D2's CLI: Tor Expert Bundle 16.0.4 for Windows, signature checked, client only.
+TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
+TORRC = "D:/t86/torbundle/torrc"
+TOR_SOCKS = 9056
 COPY = list(FILES.values()) + ["flasher_args.json", ELF, "sg_tor_device.map", "config/sdkconfig.json"]
 MINUTES = {"d1": 60, "d5": 30, "d6": 80, "d2": 60}
 
@@ -470,21 +474,30 @@ async def scenario(root, label, name, run_label, folder, relays):
     deadline = time.monotonic() + MINUTES[name] * 60
     cli_root = root / "cli"
     try:
-        # D2: the board reaches the relay by its onion address. The CLI is the counterpart,
-        # not the object under test: it connects directly to the same relay by its DNS
-        # name, unless SG86_D2_SOCKS=1 sends it through the PC twin's SOCKS port to the
-        # onion address (in #086 that path failed after the first attempt on the PC).
-        d2_socks = name == "d2" and os.environ.get("SG86_D2_SOCKS") == "1"
-        rec["d2_cli_path"] = ("socks_onion" if d2_socks else "direct_dns") if name == "d2" else None
+        # D2: the board reaches the relay by its onion address, and its invitation names
+        # only that address (the core keeps one host per relay), so CLI C must reach the
+        # onion too. d2-r1 tried the CLI direct by the DNS name (it could not join);
+        # d2-r2 used the PC twin's SOCKS port (SG86_D2_TWIN=1). Since #086 addendum 2 the
+        # CLI uses the official Tor Expert Bundle (client only, SOCKS on 127.0.0.1).
+        d2_socks = name == "d2"
+        twin = os.environ.get("SG86_D2_TWIN") == "1"
+        rec["d2_cli_path"] = ("twin_socks_onion" if twin else "tor_socks_onion") if d2_socks else None
+        socks_port = 9086 if twin else TOR_SOCKS
         if d2_socks:
-            host_log = (folder / "host-smp.log").open("wb")
-            host = subprocess.Popen([HOST_SMP, "D:/t86/pc-oc", str(root / "relays.json"), "socks=9086", "hold=120"],
-                                    stdout=host_log, stderr=subprocess.STDOUT)
+            host_log = (folder / ("host-smp.log" if twin else "tor.log")).open("wb")
+            if twin:
+                host = subprocess.Popen([HOST_SMP, "D:/t86/pc-socks", str(root / "relays.json"), "socks=9086", "hold=120"],
+                                        stdout=host_log, stderr=subprocess.STDOUT)
+                ready = b"socks_listening"
+            else:
+                host = subprocess.Popen([TOR_EXE, "-f", TORRC, "Log", "notice stdout"],
+                                        stdout=host_log, stderr=subprocess.STDOUT)
+                ready = b"Bootstrapped 100%"
             for _ in range(600):
-                if b"socks_listening" in (folder / "host-smp.log").read_bytes():
+                if ready in Path(host_log.name).read_bytes():
                     break
                 await asyncio.sleep(1)
-            require(b"socks_listening" in (folder / "host-smp.log").read_bytes(), "PC SOCKS proxy")
+            require(ready in Path(host_log.name).read_bytes(), "PC SOCKS proxy")
         if not await boot(dev, root, run_label, rec):
             rec["error"] = "no relay connection"
             return rec
@@ -495,7 +508,7 @@ async def scenario(root, label, name, run_label, folder, relays):
             cli = Cli("labA" if name == "d1" else "labC", cli_root / ("A" if name == "d1" else "C"),
                       5301 if name == "d1" else 5303,
                       relays["dns"]["uri"] if name == "d1" else relays["onion"]["uri_cli"],
-                      socks=9086 if d2_socks else None)
+                      socks=socks_port if d2_socks else None)
             clis.append(cli)
             await cli.connect()
             s = dev.now()
@@ -504,11 +517,15 @@ async def scenario(root, label, name, run_label, folder, relays):
             rec["invite_s"] = round(dev.now() - s, 1) if short else None
             require(short, "no invitation from the board")
             tj = time.monotonic()
-            resp = await cli.cmd(f"/c {short}", 300)
-            rec["cli_join_resp"] = (resp or {}).get("type")
-            if rec["cli_join_resp"] not in ("sentConfirmation", "sentInvitation") and full:
-                resp = await cli.cmd(f"/c {full}", 300)
-                rec["cli_join_resp_full"] = (resp or {}).get("type")
+            # Up to three joins: the PC twin's first onion descriptor fetch can fail
+            # (its learned circuit build timeout); the board is not involved in that.
+            rec["cli_join_resp"] = []
+            for link in [short, full or short, full or short]:
+                resp = await cli.cmd(f"/c {link}", 300)
+                rec["cli_join_resp"].append((resp or {}).get("type"))
+                if rec["cli_join_resp"][-1] in ("sentConfirmation", "sentInvitation"):
+                    break
+                await asyncio.sleep(20)
             done = await dev.wait(lambda r: r.get("event") == "connect_done", 600, s)
             cc = await cli.wait("contactConnected", lambda r: True, 120, tj)
             rec["contact1"] = {"device_slot": done.get("c") if done else None, "pq": done.get("pq") if done else None,
@@ -580,11 +597,14 @@ async def scenario(root, label, name, run_label, folder, relays):
                         await x.alive()
                     await exchange(dev, cli, c["slot"], c["contactId"], rec, f"d6-{k}")
                     k += 1
+                    nxt = start + k * 5 * 60
                     if not lost and time.monotonic() - start > 25 * 60:
+                        # Between two messages: the next one goes out at least 90 s after
+                        # the loss (d6-r2 sent one 2 s after it, which the core marks failed).
                         dev.write("loss")
                         rec["loss_s"] = round(dev.now() - t0, 1)
                         lost = True
-                    nxt = start + k * 5 * 60
+                        nxt = max(nxt, time.monotonic() + 90)
                     while time.monotonic() < nxt and time.monotonic() < deadline:
                         await asyncio.sleep(1)
             dev.write("netcount")
