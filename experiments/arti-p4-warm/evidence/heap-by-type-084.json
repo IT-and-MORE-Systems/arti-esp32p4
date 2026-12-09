@@ -1,0 +1,318 @@
+{
+ "settled_bytes": 12688151,
+ "peak_bytes_at_gmax": 18586888,
+ "categories": {
+  "microdescriptors": {
+   "bytes": 5231096,
+   "blocks": 39717,
+   "top_sites": [
+    {
+     "site": "tor_netdir::impl$15::add_microdesc",
+     "blocks": 8448,
+     "bytes_each": 248,
+     "bytes": 2095104
+    },
+    {
+     "site": "smallvec::SmallVec::try_grow",
+     "blocks": 9941,
+     "bytes_each": 128,
+     "bytes": 1272448
+    },
+    {
+     "site": "tor_netdoc::parse2::multiplicity::impl$5::parse_with",
+     "blocks": 4891,
+     "bytes_each": 160,
+     "bytes": 782560
+    },
+    {
+     "site": "tor_netdir::impl$15::add_microdesc",
+     "blocks": 1493,
+     "bytes_each": 248,
+     "bytes": 370264
+    },
+    {
+     "site": "tor_netdoc::doc::microdesc::impl$15::from_items",
+     "blocks": 7481,
+     "bytes_each": 40,
+     "bytes": 299240
+    },
+    {
+     "site": "tor_netdoc::doc::microdesc::impl$15::from_items",
+     "blocks": 7095,
+     "bytes_each": 40,
+     "bytes": 283800
+    },
+    {
+     "site": "tor_netdir::PartialNetDir::new_inner",
+     "blocks": 1,
+     "bytes_each": 79528,
+     "bytes": 79528
+    },
+    {
+     "site": "tor_netdoc::types::policy::PortRanges::push_ordered",
+     "blocks": 140,
+     "bytes_each": 237,
+     "bytes": 33264
+    }
+   ]
+  },
+  "relay entries": {
+   "bytes": 4733836,
+   "blocks": 5538,
+   "top_sites": [
+    {
+     "site": "tor_netdoc::doc::netstatus::md::each_variety::impl$33::from_items",
+     "blocks": 1,
+     "bytes_each": 2490368,
+     "bytes": 2490368
+    },
+    {
+     "site": "tor_netdoc::parse2::multiplicity::impl$0::accumulate",
+     "blocks": 5408,
+     "bytes_each": 128,
+     "bytes": 692224
+    },
+    {
+     "site": "tor_netdir::PartialNetDir::new_inner",
+     "blocks": 1,
+     "bytes_each": 671760,
+     "bytes": 671760
+    },
+    {
+     "site": "tor_netdir::PartialNetDir::new_inner",
+     "blocks": 1,
+     "bytes_each": 540688,
+     "bytes": 540688
+    },
+    {
+     "site": "tor_netdir::hsdir_ring::HsDirRing::compute",
+     "blocks": 1,
+     "bytes_each": 327680,
+     "bytes": 327680
+    },
+    {
+     "site": "tor_netdoc::doc::netstatus::dir_source::impl$1::from_items",
+     "blocks": 1,
+     "bytes_each": 2304,
+     "bytes": 2304
+    },
+    {
+     "site": "tor_netdoc::doc::netstatus::impl$31::from_str",
+     "blocks": 1,
+     "bytes_each": 2128,
+     "bytes": 2128
+    },
+    {
+     "site": "tor_netdoc::doc::netstatus::impl$31::from_str",
+     "blocks": 1,
+     "bytes_each": 1072,
+     "bytes": 1072
+    }
+   ]
+  },
+  "directory store (flash index)": {
+   "bytes": 1218856,
+   "blocks": 14,
+   "top_sites": [
+    {
+     "site": "tor_dirmgr::storage::lab_snapshot::into_store",
+     "blocks": 1,
+     "bytes_each": 1196048,
+     "bytes": 1196048
+    },
+    {
+     "site": "p4_tor::dirflash::load_v3",
+     "blocks": 9,
+     "bytes_each": 2332,
+     "bytes": 20992
+    },
+    {
+     "site": "tor_dirmgr::storage::lab_snapshot::into_store",
+     "blocks": 1,
+     "bytes_each": 1056,
+     "bytes": 1056
+    },
+    {
+     "site": "tor_dirmgr::storage::lab_snapshot::into_store",
+     "blocks": 1,
+     "bytes_each": 608,
+     "bytes": 608
+    },
+    {
+     "site": "p4_tor::dirflash::load",
+     "blocks": 1,
+     "bytes_each": 96,
+     "bytes": 96
+    },
+    {
+     "site": "p4_tor::dirflash::Dir::new",
+     "blocks": 1,
+     "bytes_each": 56,
+     "bytes": 56
+    }
+   ]
+  },
+  "circuits and channels": {
+   "bytes": 1045181,
+   "blocks": 1515,
+   "top_sites": [
+    {
+     "site": "tor_rtcompat::traits::SpawnExt::spawn",
+     "blocks": 4,
+     "bytes_each": 52424,
+     "bytes": 419392
+    },
+    {
+     "site": "tor_rtcompat::traits::SpawnExt::spawn",
+     "blocks": 5,
+     "bytes_each": 52424,
+     "bytes": 262120
+    },
+    {
+     "site": "tor_rtcompat::traits::SpawnExt::spawn",
+     "blocks": 1,
+     "bytes_each": 52424,
+     "bytes": 52424
+    },
+    {
+     "site": "tor_proto::client::circuit::handshake::construct",
+     "blocks": 28,
+     "bytes_each": 848,
+     "bytes": 47488
+    },
+    {
+     "site": "tor_guardmgr::fallback::impl$2::from",
+     "blocks": 1,
+     "bytes_each": 28800,
+     "bytes": 28800
+    },
+    {
+     "site": "tor_proto::client::circuit::handshake::construct",
+     "blocks": 14,
+     "bytes_each": 848,
+     "bytes": 23744
+    },
+    {
+     "site": "asynchronous_codec::framed_write::framed_write_2::closure$0",
+     "blocks": 2,
+     "bytes_each": 8224,
+     "bytes": 16448
+    },
+    {
+     "site": "asynchronous_codec::framed_read::framed_read_2::closure$0",
+     "blocks": 2,
+     "bytes_each": 8192,
+     "bytes": 16384
+    }
+   ]
+  },
+  "buffers and TLS": {
+   "bytes": 457510,
+   "blocks": 381,
+   "top_sites": [
+    {
+     "site": "sysinfo::windows::system::SystemInner::new",
+     "blocks": 1,
+     "bytes_each": 386064,
+     "bytes": 386064
+    },
+    {
+     "site": "arti_client::config::TorClientConfig::dir_mgr_config",
+     "blocks": 1,
+     "bytes_each": 16000,
+     "bytes": 16000
+    },
+    {
+     "site": "arti_client::config::TorClientConfig::dir_mgr_config",
+     "blocks": 200,
+     "bytes_each": 47,
+     "bytes": 9440
+    },
+    {
+     "site": "tokio::runtime::time::wheel::Wheel::new",
+     "blocks": 1,
+     "bytes_each": 6240,
+     "bytes": 6240
+    },
+    {
+     "site": "p4_tor::live::stream::service",
+     "blocks": 2,
+     "bytes_each": 3072,
+     "bytes": 6144
+    },
+    {
+     "site": "tokio::runtime::scheduler::multi_thread::queue::local",
+     "blocks": 2,
+     "bytes_each": 2048,
+     "bytes": 4096
+    },
+    {
+     "site": "host_warm::_::__rust_alloc_zeroed",
+     "blocks": 1,
+     "bytes_each": 752,
+     "bytes": 3008
+    },
+    {
+     "site": "tor_memquota::mtracker::MemoryQuotaTracker::new",
+     "blocks": 1,
+     "bytes_each": 2560,
+     "bytes": 2560
+    }
+   ]
+  },
+  "other": {
+   "bytes": 1672,
+   "blocks": 11,
+   "top_sites": [
+    {
+     "site": "host_warm::impl$0::emit",
+     "blocks": 1,
+     "bytes_each": 1024,
+     "bytes": 1024
+    },
+    {
+     "site": "tor_persist::device::durable::DurableStateMgr::open",
+     "blocks": 1,
+     "bytes_each": 216,
+     "bytes": 216
+    },
+    {
+     "site": "host_warm::main",
+     "blocks": 1,
+     "bytes_each": 72,
+     "bytes": 72
+    },
+    {
+     "site": "tor_persist::state_blob::platform::physical",
+     "blocks": 1,
+     "bytes_each": 64,
+     "bytes": 64
+    },
+    {
+     "site": "p4_tor::client::first_hop_hash::closure$0",
+     "blocks": 1,
+     "bytes_each": 64,
+     "bytes": 64
+    },
+    {
+     "site": "host_warm::main",
+     "blocks": 1,
+     "bytes_each": 64,
+     "bytes": 64
+    },
+    {
+     "site": "tor_persist::state_blob::platform::physical",
+     "blocks": 1,
+     "bytes_each": 48,
+     "bytes": 48
+    },
+    {
+     "site": "tor_persist::device::durable::DurableStateMgr::open",
+     "blocks": 1,
+     "bytes_each": 24,
+     "bytes": 48
+    }
+   ]
+  }
+ }
+}
