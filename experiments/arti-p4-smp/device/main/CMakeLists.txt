@@ -1,0 +1,11 @@
+idf_component_register(SRCS "app.c" "lab.c" "resolver.c" "flash_owner.c" "posix_ids.c"
+    PRIV_REQUIRES simplego_core simplego_tor esp_driver_uart esp_wifi esp_netif esp_event espressif__esp_hosted
+                  nvs_flash spi_flash esp_psram esp_app_format pthread esp_timer lwip vfs esp_hw_support esp_partition
+    WHOLE_ARCHIVE)
+if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
+   OR NOT CONFIG_SPIRAM_XIP_FROM_PSRAM OR NOT CONFIG_SPIRAM_USE_CAPS_ALLOC
+   OR NOT CONFIG_ESP_CONSOLE_UART_DEFAULT OR NOT CONFIG_ESP_CONSOLE_UART_BAUDRATE EQUAL 115200
+   OR NOT CONFIG_SIMPLEGO_TEST_SERIAL_BY_DEVICE)
+    message(FATAL_ERROR "Unexpected Waveshare P4 memory, UART or core test configuration")
+endif()
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_wifi_remote_set_storage,--wrap=getaddrinfo,--wrap=gethostbyname,--wrap=lwip_gethostbyname,--wrap=gethostbyname_r,--wrap=lwip_gethostbyname_r,--wrap=getnameinfo,--wrap=esp_partition_write,--wrap=esp_partition_write_raw,--wrap=esp_partition_erase_range")

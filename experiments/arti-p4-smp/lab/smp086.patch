@@ -1,0 +1,244 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index c1be929..2f9e984 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4815,8 +4815,10 @@ dependencies = [
+  "serde_json",
+  "socket2 0.6.5",
+  "tokio",
++ "tokio-util",
+  "tor-general-addr",
+  "tor-linkspec",
++ "tor-netdir",
+  "tor-persist",
+  "tor-proto",
+  "tor-rtcompat",
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index bc12ee8..b85d79b 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -1061,6 +1061,13 @@ impl<R: Runtime> TorClient<R> {
+     pub fn lab_statemgr(&self) -> tor_persist::DurableStateMgr {
+         self.client.statemgr.clone()
+     }
++
++    /// #086: the current timely directory, for the board's address check (D4).
++    /// Observation only: nothing is changed or fetched.
++    pub fn lab_netdir(&self) -> Option<Arc<tor_netdir::NetDir>> {
++        use tor_netdir::NetDirProvider as _;
++        self.client.running_inner("lab netdir").ok()?.dirmgr.timely_netdir().ok()
++    }
+ }
+ 
+ impl<R: Runtime> TorClient<R> {
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index f1aab69..b9bac49 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -29,6 +29,7 @@ serde = { version = "1", features = ["derive"] }
+ flate2 = "1.1.10"
+ ring = "=0.17.14"
+ tor-linkspec = { path = "../crates/tor-linkspec" }
++tor-netdir = { path = "../crates/tor-netdir" }
+ tor-persist = { path = "../crates/tor-persist" }
+ socket2 = "0.6"
+ tracing = "0.1"
+@@ -43,6 +44,9 @@ arti-client = { path = "../crates/arti-client", default-features = false, featur
+ 
+ dhat = { version = "0.3", optional = true }
+ 
++[dev-dependencies]
++tokio-util = { version = "0.7.20", features = ["compat"] }
++
+ [target.'cfg(target_os = "espidf")'.dependencies]
+ ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
+ 
+@@ -53,3 +57,7 @@ required-features = ["host"]
+ [[bin]]
+ name = "host-warm"
+ required-features = ["host", "durable"]
++
++[[bin]]
++name = "host-smp"
++required-features = ["host", "durable"]
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 51f4c11..d84e49b 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -9,6 +9,8 @@ pub struct Counting<A>(pub A);
+ static CURRENT: AtomicUsize = AtomicUsize::new(0);
+ static PEAK: AtomicUsize = AtomicUsize::new(0);
+ static PHASE_PEAK: AtomicUsize = AtomicUsize::new(0);
++/// Peak since `window_start` (separate from the phase peak).
++static WINDOW_PEAK: AtomicUsize = AtomicUsize::new(0);
+ static CALLS: AtomicUsize = AtomicUsize::new(0);
+ static BLOCKS: AtomicUsize = AtomicUsize::new(0);
+ static BLOCKS_PEAK: AtomicUsize = AtomicUsize::new(0);
+@@ -24,6 +26,7 @@ fn note(size: usize, delta_in: usize, delta_out: usize) {
+     if delta_out != 0 { CURRENT.fetch_sub(delta_out, Relaxed); }
+     PEAK.fetch_max(now, Relaxed);
+     PHASE_PEAK.fetch_max(now, Relaxed);
++    WINDOW_PEAK.fetch_max(now, Relaxed);
+     CALLS.fetch_add(1, Relaxed);
+     if size >= LARGE {
+         let bin = (usize::BITS - (size / LARGE).leading_zeros() - 1).min(9) as usize;
+@@ -75,6 +78,10 @@ pub fn heap() -> Heap {
+            phase_peak: PHASE_PEAK.load(Relaxed), calls: CALLS.load(Relaxed),
+            blocks: BLOCKS.load(Relaxed), blocks_peak: BLOCKS_PEAK.load(Relaxed) }
+ }
++/// Start a measurement window that does not disturb the phase peak; returns the current level.
++pub fn window_start() -> usize { let c = CURRENT.load(Relaxed); WINDOW_PEAK.store(c, Relaxed); c }
++/// Peak since the last `window_start`.
++pub fn window_peak() -> usize { WINDOW_PEAK.load(Relaxed) }
+ /// Start a new phase: the phase peak restarts at the current level.
+ pub fn new_phase() { PHASE_PEAK.store(CURRENT.load(Relaxed), Relaxed); }
+ pub fn largest() -> Vec<usize> {
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index 3dc4252..0c7771d 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -30,8 +30,6 @@ fn main() -> anyhow::Result<()> {
+     let dir = std::path::PathBuf::from(args.first().expect("WORKDIR"));
+     let provision = args.get(1).map(String::as_str) == Some("cold");
+     let streams = args.iter().any(|a| a == "streams");
+-    #[cfg(feature = "profile")]
+-    let profiler = dhat::Profiler::builder().trim_backtraces(None).file_name(dir.join("dhat-heap.json")).build();
+     std::fs::create_dir_all(dir.join("state"))?;
+     // SAFETY: single-threaded at this point.
+     unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", dir.join("state")) };
+@@ -56,6 +54,10 @@ fn main() -> anyhow::Result<()> {
+     let t = Instant::now();
+     let (loaded, dirs) = dirflash::load(flash);
+     sink.emit(json!({"event":"dir_loaded","ms":t.elapsed().as_millis() as u64,"loaded":loaded}));
++    // #086: the profile starts after the directory load, so its global peak is the
++    // largest later rise (the update), not the load of the 16 MiB slot file.
++    #[cfg(feature = "profile")]
++    let profiler = dhat::Profiler::builder().trim_backtraces(None).file_name(dir.join("dhat-heap.json")).build();
+     let policy = Mutex::new(warm::DirPolicy { interval: Duration::from_secs(600),
+         last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 }, last_save: None, saves: 0, failures: 0 });
+     use tor_rtcompat::tokio::{PlatformTime, Source};
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 4111936..9508362 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -24,16 +24,16 @@ static HEAP: alloc::Counting<capability::CapabilityHeap> = alloc::Counting(capab
+ 
+ unsafe extern "C" {
+     /// internal free/min/largest, PSRAM free/min/largest, DMA free, tasks, station epoch, alloc failures
+-    fn tor_resources(out: *mut i64, n: usize) -> usize;
++    pub(crate) fn tor_resources(out: *mut i64, n: usize) -> usize;
+     /// Prints hashed task names and stack reserves for one phase.
+     fn tor_stacks(phase: u32);
+     fn network_request_loss() -> i32;
+     fn network_epoch() -> u32;
+-    fn tor_set_libc_time(ms: i64);
++    pub(crate) fn tor_set_libc_time(ms: i64);
+     fn flash_owner_stats(out: *mut i64, n: usize) -> usize;
+     fn state_stats(used: *mut usize, free: *mut usize) -> i32;
+     fn tor_wdt_events() -> u32;
+-    fn tor_lower_priority();
++    pub(crate) fn tor_lower_priority();
+ }
+ 
+ const SOCKET_SLOTS: usize = 8;
+@@ -45,7 +45,7 @@ const DIR_INTERVAL: Duration = Duration::from_secs(600);
+ /// Free PSRAM required before a scheduled snapshot starts.
+ const SAVE_MIN_PSRAM: i64 = 5 * 1024 * 1024;
+ 
+-struct Board { wire: Arc<wire::Counters>, link: Arc<wire::Link>, start: Instant }
++pub(crate) struct Board { pub(crate) wire: Arc<wire::Counters>, pub(crate) link: Arc<wire::Link>, pub(crate) start: Instant }
+ impl client::Sink for Board {
+     fn emit(&self, row: Value) { println!("SG82 {row}"); }
+     fn resources(&self) -> Value {
+@@ -64,9 +64,9 @@ impl client::Sink for Board {
+     }
+ }
+ 
+-fn stacks(phase: u32) { unsafe { tor_stacks(phase) } }
++pub(crate) fn stacks(phase: u32) { unsafe { tor_stacks(phase) } }
+ 
+-fn psram() -> (i64, i64, i64, i64) {
++pub(crate) fn psram() -> (i64, i64, i64, i64) {
+     let mut r = [0i64; 10];
+     unsafe { tor_resources(r.as_mut_ptr(), r.len()) };
+     (r[3], r[4], r[5], r[9])
+@@ -74,7 +74,7 @@ fn psram() -> (i64, i64, i64, i64) {
+ 
+ /// Emits an `update` row for every directory update: kind, bytes, duration and
+ /// the PSRAM free and largest block before, lowest and after, failed allocations.
+-async fn watch_updates(sink: Arc<dyn client::Sink>) {
++pub(crate) async fn watch_updates(sink: Arc<dyn client::Sink>) {
+     use arti_client::lab_observe::dir as d;
+     let t0 = Instant::now();
+     let mut seen_req = d::REQUESTS.load(Relaxed);
+@@ -114,7 +114,7 @@ async fn watch_updates(sink: Arc<dyn client::Sink>) {
+     }
+ }
+ 
+-fn flash_stats() -> Value {
++pub(crate) fn flash_stats() -> Value {
+     let mut r = [0i64; 12];
+     unsafe { flash_owner_stats(r.as_mut_ptr(), r.len()) };
+     let (mut used, mut free) = (0usize, 0usize);
+diff --git a/p4-tor/src/lib.rs b/p4-tor/src/lib.rs
+index c86fc96..26d1c2c 100644
+--- a/p4-tor/src/lib.rs
++++ b/p4-tor/src/lib.rs
+@@ -9,5 +9,6 @@ pub mod dirflash;
+ pub mod live;
+ pub mod warm;
+ pub mod wire;
++pub mod sgtor;
+ #[cfg(feature = "board")]
+ pub mod board;
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index 7618746..bf2f9db 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -87,8 +87,11 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+         if !force && !(newer && due) { return None; }
+         if summary.newest_usable_valid_after == 0 || summary.microdescs == 0 { return None; }
+     }
++    // Heap of the save itself: before, peak during, after (#086 F).
++    let heap_before = crate::alloc::window_start();
+     let result = dirflash::save(dir, &snap, pause);
+     drop(snap);
++    let save_heap = json!({"before":heap_before,"peak":crate::alloc::window_peak(),"after":crate::alloc::heap().current});
+     let mut p = policy.lock().ok()?;
+     Some(match result {
+         Ok(saved) => {
+@@ -98,9 +101,9 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             // Raise the stored time bound (owner handle; coalesced write).
+             let floor = state.load::<u64>(FLOOR_KEY).ok().flatten().unwrap_or(0);
+             let floor_rc = if saved.newest_va > floor { state.store(FLOOR_KEY, &saved.newest_va).map_err(|e| e.to_string()) } else { Ok(()) };
+-            json!({"event":"dir_saved","saved":saved,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err()})
++            json!({"event":"dir_saved","saved":saved,"save_heap":save_heap,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err()})
+         }
+-        Err(e) => { p.failures += 1; json!({"event":"dir_save_error","error":e.to_string()}) }
++        Err(e) => { p.failures += 1; json!({"event":"dir_save_error","error":e.to_string(),"save_heap":save_heap}) }
+     })
+ }
+ 
+diff --git a/p4-tor/src/wire.rs b/p4-tor/src/wire.rs
+index f861133..cd212b9 100644
+--- a/p4-tor/src/wire.rs
++++ b/p4-tor/src/wire.rs
+@@ -18,6 +18,10 @@ pub struct Counters {
+     pub failed: AtomicUsize,
+     pub open: AtomicUsize,
+     pub open_peak: AtomicUsize,
++    /// #086 D4: every address a connect was attempted to, kept in RAM only and
++    /// never printed. The board counts how many are relays of the consensus or
++    /// fallback directories.
++    pub targets: std::sync::Mutex<std::collections::HashSet<SocketAddr>>,
+ }
+ 
+ #[derive(Clone, Debug)]
+@@ -113,6 +117,7 @@ where P: NetStreamProvider<SocketAddr> + Send + Sync,
+     async fn connect(&self, addr: &SocketAddr, opts: &Self::ConnectOptions) -> io::Result<Self::Stream> {
+         if let Some(link) = &self.link { link.wait_up().await?; }
+         self.counters.connects.fetch_add(1, Relaxed);
++        if let Ok(mut t) = self.counters.targets.lock() { t.insert(*addr); }
+         match self.inner.connect(addr, opts).await {
+             Ok(inner) => {
+                 let open = self.counters.open.fetch_add(1, Relaxed) + 1;
