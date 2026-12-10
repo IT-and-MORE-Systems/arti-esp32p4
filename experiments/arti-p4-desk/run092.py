@@ -51,7 +51,13 @@ TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
 TORRC = "D:/t86/torbundle/torrc"
 TOR_SOCKS = 9056
 COPY = list(FILES.values()) + ["flasher_args.json", ELF, "sg_desk_device.map", "config/sdkconfig.json"]
-MINUTES = {"warm": 25, "cold": 30, "power": 35, "c2": 50, "soak": 260}
+MINUTES = {"warm": 25, "cold": 30, "power": 35, "c2": 50, "c2b": 60, "soak": 260}
+LOGS = [("rx_dead", re.compile(r"\((\d+)\) PING: No answer for (\d+) s after a command: receive direction dead")),
+        ("rot_dead", re.compile(r"\((\d+)\) \S+: \[ROT\] no answer for (\d+) s after a command")),
+        ("conn_lost", re.compile(r"\((\d+)\) \S+: NET: Connection lost \(error (-?\d+)\)")),
+        ("rcpt", re.compile(r"\((\d+)\) RCPT: vv Receipt matched! contact \[(\d+)\]")),
+        ("rcpt_unknown", re.compile(r"\((\d+)\) RCPT: Receipt for unknown msg_id=\d+ of contact \[(\d+)\]")),
+        ("tt_count", re.compile(r"TEST count: direct (\d+) \(onion (\d+)\), tor (\d+) \(onion (\d+)\)"))]
 CLOCK_EVENTS = ("clock_start", "clock_probe", "clock_set", "clock_ready", "tor_ready", "tick_clock", "clock_reestimate",
                 "clock", "clock_not_set", "clock_gate")
 
@@ -213,6 +219,13 @@ class Device:
             self.boot_ok = row["elf_sha256"] == self.ids["elf_sha256"]
         if "Guru Meditation" in line or "abort() was called" in line:
             self.panic = True
+        # Core log lines (b329744): receive watch, lost connections, receipts per
+        # contact, opens by transport. Indexes and counts only.
+        for kind, rx in LOGS:
+            m = rx.search(line)
+            if m:
+                with self.lock:
+                    self.rows.append({"event": kind, "_t": round(t, 3), "_p": "LOG", "v": [int(x) for x in m.groups()]})
         for prefix in ("SG92 ", "SG82 ", "SG88 ", "SG27 "):
             if line.startswith(prefix + "{"):
                 try:
@@ -453,6 +466,43 @@ def clock_rows(dev, since=0.0):
     return out
 
 
+async def link_loss(dev, rec, targets, t0, secs=30):
+    """PHY down for secs (console "linkloss"); while it is down the board sends two
+    messages to each target. Do they arrive once and in order after the link is back?"""
+    s = dev.now()
+    dev.write(f"linkloss {secs}")
+    down = await dev.wait(lambda r: r.get("event") == "eth_link" and r.get("up") is False, 60, s)
+    sent = []
+    for cli, c in targets:
+        for i in range(2):
+            text = token()
+            sent.append((cli, text, i))
+            rec.setdefault("_sent", []).append(("d2c", fnv64(text), f"loss-{cli.name}-{i}"))
+            dev.write(f"msg {c['slot']} {text}")
+            await asyncio.sleep(2)
+    t_sent = time.monotonic()
+    up = await dev.wait(lambda r: r.get("event") == "eth_ip" and r.get("up") is True, 300, s)
+    res = []
+    for cli, c in targets:
+        mine = [t for x, t, _ in sent if x is cli]
+        end = time.monotonic() + 600
+        while time.monotonic() < end:
+            seen = [t for e in cli.find("newChatItems", t_sent - 5) for _, t in texts_in(e["resp"]) if t in mine]
+            if all(t in seen for t in mine):
+                break
+            await asyncio.sleep(2)
+        seen = [t for e in cli.find("newChatItems", t_sent - 5) for _, t in texts_in(e["resp"]) if t in mine]
+        mono_up = time.monotonic() - (dev.now() - up["_t"]) if up else None
+        last = max((e["_t"] for e in cli.find("newChatItems", t_sent - 5)
+                    if any(t in mine for _, t in texts_in(e["resp"]))), default=None)
+        res.append({"cli": cli.name, "sent": len(mine), "arrived": sum(1 for t in mine if t in seen),
+                    "once": all(seen.count(t) == 1 for t in mine), "in_order": [t for t in seen if t in mine] == mine,
+                    "last_arrival_after_ip_s": round(last - mono_up, 1) if last and mono_up else None})
+    rec["link_loss"] = {"at_s": round(s - t0, 1), "down_seen": down is not None,
+                        "ip_back_after_down_s": round(up["_t"] - down["_t"], 1) if down and up else None, "targets": res}
+    print(json.dumps(rec["link_loss"]), flush=True)
+
+
 async def wait_port(present, timeout):
     from serial.tools import list_ports
     end = time.monotonic() + timeout
@@ -512,7 +562,7 @@ async def scenario(root, label, name, run_label, folder, relays):
         clis += [cli_a, cli_b]
         await cli_a.connect()
         await cli_b.connect()
-        if name == "c2":
+        if name in ("c2", "c2b") or (name == "soak" and (cli_root / "labD.json").exists()):
             log = (folder / "tor.log").open("wb")
             tor = subprocess.Popen([TOR_EXE, "-f", TORRC, "Log", "notice stdout"], stdout=log, stderr=subprocess.STDOUT)
             for _ in range(600):
@@ -572,6 +622,13 @@ async def scenario(root, label, name, run_label, folder, relays):
         await asyncio.sleep(20)
         await contacts(dev, rec)
         pairs = [(cli_a, a), (cli_b, b)]
+        cli_d = None
+        if name in ("soak", "c2b") and (cli_root / "labD.json").exists():
+            cli_d = Cli("labD", cli_root / "D", 5304, socks=TOR_SOCKS)
+            clis.append(cli_d)
+            await cli_d.connect()
+            if name == "soak":
+                pairs.append((cli_d, read(cli_root / "labD.json")))
         if name == "power":
             out = token()
             s = dev.now()
@@ -624,19 +681,65 @@ async def scenario(root, label, name, run_label, folder, relays):
             await asyncio.sleep(2)
             rep = next(iter(dev.find(lambda r: r.get("event") == "tor_res")[-1:]), None)
             rec["transport"] = rep.get("transport") if rep else None
+        elif name == "c2b":
+            dev.write("tt count")
+            for i in range(2):
+                await exchange(dev, cli_a, a["slot"], a["contactId"], rec, f"c2b-exit-A-{i}")
+            d = read(cli_root / "labD.json")
+            for i in range(2):
+                await exchange(dev, cli_d, d["slot"], d["contactId"], rec, f"c2b-onion-D-{i}")
+            # The d2-r2 path: the board invites; CLI E, whose relay lists the DNS and the
+            # onion host, joins through the Tor Expert Bundle (contact request, srv=).
+            e = read(cli_root / "labE.json") if (cli_root / "labE.json").exists() else None
+            cli_e = Cli("labE", cli_root / "E", 5305, relays["onion"]["uri_cli"], socks=TOR_SOCKS)
+            clis.append(cli_e)
+            await cli_e.connect()
+            if e is None:
+                s = dev.now()
+                dev.write("invite")
+                short, full = await dev.wait_link(s, 300)
+                require(short, "no invitation from the board")
+                te = time.monotonic()
+                rec["c2b_join_resp"] = []
+                for link in [short, full or short, full or short]:
+                    resp = await cli_e.cmd(f"/c {link}", 300)
+                    rec["c2b_join_resp"].append((resp or {}).get("type"))
+                    if rec["c2b_join_resp"][-1] in ("sentConfirmation", "sentInvitation"):
+                        break
+                    await asyncio.sleep(20)
+                known = {x["c"] for x in (rec["contacts"] or {}).get("slots", [])}
+                done = await dev.wait(lambda r: r.get("event") == "connect_done" and r.get("c") not in known, 600, s)
+                cc = await cli_e.wait("contactConnected", lambda r: True, 300, te)
+                rec["contact_e"] = {"device_slot": done.get("c") if done else None,
+                                    "connect_s": round(done["_t"] - s, 1) if done else None, "cli_connected": cc is not None}
+                if done and cc:
+                    e = {"contactId": cc["resp"]["contact"]["contactId"], "slot": done["c"]}
+                    save(cli_root / "labE.json", e)
+            if e:
+                for i in range(2):
+                    await exchange(dev, cli_e, e["slot"], e["contactId"], rec, f"c2b-invite-E-{i}")
+            await link_loss(dev, rec, [(cli_a, a), (cli_d, d)] + ([(cli_e, e)] if e else []), t0)
+            dev.write("tt count")
+            await asyncio.sleep(2)
         elif name == "soak":
             start = time.monotonic()
             k = 0
             pulled = False
             asked = None
             while time.monotonic() - start < 4 * 3600:
-                cli, c = pairs[k % 2]
+                cli, c = pairs[k % len(pairs)]
                 for x, _ in pairs:
                     await x.alive()
                 await exchange(dev, cli, c["slot"], c["contactId"], rec, f"soak-{k}")
                 k += 1
                 nxt = start + k * 5 * 60
-                if asked is None and time.monotonic() - start > 100 * 60:
+                if asked is None and time.monotonic() - start > 100 * 60 and rec["image"] >= "d4":
+                    # #092 addendum 2: the link loss in software (PoE ports), with messages
+                    # sent while the link is down.
+                    asked = dev.now()
+                    await link_loss(dev, rec, pairs, t0)
+                    pulled = True
+                elif asked is None and time.monotonic() - start > 100 * 60:
                     # Asked right after an exchange; the messages keep their 5 min rhythm.
                     asked = dev.now()
                     say("Bitte jetzt das Ethernet-Kabel am Board abziehen, 30 Sekunden warten und wieder einstecken.")
@@ -704,6 +807,9 @@ async def scenario(root, label, name, run_label, folder, relays):
                               for r in dev.find(lambda r: r.get("event") in ("status", "boot_status"))]
         rec["tor_errors"] = [{"s": r["_t"], "event": r["event"], "kind": r.get("kind"), "rc": r.get("rc"), "reason": r.get("reason")}
                              for r in dev.find(lambda r: r.get("event") in ("arti_error", "stream_blocked", "tor_failed", "clock_not_set"))]
+        rec["core_logs"] = {k: [r["v"] for r in dev.find(lambda r, k=k: r.get("event") == k)] for k, _ in LOGS}
+        rec["deliveries"] = [{"c": r.get("c"), "st": r.get("st"), "seq": r.get("seq")} for r in dev.find(lambda r: r.get("event") == "delivery")]
+        rec["msgs_in"] = [{"c": r.get("c")} for r in dev.find(lambda r: r.get("event") == "msg" and not r.get("out"))]
         rec["cli_drops"] = {cli.name: cli.drops for cli in clis}
         for cli in clis:
             await cli.close()
@@ -741,7 +847,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("root", type=Path)
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("backup")
+    s = sub.add_parser("backup"); s.add_argument("--tag")
     s = sub.add_parser("stage"); s.add_argument("label"); s.add_argument("build")
     s = sub.add_parser("install"); s.add_argument("label")
     s = sub.add_parser("erase"); s.add_argument("--state", action="store_true"); s.add_argument("--dir", action="store_true")
@@ -749,7 +855,9 @@ def main():
     s.add_argument("run_label")
     a = p.parse_args()
     if a.cmd == "backup":
-        board(a.root, "backup")
+        # The reset after the read boots the installed headless image: a bootstrap.
+        reserve(a.root, f"backup-{a.tag or 'before-092'}-boot")
+        board(a.root, "backup", *(["--tag", a.tag] if a.tag else []))
     elif a.cmd == "stage":
         stage(a.root, a.label, a.build)
     elif a.cmd == "install":

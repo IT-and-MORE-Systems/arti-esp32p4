@@ -75,6 +75,7 @@ def main():
     p.add_argument("--candidate", type=Path)
     p.add_argument("--state", action="store_true", help="erase: tor_state")
     p.add_argument("--dir", action="store_true", help="erase: tor_dir")
+    p.add_argument("--tag", help="backup: only the core's NVS, as core-nvs-TAG.bin")
     a = p.parse_args()
     a.private.mkdir(parents=True, exist_ok=True)
     mac = re.search(r"(?mi)^MAC:\s*([0-9a-f:]+)", a.identity_log.read_text())
@@ -94,7 +95,10 @@ def main():
             require(esptool.detect_flash_size(esp) == "32MB", "flash size")
             regions = b"".join(esp.read_flash(o, n) for o, n in PROTECTED)
             core = esp.flash_md5sum(*CORE_NVS)
-            if a.step == "backup":
+            if a.step == "backup" and a.tag:
+                with (a.private / f"core-nvs-{a.tag}.bin").open("xb") as f:
+                    f.write(esp.read_flash(*CORE_NVS))
+            elif a.step == "backup":
                 with (a.private / "core-nvs-before-092.bin").open("xb") as f:
                     f.write(esp.read_flash(*CORE_NVS))
                 with (a.private / "tor-state-before-092.bin").open("xb") as f:
