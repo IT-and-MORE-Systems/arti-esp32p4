@@ -1,0 +1,946 @@
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index 5407c1a..bb1bd1e 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -1078,6 +1078,29 @@ impl<R: Runtime> TorClient<R> {
+         let l = nd.lifetime();
+         Some((l.valid_after(), l.valid_until()))
+     }
++
++    /// #092: construct the client's managers (channels, Guards, circuits,
++    /// directory) without bootstrapping. Nothing is fetched and no circuit is
++    /// built: those wait for a directory, which only `bootstrap` loads. The
++    /// Guard manager reads the stored Guards here, so their channels can be
++    /// opened through the client's own channel manager first.
++    pub fn lab_construct(&self) -> crate::Result<()> {
++        self.client
++            .instantiate_running_inner(self.client.inner.lock().expect("lock poisoned"))
++            .map(|_| ())
++            .map_err(Into::into)
++    }
++
++    /// #092: the client's own channel manager (after `lab_construct` or `bootstrap`).
++    pub fn lab_chanmgr(&self) -> Option<Arc<tor_chanmgr::ChanMgr<R>>> {
++        Some(Arc::clone(&self.client.running_inner("lab chanmgr").ok()?.chanmgr))
++    }
++
++    /// #092: the primary Guards as channel targets (identities and the addresses
++    /// stored with them), in the order Arti uses them. Observation only.
++    pub fn lab_primary_guard_targets(&self) -> Vec<tor_linkspec::OwnedChanTarget> {
++        self.client.running_inner("lab guards").map(|r| r.guardmgr.lab_primary_targets()).unwrap_or_default()
++    }
+ }
+ 
+ impl<R: Runtime> TorClient<R> {
+diff --git a/crates/arti-client/src/lib.rs b/crates/arti-client/src/lib.rs
+index 68b35b2..40fdb12 100644
+--- a/crates/arti-client/src/lib.rs
++++ b/crates/arti-client/src/lib.rs
+@@ -81,6 +81,8 @@ pub mod lab_observe {
+     pub use tor_guardmgr::vanguards::lab as vanguards;
+     /// Directory download counters (consensus diffs).
+     pub use tor_dirmgr::lab as dir;
++    /// #092: clock skew of every verified client channel.
++    pub use tor_chanmgr::lab as chan;
+     /// Flash snapshot of the compact directory store.
+     #[cfg(feature = "lab-live")]
+     pub use tor_dirmgr::lab_snapshot as dir_snapshot;
+diff --git a/crates/tor-chanmgr/src/builder.rs b/crates/tor-chanmgr/src/builder.rs
+index bd92735..d7074d9 100644
+--- a/crates/tor-chanmgr/src/builder.rs
++++ b/crates/tor-chanmgr/src/builder.rs
+@@ -639,6 +639,8 @@ where
+             .finish(peer_addr)
+             .await
+             .map_err(|e| map_proto(e, target, Some(clock_skew)))?;
++        // #092 LAB: record the verified channel's skew with the wall clock it is relative to.
++        crate::lab::note(target, &chan, clock_skew, self.runtime.wallclock());
+ 
+         // Launch a task to run the channel reactor.
+         self.runtime
+diff --git a/crates/tor-chanmgr/src/lab.rs b/crates/tor-chanmgr/src/lab.rs
+new file mode 100644
+index 0000000..b07edd7
+--- /dev/null
++++ b/crates/tor-chanmgr/src/lab.rs
+@@ -0,0 +1,66 @@
++//! #092 LAB ONLY: observation of the clock skew of every client channel.
++//!
++//! Records, for each channel whose handshake verified, the relay's identities,
++//! Arti's authenticated `ClockSkew` (from the relay's NETINFO cell), and a
++//! pair of readings (monotonic `Instant`, runtime wall clock) taken together
++//! right after the handshake finished. The pair gives the wall clock the skew
++//! is relative to, whatever its age. Nothing here changes how a channel is
++//! built or checked. Bounded: the oldest record goes first.
++use std::collections::VecDeque;
++use std::sync::{Arc, Mutex, Weak};
++use std::time::{Instant, SystemTime};
++use tor_linkspec::HasRelayIds;
++use tor_proto::ClockSkew;
++use tor_proto::channel::Channel;
++
++/// Records kept.
++const KEEP: usize = 64;
++
++/// One verified client channel.
++#[derive(Clone, Debug)]
++pub struct ChanObs {
++    /// Ed25519 identity followed by RSA identity (bytes), as verified.
++    pub key: Vec<u8>,
++    /// Arti's authenticated clock skew for this channel.
++    pub skew: ClockSkew,
++    /// Monotonic time right after the handshake finished.
++    pub at: Instant,
++    /// Runtime wall clock read together with `at`.
++    pub wall: SystemTime,
++    /// Sequence number (counts every record ever made).
++    pub seq: u64,
++    chan: Weak<Channel>,
++}
++
++impl ChanObs {
++    /// Is the channel still open?
++    pub fn open(&self) -> bool {
++        self.chan.upgrade().is_some_and(|c| !c.is_closing())
++    }
++}
++
++struct Log { rows: VecDeque<ChanObs>, seq: u64 }
++static LOG: Mutex<Log> = Mutex::new(Log { rows: VecDeque::new(), seq: 0 });
++
++/// Record a channel whose handshake verified (called by the builder).
++pub(crate) fn note<T: HasRelayIds + ?Sized>(target: &T, chan: &Arc<Channel>, skew: ClockSkew, wall: SystemTime) {
++    let mut key = Vec::new();
++    if let Some(ed) = target.ed_identity() { key.extend_from_slice(ed.as_bytes()); }
++    if let Some(rsa) = target.rsa_identity() { key.extend_from_slice(rsa.as_bytes()); }
++    let at = Instant::now();
++    let mut log = LOG.lock().unwrap_or_else(|p| p.into_inner());
++    log.seq += 1;
++    let seq = log.seq;
++    if log.rows.len() == KEEP { log.rows.pop_front(); }
++    log.rows.push_back(ChanObs { key, skew, at, wall, seq, chan: Arc::downgrade(chan) });
++}
++
++/// All records, oldest first.
++pub fn snapshot() -> Vec<ChanObs> {
++    LOG.lock().unwrap_or_else(|p| p.into_inner()).rows.iter().cloned().collect()
++}
++
++/// Number of verified client channels built so far.
++pub fn built() -> u64 {
++    LOG.lock().unwrap_or_else(|p| p.into_inner()).seq
++}
+diff --git a/crates/tor-chanmgr/src/lib.rs b/crates/tor-chanmgr/src/lib.rs
+index 600a248..745a4b0 100644
+--- a/crates/tor-chanmgr/src/lib.rs
++++ b/crates/tor-chanmgr/src/lib.rs
+@@ -53,6 +53,7 @@ mod config;
+ mod err;
+ mod event;
+ pub mod factory;
++pub mod lab;
+ mod mgr;
+ #[cfg(test)]
+ mod testing;
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 586a656..1f0da0a 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -661,6 +661,22 @@ async fn download_attempt<R: Runtime>(
+                 let doc_source = DocSource::DirServer {
+                     source: source.clone(),
+                 };
++                // #092: the consensus is parsed on a blocking task (12.5 s on the board),
++                // as the diff is since #090; `add_from_download` then uses that parse.
++                if consensus_req {
++                    let (t, src) = (std::sync::Arc::clone(&text), doc_source.clone());
++                    let started = std::time::Instant::now();
++                    let (tx, rx) = futures::channel::oneshot::channel();
++                    crate::lab::PARSE_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
++                    drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
++                        crate::state::lab_preparse(&src, &t);
++                        drop(t);
++                        let _ = tx.send(());
++                    }));
++                    let _ = rx.await;
++                    crate::lab::PARSE_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
++                    crate::lab::note_blocking_parse(started.elapsed());
++                }
+                 let mut changed = false;
+                 let outcome = state.add_from_download(
+                     &text,
+@@ -669,6 +685,7 @@ async fn download_attempt<R: Runtime>(
+                     Some(&dirmgr.store),
+                     &mut changed,
+                 );
++                crate::state::lab_clear_preparsed();
+                 crate::lab::offer_text(None);
+                 drop(text);
+                 if consensus_req { crate::lab::stage(7); }
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 6b07b4d..fb06bf1 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -1778,6 +1778,16 @@ pub mod lab {
+         BLOCKING_DIFF_MS.store(u32::try_from(d.as_millis()).unwrap_or(u32::MAX), Relaxed);
+     }
+ 
++    /// #092: downloaded consensuses parsed on a blocking task, the last one's
++    /// duration, and whether one is being parsed now.
++    pub static BLOCKING_PARSES: AtomicU32 = AtomicU32::new(0);
++    pub static BLOCKING_PARSE_MS: AtomicU32 = AtomicU32::new(0);
++    pub static PARSE_ACTIVE: AtomicBool = AtomicBool::new(false);
++    pub(crate) fn note_blocking_parse(d: std::time::Duration) {
++        BLOCKING_PARSES.fetch_add(1, Relaxed);
++        BLOCKING_PARSE_MS.store(u32::try_from(d.as_millis()).unwrap_or(u32::MAX), Relaxed);
++    }
++
+     /// #088 lab switch: while set, the download loop does not start a new
+     /// attempt (the host twin uses it to separate a warm start from the update).
+     pub static HOLD: AtomicBool = AtomicBool::new(false);
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 17cbfe4..a8162c6 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -348,6 +348,48 @@ impl<R: Runtime> DirState for GetConsensusState<R> {
+     }
+ }
+ 
++/// Parse a consensus text and get its metadata (Arti's code, moved out of
++/// `set_unverified_consensus_text` unchanged for #092).
++fn parse_consensus_text(source: &DocSource, text: &str) -> Result<(ConsensusMeta, MdConsensusUnverified)> {
++    use parse2::NetdocParseableUnverified as _;
++    let filename = source.for_parse_input();
++    let input = ParseInput::new(text, &filename);
++    let parsed = parse2::parse_netdoc::<MdConsensusUnverified>(&input)
++        .map_err(|e| Error::from_parse(source.clone(), e))?;
++    let lifetime = &parsed.inspect_unverified().0.preamble.lifetime;
++    // The signed part runs through "directory-signature " (dir-spec),
++    // which is what a directory cache keys its diffs by.
++    let meta = ConsensusMeta::from_parsed_text(text, parsed.sigs.unsigned_body_len, lifetime.clone())
++        .ok_or_else(|| internal!("parser returned invalid signature boundary"))?;
++    Ok((meta, parsed))
++}
++
++/// #092 LAB: a downloaded consensus parsed ahead of `add_from_download`, keyed
++/// by the address and length of the very text it was parsed from.
++type Preparsed = ((usize, usize), Result<(ConsensusMeta, MdConsensusUnverified)>);
++static PREPARSED: Mutex<Option<Preparsed>> = Mutex::new(None);
++
++/// #092 LAB: parse a downloaded consensus (run on a blocking task).
++pub(crate) fn lab_preparse(source: &DocSource, text: &str) {
++    let r = parse_consensus_text(source, text);
++    *PREPARSED.lock().unwrap_or_else(|p| p.into_inner()) = Some(((text.as_ptr() as usize, text.len()), r));
++}
++
++/// #092 LAB: drop a parse that was not used.
++pub(crate) fn lab_clear_preparsed() {
++    PREPARSED.lock().unwrap_or_else(|p| p.into_inner()).take();
++}
++
++/// The parse of exactly this text, if one is waiting.
++fn lab_take_preparsed(text: &str) -> Option<Result<(ConsensusMeta, MdConsensusUnverified)>> {
++    let mut slot = PREPARSED.lock().unwrap_or_else(|p| p.into_inner());
++    if slot.as_ref().is_some_and(|(k, _)| *k == (text.as_ptr() as usize, text.len())) {
++        slot.take().map(|(_, r)| r)
++    } else {
++        None
++    }
++}
++
+ impl<R: Runtime> GetConsensusState<R> {
+     /// Helper: try to set the current consensus text from an input string
+     /// `text`.  Refuse it if the authorities could never be correct, or if it
+@@ -370,28 +412,19 @@ impl<R: Runtime> GetConsensusState<R> {
+         changed: &mut bool,
+     ) -> Result<&ConsensusMeta> {
+         use parse2::NetdocParseableUnverified as _;
+-        // Try to parse it and get its metadata.
++        // Try to parse it and get its metadata. #092: a downloaded consensus was
++        // parsed already, on a blocking task (`lab_preparse`), by the same function.
+         let (consensus_meta, unvalidated) = {
+-            let filename = source.for_parse_input();
+-            let input = ParseInput::new(text, &filename);
+-            let parsed = parse2::parse_netdoc::<MdConsensusUnverified>(&input)
+-                .map_err(|e| Error::from_parse(source.clone(), e))?;
++            let (meta, parsed) = match lab_take_preparsed(text) {
++                Some(r) => r?,
++                None => parse_consensus_text(&source, text)?,
++            };
+             let lifetime = &parsed.inspect_unverified().0.preamble.lifetime;
+             if let Some(cutoff) = cutoff {
+                 if lifetime.valid_after() < cutoff {
+                     return Err(Error::Unwanted("consensus was older than requested"));
+                 }
+             }
+-
+-            // The signed part runs through "directory-signature " (dir-spec),
+-            // which is what a directory cache keys its diffs by.
+-            let meta = ConsensusMeta::from_parsed_text(
+-                text,
+-                parsed.sigs.unsigned_body_len,
+-                lifetime.clone(),
+-            )
+-            .ok_or_else(|| internal!("parser returned invalid signature boundary"))?;
+-
+             (meta, parsed)
+         };
+ 
+diff --git a/crates/tor-guardmgr/src/lib.rs b/crates/tor-guardmgr/src/lib.rs
+index 8e6248c..f111a35 100644
+--- a/crates/tor-guardmgr/src/lib.rs
++++ b/crates/tor-guardmgr/src/lib.rs
+@@ -757,6 +757,13 @@ impl<R: Runtime> GuardMgr<R> {
+         inner.record_external_success(identity, external_activity, self.runtime.wallclock());
+     }
+ 
++    /// #092 LAB: the primary guards as channel targets (identities and the
++    /// addresses stored with them), in the order Arti uses them.
++    pub fn lab_primary_targets(&self) -> Vec<tor_linkspec::OwnedChanTarget> {
++        let inner = self.inner.lock().expect("Poisoned lock");
++        inner.guards.active_guards().lab_primary_targets(&inner.params)
++    }
++
+     /// Return a stream of events about our estimated clock skew; these events
+     /// are `None` when we don't have enough information to make an estimate,
+     /// and `Some(`[`SkewEstimate`]`)` otherwise.
+diff --git a/crates/tor-guardmgr/src/sample.rs b/crates/tor-guardmgr/src/sample.rs
+index b26cdc3..6a9ce61 100644
+--- a/crates/tor-guardmgr/src/sample.rs
++++ b/crates/tor-guardmgr/src/sample.rs
+@@ -531,6 +531,21 @@ impl GuardSet {
+         self.fix_consistency();
+     }
+ 
++    /// #092 LAB: the primary guards as channel targets (identities and stored
++    /// addresses), in Arti's order. Before Arti has selected them (no directory
++    /// yet), the selection Arti would make is computed on a copy.
++    pub(crate) fn lab_primary_targets(&self, params: &GuardParams) -> Vec<tor_linkspec::OwnedChanTarget> {
++        let mut set = self.clone();
++        if set.primary.is_empty() {
++            set.select_primary_guards(params);
++        }
++        set.primary
++            .iter()
++            .filter_map(|id| set.guards.by_all_ids(id))
++            .map(tor_linkspec::OwnedChanTarget::from_chan_target)
++            .collect()
++    }
++
+     /// Re-build the list of primary guards.
+     ///
+     /// Primary guards are chosen according to preference order over all
+diff --git a/p4-tor/src/bin/host-time.rs b/p4-tor/src/bin/host-time.rs
+index 5cf6af9..9e76bb3 100644
+--- a/p4-tor/src/bin/host-time.rs
++++ b/p4-tor/src/bin/host-time.rs
+@@ -108,8 +108,7 @@ fn main() -> anyhow::Result<()> {
+         let boot = client::bootstrap(&client, &sink, true).await?;
+         sink.emit(json!({"event":"bootstrapped_tor","bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
+         // 4. The estimate must lie inside the verified consensus window.
+-        let store = |va: u64| warm::raise_floor(&owner, va);
+-        if let Err(r) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600), &store).await {
++        if let Err(r) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)).await {
+             sink.emit(json!({"event":"not_ready_final","stage":"consensus","reason":r.to_string(),"code":r.code(),"streams":0,
+                              "clock":timesync::status(&tc)}));
+             return Ok(6);
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index d5d6746..31a8afc 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -59,7 +59,7 @@ pub(crate) fn c_heap() -> (usize, usize) {
+ 
+ /// #088 D4 over Ethernet: every TCP connect lwIP saw, against the relays of the
+ /// current consensus and Arti's fallback directories. Counts only.
+-fn d4_row<R: tor_rtcompat::Runtime>(client: &Arc<arti_client::TorClient<R>>) -> Value {
++pub(crate) fn d4_row<R: tor_rtcompat::Runtime>(client: &Arc<arti_client::TorClient<R>>) -> Value {
+     use tor_linkspec::HasAddrs;
+     let mut ip = [0u32; 64];
+     let mut port = [0u16; 64];
+@@ -302,7 +302,7 @@ fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counter
+         "rtc":rtc_ms > 0,"lab_start":lab_ms > 0,"clock":timesync::status(&tc)}));
+     let policy = Arc::new(Mutex::new(warm::DirPolicy {
+         interval: DIR_INTERVAL, last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 },
+-        last_save: loaded.slot.map(|_| Instant::now()), saves: 0, failures: 0 }));
++        last_save: None, saves: 0, failures: 0 }));
+ 
+     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
+         .worker_threads(2).max_blocking_threads(2).thread_stack_size(200 * 1024)
+@@ -376,9 +376,7 @@ fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counter
+         sink.emit(json!({"event":"bootstrapped_tor","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64}));
+         // #090: ready only when the estimate lies inside the verified consensus window.
+         {
+-            let store_owner = owner.clone();
+-            let store = move |va: u64| warm::raise_floor(&store_owner, va);
+-            if let Err(r) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600), &store).await {
++            if let Err(r) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)).await {
+                 sink.emit(json!({"event":"not_ready_final","stage":"consensus","reason":r.to_string(),"code":r.code(),"streams":0,
+                                  "clock":timesync::status(&tc),"res":sink.resources()}));
+                 ticker.abort();
+diff --git a/p4-tor/src/clock.rs b/p4-tor/src/clock.rs
+index c510ab7..0f58000 100644
+--- a/p4-tor/src/clock.rs
++++ b/p4-tor/src/clock.rs
+@@ -29,6 +29,11 @@ pub const AGREE_MS: i64 = 30_000;
+ /// An observation whose handshake took longer than this is not used: the NETINFO
+ /// time is only known to within the handshake's duration.
+ pub const MAX_DELAY: Duration = Duration::from_secs(10);
++/// #092: a re-estimate may move the running clock by at most this much; a
++/// larger difference is a disagreement with the current clock (kept, logged).
++pub const MAX_STEP_MS: i64 = AGREE_MS;
++/// #092: corrections are slewed at 500 ppm (0.5 ms per second), never stepped.
++pub const SLEW_PPM: i64 = 500;
+ 
+ /// Where an observation came from.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -57,6 +62,8 @@ pub enum Reason {
+     NoConsensus,
+     ConsensusOlderThanFloor { by_s: u64 },
+     OutsideConsensus { before_va_s: i64, after_vu_s: i64 },
++    /// #092: a re-estimate that would move the running clock too far.
++    TooFar { by_ms: i64 },
+ }
+ impl std::fmt::Display for Reason {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+@@ -71,6 +78,7 @@ impl std::fmt::Display for Reason {
+                 if *before_va_s > 0 { write!(f, "estimate {before_va_s} s before the consensus valid-after") }
+                 else { write!(f, "estimate {after_vu_s} s after the consensus valid-until") }
+             }
++            Reason::TooFar { by_ms } => write!(f, "re-estimate {by_ms} ms from the running clock (more than 30 s)"),
+         }
+     }
+ }
+@@ -84,6 +92,7 @@ impl Reason {
+             Reason::NoConsensus => "no_consensus",
+             Reason::ConsensusOlderThanFloor { .. } => "consensus_older_than_floor",
+             Reason::OutsideConsensus { .. } => "outside_consensus",
++            Reason::TooFar { .. } => "too_far",
+         }
+     }
+ }
+@@ -92,6 +101,32 @@ impl Reason {
+ #[derive(Clone, Copy, Debug)]
+ pub struct Estimate { pub origin_ms: i64, pub sources: usize, pub agree: usize, pub spread_ms: i64 }
+ 
++/// #092: an accepted re-estimate: the correction it started slewing.
++#[derive(Clone, Copy, Debug)]
++pub struct Reestimate { pub sources: usize, pub agree: usize, pub spread_ms: i64, pub correction_ms: i64 }
++
++/// The rule on a set of relay times (UTC at the origin): the median of all, at
++/// least three and a strict majority within 30 s of it. Not checked here: the floor.
++fn rule(values: impl Iterator<Item = i64>) -> Result<Estimate, Reason> {
++    let mut v: Vec<i64> = values.collect();
++    let n = v.len();
++    if n < MIN_SOURCES { return Err(Reason::TooFewSources { have: n, need: MIN_SOURCES }); }
++    v.sort_unstable();
++    let median = if n % 2 == 1 { v[n / 2] } else { v[n / 2 - 1] + (v[n / 2] - v[n / 2 - 1]) / 2 };
++    let agreeing: Vec<i64> = v.iter().copied().filter(|x| (x - median).abs() <= AGREE_MS).collect();
++    let agree = agreeing.len();
++    if agree < MIN_SOURCES || 2 * agree <= n { return Err(Reason::Inconsistent { agree, of: n }); }
++    let spread_ms = agreeing.last().copied().unwrap_or(median) - agreeing.first().copied().unwrap_or(median);
++    Ok(Estimate { origin_ms: median, sources: n, agree, spread_ms })
++}
++
++/// The relay's UTC at the origin of a clock, from Arti's `ClockSkew` (relative
++/// to that clock, whose UTC at the origin is `ref_origin_ms`).
++pub fn relay_origin_ms(skew: ClockSkew, ref_origin_ms: i64) -> i64 {
++    // as_secs_f64: positive when our clock is fast (the relay is behind).
++    ref_origin_ms.saturating_sub((skew.as_secs_f64() * 1000.0).round() as i64)
++}
++
+ pub struct TrustedClock {
+     origin: Instant,
+     floor_s: u64,
+@@ -104,6 +139,10 @@ pub struct TrustedClock {
+     accepted: Option<Estimate>,
+     consensus: Option<(u64, u64)>,
+     last_reason: Option<Reason>,
++    /// #092: corrections already applied in full (ms), and the one being
++    /// slewed (start, total).
++    offset_ms: i64,
++    slew: Option<(Instant, i64)>,
+ }
+ 
+ fn ms_since(origin: Instant, now: Instant) -> i64 {
+@@ -123,7 +162,7 @@ impl TrustedClock {
+         let floor_ms = (floor_s as i64).saturating_mul(1000);
+         let provisional_ms = given_ms.map_or(floor_ms, |g| g.max(floor_ms));
+         Self { origin, floor_s, start_kind, given_ms, provisional_ms, obs: BTreeMap::new(),
+-               accepted: None, consensus: None, last_reason: Some(Reason::NoEstimate) }
++               accepted: None, consensus: None, last_reason: Some(Reason::NoEstimate), offset_ms: 0, slew: None }
+     }
+ 
+     pub fn origin(&self) -> Instant { self.origin }
+@@ -137,8 +176,44 @@ impl TrustedClock {
+     /// The wall clock: the accepted estimate, else the provisional reading (which
+     /// Tor never uses: Arti starts only after an estimate is accepted).
+     pub fn now_ms(&self, now: Instant) -> i64 {
+-        let base = self.accepted.map_or(self.provisional_ms, |e| e.origin_ms);
+-        base.saturating_add(ms_since(self.origin, now))
++        let Some(e) = self.accepted else { return self.provisional_ms.saturating_add(ms_since(self.origin, now)) };
++        let t = e.origin_ms.saturating_add(ms_since(self.origin, now)).saturating_add(self.offset_ms + self.slewed(now));
++        // A backward slew never takes the clock below the floor.
++        t.max(self.floor_ms())
++    }
++
++    /// The part of the current correction slewed in by `now`.
++    fn slewed(&self, now: Instant) -> i64 {
++        let Some((start, total)) = self.slew else { return 0 };
++        let allowed = ms_since(start, now).saturating_mul(SLEW_PPM) / 1_000_000;
++        total.signum() * total.abs().min(allowed)
++    }
++
++    /// #092: the correction still being slewed in (ms), 0 when none.
++    pub fn slew_left_ms(&self, now: Instant) -> i64 {
++        self.slew.map_or(0, |(_, total)| total - self.slewed(now))
++    }
++
++    /// #092: re-estimate the running clock from a fresh set of relay times (the
++    /// same rule as at start: at least three distinct relays, their median, a
++    /// strict majority within 30 s, not below the floor). An accepted result is
++    /// slewed in at 500 ppm; a result more than 30 s away is a disagreement with
++    /// the running clock. On any refusal the clock is kept as it is.
++    /// `obs`: (relay key, relay UTC at the origin).
++    pub fn reestimate(&mut self, obs: &[(Vec<u8>, i64)], now: Instant) -> Result<Reestimate, Reason> {
++        if self.accepted.is_none() { return Err(Reason::NoEstimate); }
++        let mut by_relay: BTreeMap<&[u8], i64> = BTreeMap::new();
++        for (k, v) in obs { by_relay.insert(k.as_slice(), *v); }
++        let e = rule(by_relay.values().copied())?;
++        let elapsed = ms_since(self.origin, now);
++        let new_now = e.origin_ms.saturating_add(elapsed);
++        if new_now < self.floor_ms() { return Err(Reason::BelowFloor { by_ms: self.floor_ms() - new_now }); }
++        let correction_ms = new_now - self.now_ms(now);
++        if correction_ms.abs() > MAX_STEP_MS { return Err(Reason::TooFar { by_ms: correction_ms }); }
++        // Fold the part slewed so far into the offset, then slew the new correction.
++        self.offset_ms += self.slewed(now);
++        self.slew = (correction_ms != 0).then_some((now, correction_ms));
++        Ok(Reestimate { sources: e.sources, agree: e.agree, spread_ms: e.spread_ms, correction_ms })
+     }
+ 
+     /// Ready for streams: an accepted estimate inside a verified consensus window.
+@@ -155,9 +230,7 @@ impl TrustedClock {
+     pub fn note(&mut self, id: Vec<u8>, kind: Kind, skew: ClockSkew, ref_origin_ms: i64, delay: Duration,
+                 shift_ms: i64, at: Instant) -> bool {
+         if delay > MAX_DELAY { return false; }
+-        // as_secs_f64: positive when our clock is fast (the relay is behind).
+-        let relay_minus_ours = -(skew.as_secs_f64() * 1000.0).round() as i64;
+-        let origin_ms = ref_origin_ms.saturating_add(relay_minus_ours).saturating_add(shift_ms);
++        let origin_ms = relay_origin_ms(skew, ref_origin_ms).saturating_add(shift_ms);
+         self.obs.insert(id, Obs { kind, origin_ms, delay_ms: delay.as_millis() as u64, at });
+         true
+     }
+@@ -166,18 +239,16 @@ impl TrustedClock {
+ 
+     /// The median of all distinct relays, if the rule allows it.
+     pub fn estimate(&self, now: Instant) -> Result<Estimate, Reason> {
+-        let mut v: Vec<i64> = self.obs.values().map(|o| o.origin_ms).collect();
+-        let n = v.len();
+-        if n < MIN_SOURCES { return Err(Reason::TooFewSources { have: n, need: MIN_SOURCES }); }
+-        v.sort_unstable();
+-        let median = if n % 2 == 1 { v[n / 2] } else { v[n / 2 - 1] + (v[n / 2] - v[n / 2 - 1]) / 2 };
+-        let agreeing: Vec<i64> = v.iter().copied().filter(|x| (x - median).abs() <= AGREE_MS).collect();
+-        let agree = agreeing.len();
+-        if agree < MIN_SOURCES || 2 * agree <= n { return Err(Reason::Inconsistent { agree, of: n }); }
+-        let spread_ms = agreeing.last().copied().unwrap_or(median) - agreeing.first().copied().unwrap_or(median);
+-        let now_ms = median.saturating_add(ms_since(self.origin, now));
++        let e = rule(self.obs.values().map(|o| o.origin_ms))?;
++        let now_ms = e.origin_ms.saturating_add(ms_since(self.origin, now));
+         if now_ms < self.floor_ms() { return Err(Reason::BelowFloor { by_ms: self.floor_ms() - now_ms }); }
+-        Ok(Estimate { origin_ms: median, sources: n, agree, spread_ms })
++        Ok(e)
++    }
++
++    /// #092: the kinds of the observations behind the estimate (guard, fallback).
++    pub fn kinds(&self) -> (usize, usize) {
++        let g = self.obs.values().filter(|o| o.kind == Kind::Guard).count();
++        (g, self.obs.len() - g)
+     }
+ 
+     /// Accept the estimate (or record why not). Returns the new wall clock.
+@@ -234,6 +305,7 @@ impl TrustedClock {
+                "start_lifted_to_floor":self.start_lifted(),
+                "start_minus_estimate_ms":self.accepted.and_then(|e| self.given_ms.map(|g| g - e.origin_ms)),
+                "sources":self.obs.len(),"agree":self.accepted.map(|e| e.agree),"spread_ms":self.accepted.map(|e| e.spread_ms),
+-               "consensus":self.consensus.map(|c| json!([c.0, c.1])),"obs":obs})
++               "consensus":self.consensus.map(|c| json!([c.0, c.1])),"obs":obs,
++               "offset_ms":self.offset_ms + self.slewed(now),"slew_left_ms":self.slew_left_ms(now)})
+     }
+ }
+diff --git a/p4-tor/src/live.rs b/p4-tor/src/live.rs
+index aacaafb..cbe6c4f 100644
+--- a/p4-tor/src/live.rs
++++ b/p4-tor/src/live.rs
+@@ -23,7 +23,19 @@ pub mod stream;
+ /// Sleep from Tokio, wall clock from the platform owner. A revoked or unset
+ /// clock reads as the epoch, so every validity check fails closed.
+ #[derive(Clone)]
+-pub struct PlatformSleep { rt: TokioRustlsRuntime, clock: Arc<PlatformTime>, fixed: Option<(SystemTime, Instant)> }
++pub struct PlatformSleep { rt: TokioRustlsRuntime, clock: Arc<PlatformTime>, fixed: Option<Fixed> }
++
++/// #090/#092: a floor-based wall clock (`base` at `at` plus monotonic time).
++/// `until_trusted`: used only while the platform clock is not trusted (#092,
++/// the client's own runtime); otherwise always (#090, the probe runtime).
++#[derive(Clone, Copy)]
++pub struct Fixed { base: SystemTime, at: Instant, until_trusted: bool }
++impl Fixed {
++    fn read(&self, clock: &PlatformTime) -> Option<SystemTime> {
++        if self.until_trusted { if let Some(t) = utc(clock) { return Some(t); } }
++        Some(self.base + self.at.elapsed())
++    }
++}
+ impl std::fmt::Debug for PlatformSleep {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("PlatformSleep") }
+ }
+@@ -31,8 +43,9 @@ impl SleepProvider for PlatformSleep {
+     type SleepFuture = <TokioRustlsRuntime as SleepProvider>::SleepFuture;
+     fn sleep(&self, d: Duration) -> Self::SleepFuture { self.rt.sleep(d) }
+     fn wallclock(&self) -> SystemTime {
+-        // #090: the probe runtime's clock is the floor plus monotonic time.
+-        if let Some((base, at)) = self.fixed { return base + at.elapsed(); }
++        // #090: the probe runtime's clock is the floor plus monotonic time;
++        // #092: the client's runtime uses it until the platform clock is trusted.
++        if let Some(f) = self.fixed { return f.read(&self.clock).unwrap_or(UNIX_EPOCH); }
+         utc(&self.clock).unwrap_or(UNIX_EPOCH)
+     }
+ }
+@@ -44,13 +57,13 @@ fn utc(clock: &PlatformTime) -> Option<SystemTime> {
+ 
+ /// rustls certificate time from the same owner (Tor link certificates are
+ /// checked by Arti; this clock serves the HTTPS exit check too).
+-pub struct TlsClock(pub Arc<PlatformTime>, pub Option<(SystemTime, Instant)>);
++pub struct TlsClock(pub Arc<PlatformTime>, pub Option<Fixed>);
+ impl std::fmt::Debug for TlsClock {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("platform UTC") }
+ }
+ impl rustls::time_provider::TimeProvider for TlsClock {
+     fn current_time(&self) -> Option<rustls::pki_types::UnixTime> {
+-        let t = match self.1 { Some((base, at)) => base + at.elapsed(), None => utc(&self.0)? };
++        let t = match self.1 { Some(f) => f.read(&self.0)?, None => utc(&self.0)? };
+         Some(rustls::pki_types::UnixTime::since_unix_epoch(t.duration_since(UNIX_EPOCH).ok()?))
+     }
+ }
+@@ -87,10 +100,19 @@ pub fn runtime(clock: Arc<PlatformTime>, slots: usize, counters: Arc<wire::Count
+ /// certificate checks and its skew) is `floor` at `origin` plus monotonic time.
+ pub fn probe_runtime(clock: Arc<PlatformTime>, floor: SystemTime, origin: Instant, slots: usize, counters: Arc<wire::Counters>,
+                      link: Option<Arc<wire::Link>>) -> io::Result<LiveRuntime> {
+-    build(clock, Some((floor, origin)), slots, counters, link)
++    build(clock, Some(Fixed { base: floor, at: origin, until_trusted: false }), slots, counters, link)
++}
++
++/// #092: the client's runtime for a warm start. Its wall clock is `floor` at
++/// `origin` plus monotonic time while the platform clock is not trusted (the
++/// probe of the stored Guards runs on it, as the #090 probe ran on the floor),
++/// and the trusted platform clock from the moment it is set.
++pub fn provisional_runtime(clock: Arc<PlatformTime>, floor: SystemTime, origin: Instant, slots: usize, counters: Arc<wire::Counters>,
++                           link: Option<Arc<wire::Link>>) -> io::Result<LiveRuntime> {
++    build(clock, Some(Fixed { base: floor, at: origin, until_trusted: true }), slots, counters, link)
+ }
+ 
+-fn build(clock: Arc<PlatformTime>, fixed: Option<(SystemTime, Instant)>, slots: usize, counters: Arc<wire::Counters>,
++fn build(clock: Arc<PlatformTime>, fixed: Option<Fixed>, slots: usize, counters: Arc<wire::Counters>,
+          link: Option<Arc<wire::Link>>) -> io::Result<LiveRuntime> {
+     let tokio = TokioRustlsRuntime::current()?;
+     let tcp = wire::Counted { inner: stream::Provider::relays(slots), counters, link };
+diff --git a/p4-tor/src/timesync.rs b/p4-tor/src/timesync.rs
+index 7e7b4b3..b5ec188 100644
+--- a/p4-tor/src/timesync.rs
++++ b/p4-tor/src/timesync.rs
+@@ -14,7 +14,7 @@
+ //!    and bootstrapped on it.
+ //! 4. After bootstrap the estimate must lie inside the lifetime of the consensus
+ //!    Arti verified; the floor rises to its valid-after. Until then: not ready.
+-use crate::clock::{Kind, Reason, TrustedClock};
++use crate::clock::{Kind, Reason, Reestimate, TrustedClock};
+ use crate::client::Sink;
+ use serde_json::{Value, json};
+ use std::sync::{Arc, Mutex};
+@@ -144,18 +144,19 @@ pub fn check_consensus<R: Runtime>(client: &arti_client::TorClient<R>, clock: &M
+ 
+ /// Wait until the estimate lies inside a verified consensus window (Arti fetches
+ /// a newer consensus when the one it loaded is stale). Emits one row per change
+-/// of reason. `store_floor` persists a raised floor.
++/// of reason. #092: the floor rises in memory only; the stored floor rises only
++/// with the directory snapshot that holds that consensus (`warm::maybe_save`),
++/// so it never passes the valid-after of the consensus in flash.
+ pub async fn await_consensus<R: Runtime>(client: &arti_client::TorClient<R>, clock: &Mutex<TrustedClock>, sink: &Arc<dyn Sink>,
+-                                          max: Duration, store_floor: &(dyn Fn(u64) -> Result<(), String> + Send + Sync)) -> Result<Duration, Reason> {
++                                          max: Duration) -> Result<Duration, Reason> {
+     let t = Instant::now();
+     let mut last_code = "";
+     loop {
+         match check_consensus(client, clock) {
+             Ok(raised) => {
+-                let stored = raised.map(store_floor);
+                 let status = status(clock);
+                 sink.emit(json!({"event":"clock_ready","waited_ms":t.elapsed().as_millis() as u64,"floor_raised":raised.is_some(),
+-                                 "floor_stored":stored.as_ref().map(|r| r.is_ok()),"clock":status}));
++                                 "floor_stored":false,"clock":status}));
+                 return Ok(t.elapsed());
+             }
+             Err(r) => {
+@@ -187,3 +188,114 @@ pub fn row(clock: &Mutex<TrustedClock>, tag: &str) -> Value {
+     let status = status(clock);
+     json!({"event":"clock","tag":tag,"clock":status})
+ }
++
++/// #092: the warm-start probe. The clock samples come from the channels to the
++/// stored primary Guards, opened by the client's own channel manager (the
++/// channels Arti uses next; they stay open). The client runs on the provisional
++/// runtime: its wall clock is the floor until the estimate is accepted, so the
++/// certificates are checked against the floor as in the #090 probe, and the
++/// identities against the stored Guard record. Fallback directories are added
++/// only while the rule lacks sources: as many as are missing for three (two more
++/// after a disagreement), and their channels are closed again. Nothing else of
++/// Tor runs before the estimate: no directory is loaded and no circuit built.
++pub async fn probe_guards<R: Runtime>(client: &arti_client::TorClient<R>, clock: &Mutex<TrustedClock>, sink: &Arc<dyn Sink>,
++                                      cfg: &Probe) -> Result<i64, Reason> {
++    let Some(mgr) = client.lab_chanmgr() else {
++        sink.emit(json!({"event":"clock_probe_error","error":"no channel manager"}));
++        return Err(Reason::TooFewSources { have: 0, need: crate::clock::MIN_SOURCES });
++    };
++    let guards = client.lab_primary_guard_targets();
++    let all = fallbacks().unwrap_or_default();
++    let guard_keys: std::collections::HashSet<Vec<u8>> = guards.iter().map(relay_key).collect();
++    let order: Vec<usize> = shuffle(all.len()).into_iter().filter(|&i| !guard_keys.contains(&relay_key(&all[i]))).collect();
++    let mut next = 0usize;
++    let mut lies = cfg.liars_ms.iter().copied();
++    let ref_origin_ms = clock.lock().expect("clock").floor_ms();
++    let origin = clock.lock().expect("clock").origin();
++    let mut last = Reason::NoEstimate;
++    for round in 1..=cfg.rounds {
++        let (picks, kind): (Vec<OwnedChanTarget>, Kind) = if round == 1 {
++            (guards.clone(), Kind::Guard)
++        } else {
++            let want = match &last {
++                Reason::TooFewSources { have, need } => need.saturating_sub(*have).max(1),
++                Reason::Inconsistent { .. } => 2,
++                _ => 1,
++            };
++            let p: Vec<OwnedChanTarget> = order[next.min(order.len())..].iter().take(want).map(|&i| all[i].clone()).collect();
++            next += p.len();
++            (p, Kind::Fallback)
++        };
++        let t_round = Instant::now();
++        let results = futures::future::join_all(picks.iter().map(|t| {
++            let mgr = &mgr;
++            async move {
++                let start = Instant::now();
++                let r = tokio::time::timeout(cfg.timeout, mgr.get_or_launch(t, tor_chanmgr::ChannelUsage::Dir)).await;
++                (t, start, start.elapsed(), r)
++            }
++        })).await;
++        let mut rows = Vec::new();
++        for (slot, (t, start, delay, r)) in results.into_iter().enumerate() {
++            match r {
++                Ok(Ok((chan, _))) => {
++                    let skew = chan.clock_skew();
++                    // Guard channels stay open for Arti; fallback channels close.
++                    if kind == Kind::Fallback { chan.terminate(); }
++                    let shift = lies.next().unwrap_or(0);
++                    let used = clock.lock().expect("clock").note(relay_key(t), kind, skew, ref_origin_ms, delay, shift, start);
++                    rows.push(json!({"slot":slot,"kind":kind.name(),"ok":true,"skew_s":skew.as_secs_f64(),"delay_ms":delay.as_millis() as u64,
++                                     "used":used,"lab_lie_s":if shift != 0 { Some(shift / 1000) } else { None }}));
++                }
++                Ok(Err(e)) => rows.push(json!({"slot":slot,"kind":kind.name(),"ok":false,"error":"handshake",
++                                               "kind_err":format!("{:?}", tor_error::HasKind::kind(&e)),"ms":delay.as_millis() as u64})),
++                Err(_) => rows.push(json!({"slot":slot,"kind":kind.name(),"ok":false,"error":"timeout","ms":delay.as_millis() as u64})),
++            }
++        }
++        let now = Instant::now();
++        let (accepted, status) = { let mut c = clock.lock().expect("clock"); let a = c.accept(now); (a, c.status(now)) };
++        sink.emit(json!({"event":"clock_probe","mode":"guards","round":round,"kind":kind.name(),"tried":picks.len(),
++            "ms":t_round.elapsed().as_millis() as u64,"since_origin_ms":now.duration_since(origin).as_millis() as u64,"results":rows,
++            "accepted":accepted.is_ok(),"reason":accepted.as_ref().err().map(|r| r.to_string()),"clock":status}));
++        match accepted {
++            Ok(ms) => return Ok(ms),
++            Err(r) => last = r,
++        }
++        // The first fallback round follows the Guard round at once.
++        if round >= 2 && round < cfg.rounds { tokio::time::sleep(cfg.pause).await; }
++    }
++    Err(last)
++}
++
++/// #092: re-estimate the running clock from the NETINFO times of the channels
++/// Arti already has: every verified client channel still open, and every one
++/// whose handshake finished after `since`, newest per relay. Each record holds
++/// Arti's authenticated `ClockSkew` with the wall clock it is relative to.
++/// The rule is the one of the start (`TrustedClock::reestimate`).
++pub fn reestimate(clock: &Mutex<TrustedClock>, since: Instant) -> (Result<Reestimate, Reason>, Value) {
++    let origin = clock.lock().expect("clock").origin();
++    let mut by: std::collections::BTreeMap<Vec<u8>, (i64, bool, u64, f64)> = std::collections::BTreeMap::new();
++    let now = Instant::now();
++    for o in arti_client::lab_observe::chan::snapshot() {
++        let open = o.open();
++        if !(open || o.at >= since) || o.at < origin { continue; }
++        let wall_ms = o.wall.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
++        let ref_origin_ms = wall_ms - o.at.duration_since(origin).as_millis() as i64;
++        let relay = crate::clock::relay_origin_ms(o.skew, ref_origin_ms);
++        by.insert(o.key.clone(), (relay, open, now.saturating_duration_since(o.at).as_secs(), o.skew.as_secs_f64()));
++    }
++    let obs: Vec<(Vec<u8>, i64)> = by.iter().map(|(k, v)| (k.clone(), v.0)).collect();
++    let (r, status) = {
++        let mut c = clock.lock().expect("clock");
++        let r = c.reestimate(&obs, Instant::now());
++        (r, c.status(Instant::now()))
++    };
++    let row = json!({"channels":by.len(),"open":by.values().filter(|v| v.1).count(),
++        "fresh":by.values().filter(|v| v.2 <= now.saturating_duration_since(since).as_secs()).count(),
++        "skew_nonzero":by.values().filter(|v| v.3 != 0.0).count(),
++        "oldest_s":by.values().map(|v| v.2).max(),"built_total":arti_client::lab_observe::chan::built(),
++        "accepted":r.is_ok(),"reason":r.as_ref().err().map(|e| e.to_string()),"code":r.as_ref().err().map(|e| e.code()),
++        "sources":r.as_ref().ok().map(|e| e.sources),"agree":r.as_ref().ok().map(|e| e.agree),
++        "spread_ms":r.as_ref().ok().map(|e| e.spread_ms),"correction_ms":r.as_ref().ok().map(|e| e.correction_ms),"clock":status});
++    (r, row)
++}
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index 1726254..cfdb672 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -46,7 +46,8 @@ pub fn stored_floor(state: &DurableStateMgr) -> anyhow::Result<u64> {
+     Ok(state.load(FLOOR_KEY).map_err(|e| anyhow!("time bound unreadable: {e}"))?.unwrap_or(0))
+ }
+ 
+-/// #090: raise the stored floor (never lowers it).
++/// #090: raise the stored floor (never lowers it). #092: not used for a consensus
++/// that is not in flash; `maybe_save` raises it with the snapshot it wrote.
+ pub fn raise_floor(state: &DurableStateMgr, va: u64) -> Result<(), String> {
+     let floor = state.load::<u64>(FLOOR_KEY).ok().flatten().unwrap_or(0);
+     if va > floor { state.store(FLOOR_KEY, &va).map_err(|e| e.to_string()) } else { Ok(()) }
+@@ -92,6 +93,9 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+     let snap = dirflash::current()?;
+     let summary = snap.summary();
+     {
++        // #092: every newer consensus is saved, the one fetched at bootstrap too
++        // (the stored floor follows the saved snapshot only). `interval` is only
++        // the shortest time between two saves of this session.
+         let p = policy.lock().ok()?;
+         let newer = summary.newest_usable_valid_after > p.last_va;
+         let due = p.last_save.is_none_or(|t| t.elapsed() >= p.interval) || p.last_va == 0;
+diff --git a/p4-tor/tests/clock092.rs b/p4-tor/tests/clock092.rs
+new file mode 100644
+index 0000000..ffbebce
+--- /dev/null
++++ b/p4-tor/tests/clock092.rs
+@@ -0,0 +1,121 @@
++//! #092 tests of the clock re-estimate (LAB ONLY): the same rule as at start,
++//! corrections slewed at 500 ppm, never below the floor, a disagreement or a
++//! step over 30 s keeps the running clock.
++use p4_tor::clock::*;
++use std::time::{Duration, Instant};
++use tor_proto::ClockSkew;
++
++const T: i64 = 1_796_900_000_000; // reference UTC at the origin
++const FLOOR: u64 = 1_796_890_000; // 10_000 s before T
++
++/// A clock accepted at exactly T (five agreeing relays), inside a consensus window.
++fn running() -> (TrustedClock, Instant) {
++    let o = Instant::now();
++    let mut c = TrustedClock::new(o, FLOOR, None, None);
++    let r = c.floor_ms();
++    for id in 1..=5u8 {
++        let skew = ClockSkew::from_secs_f64((r - T) as f64 / 1000.0).unwrap();
++        assert!(c.note(vec![id], Kind::Guard, skew, r, Duration::from_millis(300), 0, o));
++    }
++    c.accept(o).unwrap();
++    c.check_consensus((T / 1000 - 1800) as u64, (T / 1000 + 9000) as u64, o).unwrap();
++    (c, o)
++}
++
++fn at(o: Instant, s: u64) -> Instant { o + Duration::from_secs(s) }
++/// Relay times (UTC at the origin) `off_ms` from T.
++fn obs(offs: &[i64]) -> Vec<(Vec<u8>, i64)> {
++    offs.iter().enumerate().map(|(i, o)| (vec![100 + i as u8], T + o)).collect()
++}
++
++#[test]
++fn agreeing_relays_confirm_the_clock() {
++    let (mut c, o) = running();
++    let now = at(o, 3 * 3600);
++    let before = c.now_ms(now);
++    let r = c.reestimate(&obs(&[0, 0, 0]), now).unwrap();
++    assert_eq!((r.sources, r.agree, r.correction_ms), (3, 3, 0));
++    assert_eq!(c.now_ms(now), before);
++    assert!(c.ready().is_ok());
++}
++
++#[test]
++fn small_correction_is_slewed() {
++    let (mut c, o) = running();
++    let t3h = at(o, 3 * 3600);
++    let r = c.reestimate(&obs(&[5000, 5000, 4000, 6000]), t3h).unwrap();
++    assert_eq!(r.correction_ms, 5000);
++    // Nothing jumps: right after the re-estimate the clock is where it was.
++    assert_eq!(c.now_ms(t3h) - (T + 3 * 3_600_000), 0);
++    // 500 ppm: 0.5 ms per second.
++    assert_eq!(c.now_ms(at(o, 3 * 3600 + 1000)) - (T + (3 * 3600 + 1000) * 1000), 500);
++    assert_eq!(c.slew_left_ms(at(o, 3 * 3600 + 1000)), 4500);
++    assert_eq!(c.now_ms(at(o, 3 * 3600 + 20_000)) - (T + (3 * 3600 + 20_000) * 1000), 5000);
++    assert_eq!(c.slew_left_ms(at(o, 3 * 3600 + 20_000)), 0);
++}
++
++#[test]
++fn backward_correction_is_slewed_and_monotonic() {
++    let (mut c, o) = running();
++    let t = at(o, 3600);
++    c.reestimate(&obs(&[-8000, -8000, -8000]), t).unwrap();
++    let mut prev = c.now_ms(t);
++    for s in (1..=20_000).step_by(500) {
++        let now = c.now_ms(at(o, 3600 + s));
++        assert!(now > prev, "wall clock went back at {s} s");
++        prev = now;
++    }
++    assert_eq!(c.now_ms(at(o, 3600 + 20_000)) - (T + (3600 + 20_000) * 1000), -8000);
++}
++
++#[test]
++fn step_over_thirty_seconds_keeps_the_clock() {
++    let (mut c, o) = running();
++    let t = at(o, 3 * 3600);
++    let before = c.now_ms(t);
++    let e = c.reestimate(&obs(&[45_000, 45_000, 45_000]), t).unwrap_err();
++    assert_eq!(e.code(), "too_far");
++    assert_eq!(c.now_ms(t), before);
++    assert_eq!(c.slew_left_ms(t), 0);
++}
++
++#[test]
++fn disagreement_and_too_few_keep_the_clock() {
++    let (mut c, o) = running();
++    let t = at(o, 3 * 3600);
++    let before = c.now_ms(t);
++    let h6 = 6 * 3_600_000;
++    assert_eq!(c.reestimate(&obs(&[0, h6, -h6]), t).unwrap_err().code(), "inconsistent");
++    assert_eq!(c.reestimate(&obs(&[0, 0]), t).unwrap_err().code(), "too_few_sources");
++    assert_eq!(c.now_ms(t), before);
++    // A minority of liars does not move it.
++    let r = c.reestimate(&obs(&[0, 0, 0, h6, -h6]), t).unwrap();
++    assert_eq!(r.correction_ms, 0);
++}
++
++#[test]
++fn never_below_the_floor() {
++    let (mut c, o) = running();
++    let t = at(o, 60);
++    // Relays claiming a time before the floor are refused.
++    let below = -(T - FLOOR as i64 * 1000) - 120_000;
++    let e = c.reestimate(&obs(&[below, below, below]), t).unwrap_err();
++    assert!(matches!(e.code(), "below_floor" | "too_far"), "{}", e.code());
++    assert!(c.now_ms(t) >= c.floor_ms());
++}
++
++#[test]
++fn duplicate_relay_counts_once() {
++    let (mut c, o) = running();
++    let t = at(o, 3 * 3600);
++    let same = vec![(vec![7u8], T + 3000), (vec![7u8], T + 3000), (vec![7u8], T + 3000)];
++    assert_eq!(c.reestimate(&same, t).unwrap_err().code(), "too_few_sources");
++}
++
++#[test]
++fn relay_origin_from_skew() {
++    // A relay 2.5 s ahead of a clock whose UTC at the origin is T.
++    let skew = ClockSkew::from_secs_f64(-2.5).unwrap();
++    assert_eq!(relay_origin_ms(skew, T), T + 2500);
++    assert_eq!(relay_origin_ms(ClockSkew::None, T), T);
++}
