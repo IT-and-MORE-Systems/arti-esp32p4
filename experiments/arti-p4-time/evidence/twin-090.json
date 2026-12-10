@@ -1,0 +1,619 @@
+{
+ "experiment": "090",
+ "twin": "host-time (x86_64, Windows), live Tor",
+ "runs": [
+  {
+   "run": "t1-cold",
+   "args": "cold streams",
+   "probe": [
+    {
+     "round": 1,
+     "tried": 5,
+     "ms": 10009,
+     "accepted": true,
+     "reason": null,
+     "ok": 4,
+     "lies_s": [],
+     "sources": 4,
+     "agree": 3,
+     "spread_ms": 1713,
+     "offsets_s": [
+      -1.5,
+      -0.2,
+      0.2,
+      747.8
+     ],
+     "err_ms": 209
+    }
+   ],
+   "not_ready": [],
+   "streams": [
+    {
+     "kind": "exit",
+     "http": 200,
+     "is_tor": true,
+     "ms": 1874,
+     "err_ms": 210
+    },
+    {
+     "kind": "onion",
+     "http": 200,
+     "is_tor": null,
+     "ms": 2554,
+     "err_ms": 210
+    }
+   ],
+   "start": {
+    "floor_minus_ref_s": -27689,
+    "start": "floor",
+    "start_err_s": -27689,
+    "lifted_to_floor": false,
+    "stored_floor": false,
+    "snapshot": false,
+    "liars_s": []
+   },
+   "clock_set": {
+    "err_ms": 209,
+    "probe_ms": 10016,
+    "start_minus_estimate_s": null
+   },
+   "clock_ready": {
+    "err_ms": 209,
+    "waited_ms": 0,
+    "floor_raised": true
+   },
+   "ready": {
+    "err_ms": 209,
+    "since_start_ms": 14467
+   },
+   "final_err_ms": 210,
+   "rc": 0
+  },
+  {
+   "run": "t2-warm",
+   "args": "warm streams",
+   "probe": [
+    {
+     "round": 1,
+     "tried": 5,
+     "ms": 1131,
+     "accepted": true,
+     "reason": null,
+     "ok": 5,
+     "lies_s": [],
+     "sources": 5,
+     "agree": 5,
+     "spread_ms": 523,
+     "offsets_s": [
+      -0.1,
+      -0.1,
+      0.0,
+      0.2,
+      0.4
+     ],
+     "err_ms": -33
+    }
+   ],
+   "not_ready": [],
+   "streams": [
+    {
+     "kind": "exit",
+     "http": 200,
+     "is_tor": true,
+     "ms": 843,
+     "err_ms": -33
+    },
+    {
+     "kind": "onion",
+     "http": 200,
+     "is_tor": null,
+     "ms": 3135,
+     "err_ms": -32
+    }
+   ],
+   "start": {
+    "floor_minus_ref_s": -2636,
+    "start": "floor",
+    "start_err_s": -2636,
+    "lifted_to_floor": false,
+    "stored_floor": true,
+    "snapshot": true,
+    "liars_s": []
+   },
+   "clock_set": {
+    "err_ms": -33,
+    "probe_ms": 1138,
+    "start_minus_estimate_s": null
+   },
+   "clock_ready": {
+    "err_ms": -32,
+    "waited_ms": 0,
+    "floor_raised": false
+   },
+   "ready": {
+    "err_ms": -32,
+    "since_start_ms": 1444
+   },
+   "final_err_ms": -32,
+   "rc": 0
+  },
+  {
+   "run": "t3-future",
+   "args": "warm streams start=+86400",
+   "probe": [
+    {
+     "round": 1,
+     "tried": 5,
+     "ms": 636,
+     "accepted": true,
+     "reason": null,
+     "ok": 5,
+     "lies_s": [],
+     "sources": 5,
+     "agree": 5,
+     "spread_ms": 427,
+     "offsets_s": [
+      -0.4,
+      -0.0,
+      0.0,
+      0.0,
+      0.1
+     ],
+     "err_ms": 276
+    }
+   ],
+   "not_ready": [],
+   "streams": [
+    {
+     "kind": "exit",
+     "http": 200,
+     "is_tor": true,
+     "ms": 624,
+     "err_ms": 275
+    },
+    {
+     "kind": "onion",
+     "http": 200,
+     "is_tor": null,
+     "ms": 2842,
+     "err_ms": 275
+    }
+   ],
+   "start": {
+    "floor_minus_ref_s": -2641,
+    "start": "lab",
+    "start_err_s": 86400,
+    "lifted_to_floor": false,
+    "stored_floor": true,
+    "snapshot": true,
+    "liars_s": []
+   },
+   "clock_set": {
+    "err_ms": 276,
+    "probe_ms": 642,
+    "start_minus_estimate_s": 86400
+   },
+   "clock_ready": {
+    "err_ms": 276,
+    "waited_ms": 0,
+    "floor_raised": false
+   },
+   "ready": {
+    "err_ms": 276,
+    "since_start_ms": 945
+   },
+   "final_err_ms": 275,
+   "rc": 0
+  },
+  {
+   "run": "c1-liars",
+   "args": "warm streams liars=+21600,-21600",
+   "probe": [
+    {
+     "round": 1,
+     "tried": 5,
+     "ms": 10021,
+     "accepted": false,
+     "reason": "relays inconsistent (1 of 3 within 30 s of the median)",
+     "ok": 3,
+     "lies_s": [
+      21600,
+      -21600
+     ],
+     "sources": 3,
+     "agree": null,
+     "spread_ms": null,
+     "offsets_s": [
+      -15475.3,
+      6125.2,
+      27725.4
+     ],
+     "err_ms": -6125062
+    },
+    {
+     "round": 2,
+     "tried": 5,
+     "ms": 646,
+     "accepted": true,
+     "reason": null,
+     "ok": 5,
+     "lies_s": [],
+     "sources": 8,
+     "agree": 6,
+     "spread_ms": 12867,
+     "offsets_s": [
+      -21600.3,
+      -12.2,
+      -0.2,
+      -0.2,
+      0.2,
+      0.4,
+      0.7,
+      21600.4
+     ],
+     "err_ms": -102
+    }
+   ],
+   "not_ready": [],
+   "streams": [
+    {
+     "kind": "exit",
+     "http": 200,
+     "is_tor": true,
+     "ms": 1886,
+     "err_ms": -101
+    },
+    {
+     "kind": "onion",
+     "http": 200,
+     "is_tor": null,
+     "ms": 2041,
+     "err_ms": -101
+    }
+   ],
+   "start": {
+    "floor_minus_ref_s": -6125,
+    "start": "floor",
+    "start_err_s": -6125,
+    "lifted_to_floor": false,
+    "stored_floor": true,
+    "snapshot": true,
+    "liars_s": [
+     21600,
+     -21600
+    ]
+   },
+   "clock_set": {
+    "err_ms": -102,
+    "probe_ms": 30688,
+    "start_minus_estimate_s": null
+   },
+   "clock_ready": {
+    "err_ms": -102,
+    "waited_ms": 0,
+    "floor_raised": false
+   },
+   "ready": {
+    "err_ms": -102,
+    "since_start_ms": 30993
+   },
+   "final_err_ms": -101,
+   "rc": 0
+  },
+  {
+   "run": "c2-few-accum",
+   "args": "warm streams per_round=2 rounds=2 pause=10",
+   "probe": [
+    {
+     "round": 1,
+     "tried": 2,
+     "ms": 219,
+     "accepted": false,
+     "reason": "too few authenticated relays (2 of 3)",
+     "ok": 2,
+     "lies_s": [],
+     "sources": 2,
+     "agree": null,
+     "spread_ms": null,
+     "offsets_s": [
+      6159.8,
+      6159.8
+     ],
+     "err_ms": -6160108
+    },
+    {
+     "round": 2,
+     "tried": 2,
+     "ms": 250,
+     "accepted": true,
+     "reason": null,
+     "ok": 2,
+     "lies_s": [],
+     "sources": 4,
+     "agree": 4,
+     "spread_ms": 797,
+     "offsets_s": [
+      -0.4,
+      -0.3,
+      0.3,
+      0.4
+     ],
+     "err_ms": 66
+    }
+   ],
+   "not_ready": [],
+   "streams": [
+    {
+     "kind": "exit",
+     "http": 200,
+     "is_tor": true,
+     "ms": 1463,
+     "err_ms": 65
+    },
+    {
+     "kind": "onion",
+     "http": 200,
+     "is_tor": null,
+     "ms": 1851,
+     "err_ms": 66
+    }
+   ],
+   "start": {
+    "floor_minus_ref_s": -6160,
+    "start": "floor",
+    "start_err_s": -6160,
+    "lifted_to_floor": false,
+    "stored_floor": true,
+    "snapshot": true,
+    "liars_s": []
+   },
+   "clock_set": {
+    "err_ms": 66,
+    "probe_ms": 10491,
+    "start_minus_estimate_s": null
+   },
+   "clock_ready": {
+    "err_ms": 65,
+    "waited_ms": 0,
+    "floor_raised": false
+   },
+   "ready": {
+    "err_ms": 65,
+    "since_start_ms": 10797
+   },
+   "final_err_ms": 66,
+   "rc": 0
+  },
+  {
+   "run": "c2-incons-unreach",
+   "args": "warm streams per_round=3 rounds=1 liars=+21600,-21600",
+   "probe": [
+    {
+     "round": 1,
+     "tried": 3,
+     "ms": 10015,
+     "accepted": false,
+     "reason": "too few authenticated relays (1 of 3)",
+     "ok": 1,
+     "lies_s": [
+      21600
+     ],
+     "sources": 1,
+     "agree": null,
+     "spread_ms": null,
+     "offsets_s": [
+      27774.7
+     ],
+     "err_ms": -6174453
+    }
+   ],
+   "not_ready": [
+    {
+     "event": "not_ready_final",
+     "code": "too_few_sources",
+     "reason": "too few authenticated relays (1 of 3)",
+     "stage": "estimate",
+     "tor_client_built": false,
+     "streams": 0,
+     "floor_minus_ref_s": -6184,
+     "clock_minus_floor_s": 10
+    }
+   ],
+   "streams": [],
+   "start": {
+    "floor_minus_ref_s": -6174,
+    "start": "floor",
+    "start_err_s": -6174,
+    "lifted_to_floor": false,
+    "stored_floor": true,
+    "snapshot": true,
+    "liars_s": [
+     21600,
+     -21600
+    ]
+   },
+   "rc": 5
+  },
+  {
+   "run": "c2-few",
+   "args": "warm streams per_round=2 rounds=1",
+   "probe": [
+    {
+     "round": 1,
+     "tried": 2,
+     "ms": 686,
+     "accepted": false,
+     "reason": "too few authenticated relays (2 of 3)",
+     "ok": 2,
+     "lies_s": [],
+     "sources": 2,
+     "agree": null,
+     "spread_ms": null,
+     "offsets_s": [
+      6199.8,
+      6200.3
+     ],
+     "err_ms": -6199843
+    }
+   ],
+   "not_ready": [
+    {
+     "event": "not_ready_final",
+     "code": "too_few_sources",
+     "reason": "too few authenticated relays (2 of 3)",
+     "stage": "estimate",
+     "tor_client_built": false,
+     "streams": 0,
+     "floor_minus_ref_s": -6201,
+     "clock_minus_floor_s": 1
+    }
+   ],
+   "streams": [],
+   "start": {
+    "floor_minus_ref_s": -6200,
+    "start": "floor",
+    "start_err_s": -6200,
+    "lifted_to_floor": false,
+    "stored_floor": true,
+    "snapshot": true,
+    "liars_s": []
+   },
+   "rc": 5
+  },
+  {
+   "run": "c2-incons",
+   "args": "warm streams per_round=5 rounds=1 liars=+21600,-21600,+21600",
+   "probe": [
+    {
+     "round": 1,
+     "tried": 5,
+     "ms": 1100,
+     "accepted": false,
+     "reason": "relays inconsistent (2 of 5 within 30 s of the median)",
+     "ok": 5,
+     "lies_s": [
+      21600,
+      -21600,
+      21600
+     ],
+     "sources": 5,
+     "agree": null,
+     "spread_ms": null,
+     "offsets_s": [
+      -15399.1,
+      6200.8,
+      6201.0,
+      27800.1,
+      27800.4
+     ],
+     "err_ms": -6200659
+    }
+   ],
+   "not_ready": [
+    {
+     "event": "not_ready_final",
+     "code": "inconsistent",
+     "reason": "relays inconsistent (2 of 5 within 30 s of the median)",
+     "stage": "estimate",
+     "tor_client_built": false,
+     "streams": 0,
+     "floor_minus_ref_s": -6202,
+     "clock_minus_floor_s": 1
+    }
+   ],
+   "streams": [],
+   "start": {
+    "floor_minus_ref_s": -6201,
+    "start": "floor",
+    "start_err_s": -6201,
+    "lifted_to_floor": false,
+    "stored_floor": true,
+    "snapshot": true,
+    "liars_s": [
+     21600,
+     -21600,
+     21600
+    ]
+   },
+   "rc": 5
+  },
+  {
+   "run": "c3-replay",
+   "args": "warm streams start=-43200 (state of t1-cold, directory slots of #088 a3-dec)",
+   "probe": [
+    {
+     "round": 1,
+     "tried": 5,
+     "ms": 10013,
+     "accepted": true,
+     "reason": null,
+     "ok": 4,
+     "lies_s": [],
+     "sources": 4,
+     "agree": 4,
+     "spread_ms": 408,
+     "offsets_s": [
+      -0.4,
+      0.0,
+      0.0,
+      -0.0
+     ],
+     "err_ms": 149
+    }
+   ],
+   "not_ready": [
+    {
+     "event": "clock_not_ready",
+     "code": "consensus_older_than_floor",
+     "reason": "consensus valid-after 32400 s below the floor (replayed or stale)",
+     "stage": null,
+     "tor_client_built": null,
+     "streams": null,
+     "floor_minus_ref_s": -6222,
+     "clock_minus_floor_s": 6222
+    }
+   ],
+   "streams": [
+    {
+     "kind": "exit",
+     "http": 200,
+     "is_tor": true,
+     "ms": 552,
+     "err_ms": 148
+    },
+    {
+     "kind": "onion",
+     "http": 200,
+     "is_tor": null,
+     "ms": 2520,
+     "err_ms": 149
+    }
+   ],
+   "start": {
+    "floor_minus_ref_s": -6212,
+    "start": "lab",
+    "start_err_s": -6212,
+    "lifted_to_floor": true,
+    "stored_floor": true,
+    "snapshot": true,
+    "liars_s": []
+   },
+   "clock_set": {
+    "err_ms": 149,
+    "probe_ms": 10020,
+    "start_minus_estimate_s": -43200
+   },
+   "clock_ready": {
+    "err_ms": 148,
+    "waited_ms": 2009,
+    "floor_raised": true
+   },
+   "ready": {
+    "err_ms": 148,
+    "since_start_ms": 12339
+   },
+   "final_err_ms": 148,
+   "rc": 0
+  }
+ ]
+}
