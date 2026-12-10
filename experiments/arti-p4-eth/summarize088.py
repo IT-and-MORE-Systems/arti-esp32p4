@@ -31,15 +31,24 @@ def streams(rec):
 
 
 def update(u):
+    """One update row. The stage marks are exact (taken in the update's own code path);
+    the window values come from a 1 s watcher that can run late while the diff is applied
+    (one executor thread), so its heap_before is kept only as window_heap_before.
+    The update peak is the highest peak after the request mark (the request mark's own
+    peak covers the time since the previous update, the snapshot save included)."""
     d = u.get("detail") or {}
     stages = d.get("stages") or []
-    peak_stage = max(stages, key=lambda s: s["peak_before"], default=None)
+    request = next((s for s in stages if s["stage"] == "request"), None)
+    after = stages[stages.index(request) + 1:] if request else stages
+    peak_stage = max(after, key=lambda s: s["peak_before"], default=None)
     return {
         "t": u["_t"], "kind": u.get("kind"), "encoding": d.get("encoding"), "bytes": u.get("bytes"),
         "requests": u.get("requests"), "usable": u.get("usable"), "failed_downloads": u.get("failed_downloads"),
-        "dur_ms": u.get("dur_ms"), "heap_before": u.get("heap_before"),
-        "update_peak": max((s["peak_before"] for s in stages), default=None),
+        "dur_ms": u.get("dur_ms"), "heap_before": request and request["heap"],
+        "window_heap_before": u.get("heap_before"),
+        "update_peak": peak_stage and peak_stage["peak_before"],
         "update_peak_stage": peak_stage and peak_stage["stage"],
+        "update_ms": stages[-1]["ms"] if request and stages[-1]["stage"] == "complete" else None,
         "window_peak_incl_save": u.get("window_peak"), "heap_after": u.get("heap_after"),
         "psram_free_before": u.get("psram_free_before"), "largest_before": u.get("largest_before"),
         "lowest_free_sampled": u.get("lowest_sampled"), "global_min_free_after": u.get("min_after"),

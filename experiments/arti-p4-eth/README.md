@@ -15,7 +15,7 @@ directory updates that need less memory, the Accept-Encoding header of a stock A
 | `lab/build-eth.ps1`, `lab/export-patch.sh` | Build the Tor archive and the device image; write the two patches. |
 | `device/` | The device app (ESP-IDF 6.1.1): Ethernet, Wi-Fi off, lwIP counters, the counted C allocator. |
 | `run088.py`, `board088.py` | COM8 runner and flash checks. |
-| `summarize088.py`, `privacy088.py` | Public summary of the runs; privacy check before every push. |
+| `summarize088.py`, `header088.py`, `privacy088.py` | Public summary of the runs; header proof (stock Arti against the board); privacy check before every push. |
 | `evidence/` | Public results: numbers, fixed names, hashes, header bytes. |
 
 ## Directory updates (A)
@@ -79,6 +79,7 @@ powershell -File experiments/arti-p4-eth/lab/build-eth.ps1            # D:/t88/e
 python run088.py PRIVATE backup|stage e1 D:/t88/eth/build|install e1
 python run088.py PRIVATE run e1 RUN 0|7|8 [--cold] [--pull-after-min M]
 python summarize088.py PRIVATE evidence/runs-088.json
+python header088.py evidence/header-stock-arti-2.9.0.json evidence/header-stock-arti-2.9.0-warm.json --board PRIVATE evidence/header-proof-088.json
 python privacy088.py PRIVATE_088 PRIVATE_086 D:/t88/twin
 ```
 
