@@ -21,6 +21,16 @@ Scenarios (the board gets nothing from the PC: no record, no time, no Wi-Fi)
          (contacts A and B alternate), one Ethernet cable pull (asked in
          German), directory updates and the clock re-estimate counted
 
+#094, onion only (an image built with relay-onion.defaults and -ExitOff: the
+core's queues on our onion relay by its onion address, no exit try at all;
+the PC's Tor takes onion traffic only, CLIs A and B are not started)
+  c2o    the board joins an invitation of CLI F (new profile, relay by its
+         onion address only) and invites CLI G (new profile, relay listing
+         both hosts); two each way on F and G; a link loss of 30 s with two
+         messages to each sent while it is down; tt count before and after
+  soako  4 h, a message every 5 min each way (F and G alternate), the link
+         loss in software after 100 min, updates and the re-estimate counted
+
 The PC's clock is read only as the reference for the clock error (stamped
 on each line's arrival) and is never sent. Limits: at most 30 board
 bootstraps, 60 s apart (ledger PRIVATE/attempts.json). Captures, CLI
@@ -51,13 +61,16 @@ TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
 TORRC = "D:/t86/torbundle/torrc"
 TOR_SOCKS = 9056
 COPY = list(FILES.values()) + ["flasher_args.json", ELF, "sg_desk_device.map", "config/sdkconfig.json"]
-MINUTES = {"warm": 25, "cold": 30, "power": 35, "c2": 50, "c2b": 60, "soak": 260}
+MINUTES = {"warm": 25, "cold": 30, "power": 35, "c2": 50, "c2b": 60, "soak": 260, "c2o": 60, "soako": 260}
+ONION_ONLY = ("c2o", "soako")
 LOGS = [("rx_dead", re.compile(r"\((\d+)\) PING: No answer for (\d+) s after a command: receive direction dead")),
         ("rot_dead", re.compile(r"\((\d+)\) \S+: \[ROT\] no answer for (\d+) s after a command")),
         ("conn_lost", re.compile(r"\((\d+)\) \S+: NET: Connection lost \(error (-?\d+)\)")),
         ("rcpt", re.compile(r"\((\d+)\) RCPT: vv Receipt matched! contact \[(\d+)\]")),
         ("rcpt_unknown", re.compile(r"\((\d+)\) RCPT: Receipt for unknown msg_id=\d+ of contact \[(\d+)\]")),
         ("tt_count", re.compile(r"TEST count: direct (\d+) \(onion (\d+)\), tor (\d+) \(onion (\d+)\)"))]
+# #094: rows stamped with the PC's time of arrival (a stall's time).
+STAMPED = ("exit_path", "linkloss", "eth_link", "eth_ip")
 CLOCK_EVENTS = ("clock_start", "clock_probe", "clock_set", "clock_ready", "tor_ready", "tick_clock", "clock_reestimate",
                 "clock", "clock_not_set", "clock_gate")
 
@@ -234,7 +247,7 @@ class Device:
                     return
                 row["_t"] = round(t, 3)
                 row["_p"] = prefix[:4]
-                if row.get("event") in CLOCK_EVENTS:
+                if row.get("event") in CLOCK_EVENTS or row.get("event") in STAMPED:
                     # The PC's clock as the reference only: stamped here, never sent.
                     row["_ref_ms"] = ref_ms
                 with self.lock:
@@ -416,8 +429,10 @@ async def exchange(dev, cli, slot, contact_id, rec, tag, receipts_wait=120):
     s0 = dev.now()
     rec.setdefault("_sent", []).append(("d2c", fnv64(text), tag))
     dev.write(f"msg {slot} {text}")
-    first = await dev.wait(lambda r: r.get("event") == "delivery" and r.get("c") == slot
-                           and r.get("seq") not in dev.seen_seq, 300, s0)
+    # The core's delivery event carries the message's sequence number only: its
+    # contact index is always 0 (#094 finding; #092 matched it to the slot, so only
+    # slot 0 ever found its row). One message is in flight here: the first new seq.
+    first = await dev.wait(lambda r: r.get("event") == "delivery" and r.get("seq") not in dev.seen_seq, 300, s0)
     seq = first["seq"] if first else None
     if seq is not None:
         dev.seen_seq.add(seq)
@@ -547,6 +562,86 @@ def pairs_of(root, names):
     return out
 
 
+async def board_joins(dev, rec, cli, key, cli_root):
+    """The board joins an invitation of the CLI (the c2 path of #092)."""
+    inv = await cli.cmd("/c", 300) or {}
+    link = (inv.get("connLinkInvitation") or {})
+    link = link.get("connShortLink") or link.get("connFullLink")
+    require(link, f"CLI {cli.name} invitation")
+    tc = time.monotonic()
+    s = dev.now()
+    dev.write(f"link {link}")
+    pv = await dev.wait(lambda r: r.get("event") in ("link_preview", "link_error"), 300, s)
+    dev.write("join")
+    known = {x["c"] for x in (rec["contacts"] or {}).get("slots", [])}
+    done = await dev.wait(lambda r: r.get("event") == "connect_done" and r.get("c") not in known, 600, s)
+    cc = await cli.wait("contactConnected", lambda r: True, 300, tc)
+    rec[f"contact_{key}"] = {"path": "board joins", "preview": pv.get("event") if pv else None,
+                             "device_slot": done.get("c") if done else None,
+                             "connect_s": round(done["_t"] - s, 1) if done else None, "cli_connected": cc is not None}
+    print(json.dumps(rec[f"contact_{key}"]), flush=True)
+    if done and cc:
+        c = {"contactId": cc["resp"]["contact"]["contactId"], "slot": done["c"]}
+        save(cli_root / f"lab{key}.json", c)
+        return c
+    return None
+
+
+async def board_invites(dev, rec, cli, key, cli_root):
+    """The board invites, the CLI joins (the d2-r2 path of #087): at most three
+    tries, 20 s apart."""
+    s = dev.now()
+    dev.write("invite")
+    short, full = await dev.wait_link(s, 300)
+    require(short, "no invitation from the board")
+    tc = time.monotonic()
+    resp_types = []
+    for link in [short, full or short, full or short]:
+        resp = await cli.cmd(f"/c {link}", 300)
+        resp_types.append((resp or {}).get("type"))
+        if resp_types[-1] in ("sentConfirmation", "sentInvitation"):
+            break
+        await asyncio.sleep(20)
+    known = {x["c"] for x in (rec["contacts"] or {}).get("slots", [])}
+    done = await dev.wait(lambda r: r.get("event") == "connect_done" and r.get("c") not in known, 600, s)
+    cc = await cli.wait("contactConnected", lambda r: True, 300, tc)
+    rec[f"contact_{key}"] = {"path": "board invites", "join_resp": resp_types,
+                             "device_slot": done.get("c") if done else None,
+                             "connect_s": round(done["_t"] - s, 1) if done else None, "cli_connected": cc is not None}
+    print(json.dumps(rec[f"contact_{key}"]), flush=True)
+    if done and cc:
+        c = {"contactId": cc["resp"]["contact"]["contactId"], "slot": done["c"]}
+        save(cli_root / f"lab{key}.json", c)
+        return c
+    return None
+
+
+async def tt_count(dev, rec, tag):
+    s = dev.now()
+    dev.write("tt count")
+    dev.write("exitpath")
+    row = await dev.wait(lambda r: r.get("event") == "tt_count", 20, s)
+    ex = await dev.wait(lambda r: r.get("event") == "exit_path" and r.get("tag") == "status", 20, s)
+    rec.setdefault("tt", []).append({"tag": tag, "s": round(s, 1), "count": row["v"] if row else None,
+                                     "exit_path": {k: ex.get(k) for k in ("on", "reason", "tries", "failed", "refused_budget",
+                                                                          "refused_off")} if ex else None})
+    print(json.dumps(rec["tt"][-1]), flush=True)
+
+
+def exit_summary(dev, t0):
+    """#094: exit tries of the board (each try counts), their most in any 10 min,
+    local refusals and a stall with the PC's time."""
+    tries = [r["_t"] for r in dev.find(lambda r: r.get("event") == "exit_try", t0)]
+    most = max((sum(1 for x in tries if t <= x < t + 600) for t in tries), default=0)
+    rows = dev.find(lambda r: r.get("event") == "exit_path", t0)
+    stall = [r for r in rows if r.get("tag") == "stall"]
+    return {"tries": len(tries), "most_in_10min": most,
+            "refused_budget": sum(1 for r in rows if r.get("tag") == "refused_budget"),
+            "refused_off": sum(1 for r in rows if r.get("tag") == "refused_off"),
+            "stall_at": time.strftime("%H:%M:%S", time.localtime(stall[0]["_ref_ms"] / 1000)) if stall else None,
+            "last": {k: rows[-1].get(k) for k in ("on", "reason", "tries", "failed", "refused_budget", "refused_off")} if rows else None}
+
+
 async def scenario(root, label, name, run_label, folder, relays):
     ids = read(root / "matched" / label / "identity.json")
     dev = Device(folder, ids)
@@ -554,17 +649,23 @@ async def scenario(root, label, name, run_label, folder, relays):
     rec = {"label": run_label, "image": label, "scenario": name, "elf_sha256": ids["elf_sha256"], "messages": []}
     clis, tor = [], None
     cli_root = root / "cli"
+    onion_only = name in ONION_ONLY
+    rec["onion_only"] = onion_only
     try:
-        a = read(cli_root / "labA.json")
-        b = read(cli_root / "labB.json")
-        cli_a = Cli("labA", cli_root / "A", 5301)
-        cli_b = Cli("labB", cli_root / "B", 5302)
-        clis += [cli_a, cli_b]
-        await cli_a.connect()
-        await cli_b.connect()
-        if name in ("c2", "c2b") or (name == "soak" and (cli_root / "labD.json").exists()):
+        a = b = cli_a = cli_b = None
+        if not onion_only:
+            a = read(cli_root / "labA.json")
+            b = read(cli_root / "labB.json")
+            cli_a = Cli("labA", cli_root / "A", 5301)
+            cli_b = Cli("labB", cli_root / "B", 5302)
+            clis += [cli_a, cli_b]
+            await cli_a.connect()
+            await cli_b.connect()
+        if name in ("c2", "c2b") or onion_only or (name == "soak" and (cli_root / "labD.json").exists()):
             log = (folder / "tor.log").open("wb")
-            tor = subprocess.Popen([TOR_EXE, "-f", TORRC, "Log", "notice stdout"], stdout=log, stderr=subprocess.STDOUT)
+            # #094: onion only, the PC's Tor refuses every exit stream (OnionTrafficOnly).
+            socks = ["SocksPort", f"127.0.0.1:{TOR_SOCKS} OnionTrafficOnly"] if onion_only else []
+            tor = subprocess.Popen([TOR_EXE, "-f", TORRC, *socks, "Log", "notice stdout"], stdout=log, stderr=subprocess.STDOUT)
             for _ in range(600):
                 if b"Bootstrapped 100%" in Path(log.name).read_bytes():
                     break
@@ -621,7 +722,23 @@ async def scenario(root, label, name, run_label, folder, relays):
                 return rec
         await asyncio.sleep(20)
         await contacts(dev, rec)
-        pairs = [(cli_a, a), (cli_b, b)]
+        pairs = [(cli_a, a), (cli_b, b)] if not onion_only else []
+        if onion_only:
+            await tt_count(dev, rec, "start")
+            f = read(cli_root / "labF.json") if (cli_root / "labF.json").exists() else None
+            g = read(cli_root / "labG.json") if (cli_root / "labG.json").exists() else None
+            cli_f = Cli("labF", cli_root / "F", 5306, relays["onion"]["uri_board"], socks=TOR_SOCKS)
+            cli_g = Cli("labG", cli_root / "G", 5307, relays["onion"]["uri_cli"], socks=TOR_SOCKS)
+            clis += [cli_f, cli_g]
+            await cli_f.connect()
+            await cli_g.connect()
+            if f is None and name == "c2o":
+                f = await board_joins(dev, rec, cli_f, "F", cli_root)
+                await contacts(dev, rec)
+            if g is None and name == "c2o":
+                g = await board_invites(dev, rec, cli_g, "G", cli_root)
+                await contacts(dev, rec)
+            pairs = [(cli, c) for cli, c in ((cli_f, f), (cli_g, g)) if c]
         cli_d = None
         if name in ("soak", "c2b") and (cli_root / "labD.json").exists():
             cli_d = Cli("labD", cli_root / "D", 5304, socks=TOR_SOCKS)
@@ -629,7 +746,15 @@ async def scenario(root, label, name, run_label, folder, relays):
             await cli_d.connect()
             if name == "soak":
                 pairs.append((cli_d, read(cli_root / "labD.json")))
-        if name == "power":
+        if name == "c2o":
+            for cli, c in pairs:
+                for i in range(2):
+                    await exchange(dev, cli, c["slot"], c["contactId"], rec, f"c2o-{cli.name}-{i}")
+            if pairs:
+                await link_loss(dev, rec, pairs, t0)
+                await asyncio.sleep(120)   # receipts of the messages sent during the loss
+            await tt_count(dev, rec, "end")
+        elif name == "power":
             out = token()
             s = dev.now()
             rec["_sent"].append(("d2c", fnv64(out), "c1-first-out"))
@@ -721,7 +846,8 @@ async def scenario(root, label, name, run_label, folder, relays):
             await link_loss(dev, rec, [(cli_a, a), (cli_d, d)] + ([(cli_e, e)] if e else []), t0)
             dev.write("tt count")
             await asyncio.sleep(2)
-        elif name == "soak":
+        elif name in ("soak", "soako"):
+            require(pairs, "no contacts for the soak")
             start = time.monotonic()
             k = 0
             pulled = False
@@ -754,6 +880,8 @@ async def scenario(root, label, name, run_label, folder, relays):
                         pulled = True
                 while time.monotonic() < nxt:
                     await asyncio.sleep(1)
+            if onion_only:
+                await tt_count(dev, rec, "end")
             rec["reestimates"] = [{k2: r.get(k2) for k2 in ("channels", "open", "fresh", "skew_nonzero", "accepted", "code",
                                                               "sources", "agree", "spread_ms", "correction_ms")} | {"s": round(r["_t"] - t0, 1)}
                                   for r in dev.find(lambda r: r.get("event") == "clock_reestimate", t0)]
@@ -811,6 +939,7 @@ async def scenario(root, label, name, run_label, folder, relays):
         rec["deliveries"] = [{"c": r.get("c"), "st": r.get("st"), "seq": r.get("seq")} for r in dev.find(lambda r: r.get("event") == "delivery")]
         rec["msgs_in"] = [{"c": r.get("c")} for r in dev.find(lambda r: r.get("event") == "msg" and not r.get("out"))]
         rec["cli_drops"] = {cli.name: cli.drops for cli in clis}
+        rec["exit"] = exit_summary(dev, 0.0)
         for cli in clis:
             await cli.close()
         if tor:

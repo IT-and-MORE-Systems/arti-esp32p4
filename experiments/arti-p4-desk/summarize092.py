@@ -51,6 +51,15 @@ def receipts(r):
         for v in out.values():
             v["core_receipt_lines"] = sum(1 for x in rc if x[1] == v["slot"])
         out["_unknown_receipt_lines"] = len((r.get("core_logs") or {}).get("rcpt_unknown", []))
+    # #094: by the core's sequence numbers (its delivery event has no contact): board
+    # messages that reached "delivered" (2), all contacts together. The per-message
+    # "board_got_receipt" above was found for slot 0 only before the #094 runner fix.
+    st = {}
+    for d in r.get("deliveries") or []:
+        st.setdefault(d["seq"], set()).add(d["st"])
+    if st:
+        out["_board_messages_by_seq"] = {"sent": len(st), "delivered": sum(1 for v in st.values() if 2 in v),
+                                         "failed": sum(1 for v in st.values() if 3 in v)}
     return out
 
 
@@ -100,6 +109,9 @@ def run_row(r):
         "tt_count": [dict(zip(("direct", "direct_onion", "tor", "tor_onion"), x))
                      for x in (r.get("core_logs") or {}).get("tt_count", [])] or None,
         "link_loss": r.get("link_loss"), "contact_e": r.get("contact_e"), "join_resp": r.get("c2b_join_resp"),
+        # #094: onion only (contacts F and G), tt count and the exit path per run.
+        "onion_only": r.get("onion_only"), "contact_f": r.get("contact_F"), "contact_g": r.get("contact_G"),
+        "tt": r.get("tt"), "exit": r.get("exit"),
         "panic": r.get("panic"), "unexplained_restart": r.get("unexplained_restart"),
         "reset_reasons": [b["reset_reason"] for b in r.get("boots", [])], "seconds": r.get("seconds"),
         "error": r.get("error"), "uart_sha256": r.get("uart_sha256"),
@@ -120,9 +132,18 @@ def main():
         images[d.name] = json.loads((d / "identity.json").read_text())
     ledger = json.loads((root / "attempts.json").read_text())["board"]
     stock = [json.loads(Path(f).read_text()) for f in sys.argv[3:]]
-    data = {"assignment": "092", "core": "SimpleGo 5232f3f (images d1 to d3) and b329744 (d4 on), read only", "arti": "2.9.0 lab (lab092.patch)",
+    # #094: the PC's probes through an exit (probe094.py): result and local time only.
+    probes = []
+    if (root / "exit-ledger.jsonl").exists():
+        import time
+        for line in (root / "exit-ledger.jsonl").read_text().splitlines():
+            e = json.loads(line)
+            probes.append({"src": e["src"], "relay": e["relay"], "ok": e["ok"], "code": e["code"], "ms": e["ms"],
+                           "at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["t"]))})
+    data = {"assignment": "092 and 094", "core": "SimpleGo 5232f3f (images d1 to d3) and b329744 (d4 on), read only", "arti": "2.9.0 lab (lab092.patch)",
             "images": images, "board_attempts": [e["label"] for e in ledger], "runs": runs,
-            "stopped_runs": [{k: v for k, v in r.items() if k != "mem_rows"} | {"memory": mem(r.get("mem_rows"))} for r in stopped], "stock_arti_pc": stock}
+            "stopped_runs": [{k: v for k, v in r.items() if k != "mem_rows"} | {"memory": mem(r.get("mem_rows"))} for r in stopped], "stock_arti_pc": stock,
+            "pc_exit_probes_094": probes}
     out.write_text(json.dumps(data, indent=1) + "\n")
     print(f"{len(runs)} run(s), {len(ledger)} ledger entries -> {out}")
 
