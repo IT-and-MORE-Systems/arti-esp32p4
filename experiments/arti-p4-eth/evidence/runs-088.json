@@ -1,0 +1,3250 @@
+{
+ "assignment": "088",
+ "board_bootstraps_used": 6,
+ "budget": 30,
+ "cable_pulls": 2,
+ "runs": [
+  {
+   "run": "c2-warm1",
+   "image": "e1",
+   "mode": 0,
+   "cold": false,
+   "attempt": 1,
+   "started": "2026-12-09T23:35:38",
+   "boots": [
+    {
+     "reset_reason": 1,
+     "s": 1.925
+    }
+   ],
+   "panic": false,
+   "unexplained_restart": false,
+   "result": [
+    {
+     "status": "PASS",
+     "rc": 0,
+     "alloc_fail": 0,
+     "storage_calls": 0
+    }
+   ],
+   "radio": [
+    {
+     "wifi_linked": false,
+     "c6_enable_gpio": 54,
+     "c6_enable_level": 0
+    }
+   ],
+   "dhcp": [
+    {
+     "type": "discover",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      55
+     ]
+    },
+    {
+     "type": "request",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      50,
+      54,
+      55
+     ]
+    }
+   ],
+   "netcount": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 0,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "ip",
+     "tcp_connects": 0,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 2,
+     "distinct_targets": 2,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "final",
+     "tcp_connects": 2,
+     "udp_other": 0
+    }
+   ],
+   "d4": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 2,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 2,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 2,
+     "udp_other": 0
+    }
+   ],
+   "udp_other": 0,
+   "ready": {
+    "bootstrap_ms": 28926,
+    "s": 41.872,
+    "since_start_ms": 35581
+   },
+   "dir_loaded": {
+    "format": 3,
+    "newest_va": 1796853600,
+    "slot": 0
+   },
+   "warm_start_heap_peak": 13538458,
+   "settled_heap_final": 7665718,
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "ms": 4424,
+     "connect_ms": 2584,
+     "hops": 3,
+     "t": 46.467
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "ms": 7245,
+     "connect_ms": 5770,
+     "hops": 4,
+     "t": 53.902
+    }
+   ],
+   "ok": 2,
+   "failed": 0,
+   "slots": [],
+   "link": {
+    "downs": 0,
+    "refused": 0,
+    "waited": 0
+   },
+   "eth_link": [
+    {
+     "up": true,
+     "t": 4.84
+    }
+   ],
+   "eth_ip": [
+    {
+     "up": true,
+     "t": 6.175
+    }
+   ],
+   "tor_link": [],
+   "pull": null,
+   "updates": [],
+   "saves": [],
+   "accept_encoding": [
+    [
+     "/tor/hs/3",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e74697479",
+     "[\"accept-encoding\"]"
+    ]
+   ]
+  },
+  {
+   "run": "c4-pull1",
+   "image": "e1",
+   "mode": 7,
+   "cold": false,
+   "attempt": 2,
+   "started": "2026-12-09T23:38:18",
+   "boots": [
+    {
+     "reset_reason": 1,
+     "s": 1.905
+    }
+   ],
+   "panic": false,
+   "unexplained_restart": false,
+   "result": [
+    {
+     "status": "PASS",
+     "rc": 0,
+     "alloc_fail": 0,
+     "storage_calls": 0
+    }
+   ],
+   "radio": [
+    {
+     "wifi_linked": false,
+     "c6_enable_gpio": 54,
+     "c6_enable_level": 0
+    }
+   ],
+   "dhcp": [
+    {
+     "type": "discover",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      55
+     ]
+    },
+    {
+     "type": "request",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      50,
+      54,
+      55
+     ]
+    },
+    {
+     "type": "release",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "ciaddr",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      54
+     ]
+    },
+    {
+     "type": "discover",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      55
+     ]
+    },
+    {
+     "type": "request",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      50,
+      54,
+      55
+     ]
+    }
+   ],
+   "netcount": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 0,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "ip",
+     "tcp_connects": 0,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 5,
+     "distinct_targets": 3,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "final",
+     "tcp_connects": 4,
+     "udp_other": 0
+    }
+   ],
+   "d4": [
+    {
+     "dhcp": 5,
+     "distinct_targets": 3,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 3,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 4,
+     "udp_other": 0
+    }
+   ],
+   "udp_other": 0,
+   "ready": {
+    "bootstrap_ms": 28920,
+    "s": 41.733,
+    "since_start_ms": 35481
+   },
+   "dir_loaded": {
+    "format": 3,
+    "newest_va": 1796853600,
+    "slot": 0
+   },
+   "warm_start_heap_peak": 13538757,
+   "settled_heap_final": 7904497,
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "ms": 3495,
+     "connect_ms": 2200,
+     "hops": 3,
+     "t": 45.397
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "ms": 10486,
+     "connect_ms": 9486,
+     "hops": 4,
+     "t": 56.072
+    },
+    {
+     "kind": "exit",
+     "tag": 1,
+     "http": 200,
+     "ms": 1087,
+     "connect_ms": 174,
+     "hops": 3,
+     "t": 117.331
+    },
+    {
+     "kind": "onion",
+     "tag": 2,
+     "http": 200,
+     "ms": 951,
+     "connect_ms": 156,
+     "hops": 4,
+     "t": 178.429
+    },
+    {
+     "kind": "exit",
+     "tag": 3,
+     "http": 200,
+     "ms": 40137,
+     "connect_ms": 39237,
+     "hops": 3,
+     "t": 278.742
+    },
+    {
+     "kind": "onion",
+     "tag": 4,
+     "http": 200,
+     "ms": 2827,
+     "connect_ms": 2055,
+     "hops": 4,
+     "t": 341.772
+    },
+    {
+     "kind": "exit",
+     "tag": 5,
+     "event": "stream_first_failure",
+     "t": 402.39,
+     "error": "exit TLS: Received an END cell with reason CONNRESET"
+    },
+    {
+     "kind": "exit",
+     "tag": 5,
+     "http": 200,
+     "ms": 1191,
+     "connect_ms": 364,
+     "hops": 3,
+     "t": 408.687
+    },
+    {
+     "kind": "onion",
+     "tag": 6,
+     "http": 200,
+     "ms": 870,
+     "connect_ms": 193,
+     "hops": 4,
+     "t": 469.745
+    },
+    {
+     "kind": "exit",
+     "tag": 7,
+     "http": 200,
+     "ms": 1154,
+     "connect_ms": 194,
+     "hops": 3,
+     "t": 531.05
+    },
+    {
+     "kind": "onion",
+     "tag": 8,
+     "http": 200,
+     "ms": 926,
+     "connect_ms": 185,
+     "hops": 4,
+     "t": 592.118
+    },
+    {
+     "kind": "exit",
+     "tag": 9,
+     "http": 200,
+     "ms": 1205,
+     "connect_ms": 244,
+     "hops": 3,
+     "t": 653.452
+    },
+    {
+     "kind": "onion",
+     "tag": 10,
+     "http": 200,
+     "ms": 950,
+     "connect_ms": 175,
+     "hops": 4,
+     "t": 714.54
+    },
+    {
+     "kind": "exit",
+     "tag": 11,
+     "http": 200,
+     "ms": 1074,
+     "connect_ms": 184,
+     "hops": 3,
+     "t": 775.755
+    },
+    {
+     "kind": "onion",
+     "tag": 12,
+     "http": 200,
+     "ms": 872,
+     "connect_ms": 205,
+     "hops": 4,
+     "t": 836.791
+    }
+   ],
+   "ok": 14,
+   "failed": 0,
+   "slots": [
+    {
+     "slot": 1,
+     "ok": 3,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 117.391
+    },
+    {
+     "slot": 2,
+     "ok": 4,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 178.492
+    },
+    {
+     "slot": 3,
+     "ok": 5,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 278.804
+    },
+    {
+     "slot": 4,
+     "ok": 6,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 341.825
+    },
+    {
+     "slot": 5,
+     "ok": 7,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 408.747
+    },
+    {
+     "slot": 6,
+     "ok": 8,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 469.808
+    },
+    {
+     "slot": 7,
+     "ok": 9,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 531.109
+    },
+    {
+     "slot": 8,
+     "ok": 10,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 592.181
+    },
+    {
+     "slot": 9,
+     "ok": 11,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 653.512
+    },
+    {
+     "slot": 10,
+     "ok": 12,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 714.603
+    },
+    {
+     "slot": 11,
+     "ok": 13,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 775.814
+    },
+    {
+     "slot": 12,
+     "ok": 14,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 836.875
+    }
+   ],
+   "link": {
+    "downs": 1,
+    "refused": 0,
+    "waited": 18
+   },
+   "eth_link": [
+    {
+     "up": true,
+     "t": 5.121
+    },
+    {
+     "up": false,
+     "t": 233.126
+    },
+    {
+     "up": true,
+     "t": 275.127
+    }
+   ],
+   "eth_ip": [
+    {
+     "up": true,
+     "t": 6.136
+    },
+    {
+     "up": true,
+     "t": 276.137
+    }
+   ],
+   "tor_link": [
+    {
+     "up": false,
+     "t": 233.317
+    },
+    {
+     "up": true,
+     "t": 276.32
+    }
+   ],
+   "pull": {
+    "asked_back_s": 263.3,
+    "asked_s": 222.6,
+    "down_s": 233.126,
+    "ip_after_plug_s": 1.01,
+    "ip_s": 276.137,
+    "link_up_s": 275.127,
+    "out_s": 42.0,
+    "tor_link_s": 276.32
+   },
+   "updates": [
+    {
+     "t": 217.943,
+     "kind": "full",
+     "encoding": "",
+     "bytes": 0,
+     "requests": 0,
+     "usable": 2,
+     "failed_downloads": 0,
+     "dur_ms": 27559,
+     "heap_before": null,
+     "window_heap_before": 7210553,
+     "update_peak": 13538757,
+     "update_peak_stage": "verified",
+     "update_ms": null,
+     "window_peak_incl_save": 13538757,
+     "heap_after": 7853427,
+     "psram_free_before": 19803956,
+     "largest_before": 19398656,
+     "lowest_free_sampled": 15034140,
+     "global_min_free_after": 13758836,
+     "largest_after": 11534336,
+     "free_after": 20548588,
+     "alloc_failed": 0,
+     "c_heap": 252,
+     "streamed_diffs": 0,
+     "decode_failed": 0,
+     "stages": [
+      {
+       "heap": 2627886,
+       "ms": 0,
+       "peak_before": 6933274,
+       "stage": "verified"
+      },
+      {
+       "heap": 4267537,
+       "ms": 0,
+       "peak_before": 4267537,
+       "stage": "partial"
+      },
+      {
+       "heap": 7803285,
+       "ms": 0,
+       "peak_before": 8791462,
+       "stage": "replaced"
+      },
+      {
+       "heap": 9023567,
+       "ms": 0,
+       "peak_before": 13538757,
+       "stage": "verified"
+      },
+      {
+       "heap": 10362180,
+       "ms": 0,
+       "peak_before": 10814698,
+       "stage": "partial"
+      },
+      {
+       "heap": 10348200,
+       "ms": 0,
+       "peak_before": 10363036,
+       "stage": "replaced"
+      },
+      {
+       "heap": 10348200,
+       "ms": 0,
+       "peak_before": 10348232,
+       "stage": "complete"
+      }
+     ],
+     "decodes": [
+      {
+       "c_before": 0,
+       "c_peak": 0,
+       "consensus": false,
+       "encoding": "",
+       "heap_after": 0,
+       "heap_before": 0,
+       "heap_peak": 0,
+       "in": 0,
+       "ms": 0,
+       "ok": false,
+       "out": 0
+      },
+      {
+       "c_before": 0,
+       "c_peak": 0,
+       "consensus": false,
+       "encoding": "",
+       "heap_after": 0,
+       "heap_before": 0,
+       "heap_peak": 0,
+       "in": 0,
+       "ms": 0,
+       "ok": false,
+       "out": 0
+      }
+     ]
+    }
+   ],
+   "saves": [],
+   "accept_encoding": [
+    [
+     "/tor/hs/3",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e74697479",
+     "[\"accept-encoding\"]"
+    ]
+   ]
+  },
+  {
+   "run": "d-soak1",
+   "image": "e1",
+   "mode": 8,
+   "cold": false,
+   "attempt": 3,
+   "started": "2026-12-09T23:52:40",
+   "boots": [
+    {
+     "reset_reason": 1,
+     "s": 1.906
+    }
+   ],
+   "panic": false,
+   "unexplained_restart": false,
+   "result": [
+    {
+     "status": "PASS",
+     "rc": 0,
+     "alloc_fail": 0,
+     "storage_calls": 0
+    }
+   ],
+   "radio": [
+    {
+     "wifi_linked": false,
+     "c6_enable_gpio": 54,
+     "c6_enable_level": 0
+    }
+   ],
+   "dhcp": [
+    {
+     "type": "discover",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      55
+     ]
+    },
+    {
+     "type": "request",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      50,
+      54,
+      55
+     ]
+    },
+    {
+     "type": "release",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "ciaddr",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      54
+     ]
+    },
+    {
+     "type": "discover",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      55
+     ]
+    },
+    {
+     "type": "request",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      50,
+      54,
+      55
+     ]
+    }
+   ],
+   "netcount": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 0,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "ip",
+     "tcp_connects": 0,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 5,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "final",
+     "tcp_connects": 8,
+     "udp_other": 0
+    }
+   ],
+   "d4": [
+    {
+     "dhcp": 5,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 5,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 8,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 5,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 5,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 8,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 5,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 5,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 8,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 5,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 5,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 8,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 5,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 5,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 8,
+     "udp_other": 0
+    }
+   ],
+   "udp_other": 0,
+   "ready": {
+    "bootstrap_ms": 28920,
+    "s": 41.583,
+    "since_start_ms": 35531
+   },
+   "dir_loaded": {
+    "format": 3,
+    "newest_va": 1796853600,
+    "slot": 0
+   },
+   "warm_start_heap_peak": 14661827,
+   "settled_heap_final": 7574596,
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "ms": 8086,
+     "connect_ms": 2310,
+     "hops": 3,
+     "t": 49.838
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "ms": 7402,
+     "connect_ms": 6157,
+     "hops": 4,
+     "t": 57.432
+    },
+    {
+     "kind": "exit",
+     "tag": 1,
+     "http": 200,
+     "ms": 1054,
+     "connect_ms": 194,
+     "hops": 3,
+     "t": 358.674
+    },
+    {
+     "kind": "onion",
+     "tag": 2,
+     "http": 200,
+     "ms": 3414,
+     "connect_ms": 2405,
+     "hops": 4,
+     "t": 661.062
+    },
+    {
+     "kind": "exit",
+     "tag": 3,
+     "http": 200,
+     "ms": 1055,
+     "connect_ms": 174,
+     "hops": 3,
+     "t": 958.667
+    },
+    {
+     "kind": "onion",
+     "tag": 4,
+     "http": 200,
+     "ms": 2338,
+     "connect_ms": 1635,
+     "hops": 4,
+     "t": 1260.011
+    },
+    {
+     "kind": "exit",
+     "tag": 5,
+     "http": 200,
+     "ms": 1194,
+     "connect_ms": 174,
+     "hops": 3,
+     "t": 1558.811
+    },
+    {
+     "kind": "onion",
+     "tag": 6,
+     "http": 200,
+     "ms": 1065,
+     "connect_ms": 254,
+     "hops": 4,
+     "t": 1858.684
+    },
+    {
+     "kind": "exit",
+     "tag": 7,
+     "http": 200,
+     "ms": 1316,
+     "connect_ms": 234,
+     "hops": 3,
+     "t": 2158.971
+    },
+    {
+     "kind": "onion",
+     "tag": 8,
+     "http": 200,
+     "ms": 2853,
+     "connect_ms": 1845,
+     "hops": 4,
+     "t": 2460.514
+    },
+    {
+     "kind": "exit",
+     "tag": 9,
+     "http": 200,
+     "ms": 1074,
+     "connect_ms": 194,
+     "hops": 3,
+     "t": 2758.716
+    },
+    {
+     "kind": "onion",
+     "tag": 10,
+     "http": 200,
+     "ms": 831,
+     "connect_ms": 185,
+     "hops": 4,
+     "t": 3058.47
+    },
+    {
+     "kind": "exit",
+     "tag": 11,
+     "http": 200,
+     "ms": 984,
+     "connect_ms": 174,
+     "hops": 3,
+     "t": 3358.628
+    },
+    {
+     "kind": "onion",
+     "tag": 12,
+     "http": 200,
+     "ms": 13402,
+     "connect_ms": 12565,
+     "hops": 4,
+     "t": 3671.101
+    },
+    {
+     "kind": "exit",
+     "tag": 13,
+     "http": 200,
+     "ms": 1329,
+     "connect_ms": 214,
+     "hops": 3,
+     "t": 3959.012
+    },
+    {
+     "kind": "onion",
+     "tag": 14,
+     "http": 200,
+     "ms": 1099,
+     "connect_ms": 278,
+     "hops": 4,
+     "t": 4258.775
+    },
+    {
+     "kind": "exit",
+     "tag": 15,
+     "event": "stream_first_failure",
+     "t": 4558.008,
+     "error": "exit TLS: Received an END cell with reason CONNRESET"
+    },
+    {
+     "kind": "exit",
+     "tag": 15,
+     "http": 200,
+     "ms": 974,
+     "connect_ms": 204,
+     "hops": 3,
+     "t": 4564.102
+    },
+    {
+     "kind": "onion",
+     "tag": 16,
+     "http": 200,
+     "ms": 2073,
+     "connect_ms": 1235,
+     "hops": 4,
+     "t": 4859.807
+    },
+    {
+     "kind": "exit",
+     "tag": 17,
+     "http": 200,
+     "ms": 877,
+     "connect_ms": 154,
+     "hops": 3,
+     "t": 5158.568
+    },
+    {
+     "kind": "onion",
+     "tag": 18,
+     "http": 200,
+     "ms": 1207,
+     "connect_ms": 365,
+     "hops": 4,
+     "t": 5458.911
+    },
+    {
+     "kind": "exit",
+     "tag": 19,
+     "http": 200,
+     "ms": 1759,
+     "connect_ms": 384,
+     "hops": 3,
+     "t": 5759.508
+    },
+    {
+     "kind": "onion",
+     "tag": 20,
+     "http": 200,
+     "ms": 2371,
+     "connect_ms": 1625,
+     "hops": 4,
+     "t": 6060.106
+    },
+    {
+     "kind": "exit",
+     "tag": 21,
+     "http": 200,
+     "ms": 1284,
+     "connect_ms": 314,
+     "hops": 3,
+     "t": 6359.003
+    },
+    {
+     "kind": "onion",
+     "tag": 22,
+     "http": 200,
+     "ms": 1007,
+     "connect_ms": 225,
+     "hops": 4,
+     "t": 6658.745
+    },
+    {
+     "kind": "exit",
+     "tag": 23,
+     "http": 200,
+     "ms": 1919,
+     "connect_ms": 404,
+     "hops": 3,
+     "t": 6959.666
+    },
+    {
+     "kind": "onion",
+     "tag": 24,
+     "http": 200,
+     "ms": 2868,
+     "connect_ms": 2075,
+     "hops": 4,
+     "t": 7260.668
+    },
+    {
+     "kind": "exit",
+     "tag": 25,
+     "http": 200,
+     "ms": 1939,
+     "connect_ms": 384,
+     "hops": 3,
+     "t": 7559.717
+    },
+    {
+     "kind": "onion",
+     "tag": 26,
+     "http": 200,
+     "ms": 7088,
+     "connect_ms": 2555,
+     "hops": 4,
+     "t": 7864.83
+    },
+    {
+     "kind": "exit",
+     "tag": 27,
+     "http": 200,
+     "ms": 1179,
+     "connect_ms": 274,
+     "hops": 3,
+     "t": 8158.952
+    },
+    {
+     "kind": "onion",
+     "tag": 28,
+     "http": 200,
+     "ms": 2429,
+     "connect_ms": 1685,
+     "hops": 4,
+     "t": 8460.217
+    },
+    {
+     "kind": "exit",
+     "tag": 29,
+     "http": 200,
+     "ms": 1504,
+     "connect_ms": 224,
+     "hops": 3,
+     "t": 8759.264
+    },
+    {
+     "kind": "onion",
+     "tag": 30,
+     "http": 200,
+     "ms": 1056,
+     "connect_ms": 279,
+     "hops": 4,
+     "t": 9058.906
+    },
+    {
+     "kind": "exit",
+     "tag": 31,
+     "http": 200,
+     "ms": 1343,
+     "connect_ms": 274,
+     "hops": 3,
+     "t": 9359.155
+    },
+    {
+     "kind": "onion",
+     "tag": 32,
+     "http": 200,
+     "ms": 2109,
+     "connect_ms": 1305,
+     "hops": 4,
+     "t": 9659.933
+    },
+    {
+     "kind": "exit",
+     "tag": 33,
+     "http": 200,
+     "ms": 1554,
+     "connect_ms": 344,
+     "hops": 3,
+     "t": 9959.351
+    },
+    {
+     "kind": "onion",
+     "tag": 34,
+     "http": 200,
+     "ms": 929,
+     "connect_ms": 238,
+     "hops": 4,
+     "t": 10258.814
+    },
+    {
+     "kind": "exit",
+     "tag": 35,
+     "http": 200,
+     "ms": 1089,
+     "connect_ms": 187,
+     "hops": 3,
+     "t": 10558.903
+    },
+    {
+     "kind": "onion",
+     "tag": 36,
+     "http": 200,
+     "ms": 2745,
+     "connect_ms": 2005,
+     "hops": 4,
+     "t": 10860.617
+    },
+    {
+     "kind": "exit",
+     "tag": 37,
+     "http": 200,
+     "ms": 1339,
+     "connect_ms": 214,
+     "hops": 3,
+     "t": 11159.167
+    },
+    {
+     "kind": "onion",
+     "tag": 38,
+     "http": 200,
+     "ms": 1193,
+     "connect_ms": 295,
+     "hops": 4,
+     "t": 11459.026
+    },
+    {
+     "kind": "exit",
+     "tag": 39,
+     "http": 200,
+     "ms": 1062,
+     "connect_ms": 204,
+     "hops": 3,
+     "t": 11758.9
+    },
+    {
+     "kind": "onion",
+     "tag": 40,
+     "http": 200,
+     "ms": 2456,
+     "connect_ms": 1685,
+     "hops": 4,
+     "t": 12060.306
+    },
+    {
+     "kind": "exit",
+     "tag": 41,
+     "http": 200,
+     "ms": 994,
+     "connect_ms": 154,
+     "hops": 3,
+     "t": 12358.842
+    },
+    {
+     "kind": "onion",
+     "tag": 42,
+     "http": 200,
+     "ms": 1028,
+     "connect_ms": 205,
+     "hops": 4,
+     "t": 12658.876
+    },
+    {
+     "kind": "exit",
+     "tag": 43,
+     "http": 200,
+     "ms": 1617,
+     "connect_ms": 384,
+     "hops": 3,
+     "t": 12959.496
+    },
+    {
+     "kind": "onion",
+     "tag": 44,
+     "http": 200,
+     "ms": 2756,
+     "connect_ms": 1985,
+     "hops": 4,
+     "t": 13260.642
+    },
+    {
+     "kind": "exit",
+     "tag": 45,
+     "http": 200,
+     "ms": 1079,
+     "connect_ms": 195,
+     "hops": 3,
+     "t": 13559.006
+    },
+    {
+     "kind": "onion",
+     "tag": 46,
+     "http": 200,
+     "ms": 925,
+     "connect_ms": 215,
+     "hops": 4,
+     "t": 13858.802
+    },
+    {
+     "kind": "exit",
+     "tag": 47,
+     "http": 200,
+     "ms": 1766,
+     "connect_ms": 404,
+     "hops": 3,
+     "t": 14159.679
+    },
+    {
+     "kind": "onion",
+     "tag": 48,
+     "http": 200,
+     "ms": 2527,
+     "connect_ms": 1725,
+     "hops": 4,
+     "t": 14460.428
+    }
+   ],
+   "ok": 50,
+   "failed": 0,
+   "slots": [
+    {
+     "slot": 1,
+     "ok": 3,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 358.783
+    },
+    {
+     "slot": 2,
+     "ok": 4,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 661.132
+    },
+    {
+     "slot": 3,
+     "ok": 5,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 958.748
+    },
+    {
+     "slot": 4,
+     "ok": 6,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 1260.119
+    },
+    {
+     "slot": 5,
+     "ok": 7,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 1558.891
+    },
+    {
+     "slot": 6,
+     "ok": 8,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 1858.767
+    },
+    {
+     "slot": 7,
+     "ok": 9,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 2159.081
+    },
+    {
+     "slot": 8,
+     "ok": 10,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 2460.618
+    },
+    {
+     "slot": 9,
+     "ok": 11,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 2758.796
+    },
+    {
+     "slot": 10,
+     "ok": 12,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 3058.571
+    },
+    {
+     "slot": 11,
+     "ok": 13,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 3358.745
+    },
+    {
+     "slot": 12,
+     "ok": 14,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 3671.186
+    },
+    {
+     "slot": 13,
+     "ok": 15,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 3959.092
+    },
+    {
+     "slot": 14,
+     "ok": 16,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 4258.859
+    },
+    {
+     "slot": 15,
+     "ok": 17,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 4564.213
+    },
+    {
+     "slot": 16,
+     "ok": 18,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 4859.892
+    },
+    {
+     "slot": 17,
+     "ok": 19,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 5158.648
+    },
+    {
+     "slot": 18,
+     "ok": 20,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 5458.994
+    },
+    {
+     "slot": 19,
+     "ok": 21,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 5759.601
+    },
+    {
+     "slot": 20,
+     "ok": 22,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 6060.187
+    },
+    {
+     "slot": 21,
+     "ok": 23,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 6359.086
+    },
+    {
+     "slot": 22,
+     "ok": 24,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 6658.818
+    },
+    {
+     "slot": 23,
+     "ok": 25,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 6959.746
+    },
+    {
+     "slot": 24,
+     "ok": 26,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 7260.792
+    },
+    {
+     "slot": 25,
+     "ok": 27,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 7559.827
+    },
+    {
+     "slot": 26,
+     "ok": 28,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 7864.934
+    },
+    {
+     "slot": 27,
+     "ok": 29,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 8159.032
+    },
+    {
+     "slot": 28,
+     "ok": 30,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 8460.298
+    },
+    {
+     "slot": 29,
+     "ok": 31,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 8759.345
+    },
+    {
+     "slot": 30,
+     "ok": 32,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 9059.01
+    },
+    {
+     "slot": 31,
+     "ok": 33,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 9359.266
+    },
+    {
+     "slot": 32,
+     "ok": 34,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 9660.033
+    },
+    {
+     "slot": 33,
+     "ok": 35,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 9959.431
+    },
+    {
+     "slot": 34,
+     "ok": 36,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 10258.915
+    },
+    {
+     "slot": 35,
+     "ok": 37,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 10558.984
+    },
+    {
+     "slot": 36,
+     "ok": 38,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 10860.732
+    },
+    {
+     "slot": 37,
+     "ok": 39,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 11159.247
+    },
+    {
+     "slot": 38,
+     "ok": 40,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 11459.103
+    },
+    {
+     "slot": 39,
+     "ok": 41,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 11758.98
+    },
+    {
+     "slot": 40,
+     "ok": 42,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 12060.404
+    },
+    {
+     "slot": 41,
+     "ok": 43,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 12358.923
+    },
+    {
+     "slot": 42,
+     "ok": 44,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 12658.959
+    },
+    {
+     "slot": 43,
+     "ok": 45,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 12959.576
+    },
+    {
+     "slot": 44,
+     "ok": 46,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 13260.722
+    },
+    {
+     "slot": 45,
+     "ok": 47,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 13559.127
+    },
+    {
+     "slot": 46,
+     "ok": 48,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 13858.886
+    },
+    {
+     "slot": 47,
+     "ok": 49,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 14159.79
+    },
+    {
+     "slot": 48,
+     "ok": 50,
+     "failed": 0,
+     "recovered": 1,
+     "_t": 14460.508
+    }
+   ],
+   "link": {
+    "downs": 1,
+    "refused": 0,
+    "waited": 16
+   },
+   "eth_link": [
+    {
+     "up": true,
+     "t": 4.921
+    },
+    {
+     "up": false,
+     "t": 772.937
+    },
+    {
+     "up": true,
+     "t": 814.939
+    }
+   ],
+   "eth_ip": [
+    {
+     "up": true,
+     "t": 5.936
+    },
+    {
+     "up": true,
+     "t": 815.948
+    }
+   ],
+   "tor_link": [
+    {
+     "up": false,
+     "t": 773.03
+    },
+    {
+     "up": true,
+     "t": 816.021
+    }
+   ],
+   "pull": {
+    "asked_back_s": 803.1,
+    "asked_s": 762.2,
+    "down_s": 772.937,
+    "ip_after_plug_s": 1.01,
+    "ip_s": 815.948,
+    "link_up_s": 814.939,
+    "out_s": 42.0,
+    "tor_link_s": 816.021
+   },
+   "updates": [
+    {
+     "t": 217.823,
+     "kind": "full",
+     "encoding": "",
+     "bytes": 0,
+     "requests": 0,
+     "usable": 2,
+     "failed_downloads": 0,
+     "dur_ms": 26759,
+     "heap_before": null,
+     "window_heap_before": 7211734,
+     "update_peak": 13540332,
+     "update_peak_stage": "verified",
+     "update_ms": null,
+     "window_peak_incl_save": 13540332,
+     "heap_after": 7663354,
+     "psram_free_before": 19801000,
+     "largest_before": 19398656,
+     "lowest_free_sampled": 15757424,
+     "global_min_free_after": 13810796,
+     "largest_after": 11534336,
+     "free_after": 20739656,
+     "alloc_failed": 0,
+     "c_heap": 240,
+     "streamed_diffs": 0,
+     "decode_failed": 0,
+     "stages": [
+      {
+       "heap": 2629067,
+       "ms": 0,
+       "peak_before": 6934455,
+       "stage": "verified"
+      },
+      {
+       "heap": 4268718,
+       "ms": 0,
+       "peak_before": 4268718,
+       "stage": "partial"
+      },
+      {
+       "heap": 7804466,
+       "ms": 0,
+       "peak_before": 8792643,
+       "stage": "replaced"
+      },
+      {
+       "heap": 9025190,
+       "ms": 0,
+       "peak_before": 13540332,
+       "stage": "verified"
+      },
+      {
+       "heap": 10353617,
+       "ms": 0,
+       "peak_before": 10816321,
+       "stage": "partial"
+      },
+      {
+       "heap": 7615853,
+       "ms": 0,
+       "peak_before": 10354473,
+       "stage": "replaced"
+      },
+      {
+       "heap": 7615853,
+       "ms": 0,
+       "peak_before": 7615885,
+       "stage": "complete"
+      }
+     ],
+     "decodes": [
+      {
+       "c_before": 0,
+       "c_peak": 0,
+       "consensus": false,
+       "encoding": "",
+       "heap_after": 0,
+       "heap_before": 0,
+       "heap_peak": 0,
+       "in": 0,
+       "ms": 0,
+       "ok": false,
+       "out": 0
+      },
+      {
+       "c_before": 0,
+       "c_peak": 0,
+       "consensus": false,
+       "encoding": "",
+       "heap_after": 0,
+       "heap_before": 0,
+       "heap_peak": 0,
+       "in": 0,
+       "ms": 0,
+       "ok": false,
+       "out": 0
+      }
+     ]
+    },
+    {
+     "t": 3451.361,
+     "kind": "diff",
+     "encoding": "x-tor-lzma",
+     "bytes": 30891,
+     "requests": 1,
+     "usable": 3,
+     "failed_downloads": 0,
+     "dur_ms": 29277,
+     "heap_before": 7840909,
+     "window_heap_before": 7939311,
+     "update_peak": 14661827,
+     "update_peak_stage": "partial",
+     "update_ms": 29610,
+     "window_peak_incl_save": 14661827,
+     "heap_after": 7822183,
+     "psram_free_before": 20445484,
+     "largest_before": 11534336,
+     "lowest_free_sampled": 14386636,
+     "global_min_free_after": 13108128,
+     "largest_after": 17301504,
+     "free_after": 20577556,
+     "alloc_failed": 0,
+     "c_heap": 0,
+     "streamed_diffs": 1,
+     "decode_failed": 0,
+     "stages": [
+      {
+       "heap": 7840909,
+       "ms": 0,
+       "peak_before": 8870534,
+       "stage": "request"
+      },
+      {
+       "heap": 7959442,
+       "ms": 577,
+       "peak_before": 8020089,
+       "stage": "response"
+      },
+      {
+       "heap": 8043798,
+       "ms": 578,
+       "peak_before": 8043798,
+       "stage": "base"
+      },
+      {
+       "heap": 11494911,
+       "ms": 12987,
+       "peak_before": 11706836,
+       "stage": "applied"
+      },
+      {
+       "heap": 11464020,
+       "ms": 12987,
+       "peak_before": 11494911,
+       "stage": "expanded"
+      },
+      {
+       "heap": 12838622,
+       "ms": 25166,
+       "peak_before": 13609468,
+       "stage": "parsed"
+      },
+      {
+       "heap": 12838622,
+       "ms": 25166,
+       "peak_before": 12838686,
+       "stage": "stored"
+      },
+      {
+       "heap": 12838622,
+       "ms": 25166,
+       "peak_before": 12838622,
+       "stage": "added"
+      },
+      {
+       "heap": 12870736,
+       "ms": 27822,
+       "peak_before": 12901847,
+       "stage": "verified"
+      },
+      {
+       "heap": 14202419,
+       "ms": 28722,
+       "peak_before": 14661827,
+       "stage": "partial"
+      },
+      {
+       "heap": 11460103,
+       "ms": 29098,
+       "peak_before": 14203275,
+       "stage": "replaced"
+      },
+      {
+       "heap": 11472943,
+       "ms": 29610,
+       "peak_before": 11555679,
+       "stage": "complete"
+      }
+     ],
+     "decodes": [
+      {
+       "c_before": 0,
+       "c_peak": 0,
+       "consensus": true,
+       "encoding": "x-tor-lzma",
+       "heap_after": 7982244,
+       "heap_before": 7951353,
+       "heap_peak": 8013518,
+       "in": 9457,
+       "ms": 41,
+       "ok": true,
+       "out": 30891
+      },
+      {
+       "c_before": 0,
+       "c_peak": 96108,
+       "consensus": false,
+       "encoding": "x-zstd",
+       "heap_after": 11486341,
+       "heap_before": 11481951,
+       "heap_peak": 11555679,
+       "in": 1479,
+       "ms": 0,
+       "ok": true,
+       "out": 4390
+      }
+     ]
+    },
+    {
+     "t": 10448.301,
+     "kind": "diff",
+     "encoding": "x-tor-lzma",
+     "bytes": 51567,
+     "requests": 2,
+     "usable": 4,
+     "failed_downloads": 0,
+     "dur_ms": 30360,
+     "heap_before": 7677989,
+     "window_heap_before": 11559015,
+     "update_peak": 14493137,
+     "update_peak_stage": "partial",
+     "update_ms": 30741,
+     "window_peak_incl_save": 14493137,
+     "heap_after": 7713145,
+     "psram_free_before": 16774840,
+     "largest_before": 13893632,
+     "lowest_free_sampled": 14246452,
+     "global_min_free_after": 13108128,
+     "largest_after": 14155776,
+     "free_after": 20690952,
+     "alloc_failed": 0,
+     "c_heap": 0,
+     "streamed_diffs": 2,
+     "decode_failed": 0,
+     "stages": [
+      {
+       "heap": 7677989,
+       "ms": 0,
+       "peak_before": 12881292,
+       "stage": "request"
+      },
+      {
+       "heap": 7770686,
+       "ms": 627,
+       "peak_before": 7840696,
+       "stage": "response"
+      },
+      {
+       "heap": 7855042,
+       "ms": 627,
+       "peak_before": 7855042,
+       "stage": "base"
+      },
+      {
+       "heap": 11343049,
+       "ms": 13491,
+       "peak_before": 11708795,
+       "stage": "applied"
+      },
+      {
+       "heap": 11291482,
+       "ms": 13491,
+       "peak_before": 11343049,
+       "stage": "expanded"
+      },
+      {
+       "heap": 12669836,
+       "ms": 25728,
+       "peak_before": 13437450,
+       "stage": "parsed"
+      },
+      {
+       "heap": 12669836,
+       "ms": 25728,
+       "peak_before": 12669900,
+       "stage": "stored"
+      },
+      {
+       "heap": 12669836,
+       "ms": 25728,
+       "peak_before": 12669836,
+       "stage": "added"
+      },
+      {
+       "heap": 12701934,
+       "ms": 28511,
+       "peak_before": 12729808,
+       "stage": "verified"
+      },
+      {
+       "heap": 14043969,
+       "ms": 29345,
+       "peak_before": 14493137,
+       "stage": "partial"
+      },
+      {
+       "heap": 11297337,
+       "ms": 30189,
+       "peak_before": 14074753,
+       "stage": "replaced"
+      },
+      {
+       "heap": 11360809,
+       "ms": 30741,
+       "peak_before": 11889450,
+       "stage": "complete"
+      }
+     ],
+     "decodes": [
+      {
+       "c_before": 0,
+       "c_peak": 0,
+       "consensus": true,
+       "encoding": "x-tor-lzma",
+       "heap_after": 7799579,
+       "heap_before": 7748028,
+       "heap_peak": 7840696,
+       "in": 15548,
+       "ms": 83,
+       "ok": true,
+       "out": 51567
+      },
+      {
+       "c_before": 0,
+       "c_peak": 96124,
+       "consensus": false,
+       "encoding": "x-zstd",
+       "heap_after": 11367769,
+       "heap_before": 11340586,
+       "heap_peak": 11889450,
+       "in": 7198,
+       "ms": 1,
+       "ok": true,
+       "out": 27183
+      }
+     ]
+    },
+    {
+     "t": 14444.998,
+     "kind": "diff",
+     "encoding": "x-tor-lzma",
+     "bytes": 28550,
+     "requests": 3,
+     "usable": 5,
+     "failed_downloads": 0,
+     "dur_ms": 29510,
+     "heap_before": 7635935,
+     "window_heap_before": 11443251,
+     "update_peak": 14497924,
+     "update_peak_stage": "partial",
+     "update_ms": 30190,
+     "window_peak_incl_save": 14497924,
+     "heap_after": 7667233,
+     "psram_free_before": 16951504,
+     "largest_before": 10485760,
+     "lowest_free_sampled": 14200324,
+     "global_min_free_after": 13108128,
+     "largest_after": 19398656,
+     "free_after": 20736500,
+     "alloc_failed": 0,
+     "c_heap": 0,
+     "streamed_diffs": 3,
+     "decode_failed": 0,
+     "stages": [
+      {
+       "heap": 7635935,
+       "ms": 0,
+       "peak_before": 12782433,
+       "stage": "request"
+      },
+      {
+       "heap": 7702471,
+       "ms": 623,
+       "peak_before": 7766040,
+       "stage": "response"
+      },
+      {
+       "heap": 7786827,
+       "ms": 624,
+       "peak_before": 7786827,
+       "stage": "base"
+      },
+      {
+       "heap": 11324723,
+       "ms": 13477,
+       "peak_before": 11648069,
+       "stage": "applied"
+      },
+      {
+       "heap": 11296173,
+       "ms": 13477,
+       "peak_before": 11324723,
+       "stage": "expanded"
+      },
+      {
+       "heap": 12674655,
+       "ms": 25810,
+       "peak_before": 13442237,
+       "stage": "parsed"
+      },
+      {
+       "heap": 12674655,
+       "ms": 25810,
+       "peak_before": 12674719,
+       "stage": "stored"
+      },
+      {
+       "heap": 12674655,
+       "ms": 25810,
+       "peak_before": 12674655,
+       "stage": "added"
+      },
+      {
+       "heap": 12706721,
+       "ms": 28579,
+       "peak_before": 12735109,
+       "stage": "verified"
+      },
+      {
+       "heap": 14081412,
+       "ms": 29384,
+       "peak_before": 14497924,
+       "stage": "partial"
+      },
+      {
+       "heap": 11306076,
+       "ms": 29806,
+       "peak_before": 14164758,
+       "stage": "replaced"
+      },
+      {
+       "heap": 11356874,
+       "ms": 30190,
+       "peak_before": 11803386,
+       "stage": "complete"
+      }
+     ],
+     "decodes": [
+      {
+       "c_before": 0,
+       "c_peak": 0,
+       "consensus": true,
+       "encoding": "x-tor-lzma",
+       "heap_after": 7726465,
+       "heap_before": 7697915,
+       "heap_peak": 7766040,
+       "in": 10649,
+       "ms": 41,
+       "ok": true,
+       "out": 28550
+      },
+      {
+       "c_before": 0,
+       "c_peak": 96124,
+       "consensus": false,
+       "encoding": "x-zstd",
+       "heap_after": 11373559,
+       "heap_before": 11344634,
+       "heap_peak": 11803386,
+       "in": 6552,
+       "ms": 1,
+       "ok": true,
+       "out": 28925
+      }
+     ]
+    }
+   ],
+   "saves": [
+    {
+     "t": 3364.389,
+     "event": "dir_saved",
+     "save_heap": {
+      "after": 7860759,
+      "before": 12127079,
+      "peak": 12881292
+     },
+     "ms": 63183,
+     "written": 6239414,
+     "deferred_low_memory": 0,
+     "psram_free": 20534976
+    },
+    {
+     "t": 10362.129,
+     "event": "dir_saved",
+     "save_heap": {
+      "after": 7757367,
+      "before": 12019233,
+      "peak": 12782433
+     },
+     "ms": 64521,
+     "written": 6272249,
+     "deferred_low_memory": 0,
+     "psram_free": 20642380
+    },
+    {
+     "t": 14358.556,
+     "event": "dir_saved",
+     "save_heap": {
+      "after": 7666201,
+      "before": 12018882,
+      "peak": 12744044
+     },
+     "ms": 63898,
+     "written": 6303795,
+     "deferred_low_memory": 0,
+     "psram_free": 20733376
+    }
+   ],
+   "accept_encoding": [
+    [
+     "/tor/hs/3",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e74697479",
+     "[\"accept-encoding\"]"
+    ],
+    [
+     "/tor/micro/d",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+     "[\"accept-encoding\"]"
+    ],
+    [
+     "/tor/status-vote/current",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+     "[\"accept-encoding\", \"if-modified-since\", \"x-or-diff-from-consensus\"]"
+    ]
+   ]
+  },
+  {
+   "run": "c2-cold1",
+   "image": "e1",
+   "mode": 0,
+   "cold": true,
+   "attempt": 4,
+   "started": "2026-12-10T03:55:56",
+   "boots": [
+    {
+     "reset_reason": 1,
+     "s": 1.906
+    }
+   ],
+   "panic": false,
+   "unexplained_restart": false,
+   "result": [
+    {
+     "status": "PASS",
+     "rc": 0,
+     "alloc_fail": 0,
+     "storage_calls": 0
+    }
+   ],
+   "radio": [
+    {
+     "wifi_linked": false,
+     "c6_enable_gpio": 54,
+     "c6_enable_level": 0
+    }
+   ],
+   "dhcp": [
+    {
+     "type": "discover",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      55
+     ]
+    },
+    {
+     "type": "request",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      50,
+      54,
+      55
+     ]
+    }
+   ],
+   "netcount": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 0,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "ip",
+     "tcp_connects": 0,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 2,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "final",
+     "tcp_connects": 6,
+     "udp_other": 0
+    }
+   ],
+   "d4": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 4,
+     "in_fallbacks_only": 1,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 6,
+     "udp_other": 0
+    }
+   ],
+   "udp_other": 0,
+   "ready": {
+    "bootstrap_ms": 51303,
+    "s": 58.767,
+    "since_start_ms": 52812
+   },
+   "dir_loaded": {
+    "format": 0,
+    "newest_va": 0,
+    "slot": null
+   },
+   "warm_start_heap_peak": 17976943,
+   "settled_heap_final": 8324495,
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "ms": 4839,
+     "connect_ms": 3125,
+     "hops": 3,
+     "t": 63.818
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "ms": 5115,
+     "connect_ms": 4273,
+     "hops": 4,
+     "t": 69.102
+    }
+   ],
+   "ok": 2,
+   "failed": 0,
+   "slots": [],
+   "link": {
+    "downs": 0,
+    "refused": 0,
+    "waited": 0
+   },
+   "eth_link": [
+    {
+     "up": true,
+     "t": 4.821
+    }
+   ],
+   "eth_ip": [
+    {
+     "up": true,
+     "t": 5.836
+    }
+   ],
+   "tor_link": [],
+   "pull": null,
+   "updates": [],
+   "saves": [
+    {
+     "t": 132.6,
+     "event": "dir_saved",
+     "save_heap": {
+      "after": 8144275,
+      "before": 17044698,
+      "peak": 17976943
+     },
+     "ms": 52961,
+     "written": 6113821,
+     "deferred_low_memory": 0,
+     "psram_free": 20223204
+    }
+   ],
+   "accept_encoding": [
+    [
+     "/tor/hs/3",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e74697479",
+     "[\"accept-encoding\"]"
+    ],
+    [
+     "/tor/keys/fp-sk",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+     "[\"accept-encoding\"]"
+    ],
+    [
+     "/tor/micro/d",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+     "[\"accept-encoding\"]"
+    ],
+    [
+     "/tor/status-vote/current",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+     "[\"accept-encoding\", \"if-modified-since\"]"
+    ]
+   ]
+  },
+  {
+   "run": "c3-dirfull1",
+   "image": "e1",
+   "mode": 7,
+   "cold": false,
+   "attempt": 5,
+   "started": "2026-12-10T04:00:15",
+   "boots": [
+    {
+     "reset_reason": 1,
+     "s": 1.911
+    }
+   ],
+   "panic": false,
+   "unexplained_restart": false,
+   "result": [
+    {
+     "status": "PASS",
+     "rc": 0,
+     "alloc_fail": 0,
+     "storage_calls": 0
+    }
+   ],
+   "radio": [
+    {
+     "wifi_linked": false,
+     "c6_enable_gpio": 54,
+     "c6_enable_level": 0
+    }
+   ],
+   "dhcp": [
+    {
+     "type": "discover",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      55
+     ]
+    },
+    {
+     "type": "request",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      50,
+      54,
+      55
+     ]
+    }
+   ],
+   "netcount": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 0,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "ip",
+     "tcp_connects": 0,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 2,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "final",
+     "tcp_connects": 6,
+     "udp_other": 0
+    }
+   ],
+   "d4": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 5,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 4,
+     "in_fallbacks_only": 1,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 6,
+     "udp_other": 0
+    }
+   ],
+   "udp_other": 0,
+   "ready": {
+    "bootstrap_ms": 53040,
+    "s": 60.523,
+    "since_start_ms": 54552
+   },
+   "dir_loaded": {
+    "format": 0,
+    "newest_va": 0,
+    "slot": null
+   },
+   "warm_start_heap_peak": 17975185,
+   "settled_heap_final": 8172964,
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "ms": 5129,
+     "connect_ms": 3064,
+     "hops": 3,
+     "t": 65.836
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "ms": 6216,
+     "connect_ms": 5042,
+     "hops": 4,
+     "t": 72.201
+    },
+    {
+     "kind": "exit",
+     "tag": 1,
+     "http": 200,
+     "ms": 1914,
+     "connect_ms": 357,
+     "hops": 3,
+     "t": 134.248
+    },
+    {
+     "kind": "onion",
+     "tag": 2,
+     "http": 200,
+     "ms": 1333,
+     "connect_ms": 375,
+     "hops": 4,
+     "t": 195.726
+    },
+    {
+     "kind": "exit",
+     "tag": 3,
+     "http": 200,
+     "ms": 1623,
+     "connect_ms": 353,
+     "hops": 3,
+     "t": 257.51
+    },
+    {
+     "kind": "onion",
+     "tag": 4,
+     "http": 200,
+     "ms": 1397,
+     "connect_ms": 365,
+     "hops": 4,
+     "t": 319.088
+    },
+    {
+     "kind": "exit",
+     "tag": 5,
+     "http": 200,
+     "ms": 1749,
+     "connect_ms": 344,
+     "hops": 3,
+     "t": 380.993
+    },
+    {
+     "kind": "onion",
+     "tag": 6,
+     "http": 200,
+     "ms": 1350,
+     "connect_ms": 334,
+     "hops": 4,
+     "t": 442.542
+    },
+    {
+     "kind": "exit",
+     "tag": 7,
+     "http": 200,
+     "ms": 1749,
+     "connect_ms": 354,
+     "hops": 3,
+     "t": 504.456
+    },
+    {
+     "kind": "onion",
+     "tag": 8,
+     "http": 200,
+     "ms": 1306,
+     "connect_ms": 355,
+     "hops": 4,
+     "t": 565.932
+    },
+    {
+     "kind": "exit",
+     "tag": 9,
+     "http": 200,
+     "ms": 1689,
+     "connect_ms": 334,
+     "hops": 3,
+     "t": 627.846
+    },
+    {
+     "kind": "onion",
+     "tag": 10,
+     "http": 200,
+     "ms": 1576,
+     "connect_ms": 905,
+     "hops": 4,
+     "t": 689.625
+    },
+    {
+     "kind": "exit",
+     "tag": 11,
+     "http": 200,
+     "ms": 1164,
+     "connect_ms": 254,
+     "hops": 3,
+     "t": 750.991
+    },
+    {
+     "kind": "onion",
+     "tag": 12,
+     "http": 200,
+     "ms": 951,
+     "connect_ms": 165,
+     "hops": 4,
+     "t": 812.117
+    }
+   ],
+   "ok": 14,
+   "failed": 0,
+   "slots": [
+    {
+     "slot": 1,
+     "ok": 3,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 134.319
+    },
+    {
+     "slot": 2,
+     "ok": 4,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 195.789
+    },
+    {
+     "slot": 3,
+     "ok": 5,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 257.57
+    },
+    {
+     "slot": 4,
+     "ok": 6,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 319.152
+    },
+    {
+     "slot": 5,
+     "ok": 7,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 381.053
+    },
+    {
+     "slot": 6,
+     "ok": 8,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 442.604
+    },
+    {
+     "slot": 7,
+     "ok": 9,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 504.515
+    },
+    {
+     "slot": 8,
+     "ok": 10,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 566.016
+    },
+    {
+     "slot": 9,
+     "ok": 11,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 627.908
+    },
+    {
+     "slot": 10,
+     "ok": 12,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 689.728
+    },
+    {
+     "slot": 11,
+     "ok": 13,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 751.051
+    },
+    {
+     "slot": 12,
+     "ok": 14,
+     "failed": 0,
+     "recovered": 0,
+     "_t": 812.183
+    }
+   ],
+   "link": {
+    "downs": 0,
+    "refused": 0,
+    "waited": 0
+   },
+   "eth_link": [
+    {
+     "up": true,
+     "t": 4.827
+    }
+   ],
+   "eth_ip": [
+    {
+     "up": true,
+     "t": 5.842
+    }
+   ],
+   "tor_link": [],
+   "pull": null,
+   "updates": [
+    {
+     "t": 210.858,
+     "kind": "full",
+     "encoding": "x-tor-lzma",
+     "bytes": 3576040,
+     "requests": 1,
+     "usable": 1,
+     "failed_downloads": 0,
+     "dur_ms": 53172,
+     "heap_before": 127866,
+     "window_heap_before": 368456,
+     "update_peak": 16759685,
+     "update_peak_stage": "replaced",
+     "update_ms": 52916,
+     "window_peak_incl_save": 17975185,
+     "heap_after": 8330877,
+     "psram_free_before": 28295812,
+     "largest_before": 27787264,
+     "lowest_free_sampled": 10351948,
+     "global_min_free_after": 10293364,
+     "largest_after": 10223616,
+     "free_after": 20038104,
+     "alloc_failed": 0,
+     "c_heap": 316,
+     "streamed_diffs": 0,
+     "decode_failed": 0,
+     "stages": [
+      {
+       "heap": 127866,
+       "ms": 0,
+       "peak_before": 150448,
+       "stage": "request"
+      },
+      {
+       "heap": 3874982,
+       "ms": 9588,
+       "peak_before": 4861151,
+       "stage": "response"
+      },
+      {
+       "heap": 3874982,
+       "ms": 9643,
+       "peak_before": 3875126,
+       "stage": "expanded"
+      },
+      {
+       "heap": 5237672,
+       "ms": 20992,
+       "peak_before": 6005302,
+       "stage": "parsed"
+      },
+      {
+       "heap": 5238280,
+       "ms": 21002,
+       "peak_before": 5238312,
+       "stage": "stored"
+      },
+      {
+       "heap": 5238280,
+       "ms": 21002,
+       "peak_before": 5238280,
+       "stage": "added"
+      },
+      {
+       "heap": 5293221,
+       "ms": 23926,
+       "peak_before": 5415043,
+       "stage": "verified"
+      },
+      {
+       "heap": 6932285,
+       "ms": 24201,
+       "peak_before": 6932285,
+       "stage": "partial"
+      },
+      {
+       "heap": 15949737,
+       "ms": 52901,
+       "peak_before": 16759685,
+       "stage": "replaced"
+      },
+      {
+       "heap": 15949737,
+       "ms": 52916,
+       "peak_before": 15949769,
+       "stage": "complete"
+      }
+     ],
+     "decodes": [
+      {
+       "c_before": 240,
+       "c_peak": 240,
+       "consensus": true,
+       "encoding": "x-tor-lzma",
+       "heap_after": 4643574,
+       "heap_before": 1068146,
+       "heap_peak": 4861151,
+       "in": 755535,
+       "ms": 3121,
+       "ok": true,
+       "out": 3576040
+      },
+      {
+       "c_before": 256,
+       "c_peak": 96512,
+       "consensus": false,
+       "encoding": "x-zstd",
+       "heap_after": 12629324,
+       "heap_before": 12388032,
+       "heap_peak": 16484032,
+       "in": 56715,
+       "ms": 35,
+       "ok": true,
+       "out": 241292
+      }
+     ]
+    }
+   ],
+   "saves": [
+    {
+     "t": 134.516,
+     "event": "dir_saved",
+     "save_heap": {
+      "after": 8243489,
+      "before": 17081360,
+      "peak": 17975185
+     },
+     "ms": 53193,
+     "written": 6113821,
+     "deferred_low_memory": 0,
+     "psram_free": 20122328
+    }
+   ],
+   "accept_encoding": [
+    [
+     "/tor/hs/3",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e74697479",
+     "[\"accept-encoding\"]"
+    ],
+    [
+     "/tor/keys/fp-sk",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+     "[\"accept-encoding\"]"
+    ],
+    [
+     "/tor/micro/d",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+     "[\"accept-encoding\"]"
+    ],
+    [
+     "/tor/status-vote/current",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+     "[\"accept-encoding\", \"if-modified-since\"]"
+    ]
+   ]
+  },
+  {
+   "run": "c2-warm2",
+   "image": "e1",
+   "mode": 0,
+   "cold": false,
+   "attempt": 6,
+   "started": "2026-12-10T04:14:24",
+   "boots": [
+    {
+     "reset_reason": 1,
+     "s": 1.91
+    }
+   ],
+   "panic": false,
+   "unexplained_restart": false,
+   "result": [
+    {
+     "status": "PASS",
+     "rc": 0,
+     "alloc_fail": 0,
+     "storage_calls": 0
+    }
+   ],
+   "radio": [
+    {
+     "wifi_linked": false,
+     "c6_enable_gpio": 54,
+     "c6_enable_level": 0
+    }
+   ],
+   "dhcp": [
+    {
+     "type": "discover",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      55
+     ]
+    },
+    {
+     "type": "request",
+     "len": 308,
+     "fields_set": [
+      "op",
+      "htype",
+      "hlen",
+      "xid",
+      "chaddr",
+      "cookie"
+     ],
+     "options": [
+      53,
+      57,
+      50,
+      54,
+      55
+     ]
+    }
+   ],
+   "netcount": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 0,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "ip",
+     "tcp_connects": 0,
+     "udp_other": 0
+    },
+    {
+     "dhcp": 2,
+     "distinct_targets": 2,
+     "dns": 0,
+     "event": "netcount",
+     "hostname_sent": 0,
+     "resolver_refused": 0,
+     "tag": "final",
+     "tcp_connects": 2,
+     "udp_other": 0
+    }
+   ],
+   "d4": [
+    {
+     "dhcp": 2,
+     "distinct_targets": 2,
+     "dns": 0,
+     "event": "d4",
+     "in_consensus": 2,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0,
+     "resolver_refused": 0,
+     "targets_overflow": 0,
+     "tcp_connects": 2,
+     "udp_other": 0
+    }
+   ],
+   "udp_other": 0,
+   "ready": {
+    "bootstrap_ms": 28638,
+    "s": 40.976,
+    "since_start_ms": 34958
+   },
+   "dir_loaded": {
+    "format": 3,
+    "newest_va": 1796868000,
+    "slot": 0
+   },
+   "warm_start_heap_peak": 13448175,
+   "settled_heap_final": 7851420,
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "ms": 2395,
+     "connect_ms": 1094,
+     "hops": 3,
+     "t": 43.499
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "ms": 6568,
+     "connect_ms": 5569,
+     "hops": 4,
+     "t": 50.184
+    }
+   ],
+   "ok": 2,
+   "failed": 0,
+   "slots": [],
+   "link": {
+    "downs": 0,
+    "refused": 0,
+    "waited": 0
+   },
+   "eth_link": [
+    {
+     "up": true,
+     "t": 4.926
+    }
+   ],
+   "eth_ip": [
+    {
+     "up": true,
+     "t": 5.941
+    }
+   ],
+   "tor_link": [],
+   "pull": null,
+   "updates": [],
+   "saves": [],
+   "accept_encoding": [
+    [
+     "/tor/hs/3",
+     "6163636570742d656e636f64696e673a206465666c6174652c206964656e74697479",
+     "[\"accept-encoding\"]"
+    ]
+   ]
+  }
+ ]
+}

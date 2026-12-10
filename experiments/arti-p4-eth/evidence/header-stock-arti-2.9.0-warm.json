@@ -1,0 +1,32 @@
+{
+ "build": "arti 2.9.0 (tag arti-v2.9.0, 1feb307), default features + static-sqlite, one observation log line in tor-dirclient util.rs",
+ "run": "warm cache from the first stock run (about 4 h old) and one onion-service fetch",
+ "requests": [
+  {
+   "path": "/tor/status-vote/current",
+   "accept_encoding_hex": "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+   "headers": [
+    "accept-encoding",
+    "if-modified-since",
+    "x-or-diff-from-consensus"
+   ],
+   "accept_encoding": "accept-encoding: deflate, identity, x-tor-lzma, x-zstd"
+  },
+  {
+   "path": "/tor/micro/d",
+   "accept_encoding_hex": "6163636570742d656e636f64696e673a206465666c6174652c206964656e746974792c20782d746f722d6c7a6d612c20782d7a737464",
+   "headers": [
+    "accept-encoding"
+   ],
+   "accept_encoding": "accept-encoding: deflate, identity, x-tor-lzma, x-zstd"
+  },
+  {
+   "path": "/tor/hs/3",
+   "accept_encoding_hex": "6163636570742d656e636f64696e673a206465666c6174652c206964656e74697479",
+   "headers": [
+    "accept-encoding"
+   ],
+   "accept_encoding": "accept-encoding: deflate, identity"
+  }
+ ]
+}

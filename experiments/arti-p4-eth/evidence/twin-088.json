@@ -1,0 +1,383 @@
+{
+ "assignment": "088 A",
+ "what": "host twin (x86_64, 8-byte pointers) of one diff update in steady state: warm start from the same stored directory (valid-after 18:00 UTC) with updates held, released 45 s after ready; same diff (57,546 bytes) in every run; heap = Rust heap of the client (counting allocator)",
+ "runs": {
+  "a0_baseline": {
+   "settled": 12180543,
+   "update_peak": 22680562,
+   "after_update": 15953494,
+   "rise": 10500019,
+   "encoding": "x-tor-lzma",
+   "diff_bytes": 57546,
+   "stages": [
+    {
+     "stage": "request",
+     "heap": 12180704,
+     "peak_before": 16657099,
+     "ms": 0
+    },
+    {
+     "stage": "response",
+     "heap": 12418360,
+     "peak_before": 12501241,
+     "ms": 169
+    },
+    {
+     "stage": "base",
+     "heap": 15979117,
+     "peak_before": 16120717,
+     "ms": 184
+    },
+    {
+     "stage": "applied",
+     "heap": 20950942,
+     "peak_before": 20950942,
+     "ms": 199
+    },
+    {
+     "stage": "expanded",
+     "heap": 15923615,
+     "peak_before": 20950942,
+     "ms": 200
+    },
+    {
+     "stage": "parsed",
+     "heap": 19117657,
+     "peak_before": 19121353,
+     "ms": 245
+    },
+    {
+     "stage": "stored",
+     "heap": 22680498,
+     "peak_before": 22680562,
+     "ms": 246
+    },
+    {
+     "stage": "added",
+     "heap": 19117697,
+     "peak_before": 22680498,
+     "ms": 246
+    },
+    {
+     "stage": "verified",
+     "heap": 19148975,
+     "peak_before": 19177909,
+     "ms": 256
+    },
+    {
+     "stage": "partial",
+     "heap": 20760710,
+     "peak_before": 21257990,
+     "ms": 267
+    },
+    {
+     "stage": "replaced",
+     "heap": 15917198,
+     "peak_before": 20790266,
+     "ms": 269
+    },
+    {
+     "stage": "complete",
+     "heap": 15983866,
+     "peak_before": 16050218,
+     "ms": 352
+    }
+   ],
+   "decodes": null,
+   "save_heap": {
+    "after": 12359752,
+    "before": 16687110,
+    "peak": 17569114
+   }
+  },
+  "a1_stream_owned_shrink": {
+   "settled": 10679115,
+   "update_peak": 18255342,
+   "after_update": 14454338,
+   "rise": 7576227,
+   "encoding": "x-tor-lzma",
+   "diff_bytes": 57546,
+   "stages": [
+    {
+     "stage": "request",
+     "heap": 10679276,
+     "peak_before": 13978936,
+     "ms": 0
+    },
+    {
+     "stage": "response",
+     "heap": 10915744,
+     "peak_before": 10998625,
+     "ms": 179
+    },
+    {
+     "stage": "base",
+     "heap": 11000184,
+     "peak_before": 11000184,
+     "ms": 179
+    },
+    {
+     "stage": "applied",
+     "heap": 14478545,
+     "peak_before": 14791591,
+     "ms": 202
+    },
+    {
+     "stage": "expanded",
+     "heap": 14420999,
+     "peak_before": 14478545,
+     "ms": 202
+    },
+    {
+     "stage": "parsed",
+     "heap": 16114433,
+     "peak_before": 17092915,
+     "ms": 239
+    },
+    {
+     "stage": "stored",
+     "heap": 16114433,
+     "peak_before": 16114497,
+     "ms": 239
+    },
+    {
+     "stage": "added",
+     "heap": 16114433,
+     "peak_before": 16114433,
+     "ms": 239
+    },
+    {
+     "stage": "verified",
+     "heap": 16146327,
+     "peak_before": 16174645,
+     "ms": 247
+    },
+    {
+     "stage": "partial",
+     "heap": 17758062,
+     "peak_before": 18255342,
+     "ms": 251
+    },
+    {
+     "stage": "replaced",
+     "heap": 14415970,
+     "peak_before": 17787618,
+     "ms": 252
+    },
+    {
+     "stage": "complete",
+     "heap": 14485094,
+     "peak_before": 14551574,
+     "ms": 341
+    }
+   ],
+   "decodes": null,
+   "save_heap": {
+    "after": 10860112,
+    "before": 15187954,
+    "peak": 16069474
+   }
+  },
+  "a2_plus_tap_key_dropped": {
+   "settled": 9409065,
+   "update_peak": 16987884,
+   "after_update": 13195988,
+   "rise": 7578819,
+   "encoding": "x-tor-lzma",
+   "diff_bytes": 57546,
+   "stages": [
+    {
+     "stage": "request",
+     "heap": 9409354,
+     "peak_before": 12384648,
+     "ms": 0
+    },
+    {
+     "stage": "response",
+     "heap": 9648286,
+     "peak_before": 9731167,
+     "ms": 149
+    },
+    {
+     "stage": "base",
+     "heap": 9732726,
+     "peak_before": 9732726,
+     "ms": 149
+    },
+    {
+     "stage": "applied",
+     "heap": 13211087,
+     "peak_before": 13524133,
+     "ms": 181
+    },
+    {
+     "stage": "expanded",
+     "heap": 13153541,
+     "peak_before": 13211087,
+     "ms": 181
+    },
+    {
+     "stage": "parsed",
+     "heap": 14846975,
+     "peak_before": 15825457,
+     "ms": 233
+    },
+    {
+     "stage": "stored",
+     "heap": 14846975,
+     "peak_before": 14847039,
+     "ms": 233
+    },
+    {
+     "stage": "added",
+     "heap": 14846975,
+     "peak_before": 14846975,
+     "ms": 233
+    },
+    {
+     "stage": "verified",
+     "heap": 14878869,
+     "peak_before": 14907187,
+     "ms": 243
+    },
+    {
+     "stage": "partial",
+     "heap": 16490604,
+     "peak_before": 16987884,
+     "ms": 251
+    },
+    {
+     "stage": "replaced",
+     "heap": 13153348,
+     "peak_before": 16520160,
+     "ms": 253
+    },
+    {
+     "stage": "complete",
+     "heap": 13208172,
+     "peak_before": 13280540,
+     "ms": 366
+    }
+   ],
+   "decodes": null,
+   "save_heap": {
+    "after": 9601762,
+    "before": 13929604,
+    "peak": 14811124
+   }
+  },
+  "a3_plus_one_shot_decoders": {
+   "settled": 9409370,
+   "update_peak": 16985957,
+   "after_update": 13193669,
+   "rise": 7576587,
+   "encoding": "x-tor-lzma",
+   "diff_bytes": 57546,
+   "stages": [
+    {
+     "stage": "request",
+     "heap": 9409531,
+     "peak_before": 12744996,
+     "ms": 0
+    },
+    {
+     "stage": "response",
+     "heap": 9646359,
+     "peak_before": 9713848,
+     "ms": 194
+    },
+    {
+     "stage": "base",
+     "heap": 9730799,
+     "peak_before": 9730799,
+     "ms": 194
+    },
+    {
+     "stage": "applied",
+     "heap": 13209160,
+     "peak_before": 13522206,
+     "ms": 219
+    },
+    {
+     "stage": "expanded",
+     "heap": 13151614,
+     "peak_before": 13209160,
+     "ms": 219
+    },
+    {
+     "stage": "parsed",
+     "heap": 14845048,
+     "peak_before": 15823530,
+     "ms": 255
+    },
+    {
+     "stage": "stored",
+     "heap": 14845048,
+     "peak_before": 14845112,
+     "ms": 255
+    },
+    {
+     "stage": "added",
+     "heap": 14845048,
+     "peak_before": 14845048,
+     "ms": 255
+    },
+    {
+     "stage": "verified",
+     "heap": 14876942,
+     "peak_before": 14905260,
+     "ms": 263
+    },
+    {
+     "stage": "partial",
+     "heap": 16488677,
+     "peak_before": 16985957,
+     "ms": 268
+    },
+    {
+     "stage": "replaced",
+     "heap": 13151601,
+     "peak_before": 16518233,
+     "ms": 269
+    },
+    {
+     "stage": "complete",
+     "heap": 13206337,
+     "peak_before": 13564022,
+     "ms": 361
+    }
+   ],
+   "decodes": [
+    {
+     "consensus": true,
+     "encoding": "x-tor-lzma",
+     "heap_after": 9678899,
+     "heap_before": 9621353,
+     "heap_peak": 9713848,
+     "in": 15523,
+     "ms": 0,
+     "ok": true,
+     "out": 57546
+    },
+    {
+     "consensus": false,
+     "encoding": "x-zstd",
+     "heap_after": 13218424,
+     "heap_before": 13187190,
+     "heap_peak": 13564022,
+     "in": 5455,
+     "ms": 0,
+     "ok": true,
+     "out": 31234
+    }
+   ],
+   "save_heap": {
+    "after": 9599443,
+    "before": 13927285,
+    "peak": 14808805
+   }
+  }
+ },
+ "decoder_tests": "p4-tor/tests/decoders088.rs: authority objects full and diff in x-tor-lzma and x-zstd decode to their identity form; limit-1 refused (ResponseTooLong)",
+ "diff_equivalence": "tor-consdiff lab088 tests: 3000 random edit scripts, Arti's testdata and one real consensus diff (3,561,732 -> 3,560,757 bytes): lab_apply_diff_stream gives the same text or an error exactly when apply_diff + check_digest does"
+}

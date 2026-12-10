@@ -1,0 +1,1247 @@
+{
+ "assignment": "086",
+ "runs": [
+  {
+   "run": "d1-r1",
+   "receipt": true,
+   "scenario": "d1",
+   "image": "dns1",
+   "attempt": 1,
+   "first_relay_s": 40.4,
+   "tor_ready_s": 38.7,
+   "bootstrap_ms": 28145,
+   "contact1": {
+    "cli_connected": true,
+    "connect_s": 19.1,
+    "device_slot": 0,
+    "pq": 2
+   },
+   "contact2": {
+    "cli_connected": true,
+    "connect_s": 29.3,
+    "device_slot": 1
+   },
+   "messages": [
+    {
+     "c2d_ms": 854,
+     "c2d_receipt_ms": 2008,
+     "d2c_ms": 6927,
+     "ok": true,
+     "slot": 0,
+     "tag": "d1-0"
+    },
+    {
+     "c2d_ms": 893,
+     "c2d_receipt_ms": 2242,
+     "d2c_ms": 1835,
+     "ok": true,
+     "slot": 0,
+     "tag": "d1-1"
+    },
+    {
+     "c2d_ms": 1021,
+     "c2d_receipt_ms": 2106,
+     "d2c_ms": 1229,
+     "ok": true,
+     "slot": 0,
+     "tag": "d1-2"
+    },
+    {
+     "c2d_ms": 747,
+     "c2d_receipt_ms": 2145,
+     "d2c_ms": 9572,
+     "ok": true,
+     "slot": 1,
+     "tag": "d3-0"
+    },
+    {
+     "c2d_ms": 1086,
+     "c2d_receipt_ms": 2330,
+     "d2c_ms": 1692,
+     "ok": true,
+     "slot": 1,
+     "tag": "d3-1"
+    }
+   ],
+   "once": {
+    "c2d_arrived_once": 5,
+    "c2d_duplicates": 0,
+    "c2d_sent": 5,
+    "d2c_arrived_once": 5,
+    "d2c_duplicates": 0,
+    "d2c_sent": 5
+   },
+   "d4": {
+    "netcount": {
+     "dns": 0,
+     "getaddrinfo": 0,
+     "s": 275,
+     "tcp_connect": 2,
+     "udp_sendto": 0
+    },
+    "targets": null
+   },
+   "panic": true,
+   "unexplained_restart": {
+    "s": 280.418
+   },
+   "seconds": 285.9,
+   "cli_join_resp": "sentConfirmation",
+   "invite_s": 5.6,
+   "boots": [
+    1,
+    4
+   ],
+   "streams": {
+    "circuits_per_relay": {
+     "r1": 2,
+     "r2": 2
+    },
+    "fail_by_rc": {},
+    "failed": 0,
+    "ok": 6,
+    "opens": 6,
+    "relays": 2,
+    "relays_share_circuit": false
+   },
+   "updates": 1,
+   "saves": 0,
+   "memory": {
+    "start": {
+     "s": 7,
+     "psram_free_mb": 22.9,
+     "psram_largest_mb": 22.02,
+     "internal_above_idle_kb": 29.7,
+     "tor_heap_mb": 4.39,
+     "core_and_rest_psram_mb": 1.07,
+     "contacts": 0,
+     "tag": "tick"
+    },
+    "with_contacts_settled": {
+     "s": 161,
+     "psram_free_mb": 12.23,
+     "psram_largest_mb": 4.33,
+     "internal_above_idle_kb": 73.7,
+     "tor_heap_mb": 14.02,
+     "core_and_rest_psram_mb": 2.1,
+     "contacts": 1
+    },
+    "pq_handshake_lowest": {
+     "s": 93,
+     "psram_free_mb": 8.13,
+     "psram_largest_mb": 4.33,
+     "internal_above_idle_kb": 74.1,
+     "tor_heap_mb": 18.07,
+     "core_and_rest_psram_mb": 2.15,
+     "contacts": 1,
+     "tor_heap_peak_mb": 20.24
+    },
+    "directory_update": {
+     "kind": "diff",
+     "bytes": 74731,
+     "dur_ms": 52882,
+     "tor_heap_before_mb": 13.37,
+     "tor_heap_peak_mb": 20.24,
+     "tor_heap_after_mb": 14.11,
+     "psram_largest_before_mb": 11.27,
+     "psram_largest_after_mb": 4.33,
+     "psram_min_free_mb": 5.9
+    },
+    "lowest": {
+     "psram_free_mb": 5.9,
+     "psram_largest_mb": 3.6,
+     "internal_min_free_kb": 155.2,
+     "internal_largest_kb": 76.0,
+     "tor_heap_peak_mb": 20.24
+    }
+   }
+  },
+  {
+   "run": "d5-r1",
+   "receipt": false,
+   "outcome": "fail, PC: the CLI refused its restart (server added twice, UNIQUE constraint); board fine",
+   "updates": 1,
+   "saves": 0,
+   "memory": {
+    "start": {
+     "s": 6,
+     "psram_free_mb": 22.85,
+     "psram_largest_mb": 22.02,
+     "internal_above_idle_kb": 29.8,
+     "tor_heap_mb": 4.39,
+     "core_and_rest_psram_mb": 1.12,
+     "contacts": 0,
+     "tag": "tick"
+    },
+    "with_contacts_settled": {
+     "s": 307,
+     "psram_free_mb": 12.16,
+     "psram_largest_mb": 4.72,
+     "internal_above_idle_kb": 73.1,
+     "tor_heap_mb": 14.05,
+     "core_and_rest_psram_mb": 2.14,
+     "contacts": 2
+    },
+    "directory_update": {
+     "kind": "diff",
+     "bytes": 74731,
+     "dur_ms": 51548,
+     "tor_heap_before_mb": 13.37,
+     "tor_heap_peak_mb": 20.26,
+     "tor_heap_after_mb": 14.05,
+     "psram_largest_before_mb": 11.27,
+     "psram_largest_after_mb": 4.72,
+     "psram_min_free_mb": 5.88
+    },
+    "lowest": {
+     "psram_free_mb": 5.88,
+     "psram_largest_mb": 4.72,
+     "internal_min_free_kb": 169.8,
+     "internal_largest_kb": 96.0,
+     "tor_heap_peak_mb": 20.26
+    }
+   }
+  },
+  {
+   "run": "d5-r2",
+   "receipt": true,
+   "scenario": "d5",
+   "image": "dns2",
+   "attempt": 3,
+   "first_relay_s": 41.3,
+   "tor_ready_s": 39.0,
+   "bootstrap_ms": 27488,
+   "contacts": {
+    "count": 2,
+    "mode": 1,
+    "slots": [
+     {
+      "c": 0,
+      "pq": 2,
+      "state": 2
+     },
+     {
+      "c": 1,
+      "pq": 0,
+      "state": 2
+     }
+    ]
+   },
+   "messages": [
+    {
+     "c2d_ms": 3779,
+     "c2d_receipt_ms": 5275,
+     "d2c_ms": 3881,
+     "d2c_receipt_ms": 7755,
+     "ok": true,
+     "slot": 0,
+     "tag": "d5-labA"
+    },
+    {
+     "c2d_ms": 1006,
+     "c2d_receipt_ms": 2252,
+     "d2c_ms": 8433,
+     "ok": true,
+     "slot": 1,
+     "tag": "d5-labB"
+    }
+   ],
+   "once": {
+    "c2d_arrived_once": 2,
+    "c2d_duplicates": 0,
+    "c2d_sent": 2,
+    "d2c_arrived_once": 2,
+    "d2c_duplicates": 0,
+    "d2c_sent": 2
+   },
+   "d4": {
+    "netcount": {
+     "dns": 0,
+     "getaddrinfo": 0,
+     "s": 382,
+     "tcp_connect": 2,
+     "udp_sendto": 0
+    },
+    "targets": {
+     "connects": 2,
+     "distinct": 2,
+     "event": "d4_targets",
+     "failed": 0,
+     "in_consensus": 2,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0
+    }
+   },
+   "panic": false,
+   "unexplained_restart": null,
+   "seconds": 392.4,
+   "boots": [
+    1
+   ],
+   "streams": {
+    "circuits_per_relay": {
+     "r1": 2,
+     "r2": 1
+    },
+    "fail_by_rc": {},
+    "failed": 0,
+    "ok": 3,
+    "opens": 3,
+    "relays": 2,
+    "relays_share_circuit": false
+   },
+   "updates": 1,
+   "saves": 0,
+   "memory": {
+    "start": {
+     "s": 8,
+     "psram_free_mb": 22.85,
+     "psram_largest_mb": 22.02,
+     "internal_above_idle_kb": 29.8,
+     "tor_heap_mb": 4.39,
+     "core_and_rest_psram_mb": 1.12,
+     "contacts": 0,
+     "tag": "tick"
+    },
+    "with_contacts_settled": {
+     "s": 368,
+     "psram_free_mb": 12.05,
+     "psram_largest_mb": 4.72,
+     "internal_above_idle_kb": 76.3,
+     "tor_heap_mb": 14.15,
+     "core_and_rest_psram_mb": 2.15,
+     "contacts": 2
+    },
+    "directory_update": {
+     "kind": "diff",
+     "bytes": 74731,
+     "dur_ms": 64298,
+     "tor_heap_before_mb": 13.37,
+     "tor_heap_peak_mb": 20.38,
+     "tor_heap_after_mb": 14.15,
+     "psram_largest_before_mb": 11.27,
+     "psram_largest_after_mb": 4.72,
+     "psram_min_free_mb": 5.75
+    },
+    "lowest": {
+     "psram_free_mb": 5.75,
+     "psram_largest_mb": 3.6,
+     "internal_min_free_kb": 154.5,
+     "internal_largest_kb": 96.0,
+     "tor_heap_peak_mb": 20.38
+    }
+   }
+  },
+  {
+   "run": "d6-r1",
+   "receipt": false,
+   "outcome": "fail, PC: Windows reset both CLI WebSocket connections (WinError 64); runner stopped",
+   "updates": 1,
+   "saves": 0,
+   "memory": {
+    "start": {
+     "s": 8,
+     "psram_free_mb": 22.84,
+     "psram_largest_mb": 22.02,
+     "internal_above_idle_kb": 29.8,
+     "tor_heap_mb": 4.39,
+     "core_and_rest_psram_mb": 1.12,
+     "contacts": 0,
+     "tag": "tick"
+    },
+    "with_contacts_settled": {
+     "s": 519,
+     "psram_free_mb": 12.05,
+     "psram_largest_mb": 4.72,
+     "internal_above_idle_kb": 76.5,
+     "tor_heap_mb": 14.15,
+     "core_and_rest_psram_mb": 2.15,
+     "contacts": 2
+    },
+    "directory_update": {
+     "kind": "diff",
+     "bytes": 85258,
+     "dur_ms": 54201,
+     "tor_heap_before_mb": 13.37,
+     "tor_heap_peak_mb": 20.26,
+     "tor_heap_after_mb": 14.15,
+     "psram_largest_before_mb": 11.27,
+     "psram_largest_after_mb": 4.72,
+     "psram_min_free_mb": 5.86
+    },
+    "lowest": {
+     "psram_free_mb": 5.86,
+     "psram_largest_mb": 4.72,
+     "internal_min_free_kb": 171.2,
+     "internal_largest_kb": 100.0,
+     "tor_heap_peak_mb": 20.26
+    }
+   }
+  },
+  {
+   "run": "d6-r2",
+   "receipt": true,
+   "scenario": "d6",
+   "image": "dns3",
+   "attempt": 5,
+   "first_relay_s": 41.3,
+   "tor_ready_s": 39.4,
+   "bootstrap_ms": 28121,
+   "contacts": {
+    "count": 2,
+    "mode": 1,
+    "slots": [
+     {
+      "c": 0,
+      "pq": 2,
+      "state": 2
+     },
+     {
+      "c": 1,
+      "pq": 0,
+      "state": 2
+     }
+    ]
+   },
+   "messages": [
+    {
+     "c2d_ms": null,
+     "c2d_receipt_ms": null,
+     "d2c_ms": 4874,
+     "d2c_receipt_ms": null,
+     "ok": false,
+     "slot": 0,
+     "tag": "d6-0"
+    },
+    {
+     "c2d_ms": 135353,
+     "c2d_receipt_ms": 145650,
+     "d2c_ms": 8394,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-1"
+    },
+    {
+     "c2d_ms": 3370,
+     "c2d_receipt_ms": 4392,
+     "d2c_ms": 3890,
+     "d2c_receipt_ms": 7542,
+     "ok": true,
+     "slot": 0,
+     "tag": "d6-2"
+    },
+    {
+     "c2d_ms": 893,
+     "c2d_receipt_ms": 2140,
+     "d2c_ms": 8288,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-3"
+    },
+    {
+     "c2d_ms": 3033,
+     "c2d_receipt_ms": 4154,
+     "d2c_ms": 4302,
+     "d2c_receipt_ms": 8016,
+     "ok": true,
+     "slot": 0,
+     "tag": "d6-4"
+    },
+    {
+     "c2d_ms": 1010,
+     "c2d_receipt_ms": 2344,
+     "d2c_ms": 8852,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-5"
+    },
+    {
+     "c2d_ms": 3731,
+     "c2d_receipt_ms": 17784,
+     "d2c_ms": null,
+     "d2c_receipt_ms": null,
+     "ok": false,
+     "slot": 0,
+     "tag": "d6-6"
+    },
+    {
+     "c2d_ms": 919,
+     "c2d_receipt_ms": 2187,
+     "d2c_ms": 8182,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-7"
+    },
+    {
+     "c2d_ms": 3484,
+     "c2d_receipt_ms": 4953,
+     "d2c_ms": 27935,
+     "d2c_receipt_ms": 31657,
+     "ok": true,
+     "slot": 0,
+     "tag": "d6-8"
+    },
+    {
+     "c2d_ms": 957,
+     "c2d_receipt_ms": 2149,
+     "d2c_ms": 8134,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-9"
+    },
+    {
+     "c2d_ms": 3814,
+     "c2d_receipt_ms": 5004,
+     "d2c_ms": 5446,
+     "d2c_receipt_ms": 9284,
+     "ok": true,
+     "slot": 0,
+     "tag": "d6-10"
+    },
+    {
+     "c2d_ms": 981,
+     "c2d_receipt_ms": 2443,
+     "d2c_ms": 12026,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-11"
+    }
+   ],
+   "once": {
+    "c2d_arrived_once": 12,
+    "c2d_duplicates": 0,
+    "c2d_sent": 12,
+    "d2c_arrived_once": 11,
+    "d2c_duplicates": 0,
+    "d2c_sent": 12
+   },
+   "d4": {
+    "netcount": {
+     "dns": 0,
+     "getaddrinfo": 0,
+     "s": 3669,
+     "tcp_connect": 4,
+     "udp_sendto": 0
+    },
+    "targets": {
+     "connects": 4,
+     "distinct": 2,
+     "event": "d4_targets",
+     "failed": 0,
+     "in_consensus": 2,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0
+    }
+   },
+   "panic": false,
+   "unexplained_restart": null,
+   "seconds": 3679.8,
+   "loss_s": 1866.6,
+   "cli_drops": {
+    "labA": [],
+    "labB": []
+   },
+   "boots": [
+    1
+   ],
+   "streams": {
+    "circuits_per_relay": {
+     "r1": 8,
+     "r2": 6
+    },
+    "fail_by_rc": {},
+    "failed": 0,
+    "ok": 17,
+    "opens": 17,
+    "relays": 2,
+    "relays_share_circuit": false
+   },
+   "updates": 1,
+   "saves": 1,
+   "memory": {
+    "start": {
+     "s": 8,
+     "psram_free_mb": 22.84,
+     "psram_largest_mb": 22.02,
+     "internal_above_idle_kb": 29.8,
+     "tor_heap_mb": 4.39,
+     "core_and_rest_psram_mb": 1.12,
+     "contacts": 0,
+     "tag": "tick"
+    },
+    "with_contacts_settled": {
+     "s": 3673,
+     "psram_free_mb": 15.63,
+     "psram_largest_mb": 10.22,
+     "internal_above_idle_kb": 79.2,
+     "tor_heap_mb": 10.61,
+     "core_and_rest_psram_mb": 2.11,
+     "contacts": 2
+    },
+    "directory_update": {
+     "kind": "diff",
+     "bytes": 85258,
+     "dur_ms": 52595,
+     "tor_heap_before_mb": 13.37,
+     "tor_heap_peak_mb": 20.25,
+     "tor_heap_after_mb": 14.05,
+     "psram_largest_before_mb": 11.27,
+     "psram_largest_after_mb": 4.72,
+     "psram_min_free_mb": 5.88
+    },
+    "snapshot_save": {
+     "tor_heap_before_mb": 14.8,
+     "tor_heap_peak_mb": 15.55,
+     "tor_heap_after_mb": 10.54,
+     "written_mb": 6.19,
+     "copied_mb": 4.76,
+     "ms": 50147
+    },
+    "lowest": {
+     "psram_free_mb": 5.88,
+     "psram_largest_mb": 4.72,
+     "internal_min_free_kb": 146.7,
+     "internal_largest_kb": 88.0,
+     "tor_heap_peak_mb": 20.25
+    }
+   }
+  },
+  {
+   "run": "d2-r1",
+   "receipt": false,
+   "outcome": "fail, PC: the CLI (direct, DNS name) cannot join an invitation that names only the onion address; stopped by hand",
+   "updates": 0,
+   "saves": 0,
+   "memory": {
+    "start": {
+     "s": 6,
+     "psram_free_mb": 22.84,
+     "psram_largest_mb": 22.02,
+     "internal_above_idle_kb": 29.8,
+     "tor_heap_mb": 4.38,
+     "core_and_rest_psram_mb": 1.13,
+     "contacts": 0,
+     "tag": "tick"
+    },
+    "with_contacts_settled": {
+     "s": 697,
+     "psram_free_mb": 15.82,
+     "psram_largest_mb": 8.39,
+     "internal_above_idle_kb": 72.9,
+     "tor_heap_mb": 10.4,
+     "core_and_rest_psram_mb": 2.13,
+     "contacts": 1
+    },
+    "lowest": {
+     "psram_free_mb": 8.75,
+     "psram_largest_mb": 8.39,
+     "internal_min_free_kb": 173.7,
+     "internal_largest_kb": 100.0,
+     "tor_heap_peak_mb": 17.41
+    }
+   }
+  },
+  {
+   "run": "d2-r2",
+   "receipt": true,
+   "scenario": "d2",
+   "image": "onion2",
+   "attempt": 7,
+   "first_relay_s": 46.4,
+   "tor_ready_s": 40.0,
+   "bootstrap_ms": 28216,
+   "contact1": {
+    "cli_connected": true,
+    "connect_s": 58.9,
+    "device_slot": 0,
+    "pq": 2
+   },
+   "messages": [
+    {
+     "c2d_ms": 3415,
+     "c2d_receipt_ms": 4622,
+     "d2c_ms": 8398,
+     "d2c_receipt_ms": 15656,
+     "ok": true,
+     "slot": 0,
+     "tag": "d2-0"
+    },
+    {
+     "c2d_ms": 4850,
+     "c2d_receipt_ms": 5886,
+     "d2c_ms": 1586,
+     "d2c_receipt_ms": 6207,
+     "ok": true,
+     "slot": 0,
+     "tag": "d2-1"
+    },
+    {
+     "c2d_ms": 5290,
+     "c2d_receipt_ms": 6520,
+     "d2c_ms": 1283,
+     "d2c_receipt_ms": 6094,
+     "ok": true,
+     "slot": 0,
+     "tag": "d2-2"
+    }
+   ],
+   "once": {
+    "c2d_arrived_once": 3,
+    "c2d_duplicates": 0,
+    "c2d_sent": 3,
+    "d2c_arrived_once": 3,
+    "d2c_duplicates": 0,
+    "d2c_sent": 3
+   },
+   "panic": false,
+   "unexplained_restart": null,
+   "seconds": 176.7,
+   "cli_drops": {
+    "labC": []
+   },
+   "d2_cli_path": "socks_onion",
+   "cli_join_resp": [
+    "chatCmdError",
+    "sentInvitation"
+   ],
+   "invite_s": 8.1,
+   "boots": [
+    1
+   ],
+   "streams": null,
+   "updates": 0,
+   "saves": 0,
+   "memory": {
+    "start": {
+     "s": 8,
+     "psram_free_mb": 22.84,
+     "psram_largest_mb": 22.02,
+     "internal_above_idle_kb": 31.9,
+     "tor_heap_mb": 4.38,
+     "core_and_rest_psram_mb": 1.13,
+     "contacts": 0,
+     "tag": "tick"
+    },
+    "with_contacts_settled": {
+     "s": 98,
+     "psram_free_mb": 16.04,
+     "psram_largest_mb": 8.39,
+     "internal_above_idle_kb": 69.1,
+     "tor_heap_mb": 10.21,
+     "core_and_rest_psram_mb": 2.1,
+     "contacts": 1
+    },
+    "pq_handshake_lowest": {
+     "s": 122,
+     "psram_free_mb": 15.19,
+     "psram_largest_mb": 8.39,
+     "internal_above_idle_kb": 71.6,
+     "tor_heap_mb": 11.0,
+     "core_and_rest_psram_mb": 2.16,
+     "contacts": 1,
+     "tor_heap_peak_mb": 16.56
+    },
+    "lowest": {
+     "psram_free_mb": 9.41,
+     "psram_largest_mb": 8.39,
+     "internal_min_free_kb": 143.6,
+     "internal_largest_kb": 64.0,
+     "tor_heap_peak_mb": 16.56
+    }
+   }
+  },
+  {
+   "run": "d2-r3",
+   "receipt": true,
+   "scenario": "d2",
+   "image": "onion2",
+   "attempt": 8,
+   "first_relay_s": 46.0,
+   "tor_ready_s": 40.1,
+   "bootstrap_ms": 28239,
+   "contact1": {
+    "cli_connected": true,
+    "connect_s": 28.1,
+    "device_slot": 0,
+    "pq": 2
+   },
+   "messages": [
+    {
+     "c2d_ms": 3809,
+     "c2d_receipt_ms": 5496,
+     "d2c_ms": 9675,
+     "d2c_receipt_ms": 13997,
+     "ok": true,
+     "slot": 0,
+     "tag": "d2-0"
+    },
+    {
+     "c2d_ms": 4235,
+     "c2d_receipt_ms": 5732,
+     "d2c_ms": 1476,
+     "d2c_receipt_ms": 6675,
+     "ok": true,
+     "slot": 0,
+     "tag": "d2-1"
+    },
+    {
+     "c2d_ms": 3559,
+     "c2d_receipt_ms": 5070,
+     "d2c_ms": 1817,
+     "d2c_receipt_ms": 6618,
+     "ok": true,
+     "slot": 0,
+     "tag": "d2-2"
+    }
+   ],
+   "once": {
+    "c2d_arrived_once": 3,
+    "c2d_duplicates": 0,
+    "c2d_sent": 3,
+    "d2c_arrived_once": 3,
+    "d2c_duplicates": 0,
+    "d2c_sent": 3
+   },
+   "panic": false,
+   "unexplained_restart": null,
+   "seconds": 147.6,
+   "cli_drops": {
+    "labC": []
+   },
+   "d2_cli_path": "tor_socks_onion",
+   "cli_join_resp": [
+    "sentConfirmation"
+   ],
+   "invite_s": 7.1,
+   "boots": [
+    1
+   ],
+   "streams": null,
+   "updates": 0,
+   "saves": 0,
+   "memory": {
+    "start": {
+     "s": 8,
+     "psram_free_mb": 22.84,
+     "psram_largest_mb": 22.02,
+     "internal_above_idle_kb": 29.8,
+     "tor_heap_mb": 4.38,
+     "core_and_rest_psram_mb": 1.13,
+     "contacts": 0,
+     "tag": "tick"
+    },
+    "pq_handshake_lowest": {
+     "s": 93,
+     "psram_free_mb": 15.84,
+     "psram_largest_mb": 7.86,
+     "internal_above_idle_kb": 92.0,
+     "tor_heap_mb": 10.29,
+     "core_and_rest_psram_mb": 2.22,
+     "contacts": 1,
+     "tor_heap_peak_mb": 16.66
+    },
+    "lowest": {
+     "psram_free_mb": 9.36,
+     "psram_largest_mb": 7.86,
+     "internal_min_free_kb": 159.7,
+     "internal_largest_kb": 80.0,
+     "tor_heap_peak_mb": 16.66
+    }
+   }
+  },
+  {
+   "run": "d1-r2",
+   "receipt": true,
+   "scenario": "d1",
+   "image": "dns4",
+   "attempt": 9,
+   "first_relay_s": 43.2,
+   "tor_ready_s": 40.1,
+   "bootstrap_ms": 28191,
+   "contact1": {
+    "cli_connected": true,
+    "connect_s": 17.3,
+    "device_slot": 0,
+    "pq": 2
+   },
+   "contact2": {
+    "cli_connected": true,
+    "connect_s": 32.8,
+    "device_slot": 1
+   },
+   "messages": [
+    {
+     "c2d_ms": 3997,
+     "c2d_receipt_ms": 5365,
+     "d2c_ms": 5519,
+     "d2c_receipt_ms": 9297,
+     "ok": true,
+     "slot": 0,
+     "tag": "d1-0"
+    },
+    {
+     "c2d_ms": 3561,
+     "c2d_receipt_ms": 4742,
+     "d2c_ms": 1485,
+     "d2c_receipt_ms": 7430,
+     "ok": true,
+     "slot": 0,
+     "tag": "d1-1"
+    },
+    {
+     "c2d_ms": 3436,
+     "c2d_receipt_ms": 4557,
+     "d2c_ms": 4300,
+     "d2c_receipt_ms": 8135,
+     "ok": true,
+     "slot": 0,
+     "tag": "d1-2"
+    },
+    {
+     "c2d_ms": 1016,
+     "c2d_receipt_ms": 2258,
+     "d2c_ms": 9040,
+     "ok": true,
+     "slot": 1,
+     "tag": "d3-0"
+    },
+    {
+     "c2d_ms": 1128,
+     "c2d_receipt_ms": 2445,
+     "d2c_ms": 1963,
+     "ok": true,
+     "slot": 1,
+     "tag": "d3-1"
+    }
+   ],
+   "once": {
+    "c2d_arrived_once": 5,
+    "c2d_duplicates": 0,
+    "c2d_sent": 5,
+    "d2c_arrived_once": 5,
+    "d2c_duplicates": 0,
+    "d2c_sent": 5
+   },
+   "d4": {
+    "netcount": {
+     "dns": 0,
+     "getaddrinfo": 0,
+     "s": 756,
+     "tcp_connect": 3,
+     "udp_sendto": 0
+    },
+    "targets": {
+     "connects": 3,
+     "distinct": 3,
+     "event": "d4_targets",
+     "failed": 0,
+     "in_consensus": 3,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0
+    }
+   },
+   "panic": false,
+   "unexplained_restart": null,
+   "seconds": 767.0,
+   "cli_drops": {
+    "labA": [],
+    "labB": []
+   },
+   "d2_cli_path": null,
+   "cli_join_resp": [
+    "sentConfirmation"
+   ],
+   "invite_s": 6.1,
+   "boots": [
+    1
+   ],
+   "streams": {
+    "circuits_per_relay": {
+     "r1": 2,
+     "r2": 2
+    },
+    "fail_by_rc": {},
+    "failed": 0,
+    "ok": 6,
+    "opens": 6,
+    "relays": 2,
+    "relays_share_circuit": false
+   },
+   "updates": 0,
+   "saves": 0,
+   "memory": {
+    "start": {
+     "s": 7,
+     "psram_free_mb": 27.39,
+     "psram_largest_mb": 27.26,
+     "internal_above_idle_kb": 28.9,
+     "tor_heap_mb": 0.01,
+     "core_and_rest_psram_mb": 0.95,
+     "contacts": 0,
+     "tag": "start"
+    },
+    "with_contacts_settled": {
+     "s": 753,
+     "psram_free_mb": 15.56,
+     "psram_largest_mb": 8.39,
+     "internal_above_idle_kb": 78.2,
+     "tor_heap_mb": 10.66,
+     "core_and_rest_psram_mb": 2.13,
+     "contacts": 2
+    },
+    "pq_handshake_lowest": {
+     "s": 145,
+     "psram_free_mb": 15.49,
+     "psram_largest_mb": 8.39,
+     "internal_above_idle_kb": 99.2,
+     "tor_heap_mb": 10.65,
+     "core_and_rest_psram_mb": 2.21,
+     "contacts": 2,
+     "tor_heap_peak_mb": 16.62
+    },
+    "lowest": {
+     "psram_free_mb": 8.95,
+     "psram_largest_mb": 8.39,
+     "internal_min_free_kb": 148.6,
+     "internal_largest_kb": 64.0,
+     "tor_heap_peak_mb": 16.62
+    }
+   }
+  },
+  {
+   "run": "d6-r3",
+   "receipt": true,
+   "scenario": "d6",
+   "image": "dns4",
+   "attempt": 10,
+   "first_relay_s": 41.8,
+   "tor_ready_s": 39.9,
+   "bootstrap_ms": 28437,
+   "contacts": {
+    "count": 2,
+    "mode": 1,
+    "slots": [
+     {
+      "c": 0,
+      "pq": 2,
+      "state": 2
+     },
+     {
+      "c": 1,
+      "pq": 0,
+      "state": 2
+     }
+    ]
+   },
+   "messages": [
+    {
+     "c2d_ms": 3545,
+     "c2d_receipt_ms": 7419,
+     "d2c_ms": null,
+     "d2c_receipt_ms": null,
+     "ok": false,
+     "slot": 0,
+     "tag": "d6-0"
+    },
+    {
+     "c2d_ms": 949,
+     "c2d_receipt_ms": 2207,
+     "d2c_ms": 7581,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-1"
+    },
+    {
+     "c2d_ms": 3291,
+     "c2d_receipt_ms": 4824,
+     "d2c_ms": 4927,
+     "d2c_receipt_ms": 8733,
+     "ok": true,
+     "slot": 0,
+     "tag": "d6-2"
+    },
+    {
+     "c2d_ms": 871,
+     "c2d_receipt_ms": 2338,
+     "d2c_ms": 7914,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-3"
+    },
+    {
+     "c2d_ms": 2645,
+     "c2d_receipt_ms": 3773,
+     "d2c_ms": 4840,
+     "d2c_receipt_ms": 8816,
+     "ok": true,
+     "slot": 0,
+     "tag": "d6-4"
+    },
+    {
+     "c2d_ms": 827,
+     "c2d_receipt_ms": 1999,
+     "d2c_ms": 9425,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-5"
+    },
+    {
+     "c2d_ms": 3340,
+     "c2d_receipt_ms": 4392,
+     "d2c_ms": 16805,
+     "d2c_receipt_ms": 20475,
+     "ok": true,
+     "slot": 0,
+     "tag": "d6-6"
+    },
+    {
+     "c2d_ms": 994,
+     "c2d_receipt_ms": 2024,
+     "d2c_ms": 7857,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-7"
+    },
+    {
+     "c2d_ms": 3521,
+     "c2d_receipt_ms": 4496,
+     "d2c_ms": 3622,
+     "d2c_receipt_ms": 7280,
+     "ok": true,
+     "slot": 0,
+     "tag": "d6-8"
+    },
+    {
+     "c2d_ms": 858,
+     "c2d_receipt_ms": 1860,
+     "d2c_ms": 7814,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-9"
+    },
+    {
+     "c2d_ms": 3104,
+     "c2d_receipt_ms": 4377,
+     "d2c_ms": 5460,
+     "d2c_receipt_ms": 10866,
+     "ok": true,
+     "slot": 0,
+     "tag": "d6-10"
+    },
+    {
+     "c2d_ms": 886,
+     "c2d_receipt_ms": 1967,
+     "d2c_ms": 8376,
+     "ok": true,
+     "slot": 1,
+     "tag": "d6-11"
+    }
+   ],
+   "once": {
+    "c2d_arrived_once": 12,
+    "c2d_duplicates": 0,
+    "c2d_sent": 12,
+    "d2c_arrived_once": 11,
+    "d2c_duplicates": 0,
+    "d2c_sent": 12
+   },
+   "d4": {
+    "netcount": {
+     "dns": 0,
+     "getaddrinfo": 0,
+     "s": 3669,
+     "tcp_connect": 4,
+     "udp_sendto": 0
+    },
+    "targets": {
+     "connects": 5,
+     "distinct": 3,
+     "event": "d4_targets",
+     "failed": 1,
+     "in_consensus": 3,
+     "in_fallbacks_only": 0,
+     "netdir": true,
+     "other": 0
+    }
+   },
+   "panic": false,
+   "unexplained_restart": null,
+   "seconds": 3679.5,
+   "loss_s": 1867.7,
+   "cli_drops": {
+    "labA": [],
+    "labB": []
+   },
+   "d2_cli_path": null,
+   "boots": [
+    1
+   ],
+   "streams": {
+    "circuits_per_relay": {
+     "r1": 8,
+     "r2": 6
+    },
+    "fail_by_rc": {
+     "-3": 1
+    },
+    "failed": 1,
+    "ok": 14,
+    "opens": 15,
+    "relays": 2,
+    "relays_share_circuit": false
+   },
+   "updates": 1,
+   "saves": 1,
+   "memory": {
+    "start": {
+     "s": 8,
+     "psram_free_mb": 22.84,
+     "psram_largest_mb": 22.02,
+     "internal_above_idle_kb": 29.8,
+     "tor_heap_mb": 4.38,
+     "core_and_rest_psram_mb": 1.13,
+     "contacts": 0,
+     "tag": "tick"
+    },
+    "with_contacts_settled": {
+     "s": 3673,
+     "psram_free_mb": 15.68,
+     "psram_largest_mb": 9.7,
+     "internal_above_idle_kb": 79.8,
+     "tor_heap_mb": 10.56,
+     "core_and_rest_psram_mb": 2.11,
+     "contacts": 2
+    },
+    "directory_update": {
+     "kind": "diff",
+     "bytes": 50332,
+     "dur_ms": 28937,
+     "tor_heap_before_mb": 10.58,
+     "tor_heap_peak_mb": 20.47,
+     "tor_heap_after_mb": 10.62,
+     "psram_largest_before_mb": 7.86,
+     "psram_largest_after_mb": 9.7,
+     "psram_min_free_mb": 5.66
+    },
+    "snapshot_save": {
+     "tor_heap_before_mb": 14.84,
+     "tor_heap_peak_mb": 15.6,
+     "tor_heap_after_mb": 10.6,
+     "written_mb": 6.22,
+     "copied_mb": 4.8,
+     "ms": 50064
+    },
+    "lowest": {
+     "psram_free_mb": 5.66,
+     "psram_largest_mb": 3.6,
+     "internal_min_free_kb": 147.3,
+     "internal_largest_kb": 80.0,
+     "tor_heap_peak_mb": 20.47
+    }
+   }
+  }
+ ]
+}

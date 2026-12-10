@@ -1,0 +1,1579 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 2f9e984..da66430 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1469,9 +1469,6 @@ checksum = "84f840cff84d10085260e460023934d0af699e71212b09b2a41452e8bd9cda43"
+ dependencies = [
+  "compression-core",
+  "flate2",
+- "liblzma",
+- "zstd",
+- "zstd-safe",
+ ]
+ 
+ [[package]]
+@@ -4006,26 +4003,6 @@ version = "0.2.191"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+ 
+-[[package]]
+-name = "liblzma"
+-version = "0.4.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "aa980ea6744074a5b5e0ac6b164aca94fc970121869b3e78ae12a2b0097dbea7"
+-dependencies = [
+- "liblzma-sys",
+-]
+-
+-[[package]]
+-name = "liblzma-sys"
+-version = "0.4.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7c7e3581f367a78d7b7e7ae948d023310556f0cfc13156c2e4e00e25616492b9"
+-dependencies = [
+- "cc",
+- "libc",
+- "pkg-config",
+-]
+-
+ [[package]]
+ name = "libm"
+ version = "0.2.16"
+@@ -4105,8 +4082,6 @@ dependencies = [
+ [[package]]
+ name = "lzma-rs"
+ version = "0.3.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "297e814c836ae64db86b36cf2a557ba54368d03f6afcd7d947c266692f71115e"
+ dependencies = [
+  "byteorder",
+  "crc",
+@@ -4809,6 +4784,7 @@ dependencies = [
+  "flate2",
+  "futures",
+  "futures-rustls",
++ "lzma-rs",
+  "pin-project",
+  "ring",
+  "serde",
+@@ -4825,6 +4801,7 @@ dependencies = [
+  "tracing",
+  "tracing-subscriber",
+  "webpki-roots",
++ "zstd",
+ ]
+ 
+ [[package]]
+@@ -7708,6 +7685,7 @@ dependencies = [
+  "httparse",
+  "httpdate",
+  "itertools 0.15.0",
++ "lzma-rs",
+  "thiserror 2.0.21",
+  "tor-circmgr",
+  "tor-error",
+@@ -7720,6 +7698,7 @@ dependencies = [
+  "tor-rtmock",
+  "tracing",
+  "web-time-compat",
++ "zstd",
+ ]
+ 
+ [[package]]
+diff --git a/Cargo.toml b/Cargo.toml
+index 5afacd2..127c398 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -249,3 +249,5 @@ filetime = { path = "p4-deps/filetime-0.2.29" }
+ pwd-grp = { path = "p4-deps/pwd-grp-1.0.2" }
+ libsqlite3-sys = { path = "p4-deps/libsqlite3-sys-0.39.1" }
+ rand08-platform = { package = "rand", path = "p4-deps/rand-0.8.8" }
++# #088: lzma-rs with a decoder that writes into the caller's vector (src/lab.rs).
++lzma-rs = { path = "p4-deps/lzma-rs-0.3.0" }
+diff --git a/crates/tor-consdiff/src/lib.rs b/crates/tor-consdiff/src/lib.rs
+index ea9f350..00806a4 100644
+--- a/crates/tor-consdiff/src/lib.rs
++++ b/crates/tor-consdiff/src/lib.rs
+@@ -370,6 +370,163 @@ pub fn apply_diff<'a>(
+     Ok(output)
+ }
+ 
++/// Result of [`lab_apply_diff_stream`] (#088 laboratory).
++#[derive(Debug)]
++#[non_exhaustive]
++pub struct LabApplied {
++    /// The new document. Its digest matched the diff's target digest.
++    pub text: String,
++    /// SHA3-256 of the whole input as it was read (the caller compares it
++    /// with the digest it holds for that document).
++    pub input_sha3: [u8; 32],
++    /// Lines of the input.
++    pub input_lines: usize,
++}
++
++/// #088 laboratory: apply `diff` to an input read line by line from `input`
++/// (`input_bytes` long), writing the result straight into one string.
++///
++/// This gives the same result as [`apply_diff`] followed by
++/// [`DiffResult::check_digest`], with the same checks: the diff header, the
++/// base digest named by the diff, the command syntax and order (the same
++/// `DiffCommandIter`), every line number against the document, the size
++/// limits of `size_strictness`, and the digest of the result. It differs only
++/// in memory: neither the whole input nor a vector of line references is
++/// held. Commands come in reverse order; they are applied front to back
++/// while the input streams past. The result is allocated once, at an upper
++/// bound (input plus inserted lines), and trimmed at the end.
++pub fn lab_apply_diff_stream(
++    input: &mut dyn std::io::BufRead,
++    input_bytes: usize,
++    diff: &str,
++    check_digest_in: Option<[u8; 32]>,
++    size_strictness: DiffSizeStrictness,
++) -> Result<LabApplied> {
++    use tor_llcrypto::d::Sha3_256;
++    let diff_bytes = diff.len();
++    let diff_lines = count_nl(diff);
++    // The byte rule of the size check needs only the input length; the line
++    // rule is checked once the input has been read (below).
++    size_strictness.check(input_bytes, usize::MAX, diff_bytes, diff_lines)?;
++
++    let mut diff_iter = diff.lines();
++    let (d1, d2) = parse_diff_header(&mut diff_iter)?;
++    if let Some(d_want) = check_digest_in {
++        if d1 != d_want {
++            return Err(Error::CantApply("listed digest does not match document"));
++        }
++    }
++    let mut commands = Vec::new();
++    for command in DiffCommandIter::new(diff_iter) {
++        let command = command?;
++        // `apply_transformation` refuses a removal starting at line 0; the
++        // iterator's order rule covers every other check against the lines
++        // left by the previous command, except for the first command, whose
++        // line numbers are checked against the input as it is read.
++        if command.first_removed_line() == 0 {
++            return Err(Error::CantApply("starting line number didn't correspond to document"));
++        }
++        commands.push(command);
++    }
++    commands.reverse();
++
++    let inserted: usize = commands.iter().filter_map(|c| c.lines())
++        .flat_map(|l| l.iter()).map(|l| l.len() + 1).sum();
++    let mut out = String::new();
++    out.try_reserve_exact(input_bytes.saturating_add(inserted))
++        .map_err(|_| Error::CantApply("not enough memory for the result"))?;
++
++    struct Lines<'r> {
++        input: &'r mut dyn std::io::BufRead,
++        buf: Vec<u8>,
++        n: usize,
++        sha: Sha3_256,
++        eof: bool,
++    }
++    impl Lines<'_> {
++        /// The next line as `str::lines` yields it (without "\n" or "\r\n"), or None at the end.
++        fn next(&mut self) -> Result<Option<&str>> {
++            if self.eof {
++                return Ok(None);
++            }
++            self.buf.clear();
++            let n = self.input.read_until(b'\n', &mut self.buf)
++                .map_err(|_| Error::CantApply("could not read the base document"))?;
++            if n == 0 {
++                self.eof = true;
++                return Ok(None);
++            }
++            self.sha.update(&self.buf);
++            let mut line = &self.buf[..];
++            if let Some(l) = line.strip_suffix(b"\n") {
++                line = l.strip_suffix(b"\r").unwrap_or(l);
++            }
++            self.n += 1;
++            std::str::from_utf8(line).map(Some).map_err(|_| Error::CantApply("base document is not UTF-8"))
++        }
++        /// Copy input lines until `last` (1-indexed) has been copied.
++        fn copy_through(&mut self, last: usize, out: &mut String, what: &'static str) -> Result<()> {
++            while self.n < last {
++                match self.next()? {
++                    Some(l) => { out.push_str(l); out.push('\n'); }
++                    None => return Err(Error::CantApply(what)),
++                }
++            }
++            Ok(())
++        }
++        /// Skip input lines until `last` (1-indexed) has been read.
++        fn skip_through(&mut self, last: usize, what: &'static str) -> Result<()> {
++            while self.n < last {
++                if self.next()?.is_none() {
++                    return Err(Error::CantApply(what));
++                }
++            }
++            Ok(())
++        }
++    }
++    let mut lines = Lines { input, buf: Vec::with_capacity(512), n: 0, sha: Sha3_256::new(), eof: false };
++    const END: &str = "ending line number didn't correspond to document";
++    const START: &str = "starting line number didn't correspond to document";
++    for command in &commands {
++        match command {
++            DiffCommand::Delete { low, high } | DiffCommand::Replace { low, high, .. } => {
++                // `apply_transformation` checks the line after the range first.
++                lines.copy_through(low - 1, &mut out, END)?;
++                lines.skip_through(*high, END)?;
++            }
++            DiffCommand::DeleteToEnd { low } => {
++                lines.copy_through(low - 1, &mut out, START)?;
++                // The first removed line must exist.
++                lines.skip_through(*low, START)?;
++                while lines.next()?.is_some() {}
++            }
++            DiffCommand::Insert { pos, .. } => {
++                lines.copy_through(*pos, &mut out, END)?;
++            }
++        }
++        if let Some(new) = command.lines() {
++            for l in new {
++                out.push_str(l);
++                out.push('\n');
++            }
++        }
++    }
++    while let Some(l) = lines.next()? {
++        out.push_str(l);
++        out.push('\n');
++    }
++    let input_lines = lines.n;
++    let input_sha3: [u8; 32] = lines.sha.finalize().into();
++    size_strictness.check(input_bytes, input_lines, diff_bytes, diff_lines)?;
++    let mut d = Sha3_256::new();
++    d.update(out.as_bytes());
++    if d.finalize().as_slice() != d2.as_slice() {
++        return Err(Error::CantApply("Wrong digest after applying diff"));
++    }
++    out.shrink_to_fit();
++    Ok(LabApplied { text: out, input_sha3, input_lines })
++}
++
+ /// A degree of strictness to apply when checking the size of a diff versus
+ /// the size of the associated consensus.
+ #[derive(Clone, Copy, Debug)]
+@@ -1337,3 +1494,126 @@ hash B03DA3ACA1D3C1D083E3FF97873002416EBD81A058B406D5C5946EAB53A79663 F6789F35B6
+         );
+     }
+ }
++
++/// #088 laboratory: [`lab_apply_diff_stream`] against [`apply_diff`] followed
++/// by [`DiffResult::check_digest`]: the same text or an error in both.
++#[cfg(test)]
++mod lab088 {
++    #![allow(clippy::unwrap_used)]
++    use super::*;
++    use rand::RngExt as _;
++    use tor_basic_utils::test_rng::testing_rng;
++
++    /// Arti's own path: apply, check the digest, render.
++    fn reference(input: &str, diff: &str, d: Option<[u8; 32]>) -> Result<String> {
++        let r = apply_diff(input, diff, d, DiffSizeStrictness::Apply)?;
++        r.check_digest()?;
++        Ok(r.to_string())
++    }
++
++    fn streamed(input: &str, diff: &str, d: Option<[u8; 32]>) -> Result<String> {
++        // A small buffer, so that lines cross buffer boundaries.
++        let mut r = std::io::BufReader::with_capacity(7, input.as_bytes());
++        let a = lab_apply_diff_stream(&mut r, input.len(), diff, d, DiffSizeStrictness::Apply)?;
++        let whole: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(input.as_bytes()).into();
++        assert_eq!(a.input_sha3, whole);
++        Ok(a.text)
++    }
++
++    fn same(input: &str, diff: &str, d: Option<[u8; 32]>) -> bool {
++        let (a, b) = (reference(input, diff, d), streamed(input, diff, d));
++        match (&a, &b) {
++            (Ok(x), Ok(y)) => assert_eq!(x, y),
++            (Err(_), Err(_)) => {}
++            _ => panic!("reference {a:?} streamed {b:?}\ninput {input:?}\ndiff {diff:?}"),
++        }
++        a.is_ok()
++    }
++
++    fn hex32(d: impl AsRef<[u8]>) -> String {
++        hex::encode_upper(d.as_ref())
++    }
++
++    #[test]
++    fn testdata() {
++        let c1 = include_str!("../testdata/consensus1.txt");
++        let c2 = include_str!("../testdata/consensus2.txt");
++        let d1 = include_str!("../testdata/diff1.txt");
++        assert!(same(c1, d1, None));
++        let generated = gen_cons_diff(c1, c2, DiffSizeStrictness::None).unwrap();
++        assert!(same(c1, &generated, None));
++        // A wrong base digest is refused by both.
++        assert!(!same(c1, &generated, Some([7; 32])));
++    }
++
++    /// Random documents, random edit scripts in Tor's order (valid and not),
++    /// with the right target digest, and broken variants.
++    #[test]
++    fn random_scripts() {
++        let rng = &mut testing_rng();
++        let mut ok = 0;
++        for round in 0..3000 {
++            let n: usize = rng.random_range(0..40);
++            let mut input: String = (0..n).map(|i| format!("l{} {}\n", i, rng.random_range(0..5u8))).collect();
++            if round % 11 == 0 && !input.is_empty() {
++                input.pop(); // no final newline
++            }
++            if round % 13 == 0 {
++                input.push_str("\r\n"); // a CRLF line at the end
++            }
++            // Commands from the bottom up (as Tor writes them), sometimes out of range or order.
++            let mut cmds = Vec::new();
++            let mut hi = n + 2;
++            for _ in 0..rng.random_range(0..6) {
++                if hi < 1 { break; }
++                let a = rng.random_range(0..=hi);
++                let b = rng.random_range(a..=hi.max(a));
++                let lines: Vec<String> = (0..rng.random_range(0..3)).map(|k| format!("new{round}-{k}")).collect();
++                let text = |c: &str| {
++                    let mut t = c.to_string();
++                    for l in &lines { t += l; t += "\n"; }
++                    t + ".\n"
++                };
++                match rng.random_range(0..5) {
++                    0 => cmds.push(format!("{a},{b}d\n")),
++                    1 => cmds.push(format!("{a}d\n")),
++                    2 => cmds.push(text(&format!("{a},{b}c\n"))),
++                    3 => cmds.push(text(&format!("{a}a\n"))),
++                    _ if cmds.is_empty() => cmds.push(format!("{a},$d\n")),
++                    _ => cmds.push(format!("{a},{b}d\n")),
++                }
++                hi = if rng.random_range(0..10) == 0 { hi } else { a.saturating_sub(1) };
++            }
++            let body: String = cmds.concat();
++            let d1 = [0u8; 32];
++            // The target digest from the slow reference implementation, if it applies.
++            let probe = format!("network-status-diff-version 1\nhash {} {}\n{body}", hex32(d1), hex32([0u8; 32]));
++            let target = match apply_diff_trivial(&input, &probe) {
++                Ok(r) => {
++                    let t = r.to_string();
++                    let d: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(t.as_bytes()).into();
++                    d
++                }
++                Err(_) => [9u8; 32],
++            };
++            let diff = format!("network-status-diff-version 1\nhash {} {}\n{body}", hex32(d1), hex32(target));
++            if same(&input, &diff, Some(d1)) { ok += 1; }
++            // Wrong target digest: refused by both.
++            let bad = format!("network-status-diff-version 1\nhash {} {}\n{body}", hex32(d1), hex32([3u8; 32]));
++            same(&input, &bad, Some(d1));
++        }
++        // Both outcomes occur.
++        assert!(ok > 300 && ok < 2900, "{ok}");
++    }
++
++    /// A real consensus and diff (LAB088_DIFF_DIR with base.txt and diff.identity).
++    #[test]
++    fn real_consensus() {
++        let Some(dir) = std::env::var_os("LAB088_DIFF_DIR") else { return };
++        let dir = std::path::PathBuf::from(dir);
++        let base = std::fs::read_to_string(dir.join("base.txt")).unwrap();
++        let diff = std::fs::read_to_string(dir.join("diff.identity")).unwrap();
++        assert!(same(&base, &diff, None));
++        println!("real consensus diff applied: {} -> {} bytes", base.len(), streamed(&base, &diff, None).unwrap().len());
++    }
++}
+diff --git a/crates/tor-dirclient/Cargo.toml b/crates/tor-dirclient/Cargo.toml
+index d42e007..49993d8 100644
+--- a/crates/tor-dirclient/Cargo.toml
++++ b/crates/tor-dirclient/Cargo.toml
+@@ -19,8 +19,10 @@ hs-client = ["tor-hscrypto"]
+ # Enable support for uploading hidden service descriptor downloads.
+ hs-service = ["tor-hscrypto"]
+ 
+-xz = ["async-compression/xz"]
+-zstd = ["async-compression/zstd"]
++# #088 lab: one-shot decoders into the response buffer (lzma-rs, zstd DCtx)
++# instead of async-compression's stream decoders (liblzma, zstd DStream).
++xz = ["dep:lzma-rs"]
++zstd = ["dep:zstd"]
+ # Enable support for router descriptor downloads.
+ routerdesc = []
+ 
+@@ -58,6 +60,8 @@ http = "1.5"
+ httparse = "1.10"
+ httpdate = "1.0"
+ itertools = "0.15.0"
++lzma-rs = { version = "0.3.0", optional = true }
++zstd = { version = "0.14.3", optional = true, default-features = false, features = ["experimental"] }
+ thiserror = "2"
+ tor-circmgr = { path = "../tor-circmgr", version = "0.49.0" }
+ tor-error = { path = "../tor-error", version = "0.49.0" }
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index e55af85..331f5f9 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -64,12 +64,8 @@ use tor_circmgr::{CircMgr, DirInfo};
+ use tor_error::bad_api_usage;
+ use tor_rtcompat::{Runtime, SleepProvider, SleepProviderExt};
+ 
+-// Zlib is required; the others are optional.
+-#[cfg(feature = "xz")]
+-use async_compression::futures::bufread::XzDecoder;
++// Zlib is required; the others are optional (#088 lab: decoded in one shot, see `lab`).
+ use async_compression::futures::bufread::ZlibDecoder;
+-#[cfg(feature = "zstd")]
+-use async_compression::futures::bufread::ZstdDecoder;
+ 
+ use futures::FutureExt;
+ use futures::io::{
+@@ -315,11 +311,27 @@ where
+         ));
+     }
+ 
+-    let mut decoder =
+-        get_decoder(buffered, header.encoding.as_deref(), anonymized).map_err(wrap_err)?;
+-
++    let consensus = req.uri().path().contains("consensus");
++    if consensus {
++        lab::note_consensus_encoding(header.encoding.as_deref());
++    }
+     let mut result = Vec::new();
+-    let ok = read_and_decompress(runtime, &mut decoder, maxlen, &mut result).await;
++    // #088 lab: xz and zstd (on a direct request, as before) are read whole,
++    // within the same object size limit, and decoded in one shot into `result`.
++    let ok = match lab::one_shot(header.encoding.as_deref(), anonymized) {
++        Some(kind) => {
++            let mut compressed = Vec::new();
++            match read_and_decompress(runtime, &mut buffered, maxlen, &mut compressed).await {
++                Ok(()) => lab::decode(kind, &compressed, maxlen, &mut result, consensus),
++                Err(e) => Err(e),
++            }
++        }
++        None => {
++            let mut decoder =
++                get_decoder(buffered, header.encoding.as_deref(), anonymized).map_err(wrap_err)?;
++            read_and_decompress(runtime, &mut decoder, maxlen, &mut result).await
++        }
++    };
+ 
+     let ok = match (partial_ok, ok, result.len()) {
+         (true, Err(e), n) if n > 0 => {
+@@ -543,6 +555,178 @@ pub mod lab {
+     use std::sync::atomic::AtomicBool;
+     /// Advertise only `deflate, identity` in Accept-Encoding.
+     pub static DEFLATE_ONLY: AtomicBool = AtomicBool::new(false);
++    /// #088: which one-shot decoder a response needs, if any. As before, xz and
++    /// zstd are accepted only on a direct (not anonymized) request.
++    #[derive(Clone, Copy, Debug)]
++    pub(crate) enum OneShot {
++        #[cfg(feature = "xz")]
++        Lzma,
++        #[cfg(feature = "zstd")]
++        Zstd,
++    }
++    pub(crate) fn one_shot(encoding: Option<&str>, anonymized: crate::AnonymizedRequest) -> Option<OneShot> {
++        use crate::AnonymizedRequest::Direct;
++        match (encoding, anonymized) {
++            #[cfg(feature = "xz")]
++            (Some("x-tor-lzma"), Direct) => Some(OneShot::Lzma),
++            #[cfg(feature = "zstd")]
++            (Some("x-zstd"), Direct) => Some(OneShot::Zstd),
++            _ => None,
++        }
++    }
++
++    /// #088: heap probes registered by the lab binary (current Tor heap, and the
++    /// peak since the previous call, which restarts it).
++    static PROBE: std::sync::OnceLock<(fn() -> usize, fn() -> usize)> = std::sync::OnceLock::new();
++    pub fn set_heap_probe(current: fn() -> usize, peak_take: fn() -> usize) {
++        let _ = PROBE.set((current, peak_take));
++    }
++    /// The same for the C heap of the lab archive (zstd allocates there).
++    static CPROBE: std::sync::OnceLock<(fn() -> usize, fn() -> usize)> = std::sync::OnceLock::new();
++    pub fn set_c_heap_probe(current: fn() -> usize, peak_take: fn() -> usize) {
++        let _ = CPROBE.set((current, peak_take));
++    }
++    /// One decode: encoding, compressed bytes, output bytes, heap before, peak
++    /// during, after (output included), milliseconds, consensus or not.
++    #[derive(Clone, Copy, Debug, Default)]
++    pub struct Decoded {
++        pub encoding: &'static str,
++        pub input: usize,
++        pub output: usize,
++        pub heap_before: usize,
++        pub heap_peak: usize,
++        pub heap_after: usize,
++        pub c_before: usize,
++        pub c_peak: usize,
++        pub ms: u32,
++        pub consensus: bool,
++        pub ok: bool,
++    }
++    static LAST_DECODE: std::sync::Mutex<[Decoded; 2]> = std::sync::Mutex::new([Decoded {
++        encoding: "", input: 0, output: 0, heap_before: 0, heap_peak: 0, heap_after: 0, c_before: 0, c_peak: 0, ms: 0,
++        consensus: false, ok: false,
++    }; 2]);
++    /// The last one-shot decode of a consensus ([0]) and of anything else ([1]).
++    pub fn last_decodes() -> [Decoded; 2] {
++        LAST_DECODE.lock().map(|d| *d).unwrap_or_default()
++    }
++    /// One-shot decoders that ran (consensus, other) and failed.
++    pub static DECODES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++    pub static DECODE_FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
++    /// Decode `src` into `out` in one shot, never beyond `maxlen` bytes. An
++    /// object that does not fit is `ResponseTooLong`; a stream that does not
++    /// decode is an I/O error; memory that cannot be reserved is OutOfMemory.
++    /// All of them fail the download, and the directory manager asks another
++    /// cache, as for any failed download.
++    pub(crate) fn decode(kind: OneShot, src: &[u8], maxlen: usize, out: &mut Vec<u8>, consensus: bool) -> crate::RequestResult<()> {
++        use crate::err::RequestError;
++        use std::sync::Arc;
++        let io = |k: std::io::ErrorKind| RequestError::IoError(Arc::new(std::io::Error::from(k)));
++        let probe = PROBE.get();
++        let before = probe.map_or(0, |p| { (p.1)(); (p.0)() });
++        let cprobe = CPROBE.get();
++        let c_before = cprobe.map_or(0, |p| { (p.1)(); (p.0)() });
++        let t0 = std::time::Instant::now();
++        out.clear();
++        let (name, r): (&'static str, crate::RequestResult<()>) = match kind {
++            #[cfg(feature = "zstd")]
++            OneShot::Zstd => ("x-zstd", (|| {
++                // The frame's content size if it has one, else zstd's bound from
++                // the block headers; either way at most the object size limit.
++                let bound = match zstd::zstd_safe::get_frame_content_size(src) {
++                    Ok(Some(n)) => n,
++                    _ => zstd::zstd_safe::decompress_bound(src).map_err(|_| io(std::io::ErrorKind::InvalidData))?,
++                };
++                let room = usize::try_from(bound).unwrap_or(usize::MAX).min(maxlen);
++                out.try_reserve_exact(room).map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
++                let mut d = zstd::bulk::Decompressor::new().map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
++                match d.decompress_to_buffer(src, out) {
++                    Ok(_) => Ok(()),
++                    // Room was capped at the limit: the object is longer than allowed.
++                    Err(_) if bound > maxlen as u64 => Err(RequestError::ResponseTooLong(maxlen.saturating_add(1))),
++                    Err(_) => Err(io(std::io::ErrorKind::InvalidData)),
++                }
++            })()),
++            #[cfg(feature = "xz")]
++            OneShot::Lzma => ("x-tor-lzma", (|| {
++                // Tor sends LZMA-alone streams; an .xz container (as some clients
++                // and Arti's own tests use) goes through lzma-rs's xz decoder.
++                if src.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0]) {
++                    struct Limited<'a>(&'a mut Vec<u8>, usize);
++                    impl std::io::Write for Limited<'_> {
++                        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
++                            if self.0.len() + b.len() > self.1 { return Err(std::io::ErrorKind::FileTooLarge.into()); }
++                            self.0.try_reserve(b.len()).map_err(|_| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
++                            self.0.extend_from_slice(b);
++                            Ok(b.len())
++                        }
++                        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
++                    }
++                    let mut w = Limited(out, maxlen);
++                    return match lzma_rs::xz_decompress(&mut &src[..], &mut w) {
++                        Ok(()) => Ok(()),
++                        Err(lzma_rs::error::Error::IoError(e)) if e.kind() == std::io::ErrorKind::FileTooLarge =>
++                            Err(RequestError::ResponseTooLong(maxlen.saturating_add(1))),
++                        Err(lzma_rs::error::Error::IoError(e)) if e.kind() == std::io::ErrorKind::OutOfMemory =>
++                            Err(io(std::io::ErrorKind::OutOfMemory)),
++                        Err(_) => Err(io(std::io::ErrorKind::InvalidData)),
++                    };
++                }
++                // A first guess at the output (directory objects compress about
++                // 4 to 5 times), so that the vector rarely has to grow.
++                let guess = src.len().saturating_mul(5).min(maxlen);
++                out.try_reserve_exact(guess).map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
++                use lzma_rs::lab::IntoError;
++                match lzma_rs::lab::lzma_decompress_into(&mut &src[..], out, maxlen) {
++                    Ok(()) => Ok(()),
++                    Err(IntoError::TooLong) => Err(RequestError::ResponseTooLong(maxlen.saturating_add(1))),
++                    Err(IntoError::OutOfMemory) => Err(io(std::io::ErrorKind::OutOfMemory)),
++                    Err(IntoError::Invalid(_)) => Err(io(std::io::ErrorKind::InvalidData)),
++                }
++            })()),
++        };
++        out.shrink_to_fit();
++        if r.is_err() {
++            *out = Vec::new();
++            DECODE_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        }
++        DECODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        let d = Decoded {
++            encoding: name, input: src.len(), output: out.len(), heap_before: before,
++            heap_peak: probe.map_or(0, |p| (p.1)()), heap_after: probe.map_or(0, |p| (p.0)()),
++            c_before, c_peak: cprobe.map_or(0, |p| (p.1)()),
++            ms: t0.elapsed().as_millis() as u32, consensus, ok: r.is_ok(),
++        };
++        if let Ok(mut l) = LAST_DECODE.lock() { l[usize::from(!consensus)] = d; }
++        r
++    }
++
++    /// #088: the one-shot decoding of a direct request's response body, for
++    /// tests outside this crate. `Err` carries the error's kind.
++    pub fn decode_for_test(encoding: &str, src: &[u8], maxlen: usize) -> Result<Vec<u8>, &'static str> {
++        let Some(kind) = one_shot(Some(encoding), crate::AnonymizedRequest::Direct) else { return Err("not one-shot") };
++        let mut out = Vec::new();
++        match decode(kind, src, maxlen, &mut out, false) {
++            Ok(()) => Ok(out),
++            Err(crate::RequestError::ResponseTooLong(_)) => Err("too long"),
++            Err(crate::RequestError::IoError(e)) if e.kind() == std::io::ErrorKind::OutOfMemory => Err("out of memory"),
++            Err(crate::RequestError::IoError(_)) => Err("io"),
++            Err(_) => Err("other"),
++        }
++    }
++
++    /// #088: Content-Encoding of the last consensus response.
++    static LAST: std::sync::Mutex<&'static str> = std::sync::Mutex::new("");
++    pub(crate) fn note_consensus_encoding(e: Option<&str>) {
++        let name = match e {
++            None => "none", Some("identity") => "identity", Some("deflate") => "deflate",
++            Some("x-tor-lzma") => "x-tor-lzma", Some("x-zstd") => "x-zstd", Some(_) => "other",
++        };
++        if let Ok(mut l) = LAST.lock() { *l = name; }
++    }
++    /// The Content-Encoding of the last consensus response.
++    pub fn last_encoding() -> &'static str { LAST.lock().map(|l| *l).unwrap_or("") }
+ }
+ 
+ /// Retire a directory circuit because of an error we've encountered on it.
+@@ -606,14 +790,14 @@ fn get_decoder<'a, S: AsyncBufRead + Unpin + Send + 'a>(
+     match (encoding, anonymized) {
+         (None | Some("identity"), _) => Ok(Box::new(stream)),
+         (Some("deflate"), _) => decoder!(ZlibDecoder, stream),
+-        // We only admit to supporting these on a direct connection; otherwise,
+-        // a hostile directory could send them back even though we hadn't
+-        // requested them.
+-        #[cfg(feature = "xz")]
+-        (Some("x-tor-lzma"), Direct) => decoder!(XzDecoder, stream),
+-        #[cfg(feature = "zstd")]
+-        (Some("x-zstd"), Direct) => decoder!(ZstdDecoder, stream),
+-        (Some(other), _) => Err(RequestError::ContentEncoding(other.into())),
++        // We only admit to supporting xz and zstd on a direct connection;
++        // otherwise, a hostile directory could send them back even though we
++        // hadn't requested them. #088 lab: those are decoded by `lab::decode`
++        // (in one shot), so here they are an error like any unknown encoding.
++        (Some(other), _) => {
++            let _ = Direct;
++            Err(RequestError::ContentEncoding(other.into()))
++        }
+     }
+ }
+ 
+@@ -653,6 +837,11 @@ mod test {
+         let mock_time = SimpleMockTimeProvider::from_wallclock(SystemTime::get());
+ 
+         let mut output = Vec::new();
++        // #088 lab: xz and zstd go through the one-shot decoders, as in `send_request`.
++        if let Some(kind) = lab::one_shot(encoding, AnonymizedRequest::Direct) {
++            let r = lab::decode(kind, data, maxlen, &mut output, false);
++            return (r, output);
++        }
+         let mut stream = match get_decoder(data, encoding, AnonymizedRequest::Direct) {
+             Ok(s) => s,
+             Err(e) => return (Err(e), output),
+@@ -738,6 +927,43 @@ mod test {
+         Ok(())
+     }
+ 
++    /// #088: LZMA-alone, as Tor sends `x-tor-lzma` (compressed with lzma-rs).
++    #[cfg(feature = "xz")]
++    #[async_test]
++    async fn decomp_lzma_alone_and_limit() -> RequestResult<()> {
++        let text: Vec<u8> = (0..300_000u32).map(|i| b"abcdefghij"[(i * 7 % 10) as usize] ^ (i / 1000) as u8).collect();
++        let mut compressed = Vec::new();
++        lzma_rs::lzma_compress(&mut &text[..], &mut compressed).unwrap();
++        let (s, r) = decomp_basic(Some("x-tor-lzma"), &compressed, text.len()).await;
++        s?;
++        assert_eq!(r, text);
++        // One byte over the object size limit: the download fails, nothing is kept.
++        let (s, r) = decomp_basic(Some("x-tor-lzma"), &compressed, text.len() - 1).await;
++        assert!(matches!(s, Err(RequestError::ResponseTooLong(_))));
++        assert!(r.is_empty());
++        // A broken stream is an I/O error.
++        let mut broken = compressed.clone();
++        broken.truncate(compressed.len() / 2);
++        let (s, _) = decomp_basic(Some("x-tor-lzma"), &broken, text.len()).await;
++        assert!(matches!(s, Err(RequestError::IoError(_))));
++        Ok(())
++    }
++
++    /// #088: zstd one shot, and the object size limit.
++    #[cfg(feature = "zstd")]
++    #[async_test]
++    async fn decomp_zstd_limit() -> RequestResult<()> {
++        let text = vec![b'x'; 200_000];
++        let compressed = zstd::bulk::compress(&text, 3).unwrap();
++        let (s, r) = decomp_basic(Some("x-zstd"), &compressed, text.len()).await;
++        s?;
++        assert_eq!(r, text);
++        let (s, r) = decomp_basic(Some("x-zstd"), &compressed, text.len() - 1).await;
++        assert!(matches!(s, Err(RequestError::ResponseTooLong(_))));
++        assert!(r.is_empty());
++        Ok(())
++    }
++
+     #[async_test]
+     async fn decomp_unknown() {
+         let compressed = hex::decode("28b52ffd24250d0100c84f6e6520666973682054776f526564426c756520666973680a0200600c0e2509478352cb").unwrap();
+diff --git a/crates/tor-dirclient/src/util.rs b/crates/tor-dirclient/src/util.rs
+index 7933b16..536f348 100644
+--- a/crates/tor-dirclient/src/util.rs
++++ b/crates/tor-dirclient/src/util.rs
+@@ -26,6 +26,17 @@ pub(crate) fn encode_request(req: &http::Request<RequestBody>) -> EncodedRequest
+ 
+     s.push_str("\r\n");
+ 
++    // #088 lab log of the outgoing request (observation only: the bytes sent are
++    // unchanged). The Accept-Encoding line as sent, in hex, the header names in
++    // order and the first path segments (no digests or keys).
++    {
++        let path = req.uri().path().split('/').take(4).collect::<Vec<_>>().join("/");
++        let line = s.split("\r\n").find(|l| l.to_ascii_lowercase().starts_with("accept-encoding:")).unwrap_or("");
++        let hex: String = line.bytes().map(|b| format!("{b:02x}")).collect();
++        let names: Vec<&str> = req.headers().keys().map(|k| k.as_str()).collect();
++        tracing::info!(target: "lab088", "dirreq path={path} accept_encoding_hex={hex} headers={names:?}");
++    }
++
+     let mut body = EncodedRequest::from_header(s);
+     body.set_body(req.body().clone());
+ 
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 9e1e1ec..14f85bd 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -351,6 +351,7 @@ pub(crate) fn make_consensus_request(
+ ) -> Result<ClientRequest> {
+     let mut request = tor_dirclient::request::ConsensusRequest::new(flavor);
+     crate::lab::note_request();
++    crate::lab::stage(0);
+ 
+     let default_cutoff = crate::default_consensus_cutoff(now, &config.tolerance)?;
+ 
+@@ -614,6 +615,10 @@ async fn download_attempt<R: Runtime>(
+     let fetched = fetch_multiple(Arc::clone(dirmgr), attempt_id, &missing, parallelism).await?;
+     let mut n_errors = 0;
+     for (client_req, dir_response) in fetched {
++        // #088: stage marks only for a consensus that arrived (not a 304).
++        let consensus_req = matches!(client_req, ClientRequest::Consensus(_))
++            && dir_response.status_code() == 200 && !dir_response.output_unchecked().is_empty();
++        if consensus_req { crate::lab::stage(1); }
+         let source = dir_response.source().cloned();
+         let text = match String::from_utf8(dir_response.into_output_unchecked())
+             .map_err(Error::BadUtf8FromDirectory)
+@@ -629,6 +634,10 @@ async fn download_attempt<R: Runtime>(
+         };
+         match dirmgr.expand_response_text(&client_req, text) {
+             Ok(text) => {
++                if consensus_req { crate::lab::stage(4); }
++                // #088: the store keeps this very text (a second reference) instead of a copy.
++                let text = std::sync::Arc::new(text);
++                if consensus_req { crate::lab::offer_text(Some(std::sync::Arc::clone(&text))); }
+                 let doc_source = DocSource::DirServer {
+                     source: source.clone(),
+                 };
+@@ -640,6 +649,9 @@ async fn download_attempt<R: Runtime>(
+                     Some(&dirmgr.store),
+                     &mut changed,
+                 );
++                crate::lab::offer_text(None);
++                drop(text);
++                if consensus_req { crate::lab::stage(7); }
+ 
+                 if !changed {
+                     debug_assert!(outcome.is_err());
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 38a1efe..fe5c38e 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -779,6 +779,8 @@ impl<R: Runtime> DirMgr<R> {
+                     state = state.reset();
+                 } else {
+                     info!(attempt=%attempt_id, "Directory is complete.");
++                    lab::stage(11);
++                    lab::COMPLETE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                     usable = true;
+                     break 'retry_attempt;
+                 }
+@@ -811,6 +813,10 @@ impl<R: Runtime> DirMgr<R> {
+                 }
+                 None => return Ok(()),
+             }
++            // #088 lab: the host twin holds updates until its warm start has settled.
++            while lab::HOLD.load(std::sync::atomic::Ordering::Relaxed) {
++                schedule.sleep(std::time::Duration::from_millis(200)).await?;
++            }
+             attempt_id = bootstrap::AttemptId::next();
+             trace!(attempt=%attempt_id, "Beginning new attempt to bootstrap directory");
+             state = state.reset();
+@@ -1076,11 +1082,40 @@ impl<R: Runtime> DirMgr<R> {
+             lab::note_consensus(tor_consdiff::looks_like_diff(&text), text.len());
+             if tor_consdiff::looks_like_diff(&text) {
+                 if let Some(old_d) = req.old_consensus_digests().next() {
++                    // #088: stream the base (from flash, or from the text in RAM
++                    // through a second reference) into the result. Same checks as
++                    // below: the base digest named by the diff, every command
++                    // against the document, the result digest, and the whole
++                    // digest of the base read.
++                    let streamed = {
++                        let s = self.store.lock().expect("Directory storage lock poisoned");
++                        s.lab_consensus_reader(old_d)?
++                    };
++                    if let Some((mut reader, meta, len)) = streamed {
++                        lab::stage(2);
++                        info!("Applying a consensus diff");
++                        let applied = tor_consdiff::lab_apply_diff_stream(
++                            &mut *reader,
++                            len,
++                            &text,
++                            Some(*meta.sha3_256_of_signed()),
++                            tor_consdiff::DiffSizeStrictness::Apply,
++                        )?;
++                        drop(reader);
++                        if &applied.input_sha3 != meta.sha3_256_of_whole() {
++                            return Err(Error::CacheCorruption("diff base does not match its digest"));
++                        }
++                        lab::DIFFS_APPLIED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                        lab::DIFFS_STREAMED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                        lab::stage(3);
++                        return Ok(applied.text);
++                    }
+                     let db_val = {
+                         let s = self.store.lock().expect("Directory storage lock poisoned");
+                         s.consensus_by_sha3_digest_of_signed_part(old_d)?
+                     };
+                     if let Some((old_consensus, meta)) = db_val {
++                        lab::stage(2);
+                         info!("Applying a consensus diff");
+                         let new_consensus = tor_consdiff::apply_diff(
+                             old_consensus.as_str()?,
+@@ -1102,6 +1137,7 @@ impl<R: Runtime> DirMgr<R> {
+                         out.try_reserve_exact(count.0)
+                             .map_err(|_| Error::Unwanted("not enough memory to apply the consensus diff"))?;
+                         let _ = write!(out, "{new_consensus}");
++                        lab::stage(3);
+                         return Ok(out);
+                     }
+                 }
+@@ -1160,6 +1196,7 @@ impl<R: Runtime> DirMgr<R> {
+                     self.events.publish(DirEvent::NewConsensus);
+                     self.events.publish(DirEvent::NewDescriptors);
+                     lab::note_usable();
++                    lab::stage(10);
+ 
+                     info!("Marked consensus usable.");
+                     if !store.is_readonly() {
+@@ -1706,6 +1743,75 @@ pub mod lab {
+     }
+     pub(crate) fn take_force_full() -> bool { FORCE_FULL.swap(false, Relaxed) }
+ 
++    /// #088 lab switch: wake the download loop now for an ordinary update
++    /// (a diff when the store has a base), without forcing a full document.
++    pub fn force_update() {
++        NUDGE.store(true, Relaxed);
++        WAKER.wake();
++    }
++    /// #088: the downloaded consensus text, offered to the store so that it
++    /// keeps this allocation instead of a copy.
++    static OFFERED: std::sync::Mutex<Option<std::sync::Arc<String>>> = std::sync::Mutex::new(None);
++    pub(crate) fn offer_text(t: Option<std::sync::Arc<String>>) {
++        if let Ok(mut o) = OFFERED.lock() { *o = t; }
++    }
++    /// The offered text if `contents` is that very text.
++    pub(crate) fn take_offered_text(contents: &str) -> Option<std::sync::Arc<String>> {
++        let mut o = OFFERED.lock().ok()?;
++        let same = o.as_ref().is_some_and(|a| a.as_ptr() == contents.as_ptr() && a.len() == contents.len());
++        if same { o.take() } else { None }
++    }
++    /// #088: times the directory became complete (a new consensus with its
++    /// microdescriptors); the board saves its snapshot right after it.
++    pub static COMPLETE: AtomicU32 = AtomicU32::new(0);
++    /// #088: diffs applied by streaming the base (no whole base text in RAM).
++    pub static DIFFS_STREAMED: AtomicU32 = AtomicU32::new(0);
++
++    /// #088 lab switch: while set, the download loop does not start a new
++    /// attempt (the host twin uses it to separate a warm start from the update).
++    pub static HOLD: AtomicBool = AtomicBool::new(false);
++
++    /// #088: heap probes registered by the lab binary: the current Tor heap, and
++    /// the peak since the previous call (the call restarts it).
++    static PROBE: std::sync::OnceLock<(fn() -> usize, fn() -> usize)> = std::sync::OnceLock::new();
++    pub fn set_heap_probe(current: fn() -> usize, peak_take: fn() -> usize) {
++        let _ = PROBE.set((current, peak_take));
++    }
++    /// Update stages, in order: 0 consensus request, 1 response, 2 diff base
++    /// loaded, 3 diff applied, 4 expanded, 5 parsed, 6 stored, 7 added,
++    /// 8 signatures verified, 9 partial netdir, 10 netdir replaced, 11 complete.
++    pub const STAGE_NAMES: [&str; 12] = ["request", "response", "base", "applied", "expanded", "parsed",
++        "stored", "added", "verified", "partial", "replaced", "complete"];
++    /// One row per stage reached: stage, heap at the stage, peak since the
++    /// previous row, ms since the request.
++    type Row = (u8, usize, usize, u32);
++    struct Log { rows: [Row; 48], n: usize, t0: Option<std::time::Instant>, last: [Row; 48], last_n: usize }
++    static STAGES: std::sync::Mutex<Log> = std::sync::Mutex::new(Log {
++        rows: [(0, 0, 0, 0); 48], n: 0, t0: None, last: [(0, 0, 0, 0); 48], last_n: 0 });
++    /// Record stage `i` (no allocation). Stage 0 starts a new log; a log that
++    /// got a response is kept as the last one (a request that got no new
++    /// consensus does not overwrite it).
++    pub fn stage(i: u8) {
++        let Some((current, peak_take)) = PROBE.get() else { return };
++        let (cur, peak) = (current(), peak_take());
++        let Ok(mut s) = STAGES.lock() else { return };
++        if i == 0 {
++            if s.rows[..s.n].iter().any(|r| r.0 >= 1) { s.last = s.rows; s.last_n = s.n; }
++            s.n = 0;
++            s.t0 = Some(std::time::Instant::now());
++        }
++        let ms = s.t0.map_or(0, |t| t.elapsed().as_millis() as u32);
++        let n = s.n;
++        if n < s.rows.len() { s.rows[n] = (i, cur, peak.max(cur), ms); s.n = n + 1; }
++    }
++    /// The stage log of the newest update that got a response: (stage, heap,
++    /// peak before it, ms).
++    pub fn stages() -> Vec<Row> {
++        STAGES.lock().map(|s| {
++            if s.rows[..s.n].iter().any(|r| r.0 >= 1) { s.rows[..s.n].to_vec() } else { s.last[..s.last_n].to_vec() }
++        }).unwrap_or_default()
++    }
++
+     /// Completes when [`force_full_update`] is called.
+     pub(crate) struct Nudge;
+     impl std::future::Future for Nudge {
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index a2d44a7..17cbfe4 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -325,11 +325,13 @@ impl<R: Runtime> DirState for GetConsensusState<R> {
+         };
+         let meta =
+             self.set_unverified_consensus_text(source, text, requested_newer_than, changed)?;
++        crate::lab::stage(5);
+ 
+         if let Some(store) = storage {
+             let mut w = store.lock().expect("Directory storage lock poisoned");
+             w.store_consensus(meta, ConsensusFlavor::Microdesc, true, text)?;
+         }
++        crate::lab::stage(6);
+         Ok(())
+     }
+     fn advance(self: Box<Self>) -> Box<dyn DirState> {
+@@ -561,6 +563,7 @@ impl<R: Runtime> GetCertsState<R> {
+                 Ok(validated) => {
+                     let timely = self.config.tolerance.extend_tolerance(validated);
+                     let consensus = timely.if_valid_at(&self.rt.wallclock())?;
++                    crate::lab::stage(8);
+                     (C::Validated(consensus), Ok(()))
+                 }
+                 Err(cause) => (
+@@ -993,6 +996,7 @@ impl<R: Runtime> GetMicrodescsState<R> {
+         // add a microdescriptor.
+         let mut partial = PendingNetDir::Partial(partial_dir);
+         partial.upgrade_if_necessary();
++        crate::lab::stage(9);
+ 
+         GetMicrodescsState {
+             cache_usage,
+@@ -1106,7 +1110,10 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+                 let filename = DocSource::LocalCache.for_parse_input();
+                 let input =
+                     ParseInput::new(text.as_str().map_err(Error::BadUtf8InCache)?, &filename);
+-                if let Ok(md) = parse2::parse_netdoc::<Microdesc>(&input) {
++                if let Ok(mut md) = parse2::parse_netdoc::<Microdesc>(&input) {
++                    // #088 lab: drop the legacy (TAP) onion key once it parsed, as
++                    // Arti's other microdescriptor parser does; nothing uses it.
++                    md.onion_key = Default::default();
+                     let digest_found: MdDigest = tor_llcrypto::d::Sha256::digest(text).into();
+                     if digest == digest_found {
+                         microdescs.push((md, digest));
+@@ -1147,7 +1154,8 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+                     nonfatal_err.get_or_insert_with(|| Error::from_parse(source.clone(), e));
+                     continue;
+                 }
+-                Ok(a) => a,
++                // #088 lab: drop the legacy (TAP) onion key once it parsed (see above).
++                Ok(mut a) => { a.onion_key = Default::default(); a }
+             };
+ 
+             let txt = text
+diff --git a/crates/tor-dirmgr/src/storage.rs b/crates/tor-dirmgr/src/storage.rs
+index 718dfab..abbb8f5 100644
+--- a/crates/tor-dirmgr/src/storage.rs
++++ b/crates/tor-dirmgr/src/storage.rs
+@@ -258,6 +258,14 @@ pub(crate) trait Store: Send + 'static {
+         0
+     }
+ 
++    /// #088: the consensus whose signed part has digest `d`, as a reader of its
++    /// text, with its metadata and its length in bytes. None if this store
++    /// cannot stream it (the caller then loads the whole text).
++    #[allow(clippy::type_complexity)]
++    fn lab_consensus_reader(&self, _d: &[u8; 32]) -> Result<Option<(Box<dyn std::io::BufRead + Send>, crate::docmeta::ConsensusMeta, usize)>> {
++        Ok(None)
++    }
++
+     /// Return true if this [`Store`] is opened in read-only mode.
+     fn is_readonly(&self) -> bool;
+     /// Try to upgrade from a read-only connection to a read-write connection.
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 075efde..fe5cdcf 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -60,6 +60,12 @@ pub trait Backing: Send + Sync {
+     fn read(&self, gn: u32, off: u32, buf: &mut [u8]) -> io::Result<()>;
+     /// Read and inflate a consensus stream. The result has exactly `raw` bytes.
+     fn read_consensus(&self, gn: u32, off: u32, len: u32, raw: u32) -> io::Result<String>;
++    /// #088: the inflated consensus as a reader (at most `raw` bytes are
++    /// expected), so that a diff base never sits in RAM as a whole. The default
++    /// reads it whole.
++    fn consensus_reader(&self, gn: u32, off: u32, len: u32, raw: u32) -> io::Result<Box<dyn io::Read + Send>> {
++        Ok(Box::new(io::Cursor::new(self.read_consensus(gn, off, len, raw)?.into_bytes())))
++    }
+ }
+ 
+ static BACKING: RwLock<Option<Arc<dyn Backing>>> = RwLock::new(None);
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index bc1c05e..f9784ee 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -54,6 +54,12 @@ pub(crate) struct RamStore {
+     pub(crate) next_seq: u32,
+ }
+ 
++/// #088: the bytes of a shared consensus text, for a reader.
++struct ArcBytes(Arc<String>);
++impl AsRef<[u8]> for ArcBytes {
++    fn as_ref(&self) -> &[u8] { self.0.as_bytes() }
++}
++
+ fn try_string(src: &str) -> Option<String> {
+     let mut s = String::new();
+     s.try_reserve_exact(src.len()).ok()?;
+@@ -177,13 +183,35 @@ impl Store for RamStore {
+ 
+     fn store_consensus(&mut self, cmeta: &ConsensusMeta, flavor: ConsensusFlavor, pending: bool, contents: &str) -> Result<()> {
+         self.consensuses.retain(|c| c.meta.sha3_256_of_whole() != cmeta.sha3_256_of_whole());
+-        // A failed copy is an error Arti retries, not an abort.
+-        let text = try_string(contents).ok_or(crate::Error::Unwanted("not enough memory to keep the consensus"))?;
+-        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text: ConsText::Ram(Arc::new(text)), warm: Mutex::new(None) });
++        // #088: the downloaded text itself when the caller offered it (no copy);
++        // otherwise a copy. A failed copy is an error Arti retries, not an abort.
++        let text = match crate::lab::take_offered_text(contents) {
++            Some(a) => a,
++            None => Arc::new(try_string(contents).ok_or(crate::Error::Unwanted("not enough memory to keep the consensus"))?),
++        };
++        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text: ConsText::Ram(text), warm: Mutex::new(None) });
+         self.prune();
+         Ok(())
+     }
+ 
++    fn lab_consensus_reader(&self, d: &[u8; 32]) -> Result<Option<(Box<dyn std::io::BufRead + Send>, ConsensusMeta, usize)>> {
++        let Some(c) = self.consensuses.iter().filter(|c| c.meta.sha3_256_of_signed() == d && Self::available(c))
++            .max_by_key(|c| c.meta.lifetime().valid_after()) else { return Ok(None) };
++        let reader: Box<dyn std::io::BufRead + Send> = match &c.text {
++            // Text in RAM: read through a second reference, no copy.
++            ConsText::Ram(a) => Box::new(std::io::Cursor::new(ArcBytes(Arc::clone(a)))),
++            ConsText::Flash { gn, off, len, raw } => {
++                let Some(b) = backing() else { return Ok(None) };
++                match b.consensus_reader(*gn, *off, *len, *raw) {
++                    Ok(r) => Box::new(std::io::BufReader::with_capacity(8 * 1024, r)),
++                    Err(_) => return Ok(None),
++                }
++            }
++        };
++        let len = match &c.text { ConsText::Ram(a) => a.len(), ConsText::Flash { raw, .. } => *raw as usize };
++        Ok(Some((reader, c.meta.clone(), len)))
++    }
++
+     fn mark_consensus_usable(&mut self, cmeta: &ConsensusMeta) -> Result<()> {
+         for c in &mut self.consensuses {
+             if c.meta.sha3_256_of_whole() == cmeta.sha3_256_of_whole() { c.pending = false; }
+diff --git a/crates/tor-netdoc/src/parse2/multiplicity.rs b/crates/tor-netdoc/src/parse2/multiplicity.rs
+index a233da9..6ef6df9 100644
+--- a/crates/tor-netdoc/src/parse2/multiplicity.rs
++++ b/crates/tor-netdoc/src/parse2/multiplicity.rs
+@@ -213,7 +213,13 @@ impl<T> ItemSetMethods for MultiplicitySelector<Vec<T>> {
+         Ok(())
+     }
+     fn finish(self, acc: Option<Vec<T>>, _keyword: &'static str) -> Result<Vec<T>, EP> {
+-        Ok(acc.unwrap_or_default())
++        // #088 lab: drop the growth slack (the router list of a consensus has
++        // up to half its capacity unused, and it stays for the netdir's life).
++        let mut v = acc.unwrap_or_default();
++        if v.capacity() > v.len() {
++            v.shrink_to_fit();
++        }
++        Ok(v)
+     }
+     fn debug_core(self) -> &'static str {
+         "Vec<_>"
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index b9bac49..7a46fb2 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -46,6 +46,8 @@ dhat = { version = "0.3", optional = true }
+ 
+ [dev-dependencies]
+ tokio-util = { version = "0.7.20", features = ["compat"] }
++lzma-rs = "0.3.0"
++zstd = { version = "0.14.3", default-features = false }
+ 
+ [target.'cfg(target_os = "espidf")'.dependencies]
+ ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
+@@ -61,3 +63,7 @@ required-features = ["host", "durable"]
+ [[bin]]
+ name = "host-smp"
+ required-features = ["host", "durable"]
++
++[[bin]]
++name = "host-update"
++required-features = ["host", "durable"]
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index d84e49b..aab6141 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -11,6 +11,10 @@ static PEAK: AtomicUsize = AtomicUsize::new(0);
+ static PHASE_PEAK: AtomicUsize = AtomicUsize::new(0);
+ /// Peak since `window_start` (separate from the phase peak).
+ static WINDOW_PEAK: AtomicUsize = AtomicUsize::new(0);
++/// #088: peak since the last directory update stage mark, and since the last
++/// decoder mark (separate, so the two do not reset each other).
++static STAGE_PEAK: AtomicUsize = AtomicUsize::new(0);
++static DECODE_PEAK: AtomicUsize = AtomicUsize::new(0);
+ static CALLS: AtomicUsize = AtomicUsize::new(0);
+ static BLOCKS: AtomicUsize = AtomicUsize::new(0);
+ static BLOCKS_PEAK: AtomicUsize = AtomicUsize::new(0);
+@@ -27,6 +31,8 @@ fn note(size: usize, delta_in: usize, delta_out: usize) {
+     PEAK.fetch_max(now, Relaxed);
+     PHASE_PEAK.fetch_max(now, Relaxed);
+     WINDOW_PEAK.fetch_max(now, Relaxed);
++    STAGE_PEAK.fetch_max(now, Relaxed);
++    DECODE_PEAK.fetch_max(now, Relaxed);
+     CALLS.fetch_add(1, Relaxed);
+     if size >= LARGE {
+         let bin = (usize::BITS - (size / LARGE).leading_zeros() - 1).min(9) as usize;
+@@ -93,3 +99,26 @@ pub fn largest() -> Vec<usize> {
+ pub fn large_bins() -> Vec<(usize, usize)> {
+     LARGE_BINS.iter().enumerate().map(|(i, n)| (LARGE << i, n.load(Relaxed))).filter(|(_, n)| *n != 0).collect()
+ }
++/// #088: the current heap (for the directory update stage marks).
++pub fn current() -> usize { CURRENT.load(Relaxed) }
++/// #088: the peak since the previous call; restarts it at the current level.
++pub fn stage_take() -> usize { STAGE_PEAK.swap(CURRENT.load(Relaxed), Relaxed) }
++/// #088: the peak since the previous call of the decoder probe.
++pub fn decode_take() -> usize { DECODE_PEAK.swap(CURRENT.load(Relaxed), Relaxed) }
++/// #088: register the probes with the directory manager and the directory client.
++pub fn register_stage_probe() {
++    arti_client::lab_observe::dir::set_heap_probe(current, stage_take);
++    arti_client::lab_observe::dir::dirclient::set_heap_probe(current, decode_take);
++    #[cfg(target_os = "espidf")]
++    arti_client::lab_observe::dir::dirclient::set_c_heap_probe(c_current, c_take);
++}
++#[cfg(target_os = "espidf")]
++unsafe extern "C" {
++    /// lab C heap counter (tor_c_malloc and friends): current, peak, peak since the last take.
++    fn tor_c_heap(out: *mut usize, n: usize) -> usize;
++    fn tor_c_heap_take() -> usize;
++}
++#[cfg(target_os = "espidf")]
++fn c_current() -> usize { let mut v = [0usize; 2]; unsafe { tor_c_heap(v.as_mut_ptr(), 2) }; v[0] }
++#[cfg(target_os = "espidf")]
++fn c_take() -> usize { unsafe { tor_c_heap_take() } }
+diff --git a/p4-tor/src/bin/host-update.rs b/p4-tor/src/bin/host-update.rs
+new file mode 100644
+index 0000000..e8e405e
+--- /dev/null
++++ b/p4-tor/src/bin/host-update.rs
+@@ -0,0 +1,116 @@
++//! #088 host twin of one directory update in steady state (LAB ONLY).
++//!
++//! Usage: host-update WORKDIR [settle=S] [wait=S] [full] [save] [nohold]
++//!
++//! WORKDIR holds `dir.bin` (the two slots) and `state/` as `host-warm` wrote
++//! them. The client starts warm from the stored slot with directory updates
++//! held (`lab::HOLD`), so the warm start and the update do not overlap; `settle`
++//! seconds after it is ready the update is released. When the new consensus is
++//! complete the stage log is printed: the Tor heap at each stage of the update
++//! and the peak since the previous stage. `save` then writes the snapshot at
++//! once (the board's policy after an update) and reports its heap window.
++use p4_tor::{alloc, client, dirflash, live, warm, wire};
++use serde_json::{Value, json};
++use std::sync::{Arc, Mutex, atomic::Ordering::Relaxed};
++use std::time::{Duration, Instant};
++
++#[global_allocator]
++static HEAP: alloc::Counting<std::alloc::System> = alloc::Counting(std::alloc::System);
++
++struct Host { wire: Arc<wire::Counters>, start: Instant }
++impl client::Sink for Host {
++    fn emit(&self, row: Value) { println!("P4TOR {row}"); }
++    fn resources(&self) -> Value {
++        let h = alloc::heap();
++        json!({"t_ms":self.start.elapsed().as_millis() as u64,"heap":h.current,"heap_peak":h.peak,
++               "rx":self.wire.rx.load(Relaxed),"tx":self.wire.tx.load(Relaxed),"connects":self.wire.connects.load(Relaxed)})
++    }
++}
++
++fn arg_u64(args: &[String], key: &str, default: u64) -> u64 {
++    args.iter().find_map(|a| a.strip_prefix(key)).and_then(|v| v.parse().ok()).unwrap_or(default)
++}
++
++/// The stage log as rows with names.
++pub fn stage_rows() -> Value {
++    use arti_client::lab_observe::dir;
++    Value::Array(dir::stages().into_iter().map(|(i, cur, peak, ms)| {
++        json!({"stage":dir::STAGE_NAMES.get(i as usize).copied().unwrap_or("?"),"heap":cur,"peak_before":peak,"ms":ms})
++    }).collect())
++}
++
++/// The last one-shot decodes (consensus, other) with their heap figures.
++fn decodes() -> Value {
++    let d = arti_client::lab_observe::dir::dirclient::last_decodes();
++    Value::Array(d.iter().map(|x| json!({"encoding":x.encoding,"in":x.input,"out":x.output,"heap_before":x.heap_before,
++        "heap_peak":x.heap_peak,"heap_after":x.heap_after,"c_before":x.c_before,"c_peak":x.c_peak,"ms":x.ms,"consensus":x.consensus,"ok":x.ok})).collect())
++}
++
++fn main() -> anyhow::Result<()> {
++    let args: Vec<String> = std::env::args().skip(1).collect();
++    let dir = std::path::PathBuf::from(args.first().expect("WORKDIR"));
++    let settle = arg_u64(&args, "settle=", 60);
++    let wait = arg_u64(&args, "wait=", 600);
++    let full = args.iter().any(|a| a == "full");
++    let save = args.iter().any(|a| a == "save");
++    let hold = !args.iter().any(|a| a == "nohold");
++    // SAFETY: single-threaded at this point.
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", dir.join("state")) };
++    if std::env::var_os("P4TOR_LOG").is_some() {
++        tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_env("P4TOR_LOG"))
++            .with_writer(std::io::stderr).init();
++    }
++    let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
++    let counters = Arc::new(wire::Counters::default());
++    let sink: Arc<dyn client::Sink> = Arc::new(Host { wire: counters.clone(), start: Instant::now() });
++    let state = warm::open_state(false)?;
++    let floor = warm::check_floor(&state, std::time::SystemTime::now())?;
++    let flash: Arc<dyn dirflash::Flash> = Arc::new(dirflash::FileFlash::open(&dir.join("dir.bin"))?);
++    let (loaded, dirs) = dirflash::load(flash);
++    sink.emit(json!({"event":"dir_loaded","loaded":loaded,"floor":floor}));
++    alloc::register_stage_probe();
++    arti_client::lab_observe::dir::HOLD.store(hold, Relaxed);
++    let policy = Mutex::new(warm::DirPolicy { interval: Duration::from_secs(600),
++        last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 }, last_save: None, saves: 0, failures: 0 });
++    use tor_rtcompat::tokio::{PlatformTime, Source};
++    let clock = Arc::new(PlatformTime::cold(true));
++    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
++    clock.update(ms, Source::Manual, false)?;
++    let tokio_rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_time().build()?;
++    tokio_rt.block_on(async {
++        let rt = live::runtime(clock, 8, counters.clone(), Some(wire::Link::new(true)))?;
++        let client = warm::build(rt, None)?;
++        let owner = client.lab_statemgr();
++        let boot = client::bootstrap(&client, &sink, true).await?;
++        sink.emit(json!({"event":"ready","bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
++        tokio::time::sleep(Duration::from_secs(settle)).await;
++        use arti_client::lab_observe::dir;
++        let usable0 = dir::USABLE.load(Relaxed);
++        let settled = alloc::heap().current;
++        alloc::new_phase();
++        sink.emit(json!({"event":"release","settled":settled,"full":full,"observe":warm::observe(),"res":sink.resources()}));
++        dir::HOLD.store(false, Relaxed);
++        if full { dir::force_full_update() } else { dir::force_update() }
++        let until = Instant::now() + Duration::from_secs(wait);
++        let mut done = false;
++        while Instant::now() < until {
++            tokio::time::sleep(Duration::from_millis(500)).await;
++            let complete = dir::stages().iter().any(|s| s.0 == 11) && dir::USABLE.load(Relaxed) > usable0;
++            if complete { done = true; break; }
++        }
++        tokio::time::sleep(Duration::from_secs(5)).await;
++        let h = alloc::heap();
++        sink.emit(json!({"event":"update","done":done,"settled":settled,"peak":h.phase_peak,"after":h.current,
++            "rise":h.phase_peak.saturating_sub(settled),"stages":stage_rows(),"observe":warm::observe(),
++            "encoding":arti_client::lab_observe::dir::dirclient::last_encoding(),"decode":decodes(),"res":sink.resources()}));
++        if save {
++            alloc::new_phase();
++            let row = tokio::task::block_in_place(|| warm::maybe_save(&dirs, &policy, &owner, true, &|| ()));
++            sink.emit(row.unwrap_or(json!({"event":"dir_not_saved"})));
++            sink.emit(json!({"event":"after_save","heap":alloc::heap().current,"phase_peak":alloc::heap().phase_peak}));
++        }
++        owner.flush().map_err(|e| anyhow::anyhow!("{e}"))?;
++        Ok::<_, anyhow::Error>(())
++    })?;
++    Ok(())
++}
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 9508362..8b6d42f 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -34,6 +34,57 @@ unsafe extern "C" {
+     fn state_stats(used: *mut usize, free: *mut usize) -> i32;
+     fn tor_wdt_events() -> u32;
+     pub(crate) fn tor_lower_priority();
++    /// #088: lwIP counters of the whole board (netcount.c): TCP connects, UDP
++    /// datagrams other than DHCP, DHCP messages, DNS lookups, refused resolver calls.
++    fn netcount_totals(out: *mut u32, n: usize) -> usize;
++    /// #088: distinct TCP connect targets seen by lwIP (IPv4 in network order, port).
++    fn netcount_targets(ip: *mut u32, port: *mut u16, n: usize) -> usize;
++    /// #088: C heap of the Tor archive (zstd and other C code): current, peak.
++    fn tor_c_heap(out: *mut usize, n: usize) -> usize;
++}
++
++/// #088: the C heap of the archive (current, peak since boot).
++pub(crate) fn c_heap() -> (usize, usize) {
++    let mut v = [0usize; 2];
++    unsafe { tor_c_heap(v.as_mut_ptr(), 2) };
++    (v[0], v[1])
++}
++
++/// #088 D4 over Ethernet: every TCP connect lwIP saw, against the relays of the
++/// current consensus and Arti's fallback directories. Counts only.
++fn d4_row<R: tor_rtcompat::Runtime>(client: &Arc<arti_client::TorClient<R>>) -> Value {
++    use tor_linkspec::HasAddrs;
++    let mut ip = [0u32; 64];
++    let mut port = [0u16; 64];
++    let n = unsafe { netcount_targets(ip.as_mut_ptr(), port.as_mut_ptr(), 64) }.min(64);
++    let mut t = [0u32; 6];
++    unsafe { netcount_totals(t.as_mut_ptr(), t.len()) };
++    let netdir = client.lab_netdir();
++    let relays: std::collections::HashSet<std::net::SocketAddr> = netdir.as_ref()
++        .map(|nd| nd.relays().flat_map(|r| r.addrs().collect::<Vec<_>>()).collect()).unwrap_or_default();
++    let fb: std::collections::HashSet<std::net::SocketAddr> = client::config(std::path::Path::new("/tor"), None).ok()
++        .and_then(|c| c.dir_mgr_config().ok())
++        .map(|d| d.fallbacks().iter().flat_map(|f| f.addrs().collect::<Vec<_>>()).collect()).unwrap_or_default();
++    let (mut in_consensus, mut in_fallbacks, mut other) = (0u32, 0u32, 0u32);
++    for i in 0..n {
++        let a = std::net::SocketAddr::from((std::net::Ipv4Addr::from(u32::from_be(ip[i])), port[i]));
++        if relays.contains(&a) { in_consensus += 1 } else if fb.contains(&a) { in_fallbacks += 1 } else { other += 1 }
++    }
++    json!({"event":"d4","tcp_connects":t[0],"udp_other":t[1],"dhcp":t[2],"dns":t[3],"resolver_refused":t[4],
++           "targets_overflow":t[5],"distinct_targets":n,"in_consensus":in_consensus,"in_fallbacks_only":in_fallbacks,
++           "other":other,"netdir":netdir.is_some()})
++}
++
++/// #088: the stage log of the last update and the one-shot decodes, with names.
++fn update_detail() -> Value {
++    use arti_client::lab_observe::dir as d;
++    let stages: Vec<Value> = d::stages().into_iter().map(|(i, cur, peak, ms)| json!({
++        "stage":d::STAGE_NAMES.get(i as usize).copied().unwrap_or("?"),"heap":cur,"peak_before":peak,"ms":ms})).collect();
++    let dec: Vec<Value> = d::dirclient::last_decodes().iter().map(|x| json!({"encoding":x.encoding,"in":x.input,"out":x.output,
++        "heap_before":x.heap_before,"heap_peak":x.heap_peak,"heap_after":x.heap_after,"c_before":x.c_before,"c_peak":x.c_peak,
++        "ms":x.ms,"consensus":x.consensus,"ok":x.ok})).collect();
++    json!({"stages":stages,"decodes":dec,"encoding":d::dirclient::last_encoding(),"streamed":d::DIFFS_STREAMED.load(Relaxed),
++           "complete":d::COMPLETE.load(Relaxed),"decode_failed":d::dirclient::DECODE_FAILED.load(Relaxed)})
+ }
+ 
+ const SOCKET_SLOTS: usize = 8;
+@@ -106,7 +157,8 @@ pub(crate) async fn watch_updates(sink: Arc<dyn client::Sink>) {
+                     "start_ms":w.0.duration_since(t0).as_millis() as u64,"dur_ms":(w.6 - Duration::from_secs(150)).duration_since(w.0).as_millis() as u64,
+                     "psram_free_before":w.1,"largest_before":w.2,"min_before":w.3,"lowest_sampled":w.5,
+                     "min_after":min,"free_after":free,"largest_after":largest,"alloc_failed":failed - w.4,
+-                    "heap_before":heap_before,"window_peak":alloc::heap().phase_peak,
++                    "heap_before":heap_before,"window_peak":alloc::heap().phase_peak,"heap_after":alloc::heap().current,
++                    "c_heap":c_heap().0,"detail":update_detail(),
+                     "counters":resp,"res":sink.resources()}));
+                 win = None;
+             }
+@@ -155,7 +207,10 @@ fn tally(r: anyhow::Result<()>, what: &str, sink: &Arc<dyn client::Sink>, ok: &m
+ }
+ 
+ /// Modes (low 7 bits): 0 single, 2 onion20, 3 soak4h, 4 state-rewrite, 5 dir-rewrite,
+-/// 6 forced full consensus download on the running client (#084 E2).
++/// 6 forced full consensus download on the running client (#084 E2),
++/// 7 Ethernet check: a stream every minute for 12 minutes (the runner asks for a
++/// cable pull), 8 Ethernet soak: 4 hours, a stream every 5 minutes, the link loss
++/// comes from the cable (no loss requested by the board) (#088).
+ /// Bit 7: provision an empty Guard state (explicit cold start).
+ #[unsafe(no_mangle)]
+ pub extern "C" fn tor_live(utc_ms: i64, mode: u32) -> i32 {
+@@ -175,9 +230,10 @@ pub extern "C" fn tor_live(utc_ms: i64, mode: u32) -> i32 {
+ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc<wire::Link>, sink: Arc<dyn client::Sink>) -> anyhow::Result<i32> {
+     let provision = mode_byte & 0x80 != 0;
+     let mode = mode_byte & 0x7f;
+-    if ![0, 2, 3, 4, 5, 6].contains(&mode) { anyhow::bail!("unknown mode"); }
+-    // #084: the board asks directory caches for deflate only (see tor-dirclient lab).
+-    arti_client::lab_observe::dir::dirclient::DEFLATE_ONLY.store(true, Relaxed);
++    if ![0, 2, 3, 4, 5, 6, 7, 8].contains(&mode) { anyhow::bail!("unknown mode"); }
++    // #088: the board sends Arti's standard Accept-Encoding again (the #084
++    // deflate-only switch stays off); xz and zstd are decoded in one shot.
++    alloc::register_stage_probe();
+     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false)
+         .without_time().with_target(true).try_init();
+     let clock = Arc::new(PlatformTime::cold(true));
+@@ -277,10 +333,18 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+                 let pause = || std::thread::sleep(Duration::from_millis(20));
+                 let mut next = Instant::now() + Duration::from_secs(20);
+                 let mut deferred = 0u32;
++                // #088: save as soon as an update is complete (consensus and its
++                // microdescriptors), so its text leaves PSRAM at once instead of
++                // up to ten minutes later.
++                let mut seen_complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
+                 while !stop.load(Relaxed) {
+                     std::thread::sleep(Duration::from_millis(500));
+                     let forced = force.swap(false, Relaxed);
+-                    if !forced && Instant::now() < next { continue; }
++                    let complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
++                    let after_update = complete != seen_complete;
++                    seen_complete = complete;
++                    if after_update { if let Ok(mut p) = policy.lock() { p.last_save = None; } }
++                    if !forced && !after_update && Instant::now() < next { continue; }
+                     next = Instant::now() + Duration::from_secs(60);
+                     // Compression needs about 4.5 MB PSRAM; wait while Arti
+                     // itself needs the memory (for example during an update).
+@@ -338,6 +402,31 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+                     if slot % 12 == 0 { stacks(20 + slot / 12); }
+                 }
+             }
++            7 => {
++                // #088 C4: a stream every minute for 12 minutes, alternating exit and onion.
++                for i in 1..=12u32 {
++                    tokio::time::sleep(Duration::from_secs(60)).await;
++                    let what = if i % 2 == 1 { "exit" } else { "onion" };
++                    let r = stream(&client, &sink, what, i).await;
++                    tally(r, what, &sink, &mut ok, &mut failed);
++                    sink.emit(json!({"event":"slot","slot":i,"ok":ok,"failed":failed,"recovered":RECOVERED.load(Relaxed),
++                                     "link":{"downs":link.downs.load(Relaxed)},"res":sink.resources()}));
++                }
++            }
++            8 => {
++                // #088 D: 4 hours, one stream every 5 minutes, alternating exit and onion.
++                let begin = Instant::now();
++                for slot in 1..=48u32 {
++                    let due = Duration::from_secs(300 * u64::from(slot));
++                    if let Some(wait) = due.checked_sub(begin.elapsed()) { tokio::time::sleep(wait).await; }
++                    let what = if slot % 2 == 1 { "exit" } else { "onion" };
++                    let r = stream(&client, &sink, what, slot).await;
++                    tally(r, what, &sink, &mut ok, &mut failed);
++                    sink.emit(json!({"event":"slot","slot":slot,"ok":ok,"failed":failed,"recovered":RECOVERED.load(Relaxed),"observe":warm::observe(),
++                                     "link":{"downs":link.downs.load(Relaxed)},"stats":warm::state_stats(&owner),"res":sink.resources()}));
++                    if slot % 12 == 0 { stacks(20 + slot / 12); sink.emit(d4_row(&client)); }
++                }
++            }
+             6 => {
+                 // E2: let the first snapshot settle, then download a full consensus on the
+                 // running client and keep streaming every minute during and after it.
+@@ -377,6 +466,7 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+                 }
+             }
+         }
++        sink.emit(d4_row(&client));
+         stop.store(true, Relaxed);
+         let _ = tokio::task::spawn_blocking(move || snap.join()).await;
+         let flush = owner.flush().map_err(|e| e.to_string());
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 2c9c9a6..1ee1d87 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -216,6 +216,43 @@ impl Backing for Dir {
+         let slot = self.slot_of(gn).ok_or_else(|| bad("slot is not readable"))?;
+         inflate_exact(&*self.flash, slot * SLOT + off, len, raw)
+     }
++    fn consensus_reader(&self, gn: u32, off: u32, len: u32, raw: u32) -> io::Result<Box<dyn Read + Send>> {
++        if raw == 0 || raw > MAX_CONSENSUS || len == 0 || len > SLOT {
++            return Err(bad("consensus size"));
++        }
++        let slot = self.slot_of(gn).ok_or_else(|| bad("slot is not readable"))?;
++        let r = OwnedSlotReader { flash: self.flash.clone(), off: slot * SLOT + off, left: len, buf: Vec::new(), pos: 0 };
++        // One byte more than recorded can be read, so a longer stream fails the digest check.
++        Ok(Box::new(flate2::read::DeflateDecoder::new(r).take(u64::from(raw) + 1)))
++    }
++}
++
++/// #088: reads `left` bytes from flash at `off` in 16 KiB pieces (owned, for a streaming reader).
++struct OwnedSlotReader {
++    flash: Arc<dyn Flash>,
++    off: u32,
++    left: u32,
++    buf: Vec<u8>,
++    pos: usize,
++}
++impl Read for OwnedSlotReader {
++    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
++        if self.pos == self.buf.len() {
++            if self.left == 0 {
++                return Ok(0);
++            }
++            let n = (self.left as usize).min(16 * 1024);
++            self.buf.resize(n, 0);
++            self.flash.read(self.off, &mut self.buf)?;
++            self.off += n as u32;
++            self.left -= n as u32;
++            self.pos = 0;
++        }
++        let n = out.len().min(self.buf.len() - self.pos);
++        out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
++        self.pos += n;
++        Ok(n)
++    }
+ }
+ 
+ /// Inflate a deflate stream of `len` bytes at flash offset `off` into a string of exactly `raw` bytes.
+diff --git a/p4-tor/tests/decoders088.rs b/p4-tor/tests/decoders088.rs
+new file mode 100644
+index 0000000..126dc9a
+--- /dev/null
++++ b/p4-tor/tests/decoders088.rs
+@@ -0,0 +1,62 @@
++//! #088 B2: the one-shot directory decoders (lzma-rs into the response
++//! buffer, zstd DCtx), the object size limit and broken input, on the PC.
++//! With LAB088_G2_DIR set (the #086 G2 objects from a directory authority:
++//! full/diff in identity, x-tor-lzma and x-zstd), every compressed object must
++//! decode to exactly its identity form, and one byte less of limit must fail.
++use arti_client::lab_observe::dir::dirclient::decode_for_test as decode;
++
++fn lzma(data: &[u8]) -> Vec<u8> {
++    let mut c = Vec::new();
++    lzma_rs::lzma_compress(&mut &data[..], &mut c).unwrap();
++    c
++}
++
++#[test]
++fn lzma_alone_into_the_buffer() {
++    let text: Vec<u8> = (0..400_000u32).map(|i| b"0123456789abcdef"[(i * 13 % 16) as usize] ^ (i / 3000) as u8).collect();
++    let c = lzma(&text);
++    assert_eq!(decode("x-tor-lzma", &c, text.len()).unwrap(), text);
++    assert_eq!(decode("x-tor-lzma", &c, text.len() - 1), Err("too long"));
++    assert_eq!(decode("x-tor-lzma", &c[..c.len() / 2], text.len()), Err("io"));
++    let mut flipped = c.clone();
++    flipped[c.len() / 3] ^= 0x40;
++    assert!(decode("x-tor-lzma", &flipped, text.len()).is_err());
++}
++
++#[test]
++fn xz_container_still_decodes() {
++    // Arti's own test vector: an .xz container under x-tor-lzma.
++    let c = hex("fd377a585a000004e6d6b44604c02525210116000000000000000000bfdbca33e00024001d5d00279b88a202ca8612cfb3c19c87c34248a570451e4851d3323d34ab8000000000000901af64854c91f600014125281fe0821fb6f37d010000000004595a");
++    assert_eq!(decode("x-tor-lzma", &c, 1 << 20).unwrap(), b"One fish Two fish Red fish Blue fish\n");
++    assert_eq!(decode("x-tor-lzma", &c, 10), Err("too long"));
++}
++
++#[test]
++fn zstd_one_shot() {
++    let c = hex("28b52ffd24250d0100c84f6e6520666973682054776f526564426c756520666973680a0200600c0e2509478352cb");
++    assert_eq!(decode("x-zstd", &c, 1 << 20).unwrap(), b"One fish Two fish Red fish Blue fish\n");
++    let text = vec![b'q'; 300_000];
++    let c = zstd::bulk::compress(&text, 3).unwrap();
++    assert_eq!(decode("x-zstd", &c, text.len()).unwrap(), text);
++    assert_eq!(decode("x-zstd", &c, text.len() - 1), Err("too long"));
++    assert_eq!(decode("x-zstd", &c[..c.len() - 3], text.len()), Err("io"));
++}
++
++#[test]
++fn authority_objects() {
++    let Some(dir) = std::env::var_os("LAB088_G2_DIR") else { return };
++    let dir = std::path::PathBuf::from(dir);
++    for (obj, enc, file) in [("diff", "x-tor-lzma", "diff.xz"), ("diff", "x-zstd", "diff.zstd"),
++                             ("full", "x-tor-lzma", "full.xz"), ("full", "x-zstd", "full.zstd")] {
++        let plain = std::fs::read(dir.join(format!("{obj}.identity"))).unwrap();
++        let c = std::fs::read(dir.join(file)).unwrap();
++        let out = decode(enc, &c, plain.len()).unwrap();
++        assert!(out == plain, "{file}");
++        assert_eq!(decode(enc, &c, plain.len() - 1), Err("too long"), "{file}");
++        println!("{file}: {} -> {} bytes, limit {} ok, limit-1 refused", c.len(), out.len(), plain.len());
++    }
++}
++
++fn hex(s: &str) -> Vec<u8> {
++    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
++}

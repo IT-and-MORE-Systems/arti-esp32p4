@@ -1,0 +1,162 @@
+{
+ "assignment": "086 G2",
+ "date": "2026-12-09",
+ "source": "one directory authority DirPort, /tor/status-vote/current/consensus-microdesc; diff base: the CollecTor consensus 5 h older",
+ "decoders": "liblzma-sys 0.4.9 (lzma_auto_decoder, as async-compression with Arti's 16 MiB limit), zstd-sys 2.1.2 / zstd 1.5.7 (DStream as ZstdDecoder; zstd1 = one-shot ZSTD_decompressDCtx into the caller's buffer) lzmars: lzma-rs 0.3.0 lzma_decompress, pure Rust, Rust heap counted, dictionary grows with the output.",
+ "objects": {
+  "full.identity": {
+   "status": 200,
+   "content_encoding": "identity",
+   "bytes": 3560757,
+   "is_diff": false
+  },
+  "full.deflate": {
+   "status": 200,
+   "content_encoding": "deflate",
+   "bytes": 857957,
+   "is_diff": null
+  },
+  "full.zstd": {
+   "status": 200,
+   "content_encoding": "x-zstd",
+   "bytes": 782505,
+   "is_diff": null
+  },
+  "full.xz": {
+   "status": 200,
+   "content_encoding": "x-tor-lzma",
+   "bytes": 752181,
+   "is_diff": null
+  },
+  "diff.identity": {
+   "status": 200,
+   "content_encoding": "identity",
+   "bytes": 69981,
+   "is_diff": true
+  },
+  "diff.deflate": {
+   "status": 200,
+   "content_encoding": "identity",
+   "bytes": 69981,
+   "is_diff": null
+  },
+  "diff.zstd": {
+   "status": 200,
+   "content_encoding": "x-zstd",
+   "bytes": 20394,
+   "is_diff": null
+  },
+  "diff.xz": {
+   "status": 200,
+   "content_encoding": "x-tor-lzma",
+   "bytes": 18358,
+   "is_diff": null
+  }
+ },
+ "base_bytes": 3561732,
+ "rows": [
+  {
+   "file": "full.xz",
+   "method": "xz",
+   "in": 752181,
+   "out": 3560757,
+   "c_heap_peak": 8422256,
+   "c_largest_block": 8389184,
+   "c_allocs": 6,
+   "lib_report": 8454592,
+   "window": 0,
+   "object": "full"
+  },
+  {
+   "file": "full.zstd",
+   "method": "zstd",
+   "in": 782505,
+   "out": 3560757,
+   "c_heap_peak": 4683568,
+   "c_largest_block": 4587584,
+   "c_allocs": 2,
+   "lib_report": 4683568,
+   "window": 4194304,
+   "object": "full"
+  },
+  {
+   "file": "full.zstd",
+   "method": "zstd1",
+   "in": 782505,
+   "out": 3560757,
+   "c_heap_peak": 95984,
+   "c_largest_block": 95984,
+   "c_allocs": 1,
+   "lib_report": 95984,
+   "window": 0,
+   "object": "full"
+  },
+  {
+   "file": "diff.xz",
+   "method": "xz",
+   "in": 18358,
+   "out": 69981,
+   "c_heap_peak": 8422256,
+   "c_largest_block": 8389184,
+   "c_allocs": 6,
+   "lib_report": 8454592,
+   "window": 0,
+   "object": "diff"
+  },
+  {
+   "file": "diff.zstd",
+   "method": "zstd",
+   "in": 20394,
+   "out": 69981,
+   "c_heap_peak": 4683568,
+   "c_largest_block": 4587584,
+   "c_allocs": 2,
+   "lib_report": 4683568,
+   "window": 4194304,
+   "object": "diff"
+  },
+  {
+   "file": "diff.zstd",
+   "method": "zstd1",
+   "in": 20394,
+   "out": 69981,
+   "c_heap_peak": 95984,
+   "c_largest_block": 95984,
+   "c_allocs": 1,
+   "lib_report": 95984,
+   "window": 0,
+   "object": "diff"
+  },
+  {
+   "file": "diff.xz",
+   "method": "lzmars",
+   "in": 18358,
+   "out": 69981,
+   "c_heap_peak": 154144,
+   "c_largest_block": 0,
+   "c_allocs": 0,
+   "lib_report": 154144,
+   "window": 0,
+   "object": "diff"
+  },
+  {
+   "file": "full.xz",
+   "method": "lzmars",
+   "in": 752181,
+   "out": 3560757,
+   "c_heap_peak": 4217376,
+   "c_largest_block": 0,
+   "c_allocs": 0,
+   "lib_report": 4217376,
+   "window": 0,
+   "object": "full"
+  }
+ ],
+ "notes": [
+  "x-tor-lzma is the legacy .lzma format with an 8 MiB dictionary in the header: the decoder allocates it in one block for a 18 KB diff as for a full consensus",
+  "x-zstd streams carry a 4 MiB window (no content size in the frame): the streaming decoder allocates it in one block",
+  "a deflate request for the diff was answered uncompressed (Content-Encoding: identity)",
+  "c_heap_peak counts the C library's own allocations through a counting allocator; the output text is not counted",
+  "With Arti's own Accept-Encoding (\"deflate, identity, x-tor-lzma, x-zstd\") a directory authority answered x-tor-lzma for the full microdesc consensus (752,116 B) and for the diff (21,640 B), 2026-12-09."
+ ]
+}

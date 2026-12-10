@@ -1,0 +1,210 @@
+diff -ruN a/src/lab.rs b/src/lab.rs
+--- a/src/lab.rs	1970-01-01 01:00:00.000000000 +0100
++++ b/src/lab.rs	2026-12-09 23:55:01.535269200 +0100
+@@ -0,0 +1,194 @@
++//! arti-esp32p4 laboratory addition (#088), not part of lzma-rs 0.3.0.
++//!
++//! Decode an LZMA-alone stream (the format Tor sends as `x-tor-lzma`) straight
++//! into a caller's `Vec`: the vector that holds the result is the decoder's
++//! dictionary, so there is no second buffer of the output's size. The checks
++//! of lzma-rs stay: header, match distances against the declared dictionary
++//! size and the output so far, the end marker or declared size. In addition
++//! the output may not grow beyond `limit` bytes.
++use crate::decode::lzbuffer::LzBuffer;
++use crate::decode::lzma::{DecoderState, LzmaParams};
++use crate::decode::rangecoder::RangeDecoder;
++use crate::decompress::{Options, UnpackedSize};
++use crate::error;
++use std::convert::TryFrom;
++use std::io;
++
++/// Why [`lzma_decompress_into`] failed.
++#[derive(Debug)]
++pub enum IntoError {
++    /// The output would exceed the limit.
++    TooLong,
++    /// Memory for the output could not be reserved.
++    OutOfMemory,
++    /// The stream is not valid LZMA.
++    Invalid(error::Error),
++}
++
++struct VecBuffer<'v> {
++    out: &'v mut Vec<u8>,
++    dict_size: usize,
++    limit: usize,
++    sink: io::Sink,
++    /// Set when a failure was about size or memory, not the stream.
++    failure: Option<IntoError>,
++}
++
++impl VecBuffer<'_> {
++    /// Make room for `add` more bytes without letting `Vec` double itself.
++    fn room(&mut self, add: usize) -> error::Result<()> {
++        let need = self.out.len() + add;
++        if need > self.limit {
++            self.failure = Some(IntoError::TooLong);
++            return Err(error::Error::LzmaError("output exceeds the object size limit".into()));
++        }
++        if need > self.out.capacity() {
++            let cap = self.out.capacity();
++            let want = (cap + cap / 4).max(need).max(64 * 1024).min(self.limit);
++            if self.out.try_reserve_exact(want - self.out.len()).is_err() {
++                self.failure = Some(IntoError::OutOfMemory);
++                return Err(error::Error::LzmaError("out of memory".into()));
++            }
++        }
++        Ok(())
++    }
++}
++
++impl LzBuffer<io::Sink> for VecBuffer<'_> {
++    fn len(&self) -> usize {
++        self.out.len()
++    }
++    fn last_or(&self, lit: u8) -> u8 {
++        self.out.last().copied().unwrap_or(lit)
++    }
++    fn last_n(&self, dist: usize) -> error::Result<u8> {
++        if dist > self.dict_size {
++            return Err(error::Error::LzmaError(format!(
++                "Match distance {} is beyond dictionary size {}",
++                dist, self.dict_size
++            )));
++        }
++        if dist > self.out.len() {
++            return Err(error::Error::LzmaError(format!(
++                "Match distance {} is beyond output size {}",
++                dist,
++                self.out.len()
++            )));
++        }
++        Ok(self.out[self.out.len() - dist])
++    }
++    fn append_literal(&mut self, lit: u8) -> error::Result<()> {
++        self.room(1)?;
++        self.out.push(lit);
++        Ok(())
++    }
++    fn append_lz(&mut self, len: usize, dist: usize) -> error::Result<()> {
++        if dist > self.dict_size {
++            return Err(error::Error::LzmaError(format!(
++                "LZ distance {} is beyond dictionary size {}",
++                dist, self.dict_size
++            )));
++        }
++        if dist > self.out.len() {
++            return Err(error::Error::LzmaError(format!(
++                "LZ distance {} is beyond output size {}",
++                dist,
++                self.out.len()
++            )));
++        }
++        self.room(len)?;
++        let mut offset = self.out.len() - dist;
++        for _ in 0..len {
++            let x = self.out[offset];
++            self.out.push(x);
++            offset += 1;
++        }
++        Ok(())
++    }
++    fn get_output(&self) -> &io::Sink {
++        &self.sink
++    }
++    fn get_output_mut(&mut self) -> &mut io::Sink {
++        &mut self.sink
++    }
++    fn finish(self) -> io::Result<io::Sink> {
++        Ok(io::sink())
++    }
++    fn into_output(self) -> io::Sink {
++        io::sink()
++    }
++}
++
++/// Decode the LZMA-alone stream `input` and append its output to `out`
++/// (whose existing capacity is used first), never beyond `limit` bytes.
++pub fn lzma_decompress_into<R: io::BufRead>(
++    input: &mut R,
++    out: &mut Vec<u8>,
++    limit: usize,
++) -> Result<(), IntoError> {
++    let options = Options {
++        unpacked_size: UnpackedSize::ReadFromHeader,
++        memlimit: Some(limit),
++        allow_incomplete: false,
++    };
++    let params = LzmaParams::read_header(input, &options).map_err(IntoError::Invalid)?;
++    if let Some(n) = params.unpacked_size {
++        let n = usize::try_from(n).map_err(|_| IntoError::TooLong)?;
++        if n > limit {
++            return Err(IntoError::TooLong);
++        }
++        out.try_reserve_exact(n).map_err(|_| IntoError::OutOfMemory)?;
++    }
++    let mut state = DecoderState::new(params.properties, params.unpacked_size);
++    let mut buf = VecBuffer {
++        out,
++        dict_size: params.dict_size as usize,
++        limit,
++        sink: io::sink(),
++        failure: None,
++    };
++    let mut rc = RangeDecoder::new(input)
++        .map_err(|e| IntoError::Invalid(error::Error::LzmaError(format!("LZMA stream too short: {}", e))))?;
++    match state.process(&mut buf, &mut rc) {
++        Ok(()) => Ok(()),
++        Err(e) => Err(buf.failure.take().unwrap_or(IntoError::Invalid(e))),
++    }
++}
++
++#[cfg(test)]
++mod test {
++    use super::*;
++
++    fn roundtrip(data: &[u8]) -> Vec<u8> {
++        let mut c = Vec::new();
++        crate::lzma_compress(&mut io::Cursor::new(data), &mut c).unwrap();
++        c
++    }
++
++    #[test]
++    fn decodes_into_the_vector() {
++        let data: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8 ^ (i / 7) as u8).collect();
++        let c = roundtrip(&data);
++        let mut out = Vec::new();
++        lzma_decompress_into(&mut &c[..], &mut out, 1 << 20).unwrap();
++        assert_eq!(out, data);
++    }
++
++    #[test]
++    fn refuses_beyond_the_limit() {
++        let data = vec![7u8; 100_000];
++        let c = roundtrip(&data);
++        let mut out = Vec::new();
++        assert!(matches!(lzma_decompress_into(&mut &c[..], &mut out, 99_999), Err(IntoError::TooLong)));
++        let mut out = Vec::new();
++        lzma_decompress_into(&mut &c[..], &mut out, 100_000).unwrap();
++        assert_eq!(out.len(), 100_000);
++    }
++
++    #[test]
++    fn refuses_garbage() {
++        let mut out = Vec::new();
++        let bad = [0x5du8, 0, 0, 0x80, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 2, 3, 4, 5, 6];
++        assert!(matches!(lzma_decompress_into(&mut &bad[..], &mut out, 1 << 20), Err(IntoError::Invalid(_))));
++    }
++}
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs	2026-12-09 23:55:01.506712900 +0100
++++ b/src/lib.rs	2026-12-09 23:55:01.542801000 +0100
+@@ -11,6 +11,8 @@
+ mod encode;
+ 
+ pub mod error;
++/// arti-esp32p4 laboratory addition (#088): decode into the caller's vector.
++pub mod lab;
+ 
+ mod util;
+ mod xz;

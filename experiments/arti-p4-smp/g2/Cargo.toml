@@ -1,0 +1,14 @@
+[package]
+name = "g2-decoders"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+liblzma-sys = "=0.4.9"
+zstd-sys = { version = "=2.1.2", features = ["experimental"] }
+flate2 = "1"
+lzma-rs = "=0.3.0"
+
+[profile.release]
+debug = false
