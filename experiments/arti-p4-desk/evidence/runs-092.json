@@ -1,0 +1,1188 @@
+{
+ "assignment": "092",
+ "core": "SimpleGo 5232f3f (images d1 to d3) and b329744 (d4 on), read only",
+ "arti": "2.9.0 lab (lab092.patch)",
+ "images": {
+  "d1": {
+   "app_bytes": 5210816,
+   "app_sha256": "c3727aa6a73b8dc656aaa4a28b0bc079869831aa02e1319262d1a29eb4bfe370",
+   "elf_sha256": "371e0ee6f933e78fff520f8feac19f88a54d2c0b5c4bfa678f76afe3d20404ef"
+  },
+  "d2": {
+   "app_bytes": 5220864,
+   "app_sha256": "ac247e43102b618bc12e2043c5c95d776491473416d04aa9054f6f1cd3b47d46",
+   "elf_sha256": "88062a68a90ce05060873e810d31143fb282030908f528d88f76e4f1dc93c75c"
+  },
+  "d3": {
+   "app_bytes": 5221312,
+   "app_sha256": "8e40da5c03030a38f95581a9f4cb73828bf5196baffcfbd1d5c305e991daa33f",
+   "elf_sha256": "ac0619dee49ab49d4a38b90b9600f17857f5c0b6edec91df84d4252a8232c5e3"
+  },
+  "d4": {
+   "app_bytes": 5257120,
+   "app_sha256": "e87b21823e48f51b9d458d1621909ba5da2681d75c136223fb91a88d6a9dca8c",
+   "elf_sha256": "3cc634137130b2856176abc9a0c957af585ca975f2d508a6f0142c3130744d68"
+  }
+ },
+ "board_attempts": [
+  "install-d1-boot (headless image boots after install)",
+  "w1",
+  "w2",
+  "install-d2-boot",
+  "c1a reserved; no boot then (the runner timed out before the power cycle)",
+  "c1a power cycle by Sascha after the runner timed out (not captured)",
+  "c2a",
+  "install-d3-boot",
+  "c1b",
+  "soak1",
+  "backup-before-b329744 (the reset after the read boots the d3 image)",
+  "install-d4-boot",
+  "c2b1"
+ ],
+ "runs": [
+  {
+   "run": "w1",
+   "scenario": "warm",
+   "image": "d1",
+   "attempt": 2,
+   "tor_ready_s": 42.5,
+   "tor_ready": {
+    "bootstrap_ms": 28020,
+    "connects": 3,
+    "since_start_ms": 36072,
+    "warm": true
+   },
+   "clock_set": {
+    "agree": 3,
+    "connects": 3,
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 1005,
+    "s": 12.7,
+    "since_start_ms": 6295,
+    "spread_ms": 127,
+    "start": "floor",
+    "warm": true
+   },
+   "clock_ready": {
+    "floor_raised": false,
+    "waited_ms": 0
+   },
+   "clock_start": {
+    "floor_above_snapshot_s": 0,
+    "floor_behind_s": 8444
+   },
+   "probe_rounds": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "mode": "guards",
+     "ok": 3,
+     "round": 1,
+     "tried": 3
+    }
+   ],
+   "clock_err_ms": {
+    "at_set": 368,
+    "min": 257,
+    "max": 371,
+    "rows": 8
+   },
+   "c1": null,
+   "messages": {
+    "exchanges": 1,
+    "both_ok": 1,
+    "d2c_ms_median": 78691,
+    "d2c_ms_max": 78691,
+    "c2d_ms_median": 3060,
+    "c2d_ms_max": 3060,
+    "d2c_marked_failed_by_core": 0,
+    "by_contact": [
+     "labA"
+    ]
+   },
+   "once": {
+    "c2d_sent": 1,
+    "c2d_once": 1,
+    "c2d_dup": 0,
+    "d2c_sent": 1,
+    "d2c_once": 1,
+    "d2c_dup": 0,
+    "missing": []
+   },
+   "contact_d": null,
+   "streams": {
+    "blocked": 0,
+    "fail_by_rc": {
+     "-3": 1
+    },
+    "failed": 1,
+    "ok": 2,
+    "onion": 0,
+    "opens": 3
+   },
+   "start_connects": null,
+   "lwip": {
+    "tcp_connects": 3,
+    "udp_other": 0,
+    "dhcp": 2,
+    "dns": 0,
+    "resolver_refused": 0,
+    "distinct_targets": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "tor_targets": {
+    "distinct": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "updates": [],
+   "dir_saved": [
+    {
+     "s": 181.26,
+     "floor_ok": true
+    }
+   ],
+   "reestimates": null,
+   "cable_pull": null,
+   "eth": [
+    {
+     "event": "eth_link",
+     "s": 51.45,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 52.472,
+     "up": true
+    }
+   ],
+   "tor_link": [
+    {
+     "s": 52.5,
+     "up": true
+    }
+   ],
+   "exit_timeouts": 7,
+   "stream_blocked": 0,
+   "memory": {
+    "psram_free_lowest": 10636348,
+    "psram_largest_block_lowest": 6160384,
+    "tor_heap_peak": 14642828,
+    "tor_heap_last": 8222285,
+    "core_and_rest_last": 2314223,
+    "core_and_rest_max": 2357936,
+    "internal_above_idle_max": 91960,
+    "internal_min_free": 212532,
+    "alloc_fail": 0
+   },
+   "receipts": {
+    "labA": {
+     "slot": 0,
+     "board_to_cli_sent": 1,
+     "board_got_receipt": 1,
+     "cli_to_board_sent": 1,
+     "cli_got_receipt": 1
+    }
+   },
+   "rx_watch": null,
+   "tt_count": null,
+   "link_loss": null,
+   "contact_e": null,
+   "join_resp": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "reset_reasons": [
+    1
+   ],
+   "seconds": 205.2,
+   "error": null,
+   "uart_sha256": "edb24d6caf6b3fbeb9d26e2c7e5f19506f086d45cf0f76a13e77835a39c5bb88"
+  },
+  {
+   "run": "w2",
+   "scenario": "warm",
+   "image": "d1",
+   "attempt": 3,
+   "tor_ready_s": 42.3,
+   "tor_ready": {
+    "bootstrap_ms": 28509,
+    "connects": 3,
+    "since_start_ms": 36129,
+    "warm": true
+   },
+   "clock_set": {
+    "agree": 3,
+    "connects": 3,
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 993,
+    "s": 12.4,
+    "since_start_ms": 6290,
+    "spread_ms": 134,
+    "start": "floor",
+    "warm": true
+   },
+   "clock_ready": {
+    "floor_raised": false,
+    "waited_ms": 0
+   },
+   "clock_start": {
+    "floor_above_snapshot_s": 0,
+    "floor_behind_s": 5525
+   },
+   "probe_rounds": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "mode": "guards",
+     "ok": 3,
+     "round": 1,
+     "tried": 3
+    }
+   ],
+   "clock_err_ms": {
+    "at_set": 306,
+    "min": 205,
+    "max": 309,
+    "rows": 18
+   },
+   "c1": null,
+   "messages": {
+    "exchanges": 1,
+    "both_ok": 0,
+    "d2c_ms_median": null,
+    "d2c_ms_max": null,
+    "c2d_ms_median": 3538,
+    "c2d_ms_max": 3538,
+    "d2c_marked_failed_by_core": 1,
+    "by_contact": [
+     "labA"
+    ]
+   },
+   "once": {
+    "c2d_sent": 1,
+    "c2d_once": 1,
+    "c2d_dup": 0,
+    "d2c_sent": 1,
+    "d2c_once": 0,
+    "d2c_dup": 0,
+    "missing": [
+     {
+      "dir": "d2c",
+      "tag": "warm-A"
+     }
+    ]
+   },
+   "contact_d": null,
+   "streams": {
+    "blocked": 0,
+    "fail_by_rc": {
+     "-3": 1
+    },
+    "failed": 1,
+    "ok": 2,
+    "onion": 0,
+    "opens": 3
+   },
+   "start_connects": {
+    "warm": true,
+    "at_clock_set": 3,
+    "at_ready": 3,
+    "ready_plus_120s": 3
+   },
+   "lwip": {
+    "tcp_connects": 3,
+    "udp_other": 0,
+    "dhcp": 2,
+    "dns": 0,
+    "resolver_refused": 0,
+    "distinct_targets": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "tor_targets": {
+    "distinct": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "updates": [
+    {
+     "alloc_failed": 0,
+     "blocking_diff_ms": 0,
+     "bytes": 0,
+     "dur_ms": 22323,
+     "heap_after": 7876733,
+     "heap_before": 10931551,
+     "kind": "full",
+     "largest_after": 9699328,
+     "lowest_sampled": 13373252,
+     "parse_ms": null,
+     "psram_free_before": 15692200,
+     "s": 215.7,
+     "watcher_late_max_diff_ms": 0,
+     "watcher_late_max_ms": 920,
+     "window_peak": 13249420
+    }
+   ],
+   "dir_saved": [],
+   "reestimates": null,
+   "cable_pull": null,
+   "eth": [
+    {
+     "event": "eth_link",
+     "s": 5.211,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 6.233,
+     "up": true
+    }
+   ],
+   "tor_link": [
+    {
+     "s": 6.261,
+     "up": true
+    }
+   ],
+   "exit_timeouts": 6,
+   "stream_blocked": 0,
+   "memory": {
+    "psram_free_lowest": 12137448,
+    "psram_largest_block_lowest": 9699328,
+    "tor_heap_peak": 13249420,
+    "tor_heap_last": 8058384,
+    "core_and_rest_last": 2095360,
+    "core_and_rest_max": 2130676,
+    "internal_above_idle_max": 80648,
+    "internal_min_free": 218440,
+    "alloc_fail": 0
+   },
+   "receipts": {
+    "labA": {
+     "slot": 0,
+     "board_to_cli_sent": 1,
+     "board_got_receipt": 0,
+     "cli_to_board_sent": 1,
+     "cli_got_receipt": 1
+    }
+   },
+   "rx_watch": null,
+   "tt_count": null,
+   "link_loss": null,
+   "contact_e": null,
+   "join_resp": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "reset_reasons": [
+    1
+   ],
+   "seconds": 854.8,
+   "error": null,
+   "uart_sha256": "8b6b6d6438410daf37509bd4978a2190b63394607db739461151309c6deae45f"
+  },
+  {
+   "run": "c2a",
+   "scenario": "c2",
+   "image": "d2",
+   "attempt": 7,
+   "tor_ready_s": 42.4,
+   "tor_ready": {
+    "bootstrap_ms": 28626,
+    "connects": 3,
+    "since_start_ms": 36280,
+    "warm": true
+   },
+   "clock_set": {
+    "agree": 3,
+    "connects": 3,
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 1026,
+    "s": 12.5,
+    "since_start_ms": 6342,
+    "spread_ms": 130,
+    "start": "floor",
+    "warm": true
+   },
+   "clock_ready": {
+    "floor_raised": false,
+    "waited_ms": 0
+   },
+   "clock_start": {
+    "floor_above_snapshot_s": 0,
+    "floor_behind_s": 6820
+   },
+   "probe_rounds": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "mode": "guards",
+     "ok": 3,
+     "round": 1,
+     "tried": 3
+    }
+   ],
+   "clock_err_ms": {
+    "at_set": -54,
+    "min": -316,
+    "max": -52,
+    "rows": 24
+   },
+   "c1": null,
+   "messages": {
+    "exchanges": 3,
+    "both_ok": 2,
+    "d2c_ms_median": 5369.0,
+    "d2c_ms_max": 8390,
+    "c2d_ms_median": 1164,
+    "c2d_ms_max": 3493,
+    "d2c_marked_failed_by_core": 1,
+    "by_contact": [
+     "labA",
+     "labD"
+    ]
+   },
+   "once": {
+    "c2d_sent": 3,
+    "c2d_once": 3,
+    "c2d_dup": 0,
+    "d2c_sent": 3,
+    "d2c_once": 2,
+    "d2c_dup": 0,
+    "missing": [
+     {
+      "dir": "d2c",
+      "tag": "c2-exit-A"
+     }
+    ]
+   },
+   "contact_d": {
+    "cli_connected": true,
+    "connect_s": 36.1,
+    "device_slot": 2
+   },
+   "streams": {
+    "blocked": 0,
+    "fail_by_rc": {
+     "-3": 1
+    },
+    "failed": 1,
+    "ok": 5,
+    "onion": 3,
+    "opens": 6
+   },
+   "start_connects": {
+    "warm": true,
+    "at_clock_set": 3,
+    "at_ready": 3,
+    "ready_plus_120s": 3
+   },
+   "lwip": {
+    "tcp_connects": 4,
+    "udp_other": 0,
+    "dhcp": 2,
+    "dns": 0,
+    "resolver_refused": 0,
+    "distinct_targets": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "tor_targets": {
+    "distinct": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "updates": [
+    {
+     "alloc_failed": 0,
+     "blocking_diff_ms": 0,
+     "bytes": 0,
+     "dur_ms": 335903,
+     "heap_after": 8053992,
+     "heap_before": 10988504,
+     "kind": "full",
+     "largest_after": 9699328,
+     "lowest_sampled": 13355048,
+     "parse_ms": null,
+     "psram_free_before": 15625704,
+     "s": 535.486,
+     "watcher_late_max_diff_ms": 0,
+     "watcher_late_max_ms": 2679,
+     "window_peak": 13267227
+    },
+    {
+     "alloc_failed": 0,
+     "blocking_diff_ms": 9124,
+     "bytes": 48447,
+     "dur_ms": 23676,
+     "heap_after": 8219529,
+     "heap_before": 8221839,
+     "kind": "diff",
+     "largest_after": 15204352,
+     "lowest_sampled": 11566372,
+     "parse_ms": null,
+     "psram_free_before": 18071072,
+     "s": 906.18,
+     "watcher_late_max_diff_ms": 160,
+     "watcher_late_max_ms": 4499,
+     "window_peak": 15017957
+    }
+   ],
+   "dir_saved": [
+    {
+     "s": 806.977,
+     "floor_ok": true
+    }
+   ],
+   "reestimates": null,
+   "cable_pull": null,
+   "eth": [
+    {
+     "event": "eth_link",
+     "s": 10.55,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 11.572,
+     "up": true
+    }
+   ],
+   "tor_link": [
+    {
+     "s": 11.6,
+     "up": true
+    }
+   ],
+   "exit_timeouts": 5,
+   "stream_blocked": 0,
+   "memory": {
+    "psram_free_lowest": 10325548,
+    "psram_largest_block_lowest": 6160384,
+    "tor_heap_peak": 15017957,
+    "tor_heap_last": 8174815,
+    "core_and_rest_last": 2319717,
+    "core_and_rest_max": 2359421,
+    "internal_above_idle_max": 102888,
+    "internal_min_free": 206808,
+    "alloc_fail": 0
+   },
+   "receipts": {
+    "labA": {
+     "slot": 0,
+     "board_to_cli_sent": 1,
+     "board_got_receipt": 0,
+     "cli_to_board_sent": 1,
+     "cli_got_receipt": 1
+    },
+    "labD": {
+     "slot": 2,
+     "board_to_cli_sent": 2,
+     "board_got_receipt": 0,
+     "cli_to_board_sent": 2,
+     "cli_got_receipt": 2
+    }
+   },
+   "rx_watch": null,
+   "tt_count": null,
+   "link_loss": null,
+   "contact_e": null,
+   "join_resp": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "reset_reasons": [
+    1
+   ],
+   "seconds": 1196.7,
+   "error": null,
+   "uart_sha256": "6899bc199d8a583192fb2f39b909766c3f784c4fd482220877ed7c0d5a24b0b9"
+  },
+  {
+   "run": "c1b",
+   "scenario": "power",
+   "image": "d3",
+   "attempt": 9,
+   "tor_ready_s": 33.0,
+   "tor_ready": {
+    "bootstrap_ms": 28587,
+    "connects": 3,
+    "since_start_ms": 36257,
+    "warm": true
+   },
+   "clock_set": {
+    "agree": 3,
+    "connects": 3,
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 1008,
+    "s": 3.0,
+    "since_start_ms": 6321,
+    "spread_ms": 130,
+    "start": "floor",
+    "warm": true
+   },
+   "clock_ready": {
+    "floor_raised": false,
+    "waited_ms": 0
+   },
+   "clock_start": {
+    "floor_above_snapshot_s": 0,
+    "floor_behind_s": 3248
+   },
+   "probe_rounds": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "mode": "guards",
+     "ok": 3,
+     "round": 1,
+     "tried": 3
+    }
+   ],
+   "clock_err_ms": {
+    "at_set": 116,
+    "min": -168,
+    "max": 124,
+    "rows": 11
+   },
+   "c1": {
+    "power_on_to_first_message_in_s": 57.0,
+    "power_on_to_first_message_out_s": 84.9
+   },
+   "messages": {
+    "exchanges": 2,
+    "both_ok": 2,
+    "d2c_ms_median": 4244.5,
+    "d2c_ms_max": 7491,
+    "c2d_ms_median": 3097.5,
+    "c2d_ms_max": 5409,
+    "d2c_marked_failed_by_core": 0,
+    "by_contact": [
+     "labA",
+     "labB"
+    ]
+   },
+   "once": {
+    "c2d_sent": 3,
+    "c2d_once": 3,
+    "c2d_dup": 0,
+    "d2c_sent": 3,
+    "d2c_once": 3,
+    "d2c_dup": 0,
+    "missing": []
+   },
+   "contact_d": null,
+   "streams": {
+    "blocked": 0,
+    "fail_by_rc": {},
+    "failed": 0,
+    "ok": 3,
+    "onion": 0,
+    "opens": 3
+   },
+   "start_connects": {
+    "warm": true,
+    "at_clock_set": 3,
+    "at_ready": 3,
+    "ready_plus_120s": 3
+   },
+   "lwip": {
+    "tcp_connects": 3,
+    "udp_other": 0,
+    "dhcp": 2,
+    "dns": 0,
+    "resolver_refused": 0,
+    "distinct_targets": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "tor_targets": {
+    "distinct": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "updates": [
+    {
+     "alloc_failed": 0,
+     "blocking_diff_ms": 0,
+     "bytes": 0,
+     "dur_ms": 27719,
+     "heap_after": 7926597,
+     "heap_before": 10977846,
+     "kind": "full",
+     "largest_after": 9699328,
+     "lowest_sampled": 13227172,
+     "parse_ms": null,
+     "psram_free_before": 15629716,
+     "s": 2427.627,
+     "watcher_late_max_diff_ms": 0,
+     "watcher_late_max_ms": 3740,
+     "window_peak": 13380297
+    }
+   ],
+   "dir_saved": [],
+   "reestimates": null,
+   "cable_pull": null,
+   "eth": [
+    {
+     "event": "eth_link",
+     "s": 0.088,
+     "up": true
+    }
+   ],
+   "tor_link": [],
+   "exit_timeouts": 0,
+   "stream_blocked": 0,
+   "memory": {
+    "psram_free_lowest": 11994960,
+    "psram_largest_block_lowest": 9699328,
+    "tor_heap_peak": 13380297,
+    "tor_heap_last": 7932878,
+    "core_and_rest_last": 2100870,
+    "core_and_rest_max": 2198715,
+    "internal_above_idle_max": 80432,
+    "internal_min_free": 222432,
+    "alloc_fail": 0
+   },
+   "receipts": {
+    "labA": {
+     "slot": 0,
+     "board_to_cli_sent": 1,
+     "board_got_receipt": 1,
+     "cli_to_board_sent": 1,
+     "cli_got_receipt": 1
+    },
+    "labB": {
+     "slot": 1,
+     "board_to_cli_sent": 1,
+     "board_got_receipt": 0,
+     "cli_to_board_sent": 1,
+     "cli_got_receipt": 1
+    }
+   },
+   "rx_watch": null,
+   "tt_count": null,
+   "link_loss": null,
+   "contact_e": null,
+   "join_resp": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "reset_reasons": [],
+   "seconds": 2621.8,
+   "error": null,
+   "uart_sha256": "d17bb8241421373e4b89edd3342a877e81ffd551981c0b3c18ab5acd851e9ac0"
+  },
+  {
+   "run": "soak1",
+   "scenario": "soak",
+   "image": "d3",
+   "attempt": 10,
+   "tor_ready_s": 42.5,
+   "tor_ready": {
+    "bootstrap_ms": 28390,
+    "connects": 3,
+    "since_start_ms": 36389,
+    "warm": true
+   },
+   "clock_set": {
+    "agree": 3,
+    "connects": 3,
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 1039,
+    "s": 12.5,
+    "since_start_ms": 6352,
+    "spread_ms": 129,
+    "start": "floor",
+    "warm": true
+   },
+   "clock_ready": {
+    "floor_raised": false,
+    "waited_ms": 0
+   },
+   "clock_start": {
+    "floor_above_snapshot_s": 0,
+    "floor_behind_s": 3673
+   },
+   "probe_rounds": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "mode": "guards",
+     "ok": 3,
+     "round": 1,
+     "tried": 3
+    }
+   ],
+   "clock_err_ms": {
+    "at_set": -78,
+    "min": -1526,
+    "max": -76,
+    "rows": 252
+   },
+   "c1": null,
+   "messages": {
+    "exchanges": 37,
+    "both_ok": 27,
+    "d2c_ms_median": 7573,
+    "d2c_ms_max": 30409,
+    "c2d_ms_median": 1709.5,
+    "c2d_ms_max": 3529,
+    "d2c_marked_failed_by_core": 6,
+    "by_contact": [
+     "labA",
+     "labB"
+    ]
+   },
+   "once": {
+    "c2d_sent": 37,
+    "c2d_once": 37,
+    "c2d_dup": 0,
+    "d2c_sent": 37,
+    "d2c_once": 31,
+    "d2c_dup": 0,
+    "missing": [
+     {
+      "dir": "d2c",
+      "tag": "soak-14"
+     },
+     {
+      "dir": "d2c",
+      "tag": "soak-16"
+     },
+     {
+      "dir": "d2c",
+      "tag": "soak-30"
+     },
+     {
+      "dir": "d2c",
+      "tag": "soak-32"
+     },
+     {
+      "dir": "d2c",
+      "tag": "soak-34"
+     },
+     {
+      "dir": "d2c",
+      "tag": "soak-36"
+     }
+    ]
+   },
+   "contact_d": null,
+   "streams": {
+    "blocked": 0,
+    "fail_by_rc": {
+     "-3": 33,
+     "-4": 1
+    },
+    "failed": 34,
+    "ok": 40,
+    "onion": 0,
+    "opens": 74
+   },
+   "start_connects": {
+    "warm": true,
+    "at_clock_set": 3,
+    "at_ready": 3,
+    "ready_plus_120s": 3
+   },
+   "lwip": {
+    "tcp_connects": 28,
+    "udp_other": 0,
+    "dhcp": 5,
+    "dns": 0,
+    "resolver_refused": 0,
+    "distinct_targets": 5,
+    "in_consensus": 5,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "tor_targets": {
+    "distinct": 5,
+    "in_consensus": 5,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "updates": [
+    {
+     "alloc_failed": 0,
+     "blocking_diff_ms": 0,
+     "bytes": 0,
+     "dur_ms": 23086,
+     "heap_after": 7782608,
+     "heap_before": 10930637,
+     "kind": "full",
+     "largest_after": 9699328,
+     "lowest_sampled": 13655728,
+     "parse_ms": null,
+     "psram_free_before": 15726996,
+     "s": 216.128,
+     "watcher_late_max_diff_ms": 0,
+     "watcher_late_max_ms": 1177,
+     "window_peak": 13342869
+    },
+    {
+     "alloc_failed": 0,
+     "blocking_diff_ms": 8990,
+     "bytes": 47121,
+     "dur_ms": 22663,
+     "heap_after": 8134101,
+     "heap_before": 8076811,
+     "kind": "diff",
+     "largest_after": 15204352,
+     "lowest_sampled": 11183844,
+     "parse_ms": null,
+     "psram_free_before": 18215108,
+     "s": 5294.001,
+     "watcher_late_max_diff_ms": 155,
+     "watcher_late_max_ms": 4512,
+     "window_peak": 14929604
+    },
+    {
+     "alloc_failed": 0,
+     "blocking_diff_ms": 8912,
+     "bytes": 35851,
+     "dur_ms": 23216,
+     "heap_after": 8168826,
+     "heap_before": 8157265,
+     "kind": "diff",
+     "largest_after": 6815744,
+     "lowest_sampled": 11236892,
+     "parse_ms": null,
+     "psram_free_before": 17936592,
+     "s": 10446.652,
+     "watcher_late_max_diff_ms": 155,
+     "watcher_late_max_ms": 4512,
+     "window_peak": 14704742
+    }
+   ],
+   "dir_saved": [
+    {
+     "s": 5240.664,
+     "floor_ok": true
+    },
+    {
+     "s": 10346.284,
+     "floor_ok": true
+    }
+   ],
+   "reestimates": [
+    {
+     "accepted": true,
+     "agree": 5,
+     "channels": 5,
+     "code": null,
+     "correction_ms": 0,
+     "fresh": 5,
+     "open": 3,
+     "s": 10843.2,
+     "skew_nonzero": 0,
+     "sources": 5,
+     "spread_ms": 1
+    }
+   ],
+   "cable_pull": {
+    "asked_s": 6241.8,
+    "down_s": 6283.1,
+    "ip_back_after_s": 73.0
+   },
+   "eth": [
+    {
+     "event": "eth_link",
+     "s": 5.197,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 6.219,
+     "up": true
+    },
+    {
+     "event": "eth_link",
+     "s": 6283.327,
+     "up": false
+    },
+    {
+     "event": "eth_link",
+     "s": 6355.33,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 6356.348,
+     "up": true
+    }
+   ],
+   "tor_link": [
+    {
+     "s": 6.246,
+     "up": true
+    },
+    {
+     "s": 6283.382,
+     "up": false
+    },
+    {
+     "s": 6356.393,
+     "up": true
+    }
+   ],
+   "exit_timeouts": 88,
+   "stream_blocked": 0,
+   "memory": {
+    "psram_free_lowest": 10412072,
+    "psram_largest_block_lowest": 6160384,
+    "tor_heap_peak": 14929604,
+    "tor_heap_last": 8460846,
+    "core_and_rest_last": 2320482,
+    "core_and_rest_max": 2530555,
+    "internal_above_idle_max": 104656,
+    "internal_min_free": 200492,
+    "alloc_fail": 0
+   },
+   "receipts": {
+    "labA": {
+     "slot": 0,
+     "board_to_cli_sent": 19,
+     "board_got_receipt": 13,
+     "cli_to_board_sent": 19,
+     "cli_got_receipt": 14
+    },
+    "labB": {
+     "slot": 1,
+     "board_to_cli_sent": 18,
+     "board_got_receipt": 0,
+     "cli_to_board_sent": 18,
+     "cli_got_receipt": 14
+    }
+   },
+   "rx_watch": null,
+   "tt_count": null,
+   "link_loss": null,
+   "contact_e": null,
+   "join_resp": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "reset_reasons": [
+    1
+   ],
+   "seconds": 14849.3,
+   "error": null,
+   "uart_sha256": "013204f1f0ab6d2f61b03eba9ad6a4caa78d54322938e01bb4cd139acf530ef1"
+  }
+ ],
+ "stopped_runs": [
+  {
+   "label": "c2b1",
+   "image": "d4",
+   "scenario": "c2b",
+   "stopped": "by the operator after 57 min: the home relay refused Tor exits (second failure with the same cause as soak1)",
+   "messages": [
+    {
+     "tag": "c2b-exit-A-0",
+     "slot": 0,
+     "cli": "labA",
+     "ok": false
+    },
+    {
+     "tag": "c2b-exit-A-1",
+     "slot": 0,
+     "cli": "labA",
+     "ok": false
+    },
+    {
+     "tag": "c2b-onion-D-0",
+     "slot": 2,
+     "cli": "labD",
+     "ok": false
+    }
+   ],
+   "tor_ready": {
+    "since_start_ms": 36345,
+    "bootstrap_ms": 28563,
+    "connects": 3,
+    "warm": true
+   },
+   "clock_set": {
+    "guard_sources": 3,
+    "fallback_sources": 0,
+    "connects": 3,
+    "probe_ms": 1046,
+    "since_start_ms": 6468
+   },
+   "main_relay_opens": 15,
+   "main_relay_opened": 0,
+   "exit_timeouts": 44,
+   "board_messages_pending": 4,
+   "board_messages_failed": 0,
+   "profile_boot": [
+    0
+   ],
+   "tt_count": [
+    [
+     0,
+     0,
+     1,
+     0
+    ]
+   ],
+   "uart_sha256": "5bf53952790e46a86d93d9dca2669129a010ba32514627ff419e162ec14e4d01",
+   "memory": {
+    "psram_free_lowest": 10513968,
+    "psram_largest_block_lowest": 6029312,
+    "tor_heap_peak": 14747809,
+    "tor_heap_last": 7677293,
+    "core_and_rest_last": 2277651,
+    "core_and_rest_max": 2532905,
+    "internal_above_idle_max": 72800,
+    "internal_min_free": 241256,
+    "alloc_fail": 0
+   }
+  }
+ ],
+ "stock_arti_pc": [
+  {
+   "build": "arti 2.9.0 (tag arti-v2.9.0, 1feb307), default features + static-sqlite (D:/t88/stock-arti)",
+   "mode": "cold",
+   "bootstrapped_s": 9.1,
+   "connects_at_bootstrapped": 4,
+   "connects_at_bootstrapped_plus_120s": 6,
+   "connects_total": 6
+  },
+  {
+   "build": "arti 2.9.0 (tag arti-v2.9.0, 1feb307), default features + static-sqlite (D:/t88/stock-arti)",
+   "mode": "cold",
+   "bootstrapped_s": 3.8,
+   "connects_at_bootstrapped": 5,
+   "connects_at_bootstrapped_plus_120s": 9,
+   "connects_total": 9
+  },
+  {
+   "build": "arti 2.9.0 (tag arti-v2.9.0, 1feb307), default features + static-sqlite (D:/t88/stock-arti)",
+   "mode": "warm",
+   "bootstrapped_s": 0.4,
+   "connects_at_bootstrapped": 0,
+   "connects_at_bootstrapped_plus_120s": 2,
+   "connects_total": 2
+  },
+  {
+   "build": "arti 2.9.0 (tag arti-v2.9.0, 1feb307), default features + static-sqlite (D:/t88/stock-arti)",
+   "mode": "warm",
+   "bootstrapped_s": 0.4,
+   "connects_at_bootstrapped": 0,
+   "connects_at_bootstrapped_plus_120s": 2,
+   "connects_total": 2
+  }
+ ]
+}

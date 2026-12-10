@@ -1,0 +1,70 @@
+# The desk messenger: one headless image (#092, LAB ONLY)
+
+One firmware for the Waveshare ESP32-P4: the SimpleGo core (read only, pinned at
+`5232f3f`, from addendum 2 at `b329744` of `fix/phone-18t-core`) in `TOR_STRICT` with the Arti Tor transport, the board's Ethernet as the
+only uplink, and a wall clock that Tor establishes without the PC.
+[Assignment #092](../../docs/engineering/092-desk-headless.md),
+[results #093](../../docs/engineering/093-desk-headless-results.md).
+
+After power on nothing comes from the PC: no run record, no time, no Wi-Fi
+credentials (none are built in; neither `esp_wifi` nor `esp_hosted` is linked and the
+C6 radio is held in reset). The image combines the device apps of #086 (core and Tor
+transport), #088 (Ethernet) and #090 (clock).
+
+## Parts
+
+| Path | What it is |
+| --- | --- |
+| [`components/simplego_tor`](../../components/simplego_tor) | The Tor transport. `rust/board_smp.rs` is the desk session: clock, bootstrap, readiness, snapshots, re-estimate. `sg_transport_tor.c` hands the clock to libc and the core (`simplego_tor_clock_set`). |
+| `lab/lab092.patch` | The Arti lab (`D:/t82`) against its #090 state (commit "lab090 state (start of #092)", the working tree of `lab090.patch`). Apply with `git apply --ignore-whitespace`. |
+| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patch. |
+| `device/` | The headless app (ESP-IDF 6.1.1): Ethernet, the core, the serial console, memory rows, lwIP counters (`netcount.c`), the flash owner, the resolver guard. |
+| `run092.py`, `board092.py` | COM8 runner (scenarios `warm`, `cold`, `power`, `c2`, `soak`) and flash checks. |
+| `stock092.py` | TCP connects per start of stock Arti 2.9.0 on the PC, warm and cold. |
+| `summarize092.py`, `privacy092.py` | Public summary of the runs; privacy check before every push. |
+| `evidence/` | Public results: numbers, fixed names, hashes. |
+
+## The fixes of #091 (lab092.patch)
+
+| Fix | What changed | Where |
+| --- | --- | --- |
+| A1 floor and snapshot | The stored floor rises only with the snapshot that holds the consensus (`maybe_save`); `await_consensus` raises it in memory only. Every newer consensus is saved, the one fetched at bootstrap too (the loaded slot no longer counts as a save). | `p4-tor` `warm.rs`, `timesync.rs`, `board_smp.rs` |
+| A2 fewer probe connections | Warm start: the client's managers are constructed without bootstrapping (`TorClient::lab_construct`), on a runtime whose wall clock is the floor until the estimate is accepted. Its own channel manager opens the channels to the stored primary Guards (`lab_primary_guard_targets`, Arti's selection); their authenticated `ClockSkew` are the samples and the channels stay open for Arti. Fallback directories are added only while sources are missing for three (two more after a disagreement) and closed again. Cold start: the #090 probe of five fallbacks. | `arti-client` `client.rs`, `tor-guardmgr`, `p4-tor` `live.rs`, `timesync.rs` |
+| A3 re-estimate | `tor-chanmgr` records every verified client channel: identities, Arti's authenticated `ClockSkew`, and an (Instant, wall clock) pair taken together after the handshake. Every 3 h the clock takes the channels still open and those opened since the last estimate, newest per relay, and applies the start rule (three distinct relays, median, strict majority within 30 s, not below the floor). An accepted correction is slewed at 500 ppm; more than 30 s, a disagreement or too few relays keep the clock and are logged (`clock_reestimate`). | `tor-chanmgr` `lab.rs`, `p4-tor` `clock.rs`, `timesync.rs`; tests `clock092.rs` |
+| A4 parse off the executor | A downloaded consensus is parsed on a blocking task (`Blocking::spawn_blocking`) by Arti's own parse function; `add_from_download` takes that parse for the very same text. The update row reports the parse time and the watcher's lateness while it runs. A consensus loaded from flash at start is still parsed inline (synchronous load path). | `tor-dirmgr` `state.rs`, `bootstrap.rs`; `p4-tor` `board.rs` |
+
+Unchanged: certificate, consensus and signature checks, path rules, Guards,
+vanguards-lite, padding and the transport's exit retries (three exits per open, as C
+tor's `MAX_RESOLVE_FAILURES`). There is no direct path.
+
+## Build and COM8
+
+```powershell
+git -C D:/t82 apply --ignore-whitespace experiments/arti-p4-desk/lab/lab092.patch
+powershell -File experiments/arti-p4-desk/lab/build-desk.ps1     # D:/t92/desk/build
+python run092.py PRIVATE backup | stage LABEL D:/t92/desk/build | install LABEL
+python run092.py PRIVATE run LABEL warm|cold|power|c2|soak RUN
+python stock092.py D:/t88/target-stock/release/arti.exe WORKDIR cold|warm OUT.json
+python summarize092.py PRIVATE evidence/runs-092.json STOCK.json ...
+python privacy092.py PRIVATE_092 PRIVATE_090 PRIVATE_088 PRIVATE_086 D:/t92/stock
+```
+
+`build-desk.ps1 [-SimpleGo DIR -Core REV -Out DIR]` checks the IDF revision and that the
+SimpleGo clone is clean at the given revision (`5232f3f`, or `b329744` in `D:/t92/simplego`), copies `components/simplego_tor/rust` into the lab's `p4-tor/src/sgtor`, and
+fails if any Wi-Fi symbol is linked. The relay of the core's queues comes from a
+private sdkconfig fragment, by path only. `install` writes the partition table (0x8000)
+and the app (0x10000) only; the headless image boots and starts Tor after the reset, so
+the runner books that as a board bootstrap.
+
+Console lines (UART0, 115200): the core's test commands (`invite`, `link`, `join`,
+`msg`, ...; on `b329744` also `tt count`) and `torcheck`, `report`, `clock`, `reest`,
+`torcold`, `mem`, `contacts`, `net`, `linkloss N` (the PHY in IEEE power down for N s: a
+link loss in software, the board's ports are PoE).
+
+With `b329744` the app calls `sg_profile_boot()` after NVS (the first boot moves the core's
+plaintext state into the key store; a locked store stops a headless desk), adds the core's
+`sg_mem` component, and registers Arti again after `simplego_core_init()`, which in a test
+build (`CONFIG_SIMPLEGO_TEST_TRANSPORT`, needed for `tt count`) registers its own test
+transport. The image still builds against `5232f3f`. Rows: `SG92` (app), `SG82` (Tor), `SG88` (lwIP), `SG27` (boot). Invitation links
+appear only as `SG92 LINK` in the private capture; message texts never (length and a
+64-bit FNV-1a hash only).

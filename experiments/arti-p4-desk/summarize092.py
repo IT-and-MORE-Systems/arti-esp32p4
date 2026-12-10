@@ -34,6 +34,26 @@ def mem(rows):
             "alloc_fail": max(r["alloc_fail"] for r in rows)}
 
 
+def receipts(r):
+    """Per CLI contact: board messages confirmed at the board (delivery st 2 rows
+    by the core's contact index, and the core's matched-receipt log lines), CLI
+    messages confirmed at the CLI (sndRcvd)."""
+    msgs = r.get("messages", [])
+    out = {}
+    for cli in sorted({m["cli"] for m in msgs}):
+        mine = [m for m in msgs if m["cli"] == cli]
+        out[cli] = {"slot": mine[0]["slot"], "board_to_cli_sent": len(mine),
+                    "board_got_receipt": sum(1 for m in mine if m.get("d2c_receipt_ms") is not None),
+                    "cli_to_board_sent": len(mine),
+                    "cli_got_receipt": sum(1 for m in mine if m.get("c2d_receipt_ms") is not None)}
+    rc = (r.get("core_logs") or {}).get("rcpt")
+    if rc is not None:
+        for v in out.values():
+            v["core_receipt_lines"] = sum(1 for x in rc if x[1] == v["slot"])
+        out["_unknown_receipt_lines"] = len((r.get("core_logs") or {}).get("rcpt_unknown", []))
+    return out
+
+
 def run_row(r):
     msgs = r.get("messages", [])
     d2c = [m["d2c_ms"] for m in msgs if m.get("d2c_ms") is not None]
@@ -72,6 +92,14 @@ def run_row(r):
         "exit_timeouts": sum(1 for e in r.get("tor_errors", []) if e.get("kind") == "operation timed out at exit"),
         "stream_blocked": sum(1 for e in r.get("tor_errors", []) if e.get("event") == "stream_blocked"),
         "memory": mem(r.get("mem_rows")),
+        # #092 addendum 2 (core b329744): receipts per contact, receive watch, opens.
+        "receipts": receipts(r),
+        "rx_watch": {"main_dead": [x[1] for x in (r.get("core_logs") or {}).get("rx_dead", [])],
+                     "rotation_dead": [x[1] for x in (r.get("core_logs") or {}).get("rot_dead", [])],
+                     "connection_lost": len((r.get("core_logs") or {}).get("conn_lost", []))} if r.get("core_logs") else None,
+        "tt_count": [dict(zip(("direct", "direct_onion", "tor", "tor_onion"), x))
+                     for x in (r.get("core_logs") or {}).get("tt_count", [])] or None,
+        "link_loss": r.get("link_loss"), "contact_e": r.get("contact_e"), "join_resp": r.get("c2b_join_resp"),
         "panic": r.get("panic"), "unexplained_restart": r.get("unexplained_restart"),
         "reset_reasons": [b["reset_reason"] for b in r.get("boots", [])], "seconds": r.get("seconds"),
         "error": r.get("error"), "uart_sha256": r.get("uart_sha256"),
@@ -85,13 +113,16 @@ def main():
     runs = []
     for p in sorted((root / "runs").glob("*/receipt.json"), key=lambda p: p.stat().st_mtime):
         runs.append(run_row(json.loads(p.read_text())))
+    # Runs stopped by the operator: a receipt of numbers taken from the capture.
+    stopped = [json.loads(p.read_text()) for p in sorted((root / "runs").glob("*/receipt-stopped.json"))]
     images = {}
     for d in sorted((root / "matched").iterdir()):
         images[d.name] = json.loads((d / "identity.json").read_text())
     ledger = json.loads((root / "attempts.json").read_text())["board"]
     stock = [json.loads(Path(f).read_text()) for f in sys.argv[3:]]
-    data = {"assignment": "092", "core": "SimpleGo 5232f3f (read only)", "arti": "2.9.0 lab (lab092.patch)",
-            "images": images, "board_attempts": [e["label"] for e in ledger], "runs": runs, "stock_arti_pc": stock}
+    data = {"assignment": "092", "core": "SimpleGo 5232f3f (images d1 to d3) and b329744 (d4 on), read only", "arti": "2.9.0 lab (lab092.patch)",
+            "images": images, "board_attempts": [e["label"] for e in ledger], "runs": runs,
+            "stopped_runs": [{k: v for k, v in r.items() if k != "mem_rows"} | {"memory": mem(r.get("mem_rows"))} for r in stopped], "stock_arti_pc": stock}
     out.write_text(json.dumps(data, indent=1) + "\n")
     print(f"{len(runs)} run(s), {len(ledger)} ledger entries -> {out}")
 
