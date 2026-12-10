@@ -1,0 +1,77 @@
+# #092: build the headless desk image for COM8 (LAB ONLY): the Tor archive (the Arti lab,
+# default D:/t82 with lab092.patch, and components/simplego_tor/rust as p4-tor/src/sgtor)
+# and the device image with the SimpleGo core (read only clone at 5232f3f).
+# The relay of the core's queues comes from a private sdkconfig fragment, by path only.
+param([string]$Lab = 'D:/t82', [string]$Out = 'D:/t92/desk', [string]$SimpleGo = 'D:/t86/simplego',
+      [string]$Core = '5232f3f', [string]$Private = 'C:/Projects/SimpleGo-private/092', [switch]$SkipRust)
+$ErrorActionPreference = 'Stop'
+$env:RUSTUP_HOME = 'D:/SimpleGo/lab/sgtor004c-3ce48f16188347f993c43c333b53af17/rustup'
+$env:RUSTUP_TOOLCHAIN = 'nightly-2026-10-19'
+$env:CARGO_NET_OFFLINE = 'true'
+$env:CARGO_BUILD_JOBS = '8'
+$env:CARGO_PROFILE_RELEASE_OPT_LEVEL = 's'
+$env:LIBSQLITE3_FLAGS = '-DSQLITE_OMIT_WAL -DSQLITE_MAX_MMAP_SIZE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_ENABLE_MEMSYS5'
+$env:CC_ENABLE_DEBUG_OUTPUT = '0'
+$env:PYTHONUTF8 = '1'
+$env:IDF_TOOLS_PATH = 'D:/SimpleGo/espressif'
+$env:IDF_PYTHON_ENV_PATH = 'D:/SimpleGo/espressif/python_env/idf6.1_py3.13_env'
+. D:/SimpleGo/esp-idf/v6.1.1/export.ps1 | Out-Null
+if ((git -C $env:IDF_PATH rev-parse HEAD) -ne '051e4c4eb20346e043cdd47bc388fde75ff8af63') { throw 'Unexpected IDF revision' }
+if ((git -C $SimpleGo rev-parse HEAD) -notlike "$Core*") { throw 'Unexpected SimpleGo revision' }
+if (git -C $SimpleGo status --porcelain --untracked-files=no) { throw 'SimpleGo clone has local changes' }
+$repo = (Resolve-Path "$PSScriptRoot/../../..").Path.Replace('\','/')
+$torDir = "$repo/components/simplego_tor"
+# The transport's Rust side is built inside the lab's p4-tor crate.
+foreach ($f in 'arti.rs','board_smp.rs','mod.rs','tokens.rs','transport.rs') {
+    Copy-Item "$torDir/rust/$f" "$Lab/p4-tor/src/sgtor/$f" -Force
+}
+# The device project is built from a copy outside the repository (the component
+# manager writes managed_components and dependencies.lock next to it).
+$dev = "$Out/dev"
+New-Item -ItemType Directory -Force "$dev/main" | Out-Null
+Copy-Item "$PSScriptRoot/../device/CMakeLists.txt","$PSScriptRoot/../device/partitions.csv","$PSScriptRoot/../device/sdkconfig.defaults" $dev -Force
+Copy-Item "$PSScriptRoot/../device/main/*" "$dev/main" -Force
+$buildDir = "$Out/build"
+$archive = "$Out/sgtor-desk.a"
+$fragment = "$Private/relay-dns.defaults"
+if (-not (Test-Path $fragment)) { throw 'Private relay fragment missing' }
+$idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$dev/sdkconfig.defaults;$fragment",
+             '-D', 'IDF_TARGET=esp32p4', '-D', "SIMPLEGO_DIR=$SimpleGo", '-D', "SIMPLEGO_TOR_DIR=$torDir")
+if (-not $SkipRust) {
+    # 1. Configure without the archive: the Rust build needs the toolchain flags and config.
+    idf.py @idfArgs reconfigure
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $env:CARGO_TARGET_RISCV32IMAFC_ESP_ESPIDF_RUSTFLAGS = '--cfg espidf_time64 --cfg espidf_picolibc'
+    $env:CC_riscv32imafc_esp_espidf = 'riscv32-esp-elf-gcc'
+    $env:AR_riscv32imafc_esp_espidf = 'riscv32-esp-elf-ar'
+    $env:CFLAGS_riscv32imafc_esp_espidf = "@$buildDir/toolchain/cflags -DESP_PLATFORM -D_GNU_SOURCE -I$buildDir/config -I$env:IDF_PATH/components/esp_libc/platform_include"
+    $env:CARGO_TARGET_DIR = "$Lab/target-board"
+    Push-Location $Lab
+    try {
+        cargo build --release -p p4-tor --features board --target riscv32imafc-esp-espidf '-Zbuild-std=std,panic_abort' '-Zbuild-std-features=optimize_for_size'
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    } finally { Pop-Location }
+    Copy-Item "$env:CARGO_TARGET_DIR/riscv32imafc-esp-espidf/release/libp4_tor.a" $archive -Force
+    # 2. The archive's C allocator goes to the counted PSRAM allocator of lab.c; its
+    # entropy to the SimpleGo core (simplego_tor_* in sg_transport_tor.c, fail closed);
+    # its zstd gets the prefix sgtor_ so the core's zstd stays apart.
+    riscv32-esp-elf-objcopy --redefine-sym malloc=tor_c_malloc --redefine-sym calloc=tor_c_calloc `
+        --redefine-sym realloc=tor_c_realloc --redefine-sym free=tor_c_free `
+        --redefine-sym esp_fill_random=simplego_tor_fill_random --redefine-sym esp_random=simplego_tor_random `
+        --redefine-sym getrandom=simplego_tor_getrandom $archive
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $nm = (Get-Command riscv32-esp-elf-nm).Source
+    python "$repo/experiments/arti-p4-smp/lab/zstd_rename.py" $archive $nm "$Out/zstd.syms"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    riscv32-esp-elf-objcopy --redefine-syms "$Out/zstd.syms" $archive
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+# 3. The image with the archive.
+idf.py @idfArgs '-D' "SIMPLEGO_TOR_ARCHIVE=$archive" build
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+# 4. Wi-Fi is not in the image: no esp_wifi or esp_hosted symbol is linked (the IDF
+# default CONFIG_ESP_WIFI_REMOTE_ENABLED only declares the option).
+$wifi = riscv32-esp-elf-nm "$buildDir/sg_desk_device.elf" | Select-String -Pattern ' (esp_wifi_init|esp_wifi_start|esp_hosted_init|eh_host_init)$'
+if ($wifi) { throw "Wi-Fi code linked: $wifi" }
+Write-Output 'no Wi-Fi symbols linked'
+exit 0
