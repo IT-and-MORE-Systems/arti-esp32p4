@@ -4,7 +4,9 @@ One firmware for the Waveshare ESP32-P4: the SimpleGo core (read only, pinned at
 `5232f3f`, from addendum 2 at `b329744` of `fix/phone-18t-core`) in `TOR_STRICT` with the Arti Tor transport, the board's Ethernet as the
 only uplink, and a wall clock that Tor establishes without the PC.
 [Assignment #092](../../docs/engineering/092-desk-headless.md),
-[results #093](../../docs/engineering/093-desk-headless-results.md).
+[results #093](../../docs/engineering/093-desk-headless-results.md);
+[assignment #094](../../docs/engineering/094-desk-b329744.md),
+[results #094](../../docs/engineering/094-desk-b329744-results.md).
 
 After power on nothing comes from the PC: no run record, no time, no Wi-Fi
 credentials (none are built in; neither `esp_wifi` nor `esp_hosted` is linked and the
@@ -19,7 +21,8 @@ transport), #088 (Ethernet) and #090 (clock).
 | `lab/lab092.patch` | The Arti lab (`D:/t82`) against its #090 state (commit "lab090 state (start of #092)", the working tree of `lab090.patch`). Apply with `git apply --ignore-whitespace`. |
 | `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patch. |
 | `device/` | The headless app (ESP-IDF 6.1.1): Ethernet, the core, the serial console, memory rows, lwIP counters (`netcount.c`), the flash owner, the resolver guard. |
-| `run092.py`, `board092.py` | COM8 runner (scenarios `warm`, `cold`, `power`, `c2`, `soak`) and flash checks. |
+| `run092.py`, `board092.py` | COM8 runner (scenarios `warm`, `cold`, `power`, `c2`, `soak`; #094 onion only: `c2o`, `soako`) and flash checks. |
+| `probe094.py` | #094: TCP to one of our relays through an exit of the PC's Tor, one exit connection per probe. |
 | `stock092.py` | TCP connects per start of stock Arti 2.9.0 on the PC, warm and cold. |
 | `summarize092.py`, `privacy092.py` | Public summary of the runs; privacy check before every push. |
 | `evidence/` | Public results: numbers, fixed names, hashes. |
@@ -68,3 +71,22 @@ build (`CONFIG_SIMPLEGO_TEST_TRANSPORT`, needed for `tt count`) registers its ow
 transport. The image still builds against `5232f3f`. Rows: `SG92` (app), `SG82` (Tor), `SG88` (lwIP), `SG27` (boot). Invitation links
 appear only as `SG92 LINK` in the private capture; message texts never (length and a
 64-bit FNV-1a hash only).
+
+## #094: connection budget and onion only
+
+The Tor transport counts every exit try (each of the up to three tries of an open):
+at most 6 per 10 min (`EXIT_BUDGET`, `EXIT_WINDOW` in `rust/arti.rs`), refused
+locally above that (`ERR_IO`, so the core backs off). Two exit tries in a row that
+fail after at least 8 s (Arti's stream timeout is 10 s: a TCP handshake that does not
+complete at the exit) switch the exit path off at once, without a further try; later
+exit opens are refused locally (`ERR_UNREACHABLE`). Onion opens are not affected.
+Console: `exitpath` (status), `exitpath on`, `exitpath off`; rows `exit_try` and
+`exit_path`.
+
+`build-desk.ps1 -Relay relay-onion.defaults -ExitOff -Out DIR` builds the onion-only
+image: the core's test relay is our onion relay by its onion address (RAM only, as
+every test relay build; the core ignores `ERR AUTH` on the old queues in such a
+build), and the exit path is off from the start. The runner's `c2o` and `soako`
+scenarios then use new contacts F (the board joins) and G (the board invites, the
+CLI joins) and start the PC's Tor with `OnionTrafficOnly`, so the PC makes no exit
+connection either; CLIs A and B are not started.

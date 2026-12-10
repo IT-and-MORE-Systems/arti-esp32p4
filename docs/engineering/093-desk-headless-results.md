@@ -41,3 +41,13 @@ Lowest free PSRAM 10.3 MB, lowest largest block 6.2 MB, Tor heap peak 15.0 MB, c
 ## 5. Core and flash
 
 Core: SimpleGo `5232f3f` for images d1 to d3 (no core fix was posted when #092 started), `b329744` (`fix/phone-18t-core`, addendum 2) for d4; read only, never changed or pushed. The app adapts to `b329744` (`sg_profile_boot`, `sg_mem`, Arti registered again after the test transport). `run092.py install` (`board092.py`, esptool 5.7.0) writes only the partition table (0x8000) and the app (0x10000); every step checks chip (ESP32-P4 v1.3), private base MAC, 32 MiB flash, `nvs_keep` and `phy_init` against the backup, and that the step left the core's NVS unchanged. Private backups of the core's NVS before #092 and before `b329744`. `tor_state` and `tor_dir` were not erased. No eFuse, Secure Boot or flash encryption change; COM14 never opened.
+
+## Note (2026-12-10, from #094)
+
+The finding "Receipts of contact B: 0 of 18 at the board in soak 1" is wrong; it was a
+defect of the runner, not of the core. The core's delivery event carries the message's
+sequence number only (its contact index is always 0), and `run092.py` looked for the
+row with the contact's slot, so only contact A (slot 0) ever found its receipt. Counted
+by sequence number in the private capture of soak 1, the board got receipts for
+**18 of 18** messages to B and 13 of 19 to A (the other 6 to A are the messages the
+core marked failed, finding 2). The runner is fixed in #094; the text above is kept.
