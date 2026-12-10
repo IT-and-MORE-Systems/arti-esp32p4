@@ -1,0 +1,1339 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index da66430..06ccd96 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4792,8 +4792,11 @@ dependencies = [
+  "socket2 0.6.5",
+  "tokio",
+  "tokio-util",
++ "tor-chanmgr",
++ "tor-error",
+  "tor-general-addr",
+  "tor-linkspec",
++ "tor-memquota",
+  "tor-netdir",
+  "tor-persist",
+  "tor-proto",
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index b85d79b..5407c1a 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -1068,6 +1068,16 @@ impl<R: Runtime> TorClient<R> {
+         use tor_netdir::NetDirProvider as _;
+         self.client.running_inner("lab netdir").ok()?.dirmgr.timely_netdir().ok()
+     }
++
++    /// #090: valid-after and valid-until of the newest consensus the directory
++    /// manager holds (its signatures were checked when it was accepted), whether
++    /// or not it is timely. Observation only.
++    pub fn lab_consensus_lifetime(&self) -> Option<(std::time::SystemTime, std::time::SystemTime)> {
++        use tor_netdir::{NetDirProvider as _, Timeliness};
++        let nd = self.client.running_inner("lab lifetime").ok()?.dirmgr.netdir(Timeliness::Unchecked).ok()?;
++        let l = nd.lifetime();
++        Some((l.valid_after(), l.valid_until()))
++    }
+ }
+ 
+ impl<R: Runtime> TorClient<R> {
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 331f5f9..9b558eb 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -613,6 +613,8 @@ pub mod lab {
+     /// One-shot decoders that ran (consensus, other) and failed.
+     pub static DECODES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+     pub static DECODE_FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++    /// #090: zstd decodes whose first room (8 times the input) was too small.
++    pub static ZSTD_SECOND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+ 
+     /// Decode `src` into `out` in one shot, never beyond `maxlen` bytes. An
+     /// object that does not fit is `ResponseTooLong`; a stream that does not
+@@ -632,15 +634,37 @@ pub mod lab {
+         let (name, r): (&'static str, crate::RequestResult<()>) = match kind {
+             #[cfg(feature = "zstd")]
+             OneShot::Zstd => ("x-zstd", (|| {
+-                // The frame's content size if it has one, else zstd's bound from
+-                // the block headers; either way at most the object size limit.
+-                let bound = match zstd::zstd_safe::get_frame_content_size(src) {
+-                    Ok(Some(n)) => n,
+-                    _ => zstd::zstd_safe::decompress_bound(src).map_err(|_| io(std::io::ErrorKind::InvalidData))?,
++                // The frame's content size if it has one. Tor's frames carry none, so
++                // #090: first 8 times the compressed size, and zstd's bound from the
++                // block headers (128 KiB per block) only when that room is too small.
++                // When the bound is already smaller (a full consensus: 1.07 times the
++                // text against 1.76 times), the bound comes first and is the only try.
++                // Either way at most the object size limit.
++                let mut d = zstd::bulk::Decompressor::new().map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
++                let bound = zstd::zstd_safe::decompress_bound(src).map_err(|_| io(std::io::ErrorKind::InvalidData))?;
++                let (first, last) = match zstd::zstd_safe::get_frame_content_size(src) {
++                    Ok(Some(n)) => (n, true),
++                    _ => {
++                        let eight = (src.len() as u64).saturating_mul(8);
++                        if eight >= bound { (bound, true) } else { (eight, false) }
++                    }
+                 };
++                let room = usize::try_from(first).unwrap_or(usize::MAX).min(maxlen);
++                out.try_reserve_exact(room).map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
++                match d.decompress_to_buffer(src, out) {
++                    Ok(_) => return Ok(()),
++                    Err(_) if last && first > maxlen as u64 => return Err(RequestError::ResponseTooLong(maxlen.saturating_add(1))),
++                    Err(_) if last => return Err(io(std::io::ErrorKind::InvalidData)),
++                    // Too small (or broken: the bound below tells which).
++                    Err(_) => {}
++                }
++                ZSTD_SECOND.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                if bound <= room as u64 { return Err(io(std::io::ErrorKind::InvalidData)); }
++                if room >= maxlen { return Err(RequestError::ResponseTooLong(maxlen.saturating_add(1))); }
++                out.clear();
++                out.shrink_to_fit();
+                 let room = usize::try_from(bound).unwrap_or(usize::MAX).min(maxlen);
+                 out.try_reserve_exact(room).map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
+-                let mut d = zstd::bulk::Decompressor::new().map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
+                 match d.decompress_to_buffer(src, out) {
+                     Ok(_) => Ok(()),
+                     // Room was capped at the limit: the object is longer than allowed.
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 14f85bd..586a656 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -632,7 +632,27 @@ async fn download_attempt<R: Runtime>(
+                 continue;
+             }
+         };
+-        match dirmgr.expand_response_text(&client_req, text) {
++        // #090: a consensus diff is applied on a blocking task, so the executor
++        // threads keep serving streams and timers while it runs (12 s on the board).
++        let expanded = if consensus_req && tor_consdiff::looks_like_diff(&text) {
++            let (dm, req) = (Arc::clone(dirmgr), client_req.clone());
++            let t = std::time::Instant::now();
++            // The handle is not Send; the result comes back on a oneshot channel
++            // (the detached task runs to its end either way).
++            let (tx, rx) = futures::channel::oneshot::channel();
++            crate::lab::DIFF_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            crate::lab::DIFF_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
++            drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
++                let _ = tx.send(dm.expand_response_text(&req, text));
++            }));
++            let r = rx.await.unwrap_or(Err(Error::Unwanted("consensus diff task ended without a result")));
++            crate::lab::DIFF_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
++            crate::lab::note_blocking_diff(t.elapsed());
++            r
++        } else {
++            dirmgr.expand_response_text(&client_req, text)
++        };
++        match expanded {
+             Ok(text) => {
+                 if consensus_req { crate::lab::stage(4); }
+                 // #088: the store keeps this very text (a second reference) instead of a copy.
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index fe5c38e..6b07b4d 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -1766,6 +1766,17 @@ pub mod lab {
+     pub static COMPLETE: AtomicU32 = AtomicU32::new(0);
+     /// #088: diffs applied by streaming the base (no whole base text in RAM).
+     pub static DIFFS_STREAMED: AtomicU32 = AtomicU32::new(0);
++    /// #090: diffs applied on a blocking task, and the last one's duration (ms).
++    pub static BLOCKING_DIFFS: AtomicU32 = AtomicU32::new(0);
++    /// #090: true while a diff is being applied on its blocking task; the epoch
++    /// counts diffs started (the board times streams and timers against it).
++    pub static DIFF_ACTIVE: AtomicBool = AtomicBool::new(false);
++    pub static DIFF_EPOCH: AtomicU32 = AtomicU32::new(0);
++    pub static BLOCKING_DIFF_MS: AtomicU32 = AtomicU32::new(0);
++    pub(crate) fn note_blocking_diff(d: std::time::Duration) {
++        BLOCKING_DIFFS.fetch_add(1, Relaxed);
++        BLOCKING_DIFF_MS.store(u32::try_from(d.as_millis()).unwrap_or(u32::MAX), Relaxed);
++    }
+ 
+     /// #088 lab switch: while set, the download loop does not start a new
+     /// attempt (the host twin uses it to separate a warm start from the update).
+diff --git a/crates/tor-rtcompat/src/tokio/platform_time.rs b/crates/tor-rtcompat/src/tokio/platform_time.rs
+index cf580c2..f845c23 100644
+--- a/crates/tor-rtcompat/src/tokio/platform_time.rs
++++ b/crates/tor-rtcompat/src/tokio/platform_time.rs
+@@ -68,6 +68,9 @@ impl PlatformTime {
+             Source::Manual if self.development_manual => Validity::Trusted,
+             // A trusted owner must attest continuity since the previous trusted set.
+             Source::Rtc if rtc_continuity && Self::current(&anchor).validity == Validity::Trusted => Validity::Trusted,
++            // #090: set only by the board's clock rule (the median of at least three
++            // authenticated relays, never below the stored floor).
++            Source::TorVerified => Validity::Trusted,
+             _ if ms >= 1_796_601_600_000 => Validity::Plausible, // 2026-12-07 laboratory build floor
+             _ => Validity::Unset,
+         };
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index 7a46fb2..08b1104 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -30,6 +30,9 @@ flate2 = "1.1.10"
+ ring = "=0.17.14"
+ tor-linkspec = { path = "../crates/tor-linkspec" }
+ tor-netdir = { path = "../crates/tor-netdir" }
++tor-chanmgr = { path = "../crates/tor-chanmgr" }
++tor-memquota = { path = "../crates/tor-memquota", default-features = false }
++tor-error = { path = "../crates/tor-error" }
+ tor-persist = { path = "../crates/tor-persist" }
+ socket2 = "0.6"
+ tracing = "0.1"
+@@ -64,6 +67,10 @@ required-features = ["host", "durable"]
+ name = "host-smp"
+ required-features = ["host", "durable"]
+ 
++[[bin]]
++name = "host-time"
++required-features = ["host", "durable"]
++
+ [[bin]]
+ name = "host-update"
+ required-features = ["host", "durable"]
+diff --git a/p4-tor/src/bin/host-time.rs b/p4-tor/src/bin/host-time.rs
+new file mode 100644
+index 0000000..5cf6af9
+--- /dev/null
++++ b/p4-tor/src/bin/host-time.rs
+@@ -0,0 +1,152 @@
++//! #090 host twin of the board's clock without the PC (LAB ONLY).
++//!
++//! Usage: host-time WORKDIR cold|warm [liars=S,S..] [per_round=N] [rounds=N]
++//!                  [start=+S|-S] [streams] [hold=MIN]
++//!
++//! The twin's clock is built exactly as on the board: the floor from WORKDIR
++//! (state and directory slots) or the build floor, the probe over Arti's
++//! fallback directories, the median rule, the consensus window. The PC's clock
++//! is read only as the reference: it goes into the `ref_ms` and `err_ms` fields
++//! of the output and, with `start=`, into the laboratory start time (the wrong
++//! time a test injects, as the board's runner does). `liars=` adds lies (in
++//! seconds) to the first counted relay times.
++use p4_tor::{alloc, client, clock, dirflash, live, timesync, warm, wire};
++use serde_json::{Value, json};
++use std::sync::{Arc, Mutex, atomic::Ordering::Relaxed};
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
++
++#[global_allocator]
++static HEAP: alloc::Counting<std::alloc::System> = alloc::Counting(std::alloc::System);
++
++/// Reference only: the PC's clock, never given to the twin's clock.
++fn reference_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
++
++struct Host { wire: Arc<wire::Counters>, start: Instant, clock: Arc<Mutex<clock::TrustedClock>> }
++impl client::Sink for Host {
++    fn emit(&self, mut row: Value) {
++        // Every row carries the twin's clock and the reference read at the same moment.
++        let now = Instant::now();
++        let ours = self.clock.lock().map(|c| c.now_ms(now)).unwrap_or(0);
++        let r = reference_ms();
++        row["twin_ms"] = json!(ours);
++        row["ref_ms"] = json!(r);
++        row["err_ms"] = json!(ours - r);
++        println!("P4TOR {row}");
++    }
++    fn resources(&self) -> Value {
++        let h = alloc::heap();
++        json!({"t_ms":self.start.elapsed().as_millis() as u64,"heap":h.current,"heap_peak":h.peak,
++               "rx":self.wire.rx.load(Relaxed),"tx":self.wire.tx.load(Relaxed),"connects":self.wire.connects.load(Relaxed)})
++    }
++}
++
++fn arg<'a>(args: &'a [String], key: &str) -> Option<&'a str> { args.iter().find_map(|a| a.strip_prefix(key)) }
++
++fn main() -> anyhow::Result<()> {
++    let args: Vec<String> = std::env::args().skip(1).collect();
++    let dir = std::path::PathBuf::from(args.first().expect("WORKDIR"));
++    let provision = args.get(1).map(String::as_str) == Some("cold");
++    let streams = args.iter().any(|a| a == "streams");
++    let hold = arg(&args, "hold=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
++    let mut probe = timesync::Probe::default();
++    if let Some(v) = arg(&args, "per_round=").and_then(|v| v.parse().ok()) { probe.per_round = v; }
++    if let Some(v) = arg(&args, "rounds=").and_then(|v| v.parse().ok()) { probe.rounds = v; }
++    if let Some(v) = arg(&args, "pause=").and_then(|v| v.parse().ok()) { probe.pause = Duration::from_secs(v); }
++    probe.liars_ms = arg(&args, "liars=").map(|l| l.split(',').filter_map(|x| x.trim_start_matches('+').parse::<i64>().ok())
++        .map(|s| s * 1000).collect()).unwrap_or_default();
++    let start_offset_s = arg(&args, "start=").and_then(|v| v.trim_start_matches('+').parse::<i64>().ok());
++    std::fs::create_dir_all(dir.join("state"))?;
++    // SAFETY: single-threaded at this point.
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", dir.join("state")) };
++    if std::env::var_os("P4TOR_LOG").is_some() {
++        tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_env("P4TOR_LOG"))
++            .with_writer(std::io::stderr).init();
++    }
++    let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
++    let counters = Arc::new(wire::Counters::default());
++
++    // 1. Floor sources in flash: the state's floor and the snapshot's newest valid-after.
++    let state = warm::open_state(provision)?;
++    let stored = warm::stored_floor(&state)?;
++    let flash: Arc<dyn dirflash::Flash> = Arc::new(dirflash::FileFlash::open(&dir.join("dir.bin"))?);
++    let (loaded, dirs) = dirflash::load(flash);
++    let snap_va = if loaded.slot.is_some() { loaded.newest_va } else { 0 };
++    let origin = Instant::now();
++    let lab_ms = start_offset_s.map(|s| reference_ms() + s * 1000);
++    let tc = Arc::new(Mutex::new(clock::TrustedClock::new(origin, stored.max(snap_va), None, lab_ms)));
++    let sink: Arc<dyn client::Sink> = Arc::new(Host { wire: counters.clone(), start: origin, clock: tc.clone() });
++    sink.emit(json!({"event":"clock_start","provision":provision,"stored_floor":stored,"snapshot_va":snap_va,
++        "build_floor":clock::BUILD_FLOOR_S,"lab_start_offset_s":start_offset_s,"probe":{"per_round":probe.per_round,"rounds":probe.rounds,
++        "liars_s":probe.liars_ms.iter().map(|m| m / 1000).collect::<Vec<_>>()},"clock":timesync::status(&tc)}));
++    let policy = Mutex::new(warm::DirPolicy { interval: Duration::from_secs(600),
++        last_va: snap_va, last_save: None, saves: 0, failures: 0 });
++
++    use tor_rtcompat::tokio::{PlatformTime, Source};
++    let platform = Arc::new(PlatformTime::cold(false));
++    let tokio_rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_time().build()?;
++    let code = tokio_rt.block_on(async {
++        // 2. Probe on the floor clock; Tor is not built before an estimate is accepted.
++        let floor_t = UNIX_EPOCH + Duration::from_secs(tc.lock().unwrap().floor_s());
++        let prt = live::probe_runtime(platform.clone(), floor_t, origin, 8, counters.clone(), Some(wire::Link::new(true)))?;
++        let t_probe = Instant::now();
++        let accepted = timesync::probe(prt, &tc, &sink, &probe).await;
++        let now_ms = match accepted {
++            Ok(ms) => ms,
++            Err(r) => {
++                sink.emit(json!({"event":"not_ready_final","stage":"estimate","reason":r.to_string(),"code":r.code(),
++                    "tor_client_built":false,"streams":0,"connects":counters.connects.load(Relaxed),"clock":timesync::status(&tc)}));
++                return Ok::<i32, anyhow::Error>(5);
++            }
++        };
++        platform.update(now_ms, Source::TorVerified, false)?;
++        sink.emit(json!({"event":"clock_set","probe_ms":t_probe.elapsed().as_millis() as u64,"clock":timesync::status(&tc)}));
++
++        // 3. Tor on the accepted clock.
++        let rt = live::runtime(platform.clone(), 8, counters.clone(), Some(wire::Link::new(true)))?;
++        let client = warm::build(rt, None)?;
++        let owner = client.lab_statemgr();
++        let boot = client::bootstrap(&client, &sink, true).await?;
++        sink.emit(json!({"event":"bootstrapped_tor","bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
++        // 4. The estimate must lie inside the verified consensus window.
++        let store = |va: u64| warm::raise_floor(&owner, va);
++        if let Err(r) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600), &store).await {
++            sink.emit(json!({"event":"not_ready_final","stage":"consensus","reason":r.to_string(),"code":r.code(),"streams":0,
++                             "clock":timesync::status(&tc)}));
++            return Ok(6);
++        }
++        sink.emit(json!({"event":"ready","since_start_ms":origin.elapsed().as_millis() as u64,"res":sink.resources()}));
++        let mut failed = 0;
++        let mut run = |what: &'static str, tag: u32| {
++            let (client, sink, tc) = (client.clone(), sink.clone(), tc.clone());
++            async move {
++                if let Err(r) = timesync::gate(&client, &tc) {
++                    sink.emit(json!({"event":"stream_blocked","what":what,"tag":tag,"reason":r.to_string()}));
++                    return false;
++                }
++                let r = if what == "exit" { client::exit_stream(&client, &sink, tag).await } else { client::onion_stream(&client, &sink, tag).await };
++                if let Err(e) = &r { sink.emit(json!({"event":"stream_error","what":what,"tag":tag,"error":format!("{e:#}")})); }
++                r.is_ok()
++            }
++        };
++        if streams {
++            if !run("exit", 0).await { failed += 1; }
++            if !run("onion", 0).await { failed += 1; }
++        }
++        let until = Instant::now() + Duration::from_secs(hold * 60);
++        let mut tick = 0u32;
++        while Instant::now() < until {
++            tokio::time::sleep(Duration::from_secs(60)).await;
++            tick += 1;
++            sink.emit(timesync::row(&tc, "tick"));
++            if tick % 5 == 0 && !run(if tick % 10 == 5 { "exit" } else { "onion" }, tick).await { failed += 1; }
++            if let Some(row) = tokio::task::block_in_place(|| warm::maybe_save(&dirs, &policy, &owner, false, &|| ())) { sink.emit(row); }
++        }
++        let row = tokio::task::block_in_place(|| warm::maybe_save(&dirs, &policy, &owner, false, &|| ()));
++        sink.emit(row.unwrap_or(json!({"event":"dir_not_saved"})));
++        owner.flush().map_err(|e| anyhow::anyhow!("{e}"))?;
++        sink.emit(json!({"event":"final","failed":failed,"clock":timesync::status(&tc),"observe":warm::observe(),"res":sink.resources()}));
++        Ok(if failed == 0 { 0 } else { 2 })
++    })?;
++    drop(state);
++    std::process::exit(code);
++}
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 8b6d42f..d5d6746 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -7,14 +7,21 @@
+ //! C owns the station (Hosted/C6), the UART record, the reconnect policy and
+ //! the flash owner. Rust owns the clock instance, the runtime, the Tor client
+ //! and all output.
+-use crate::{alloc, client, dirflash, live, warm, wire};
++use crate::{alloc, client, clock, dirflash, live, timesync, warm, wire};
+ use serde_json::{Value, json};
+ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+-use std::sync::{Arc, Mutex};
++use std::sync::{Arc, Mutex, OnceLock};
+ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+ use tor_persist::StateMgr;
+ use tor_rtcompat::tokio::{PlatformTime, Source};
+ 
++/// #090: the board's clock, for the stream gate.
++static CLOCK: OnceLock<Arc<Mutex<clock::TrustedClock>>> = OnceLock::new();
++/// #090: the largest lateness of the update watcher's 1 s tick (ms): overall,
++/// and while a diff was being applied.
++static WATCH_LATE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++static WATCH_LATE_DIFF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
+ #[path = "../../p4-runtime-probe/src/allocator.rs"]
+ #[allow(dead_code)]
+ mod capability;
+@@ -135,7 +142,12 @@ pub(crate) async fn watch_updates(sink: Arc<dyn client::Sink>) {
+     let mut win: Option<(Instant, i64, i64, i64, i64, i64, Instant)> = None;
+     let mut heap_before = 0usize;
+     loop {
++        let tick = Instant::now();
++        let diff_before = d::DIFF_ACTIVE.load(Relaxed);
+         tokio::time::sleep(Duration::from_secs(1)).await;
++        let late = tick.elapsed().saturating_sub(Duration::from_secs(1)).as_millis() as u32;
++        WATCH_LATE.fetch_max(late, Relaxed);
++        if diff_before || d::DIFF_ACTIVE.load(Relaxed) { WATCH_LATE_DIFF.fetch_max(late, Relaxed); }
+         let (free, min, largest, failed) = psram();
+         let req = d::REQUESTS.load(Relaxed);
+         let usable = d::USABLE.load(Relaxed);
+@@ -159,6 +171,9 @@ pub(crate) async fn watch_updates(sink: Arc<dyn client::Sink>) {
+                     "min_after":min,"free_after":free,"largest_after":largest,"alloc_failed":failed - w.4,
+                     "heap_before":heap_before,"window_peak":alloc::heap().phase_peak,"heap_after":alloc::heap().current,
+                     "c_heap":c_heap().0,"detail":update_detail(),
++                    "watcher_late_max_ms":WATCH_LATE.load(Relaxed),"watcher_late_max_diff_ms":WATCH_LATE_DIFF.load(Relaxed),
++                    "blocking_diffs":d::BLOCKING_DIFFS.load(Relaxed),"blocking_diff_ms":d::BLOCKING_DIFF_MS.load(Relaxed),
++                    "zstd_second":d::dirclient::ZSTD_SECOND.load(Relaxed),
+                     "counters":resp,"res":sink.resources()}));
+                 win = None;
+             }
+@@ -188,6 +203,13 @@ async fn stream<R: tor_rtcompat::Runtime>(client: &Arc<arti_client::TorClient<R>
+                                             what: &str, tag: u32) -> anyhow::Result<()> {
+         if what == "exit" { client::exit_stream(client, sink, tag).await } else { client::onion_stream(client, sink, tag).await }
+     }
++    // #090: no stream unless the clock is ready (estimate inside a verified consensus window).
++    if let Some(tc) = CLOCK.get() {
++        if let Err(r) = timesync::gate(client, tc) {
++            sink.emit(json!({"event":"stream_blocked","what":what,"tag":tag,"reason":r.to_string(),"code":r.code()}));
++            anyhow::bail!("clock not ready: {r}");
++        }
++    }
+     let first = once(client, sink, what, tag).await;
+     if let Err(e) = &first {
+         sink.emit(json!({"event":"stream_first_failure","tag":tag,"what":what,"error":format!("{e:#}"),"res":sink.resources()}));
+@@ -213,11 +235,11 @@ fn tally(r: anyhow::Result<()>, what: &str, sink: &Arc<dyn client::Sink>, ok: &m
+ /// comes from the cable (no loss requested by the board) (#088).
+ /// Bit 7: provision an empty Guard state (explicit cold start).
+ #[unsafe(no_mangle)]
+-pub extern "C" fn tor_live(utc_ms: i64, mode: u32) -> i32 {
++pub extern "C" fn tor_live(lab_ms: i64, rtc_ms: i64, mode: u32) -> i32 {
+     let counters = Arc::new(wire::Counters::default());
+     let link = wire::Link::new(unsafe { network_epoch() } & 1 == 1);
+     let sink: Arc<dyn client::Sink> = Arc::new(Board { wire: counters.clone(), link: link.clone(), start: Instant::now() });
+-    match session(utc_ms, mode, counters, link, sink.clone()) {
++    match session(lab_ms, rtc_ms, mode, counters, link, sink.clone()) {
+         Ok(rc) => rc,
+         Err(e) => {
+             // Error chains from Arti scrub relay addresses; keep only the text.
+@@ -227,18 +249,20 @@ pub extern "C" fn tor_live(utc_ms: i64, mode: u32) -> i32 {
+     }
+ }
+ 
+-fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc<wire::Link>, sink: Arc<dyn client::Sink>) -> anyhow::Result<i32> {
++fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc<wire::Link>, sink: Arc<dyn client::Sink>) -> anyhow::Result<i32> {
+     let provision = mode_byte & 0x80 != 0;
+     let mode = mode_byte & 0x7f;
+-    if ![0, 2, 3, 4, 5, 6, 7, 8].contains(&mode) { anyhow::bail!("unknown mode"); }
++    if ![0, 2, 3, 4, 5, 6, 7, 8, 9, 10].contains(&mode) { anyhow::bail!("unknown mode"); }
++    // #090: the readings C took at the call (0 = none); the clock's monotonic origin.
++    let origin = Instant::now();
+     // #088: the board sends Arti's standard Accept-Encoding again (the #084
+     // deflate-only switch stays off); xz and zstd are decoded in one shot.
+     alloc::register_stage_probe();
+     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false)
+         .without_time().with_target(true).try_init();
+-    let clock = Arc::new(PlatformTime::cold(true));
+-    clock.update(utc_ms, Source::Manual, false)?;
+-    unsafe { tor_set_libc_time(utc_ms) };
++    // #090: no UTC from the PC. The platform clock is unset (Arti's wall clock reads
++    // as the epoch) until the clock rule accepts an estimate.
++    let clock = Arc::new(PlatformTime::cold(false));
+     if futures_rustls::rustls::crypto::ring::default_provider().install_default().is_err() {
+         anyhow::bail!("crypto provider");
+     }
+@@ -252,9 +276,8 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+         Err(e) => { sink.emit(json!({"event":"state_refused","error":format!("{e:#}"),"res":sink.resources()})); return Ok(3); }
+     };
+     sink.emit(json!({"event":"state_open","ms":t0.elapsed().as_millis() as u64,"stats":warm::state_stats(&state),"flash":flash_stats()}));
+-    // 2. Lower time bound.
+-    let now = UNIX_EPOCH + Duration::from_millis(utc_ms as u64);
+-    let floor = match warm::check_floor(&state, now) {
++    // 2. The stored floor (the snapshot's newest valid-after joins it below).
++    let floor = match warm::stored_floor(&state) {
+         Ok(f) => f,
+         Err(e) => { sink.emit(json!({"event":"clock_refused","error":format!("{e:#}")})); return Ok(4); }
+     };
+@@ -271,6 +294,12 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+         .map_err(|e| anyhow::anyhow!("directory load thread: {e}"))?.join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
+     sink.emit(json!({"event":"dir_loaded","ms":t.elapsed().as_millis() as u64,"loaded":loaded,"res":sink.resources()}));
+     let legacy = loaded.slot.is_some() && loaded.format < 3;
++    let snap_va = if loaded.slot.is_some() { loaded.newest_va } else { 0 };
++    let tc = Arc::new(Mutex::new(clock::TrustedClock::new(origin, floor.max(snap_va),
++        (rtc_ms > 0).then_some(rtc_ms), (lab_ms > 0).then_some(lab_ms))));
++    let _ = CLOCK.set(tc.clone());
++    sink.emit(json!({"event":"clock_start","stored_floor":floor,"snapshot_va":snap_va,"build_floor":clock::BUILD_FLOOR_S,
++        "rtc":rtc_ms > 0,"lab_start":lab_ms > 0,"clock":timesync::status(&tc)}));
+     let policy = Arc::new(Mutex::new(warm::DirPolicy {
+         interval: DIR_INTERVAL, last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 },
+         last_save: loaded.slot.map(|_| Instant::now()), saves: 0, failures: 0 }));
+@@ -297,11 +326,36 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+         // Update watcher: one row per directory update with the PSRAM figures around it.
+         let watch_sink = sink.clone();
+         tokio::spawn(async move { watch_updates(watch_sink).await });
++        // #090: the clock first. Arti is built only on an accepted estimate.
++        let floor_t = UNIX_EPOCH + Duration::from_secs(tc.lock().expect("clock").floor_s());
++        let prt = live::probe_runtime(clock.clone(), floor_t, origin, SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
++        let t_probe = Instant::now();
++        let now_ms = match timesync::probe(prt, &tc, &sink, &timesync::Probe::default()).await {
++            Ok(ms) => ms,
++            Err(r) => {
++                sink.emit(json!({"event":"not_ready_final","stage":"estimate","reason":r.to_string(),"code":r.code(),
++                                 "tor_client_built":false,"streams":0,"clock":timesync::status(&tc),"res":sink.resources()}));
++                monitor.abort();
++                return Ok(5);
++            }
++        };
++        clock.update(now_ms, Source::TorVerified, false)?;
++        unsafe { tor_set_libc_time(now_ms) };
++        sink.emit(json!({"event":"clock_set","probe_ms":t_probe.elapsed().as_millis() as u64,"clock":timesync::status(&tc)}));
++        // A short clock row every minute (the runner stamps its reference on arrival).
++        let (tick_tc, tick_sink) = (tc.clone(), sink.clone());
++        let ticker = tokio::spawn(async move {
++            loop {
++                tokio::time::sleep(Duration::from_secs(60)).await;
++                let (ms, ready) = { let c = tick_tc.lock().expect("clock"); (c.now_ms(Instant::now()), c.ready().is_ok()) };
++                tick_sink.emit(json!({"event":"tick_clock","utc_ms":ms,"ready":ready}));
++            }
++        });
+         let rt = live::runtime(clock.clone(), SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
+-        let tc = Instant::now();
++        let tc0 = Instant::now();
+         let client = warm::build(rt, Some(MEMORY_MAX))?;
+         let owner = client.lab_statemgr();
+-        sink.emit(json!({"event":"constructed","ms":tc.elapsed().as_millis() as u64,"res":sink.resources()}));
++        sink.emit(json!({"event":"constructed","ms":tc0.elapsed().as_millis() as u64,"res":sink.resources()}));
+         // A legacy slot keeps all its text in PSRAM, which leaves no room to apply the
+         // first diff. Write it once in the current format before bootstrapping, so
+         // the store re-points to flash and the text leaves RAM.
+@@ -319,7 +373,21 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+             sink.emit(row);
+         }
+         let boot = client::bootstrap(&client, &sink, false).await?;
++        sink.emit(json!({"event":"bootstrapped_tor","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64}));
++        // #090: ready only when the estimate lies inside the verified consensus window.
++        {
++            let store_owner = owner.clone();
++            let store = move |va: u64| warm::raise_floor(&store_owner, va);
++            if let Err(r) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600), &store).await {
++                sink.emit(json!({"event":"not_ready_final","stage":"consensus","reason":r.to_string(),"code":r.code(),"streams":0,
++                                 "clock":timesync::status(&tc),"res":sink.resources()}));
++                ticker.abort();
++                monitor.abort();
++                return Ok(6);
++            }
++        }
+         sink.emit(json!({"event":"ready","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64,
++                         "since_origin_ms":origin.elapsed().as_millis() as u64,"utc_ms":tc.lock().expect("clock").now_ms(Instant::now()),
+                          "observe":warm::observe(),"res":sink.resources()}));
+         stacks(11);
+ 
+@@ -427,6 +495,62 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+                     if slot % 12 == 0 { stacks(20 + slot / 12); sink.emit(d4_row(&client)); }
+                 }
+             }
++            9 => {
++                // #090 D5: 2 hours, a stream every 5 minutes, alternating exit and onion.
++                // A diff in progress also gets an extra exit stream at once (E2: streams
++                // and timers stay on time while the diff runs on its blocking task).
++                let (ov_client, ov_sink) = (client.clone(), sink.clone());
++                let overlap = tokio::spawn(async move {
++                    use arti_client::lab_observe::dir as d;
++                    let mut seen = d::DIFF_EPOCH.load(Relaxed);
++                    let mut n = 0u32;
++                    loop {
++                        // Heartbeat: a 100 ms sleep, its lateness while a diff runs.
++                        let t = Instant::now();
++                        tokio::time::sleep(Duration::from_millis(100)).await;
++                        let late = t.elapsed().saturating_sub(Duration::from_millis(100)).as_millis() as u64;
++                        let epoch = d::DIFF_EPOCH.load(Relaxed);
++                        if epoch != seen && d::DIFF_ACTIVE.load(Relaxed) {
++                            seen = epoch;
++                            n += 1;
++                            let started = Instant::now();
++                            let (c, s) = (ov_client.clone(), ov_sink.clone());
++                            let mut beat_late = late;
++                            let extra = tokio::spawn(async move { stream(&c, &s, "exit", 1000 + n).await.is_ok() });
++                            // Keep beating while the diff runs.
++                            while d::DIFF_ACTIVE.load(Relaxed) && started.elapsed() < Duration::from_secs(120) {
++                                let t = Instant::now();
++                                tokio::time::sleep(Duration::from_millis(100)).await;
++                                beat_late = beat_late.max(t.elapsed().saturating_sub(Duration::from_millis(100)).as_millis() as u64);
++                            }
++                            let diff_ms = started.elapsed().as_millis() as u64;
++                            let ok = extra.await.unwrap_or(false);
++                            ov_sink.emit(json!({"event":"diff_overlap","n":n,"diff_seen_ms":diff_ms,"stream_ok":ok,
++                                "stream_total_ms":started.elapsed().as_millis() as u64,"heartbeat_late_max_ms":beat_late,
++                                "watcher_late_max_diff_ms":WATCH_LATE_DIFF.load(Relaxed),
++                                "blocking_diff_ms":d::BLOCKING_DIFF_MS.load(Relaxed)}));
++                        }
++                    }
++                });
++                let begin = Instant::now();
++                for slot in 1..=24u32 {
++                    let due = Duration::from_secs(300 * u64::from(slot));
++                    if let Some(wait) = due.checked_sub(begin.elapsed()) { tokio::time::sleep(wait).await; }
++                    let what = if slot % 2 == 1 { "exit" } else { "onion" };
++                    let r = stream(&client, &sink, what, slot).await;
++                    tally(r, what, &sink, &mut ok, &mut failed);
++                    sink.emit(json!({"event":"slot","slot":slot,"ok":ok,"failed":failed,"recovered":RECOVERED.load(Relaxed),"observe":warm::observe(),
++                                     "link":{"downs":link.downs.load(Relaxed)},"clock":timesync::status(&tc),"res":sink.resources()}));
++                    if slot % 12 == 0 { stacks(20 + slot / 12); sink.emit(d4_row(&client)); }
++                }
++                overlap.abort();
++            }
++            10 => {
++                // #090 D4: keep the clock in the RTC and reset softly (power stays on).
++                let ms = tc.lock().expect("clock").now_ms(Instant::now());
++                unsafe { tor_set_libc_time(ms) };
++                sink.emit(json!({"event":"soft_reset","utc_ms":ms}));
++            }
+             6 => {
+                 // E2: let the first snapshot settle, then download a full consensus on the
+                 // running client and keep streaming every minute during and after it.
+@@ -481,7 +605,8 @@ fn session(utc_ms: i64, mode_byte: u32, counters: Arc<wire::Counters>, link: Arc
+         tokio::time::sleep(Duration::from_secs(3)).await;
+         sink.emit(json!({"event":"summary","ok":ok,"failed":failed,"largest":alloc::largest(),
+                          "bins":alloc::large_bins(),"res":sink.resources()}));
+-        Ok::<_, anyhow::Error>(if failed == 0 { 0 } else { 2 })
++        ticker.abort();
++        Ok::<_, anyhow::Error>(if failed != 0 { 2 } else if mode == 10 { 100 } else { 0 })
+     });
+     let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("session task: {e}")));
+     tokio_rt.shutdown_timeout(Duration::from_secs(5));
+diff --git a/p4-tor/src/clock.rs b/p4-tor/src/clock.rs
+new file mode 100644
+index 0000000..c510ab7
+--- /dev/null
++++ b/p4-tor/src/clock.rs
+@@ -0,0 +1,239 @@
++//! #090: the board's wall clock without the PC (LAB ONLY).
++//!
++//! Sources, and nothing else:
++//! - the floor: the newest valid-after of a verified consensus seen so far, kept in
++//!   flash (Guard state and directory snapshot), or the image's build floor when
++//!   flash holds none;
++//! - the NETINFO time of authenticated relays, as Arti's `ClockSkew` of a channel
++//!   whose certificates and identities verified;
++//! - the lifetime of a consensus whose signatures verified;
++//! - the RTC across a soft reset while power stayed on (a provisional reading only).
++//!
++//! The rule: the clock never goes below the floor; an estimate needs at least three
++//! distinct authenticated relays, takes their median, and needs a strict majority
++//! of them (and at least three) within 30 s of that median; once a verified
++//! consensus is available the estimate must lie inside its validity window.
++//! Otherwise the clock is not ready and the status says why. The clock is an
++//! offset on the monotonic clock: the monotonic clock itself is never changed.
++use serde_json::{Value, json};
++use std::collections::BTreeMap;
++use std::time::{Duration, Instant};
++use tor_proto::ClockSkew;
++
++/// 2026-12-10 00:00:00 UTC: the build floor of this image (in flash with the app).
++pub const BUILD_FLOOR_S: u64 = 1_796_860_800;
++/// Distinct authenticated relays an estimate needs.
++pub const MIN_SOURCES: usize = 3;
++/// Relays agree with the median when they are this close to it.
++pub const AGREE_MS: i64 = 30_000;
++/// An observation whose handshake took longer than this is not used: the NETINFO
++/// time is only known to within the handshake's duration.
++pub const MAX_DELAY: Duration = Duration::from_secs(10);
++
++/// Where an observation came from.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Kind { Fallback, Guard, Relay }
++impl Kind {
++    pub fn name(self) -> &'static str {
++        match self { Kind::Fallback => "fallback", Kind::Guard => "guard", Kind::Relay => "relay" }
++    }
++}
++
++/// One relay's time, as its UTC at the clock's monotonic origin.
++#[derive(Clone, Debug)]
++pub struct Obs { pub kind: Kind, pub origin_ms: i64, pub delay_ms: u64, pub at: Instant }
++
++/// How the provisional clock was seeded.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum StartKind { Floor, Rtc, Lab }
++
++/// Why the clock is not ready.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub enum Reason {
++    TooFewSources { have: usize, need: usize },
++    Inconsistent { agree: usize, of: usize },
++    BelowFloor { by_ms: i64 },
++    NoEstimate,
++    NoConsensus,
++    ConsensusOlderThanFloor { by_s: u64 },
++    OutsideConsensus { before_va_s: i64, after_vu_s: i64 },
++}
++impl std::fmt::Display for Reason {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        match self {
++            Reason::TooFewSources { have, need } => write!(f, "too few authenticated relays ({have} of {need})"),
++            Reason::Inconsistent { agree, of } => write!(f, "relays inconsistent ({agree} of {of} within 30 s of the median)"),
++            Reason::BelowFloor { by_ms } => write!(f, "median {by_ms} ms below the floor"),
++            Reason::NoEstimate => f.write_str("no estimate yet"),
++            Reason::NoConsensus => f.write_str("no verified consensus yet"),
++            Reason::ConsensusOlderThanFloor { by_s } => write!(f, "consensus valid-after {by_s} s below the floor (replayed or stale)"),
++            Reason::OutsideConsensus { before_va_s, after_vu_s } => {
++                if *before_va_s > 0 { write!(f, "estimate {before_va_s} s before the consensus valid-after") }
++                else { write!(f, "estimate {after_vu_s} s after the consensus valid-until") }
++            }
++        }
++    }
++}
++impl Reason {
++    pub fn code(&self) -> &'static str {
++        match self {
++            Reason::TooFewSources { .. } => "too_few_sources",
++            Reason::Inconsistent { .. } => "inconsistent",
++            Reason::BelowFloor { .. } => "below_floor",
++            Reason::NoEstimate => "no_estimate",
++            Reason::NoConsensus => "no_consensus",
++            Reason::ConsensusOlderThanFloor { .. } => "consensus_older_than_floor",
++            Reason::OutsideConsensus { .. } => "outside_consensus",
++        }
++    }
++}
++
++/// An accepted estimate.
++#[derive(Clone, Copy, Debug)]
++pub struct Estimate { pub origin_ms: i64, pub sources: usize, pub agree: usize, pub spread_ms: i64 }
++
++pub struct TrustedClock {
++    origin: Instant,
++    floor_s: u64,
++    start_kind: StartKind,
++    /// The given start reading (RTC or lab) at the origin, if any.
++    given_ms: Option<i64>,
++    /// The provisional clock at the origin: the given reading, never below the floor.
++    provisional_ms: i64,
++    obs: BTreeMap<Vec<u8>, Obs>,
++    accepted: Option<Estimate>,
++    consensus: Option<(u64, u64)>,
++    last_reason: Option<Reason>,
++}
++
++fn ms_since(origin: Instant, now: Instant) -> i64 {
++    i64::try_from(now.saturating_duration_since(origin).as_millis()).unwrap_or(i64::MAX)
++}
++
++impl TrustedClock {
++    /// `floor_s` is the newest valid-after in flash (or the build floor). `rtc_ms`
++    /// and `lab_ms` are readings taken at `origin`; a lab start time wins.
++    pub fn new(origin: Instant, floor_s: u64, rtc_ms: Option<i64>, lab_ms: Option<i64>) -> Self {
++        let floor_s = floor_s.max(BUILD_FLOOR_S);
++        let (start_kind, given_ms) = match (lab_ms, rtc_ms) {
++            (Some(l), _) => (StartKind::Lab, Some(l)),
++            (None, Some(r)) => (StartKind::Rtc, Some(r)),
++            _ => (StartKind::Floor, None),
++        };
++        let floor_ms = (floor_s as i64).saturating_mul(1000);
++        let provisional_ms = given_ms.map_or(floor_ms, |g| g.max(floor_ms));
++        Self { origin, floor_s, start_kind, given_ms, provisional_ms, obs: BTreeMap::new(),
++               accepted: None, consensus: None, last_reason: Some(Reason::NoEstimate) }
++    }
++
++    pub fn origin(&self) -> Instant { self.origin }
++    pub fn floor_s(&self) -> u64 { self.floor_s }
++    pub fn floor_ms(&self) -> i64 { (self.floor_s as i64).saturating_mul(1000) }
++    pub fn start_kind(&self) -> StartKind { self.start_kind }
++    /// The given start reading was below the floor and was lifted to it.
++    pub fn start_lifted(&self) -> bool { self.given_ms.is_some_and(|g| g < self.floor_ms()) }
++    pub fn accepted(&self) -> Option<Estimate> { self.accepted }
++
++    /// The wall clock: the accepted estimate, else the provisional reading (which
++    /// Tor never uses: Arti starts only after an estimate is accepted).
++    pub fn now_ms(&self, now: Instant) -> i64 {
++        let base = self.accepted.map_or(self.provisional_ms, |e| e.origin_ms);
++        base.saturating_add(ms_since(self.origin, now))
++    }
++
++    /// Ready for streams: an accepted estimate inside a verified consensus window.
++    pub fn ready(&self) -> Result<(), Reason> {
++        if self.accepted.is_none() { return Err(self.last_reason.clone().unwrap_or(Reason::NoEstimate)); }
++        if self.consensus.is_none() { return Err(self.last_reason.clone().unwrap_or(Reason::NoConsensus)); }
++        Ok(())
++    }
++
++    /// Record the skew of an authenticated channel. `ref_origin_ms` is the UTC at
++    /// the origin of the wall clock the handshake used (its `ClockSkew` is relative
++    /// to that clock); `shift_ms` is a laboratory lie added to the relay's time.
++    /// Returns false (not used) when the handshake took too long.
++    pub fn note(&mut self, id: Vec<u8>, kind: Kind, skew: ClockSkew, ref_origin_ms: i64, delay: Duration,
++                shift_ms: i64, at: Instant) -> bool {
++        if delay > MAX_DELAY { return false; }
++        // as_secs_f64: positive when our clock is fast (the relay is behind).
++        let relay_minus_ours = -(skew.as_secs_f64() * 1000.0).round() as i64;
++        let origin_ms = ref_origin_ms.saturating_add(relay_minus_ours).saturating_add(shift_ms);
++        self.obs.insert(id, Obs { kind, origin_ms, delay_ms: delay.as_millis() as u64, at });
++        true
++    }
++
++    pub fn sources(&self) -> usize { self.obs.len() }
++
++    /// The median of all distinct relays, if the rule allows it.
++    pub fn estimate(&self, now: Instant) -> Result<Estimate, Reason> {
++        let mut v: Vec<i64> = self.obs.values().map(|o| o.origin_ms).collect();
++        let n = v.len();
++        if n < MIN_SOURCES { return Err(Reason::TooFewSources { have: n, need: MIN_SOURCES }); }
++        v.sort_unstable();
++        let median = if n % 2 == 1 { v[n / 2] } else { v[n / 2 - 1] + (v[n / 2] - v[n / 2 - 1]) / 2 };
++        let agreeing: Vec<i64> = v.iter().copied().filter(|x| (x - median).abs() <= AGREE_MS).collect();
++        let agree = agreeing.len();
++        if agree < MIN_SOURCES || 2 * agree <= n { return Err(Reason::Inconsistent { agree, of: n }); }
++        let spread_ms = agreeing.last().copied().unwrap_or(median) - agreeing.first().copied().unwrap_or(median);
++        let now_ms = median.saturating_add(ms_since(self.origin, now));
++        if now_ms < self.floor_ms() { return Err(Reason::BelowFloor { by_ms: self.floor_ms() - now_ms }); }
++        Ok(Estimate { origin_ms: median, sources: n, agree, spread_ms })
++    }
++
++    /// Accept the estimate (or record why not). Returns the new wall clock.
++    pub fn accept(&mut self, now: Instant) -> Result<i64, Reason> {
++        match self.estimate(now) {
++            Ok(e) => {
++                self.accepted = Some(e);
++                self.last_reason = if self.consensus.is_none() { Some(Reason::NoConsensus) } else { None };
++                Ok(self.now_ms(now))
++            }
++            Err(r) => { self.last_reason = Some(r.clone()); Err(r) }
++        }
++    }
++
++    /// Check the accepted estimate against a verified consensus's lifetime (Unix
++    /// seconds). On success the floor rises to its valid-after (it never falls);
++    /// returns whether it rose. The clock itself is never set from a consensus.
++    pub fn check_consensus(&mut self, va_s: u64, vu_s: u64, now: Instant) -> Result<bool, Reason> {
++        let r = self.check_inner(va_s, vu_s, now);
++        match &r {
++            Ok(_) => { self.consensus = Some((va_s, vu_s)); self.last_reason = None; }
++            Err(e) => { self.consensus = None; self.last_reason = Some(e.clone()); }
++        }
++        r
++    }
++
++    /// No verified consensus is available (any more).
++    pub fn no_consensus(&mut self) {
++        self.consensus = None;
++        if self.accepted.is_some() { self.last_reason = Some(Reason::NoConsensus); }
++    }
++
++    fn check_inner(&mut self, va_s: u64, vu_s: u64, now: Instant) -> Result<bool, Reason> {
++        if self.accepted.is_none() { return Err(Reason::NoEstimate); }
++        if va_s < self.floor_s { return Err(Reason::ConsensusOlderThanFloor { by_s: self.floor_s - va_s }); }
++        let t_s = self.now_ms(now).div_euclid(1000);
++        let (va, vu) = (va_s as i64, vu_s as i64);
++        if t_s < va || t_s > vu {
++            return Err(Reason::OutsideConsensus { before_va_s: (va - t_s).max(0), after_vu_s: (t_s - vu).max(0) });
++        }
++        let raised = va_s > self.floor_s;
++        self.floor_s = self.floor_s.max(va_s);
++        Ok(raised)
++    }
++
++    /// Public status row (no identities).
++    pub fn status(&self, now: Instant) -> Value {
++        let ready = self.ready();
++        let obs: Vec<Value> = self.obs.values().map(|o| json!({"kind":o.kind.name(),
++            "offset_ms": o.origin_ms - self.accepted.map_or(self.provisional_ms, |e| e.origin_ms),"delay_ms":o.delay_ms})).collect();
++        json!({"utc_ms":self.now_ms(now),"ready":ready.is_ok(),"reason":ready.as_ref().err().map(|r| r.to_string()),
++               "code":ready.as_ref().err().map(|r| r.code()),"floor_s":self.floor_s,
++               "start":match self.start_kind { StartKind::Floor => "floor", StartKind::Rtc => "rtc", StartKind::Lab => "lab" },
++               "start_lifted_to_floor":self.start_lifted(),
++               "start_minus_estimate_ms":self.accepted.and_then(|e| self.given_ms.map(|g| g - e.origin_ms)),
++               "sources":self.obs.len(),"agree":self.accepted.map(|e| e.agree),"spread_ms":self.accepted.map(|e| e.spread_ms),
++               "consensus":self.consensus.map(|c| json!([c.0, c.1])),"obs":obs})
++    }
++}
+diff --git a/p4-tor/src/lib.rs b/p4-tor/src/lib.rs
+index 26d1c2c..30a4231 100644
+--- a/p4-tor/src/lib.rs
++++ b/p4-tor/src/lib.rs
+@@ -5,6 +5,8 @@
+ //! the directory store is kept in two flash slots.
+ pub mod alloc;
+ pub mod client;
++pub mod clock;
++pub mod timesync;
+ pub mod dirflash;
+ pub mod live;
+ pub mod warm;
+diff --git a/p4-tor/src/live.rs b/p4-tor/src/live.rs
+index 196e472..aacaafb 100644
+--- a/p4-tor/src/live.rs
++++ b/p4-tor/src/live.rs
+@@ -10,7 +10,7 @@ use async_trait::async_trait;
+ use std::io::{self, ErrorKind};
+ use std::net::SocketAddr;
+ use std::sync::Arc;
+-use std::time::{Duration, SystemTime, UNIX_EPOCH};
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+ use tor_rtcompat::tls::RustlsProvider;
+ use tor_rtcompat::tokio::{PlatformTime, TokioRustlsRuntime, Validity};
+ use tor_rtcompat::{CompoundRuntime, NetStreamProvider, RealCoarseTimeProvider, SleepProvider, UdpProvider};
+@@ -23,14 +23,18 @@ pub mod stream;
+ /// Sleep from Tokio, wall clock from the platform owner. A revoked or unset
+ /// clock reads as the epoch, so every validity check fails closed.
+ #[derive(Clone)]
+-pub struct PlatformSleep { rt: TokioRustlsRuntime, clock: Arc<PlatformTime> }
++pub struct PlatformSleep { rt: TokioRustlsRuntime, clock: Arc<PlatformTime>, fixed: Option<(SystemTime, Instant)> }
+ impl std::fmt::Debug for PlatformSleep {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("PlatformSleep") }
+ }
+ impl SleepProvider for PlatformSleep {
+     type SleepFuture = <TokioRustlsRuntime as SleepProvider>::SleepFuture;
+     fn sleep(&self, d: Duration) -> Self::SleepFuture { self.rt.sleep(d) }
+-    fn wallclock(&self) -> SystemTime { utc(&self.clock).unwrap_or(UNIX_EPOCH) }
++    fn wallclock(&self) -> SystemTime {
++        // #090: the probe runtime's clock is the floor plus monotonic time.
++        if let Some((base, at)) = self.fixed { return base + at.elapsed(); }
++        utc(&self.clock).unwrap_or(UNIX_EPOCH)
++    }
+ }
+ 
+ fn utc(clock: &PlatformTime) -> Option<SystemTime> {
+@@ -40,13 +44,14 @@ fn utc(clock: &PlatformTime) -> Option<SystemTime> {
+ 
+ /// rustls certificate time from the same owner (Tor link certificates are
+ /// checked by Arti; this clock serves the HTTPS exit check too).
+-pub struct TlsClock(pub Arc<PlatformTime>);
++pub struct TlsClock(pub Arc<PlatformTime>, pub Option<(SystemTime, Instant)>);
+ impl std::fmt::Debug for TlsClock {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("platform UTC") }
+ }
+ impl rustls::time_provider::TimeProvider for TlsClock {
+     fn current_time(&self) -> Option<rustls::pki_types::UnixTime> {
+-        Some(rustls::pki_types::UnixTime::since_unix_epoch(utc(&self.0)?.duration_since(UNIX_EPOCH).ok()?))
++        let t = match self.1 { Some((base, at)) => base + at.elapsed(), None => utc(&self.0)? };
++        Some(rustls::pki_types::UnixTime::since_unix_epoch(t.duration_since(UNIX_EPOCH).ok()?))
+     }
+ }
+ 
+@@ -75,9 +80,21 @@ pub type LiveRuntime = CompoundRuntime<TokioRustlsRuntime, PlatformSleep, RealCo
+ /// Build the live runtime inside a running Tokio runtime. `link` gates
+ /// connects on the station's link state (#082).
+ pub fn runtime(clock: Arc<PlatformTime>, slots: usize, counters: Arc<wire::Counters>, link: Option<Arc<wire::Link>>) -> io::Result<LiveRuntime> {
++    build(clock, None, slots, counters, link)
++}
++
++/// #090: the same runtime for the clock probe, whose wall clock (for Arti's
++/// certificate checks and its skew) is `floor` at `origin` plus monotonic time.
++pub fn probe_runtime(clock: Arc<PlatformTime>, floor: SystemTime, origin: Instant, slots: usize, counters: Arc<wire::Counters>,
++                     link: Option<Arc<wire::Link>>) -> io::Result<LiveRuntime> {
++    build(clock, Some((floor, origin)), slots, counters, link)
++}
++
++fn build(clock: Arc<PlatformTime>, fixed: Option<(SystemTime, Instant)>, slots: usize, counters: Arc<wire::Counters>,
++         link: Option<Arc<wire::Link>>) -> io::Result<LiveRuntime> {
+     let tokio = TokioRustlsRuntime::current()?;
+     let tcp = wire::Counted { inner: stream::Provider::relays(slots), counters, link };
+-    let tls = RustlsProvider::with_time_provider(Arc::new(TlsClock(clock.clone())));
+-    Ok(CompoundRuntime::new(tokio.clone(), PlatformSleep { rt: tokio, clock }, RealCoarseTimeProvider::new(),
++    let tls = RustlsProvider::with_time_provider(Arc::new(TlsClock(clock.clone(), fixed)));
++    Ok(CompoundRuntime::new(tokio.clone(), PlatformSleep { rt: tokio, clock, fixed }, RealCoarseTimeProvider::new(),
+                             tcp, Refuse, tls, Refuse))
+ }
+diff --git a/p4-tor/src/timesync.rs b/p4-tor/src/timesync.rs
+new file mode 100644
+index 0000000..7e7b4b3
+--- /dev/null
++++ b/p4-tor/src/timesync.rs
+@@ -0,0 +1,189 @@
++//! #090: establishing the clock over Tor, shared by the board and the host twin.
++//!
++//! Order at start (`TrustedClock` holds the rule):
++//! 1. The provisional clock is the floor, or a given RTC or laboratory reading
++//!    lifted to the floor. Tor does not run on it.
++//! 2. Probe: channels to fallback directories picked at random from Arti's
++//!    built-in list, built by Arti's own channel manager on a runtime whose wall
++//!    clock is the floor (certificates are checked against the floor, the lower
++//!    bound already proven by a verified consensus). Each channel whose
++//!    certificates and identities verified gives Arti's authenticated
++//!    `ClockSkew`. A failed handshake (including expired certificates) gives
++//!    nothing. Rounds repeat until the rule accepts a median or the rounds end.
++//! 3. Only then is the platform clock set (`Source::TorVerified`) and Arti built
++//!    and bootstrapped on it.
++//! 4. After bootstrap the estimate must lie inside the lifetime of the consensus
++//!    Arti verified; the floor rises to its valid-after. Until then: not ready.
++use crate::clock::{Kind, Reason, TrustedClock};
++use crate::client::Sink;
++use serde_json::{Value, json};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
++use tor_linkspec::{HasRelayIds, OwnedChanTarget};
++use tor_rtcompat::Runtime;
++
++/// Probe settings. `liars_ms` are laboratory lies added to the first counted
++/// observations, in order (twin tests C1, C2).
++#[derive(Clone, Debug)]
++pub struct Probe {
++    pub per_round: usize,
++    pub rounds: u32,
++    pub pause: Duration,
++    pub timeout: Duration,
++    pub liars_ms: Vec<i64>,
++}
++impl Default for Probe {
++    fn default() -> Self {
++        Probe { per_round: 5, rounds: 4, pause: Duration::from_secs(20), timeout: Duration::from_secs(20), liars_ms: Vec::new() }
++    }
++}
++
++/// Fallback directories from Arti's built-in configuration.
++pub fn fallbacks() -> anyhow::Result<Vec<OwnedChanTarget>> {
++    let cfg = crate::client::config(std::path::Path::new("/tor"), None)?;
++    let dir = cfg.dir_mgr_config()?;
++    Ok(dir.fallbacks().iter().map(OwnedChanTarget::from_chan_target).collect())
++}
++
++fn shuffle(n: usize) -> Vec<usize> {
++    use ring::rand::SecureRandom;
++    let rng = ring::rand::SystemRandom::new();
++    let mut idx: Vec<usize> = (0..n).collect();
++    for i in (1..n).rev() {
++        let mut b = [0u8; 4];
++        let _ = rng.fill(&mut b);
++        let j = (u32::from_le_bytes(b) as usize) % (i + 1);
++        idx.swap(i, j);
++    }
++    idx
++}
++
++fn relay_key(t: &OwnedChanTarget) -> Vec<u8> {
++    let mut k = Vec::new();
++    if let Some(ed) = t.ed_identity() { k.extend_from_slice(ed.as_bytes()); }
++    if let Some(rsa) = t.rsa_identity() { k.extend_from_slice(rsa.as_bytes()); }
++    k
++}
++
++/// Run probe rounds until the rule accepts a median. `rt` must be the probe
++/// runtime whose wall clock is the floor plus monotonic time since `clock`'s
++/// origin. Returns the accepted wall clock (ms), or the last reason.
++pub async fn probe<R: Runtime>(rt: R, clock: &Mutex<TrustedClock>, sink: &Arc<dyn Sink>, cfg: &Probe) -> Result<i64, Reason> {
++    let all = match fallbacks() {
++        Ok(f) => f,
++        Err(e) => { sink.emit(json!({"event":"clock_probe_error","error":format!("{e:#}")})); return Err(Reason::TooFewSources { have: 0, need: 3 }); }
++    };
++    let order = shuffle(all.len());
++    let mut next = 0usize;
++    let mut lies = cfg.liars_ms.iter().copied();
++    let ref_origin_ms = clock.lock().expect("clock").floor_ms();
++    let origin = clock.lock().expect("clock").origin();
++    let mut last = Reason::NoEstimate;
++    for round in 1..=cfg.rounds {
++        let mgr = match tor_chanmgr::ChanMgr::new(rt.clone(), tor_chanmgr::ChanMgrConfig::new(Default::default()),
++            tor_chanmgr::Dormancy::Active, &Default::default(), tor_memquota::MemoryQuotaTracker::new_noop()) {
++            Ok(m) => m,
++            Err(e) => { sink.emit(json!({"event":"clock_probe_error","error":e.to_string()})); return Err(last); }
++        };
++        let picks: Vec<OwnedChanTarget> = order[next.min(order.len())..].iter().take(cfg.per_round).map(|&i| all[i].clone()).collect();
++        next += picks.len();
++        let t_round = Instant::now();
++        let results = futures::future::join_all(picks.iter().map(|t| {
++            let mgr = &mgr;
++            async move {
++                let start = Instant::now();
++                let r = tokio::time::timeout(cfg.timeout, mgr.get_or_launch(t, tor_chanmgr::ChannelUsage::Dir)).await;
++                (t, start, start.elapsed(), r)
++            }
++        })).await;
++        let mut rows = Vec::new();
++        for (slot, (t, start, delay, r)) in results.into_iter().enumerate() {
++            match r {
++                Ok(Ok((chan, _))) => {
++                    let skew = chan.clock_skew();
++                    chan.terminate();
++                    let shift = lies.next().unwrap_or(0);
++                    let used = clock.lock().expect("clock").note(relay_key(t), Kind::Fallback, skew, ref_origin_ms, delay, shift, start);
++                    rows.push(json!({"slot":slot,"ok":true,"skew_s":skew.as_secs_f64(),"delay_ms":delay.as_millis() as u64,
++                                     "used":used,"lab_lie_s":if shift != 0 { Some(shift / 1000) } else { None }}));
++                }
++                Ok(Err(e)) => rows.push(json!({"slot":slot,"ok":false,"error":"handshake","kind":format!("{:?}", tor_error::HasKind::kind(&e)),
++                                               "skew_unauthenticated":e.clock_skew().is_some(),"ms":delay.as_millis() as u64})),
++                Err(_) => rows.push(json!({"slot":slot,"ok":false,"error":"timeout","ms":delay.as_millis() as u64})),
++            }
++        }
++        drop(mgr);
++        // The sink reads the clock too: never emit while holding its lock.
++        let now = Instant::now();
++        let (accepted, status) = { let mut c = clock.lock().expect("clock"); let a = c.accept(now); (a, c.status(now)) };
++        sink.emit(json!({"event":"clock_probe","round":round,"tried":picks.len(),"ms":t_round.elapsed().as_millis() as u64,
++            "since_origin_ms":now.duration_since(origin).as_millis() as u64,"results":rows,
++            "accepted":accepted.is_ok(),"reason":accepted.as_ref().err().map(|r| r.to_string()),"clock":status}));
++        match accepted {
++            Ok(ms) => return Ok(ms),
++            Err(r) => last = r,
++        }
++        if round < cfg.rounds { tokio::time::sleep(cfg.pause).await; }
++    }
++    Err(last)
++}
++
++fn secs(t: SystemTime) -> u64 { t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
++
++/// Check the estimate against the consensus Arti holds. Returns the new floor
++/// when it rose (to be stored), or the reason the clock is not ready.
++pub fn check_consensus<R: Runtime>(client: &arti_client::TorClient<R>, clock: &Mutex<TrustedClock>) -> Result<Option<u64>, Reason> {
++    let mut c = clock.lock().expect("clock");
++    let Some((va, vu)) = client.lab_consensus_lifetime() else {
++        c.no_consensus();
++        return Err(Reason::NoConsensus);
++    };
++    let raised = c.check_consensus(secs(va), secs(vu), Instant::now())?;
++    Ok(raised.then(|| c.floor_s()))
++}
++
++/// Wait until the estimate lies inside a verified consensus window (Arti fetches
++/// a newer consensus when the one it loaded is stale). Emits one row per change
++/// of reason. `store_floor` persists a raised floor.
++pub async fn await_consensus<R: Runtime>(client: &arti_client::TorClient<R>, clock: &Mutex<TrustedClock>, sink: &Arc<dyn Sink>,
++                                          max: Duration, store_floor: &(dyn Fn(u64) -> Result<(), String> + Send + Sync)) -> Result<Duration, Reason> {
++    let t = Instant::now();
++    let mut last_code = "";
++    loop {
++        match check_consensus(client, clock) {
++            Ok(raised) => {
++                let stored = raised.map(store_floor);
++                let status = status(clock);
++                sink.emit(json!({"event":"clock_ready","waited_ms":t.elapsed().as_millis() as u64,"floor_raised":raised.is_some(),
++                                 "floor_stored":stored.as_ref().map(|r| r.is_ok()),"clock":status}));
++                return Ok(t.elapsed());
++            }
++            Err(r) => {
++                if r.code() != last_code {
++                    last_code = r.code();
++                    let status = status(clock);
++                    sink.emit(json!({"event":"clock_not_ready","reason":r.to_string(),"code":r.code(),
++                                     "ms":t.elapsed().as_millis() as u64,"clock":status}));
++                }
++                if t.elapsed() >= max { return Err(r); }
++            }
++        }
++        tokio::time::sleep(Duration::from_secs(2)).await;
++    }
++}
++
++/// Gate for every stream: the clock must still lie inside the current consensus window.
++pub fn gate<R: Runtime>(client: &arti_client::TorClient<R>, clock: &Mutex<TrustedClock>) -> Result<(), Reason> {
++    check_consensus(client, clock).map(|_| ())
++}
++
++/// The clock's status (the lock is released before the caller emits).
++pub fn status(clock: &Mutex<TrustedClock>) -> Value {
++    clock.lock().expect("clock").status(Instant::now())
++}
++
++/// One clock row (the runner stamps its reference time on arrival).
++pub fn row(clock: &Mutex<TrustedClock>, tag: &str) -> Value {
++    let status = status(clock);
++    json!({"event":"clock","tag":tag,"clock":status})
++}
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index bf2f9db..1726254 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -41,6 +41,17 @@ pub fn check_floor(state: &DurableStateMgr, now: SystemTime) -> anyhow::Result<u
+     Ok(floor)
+ }
+ 
++/// #090: the stored floor (0 when none is stored). An unreadable record is an error.
++pub fn stored_floor(state: &DurableStateMgr) -> anyhow::Result<u64> {
++    Ok(state.load(FLOOR_KEY).map_err(|e| anyhow!("time bound unreadable: {e}"))?.unwrap_or(0))
++}
++
++/// #090: raise the stored floor (never lowers it).
++pub fn raise_floor(state: &DurableStateMgr, va: u64) -> Result<(), String> {
++    let floor = state.load::<u64>(FLOOR_KEY).ok().flatten().unwrap_or(0);
++    if va > floor { state.store(FLOOR_KEY, &va).map_err(|e| e.to_string()) } else { Ok(()) }
++}
++
+ /// Sampled Guard identities in sample order and the confirmed list, as
+ /// canonical JSON, and its SHA-256 (private).
+ pub fn guard_fingerprint(state: &DurableStateMgr) -> anyhow::Result<Option<(usize, usize, String)>> {
+diff --git a/p4-tor/tests/clock090.rs b/p4-tor/tests/clock090.rs
+new file mode 100644
+index 0000000..b118625
+--- /dev/null
++++ b/p4-tor/tests/clock090.rs
+@@ -0,0 +1,103 @@
++//! #090 twin tests C1 to C3 on the clock rule (LAB ONLY). The live twin runs
++//! (`host-time`) repeat them with real fallback directories.
++use p4_tor::clock::*;
++use std::time::{Duration, Instant};
++use tor_proto::ClockSkew;
++
++const H: i64 = 3_600_000;
++
++fn clock(floor_s: u64) -> (TrustedClock, Instant) {
++    let o = Instant::now();
++    (TrustedClock::new(o, floor_s, None, None), o)
++}
++/// A relay whose time is `true_ms` (+ lie) observed with the floor-based probe clock.
++fn see(c: &mut TrustedClock, id: u8, ref_ms: i64, true_ms: i64, lie_ms: i64) {
++    // The skew Arti reports for a relay `true_ms - ref_ms` ahead of the probe clock.
++    let secs = (ref_ms - true_ms) as f64 / 1000.0;
++    let skew = ClockSkew::from_secs_f64(secs).unwrap();
++    assert!(c.note(vec![id], Kind::Fallback, skew, ref_ms, Duration::from_millis(400), lie_ms, c.origin()));
++}
++
++const T: i64 = 1_796_900_000_000; // reference UTC at the origin
++const FLOOR: u64 = 1_796_890_000; // 10_000 s before T
++
++#[test]
++fn c1_liars_plus_minus_six_hours() {
++    let (mut c, o) = clock(FLOOR);
++    let r = c.floor_ms();
++    see(&mut c, 1, r, T + 400, 0);
++    see(&mut c, 2, r, T - 900, 0);
++    see(&mut c, 3, r, T + 1200, 0);
++    see(&mut c, 4, r, T, 6 * H);
++    see(&mut c, 5, r, T, -6 * H);
++    let now = c.accept(o).unwrap();
++    assert!((now - T).abs() <= 30_000, "error {} ms", now - T);
++    assert!(c.ready().is_err()); // no consensus yet
++    assert_eq!(c.check_consensus((T / 1000 - 1800) as u64, (T / 1000 + 9000) as u64, o), Ok(true));
++    assert!(c.ready().is_ok());
++}
++
++#[test]
++fn c2_too_few_or_inconsistent() {
++    let (mut c, o) = clock(FLOOR);
++    let r = c.floor_ms();
++    see(&mut c, 1, r, T, 0);
++    see(&mut c, 2, r, T + 300, 0);
++    assert_eq!(c.accept(o), Err(Reason::TooFewSources { have: 2, need: 3 }));
++    see(&mut c, 3, r, T, 6 * H);
++    see(&mut c, 4, r, T, -6 * H);
++    // 2 of 4 agree: no majority.
++    assert!(matches!(c.accept(o), Err(Reason::Inconsistent { agree: 2, of: 4 })));
++    let (mut c, o) = clock(FLOOR);
++    see(&mut c, 1, r, T, 0);
++    see(&mut c, 2, r, T, 6 * H);
++    see(&mut c, 3, r, T, -6 * H);
++    assert!(matches!(c.accept(o), Err(Reason::Inconsistent { agree: 1, of: 3 })));
++    assert!(c.ready().is_err());
++    assert!(c.check_consensus((T / 1000) as u64 - 600, (T / 1000) as u64 + 9000, o).is_err());
++    assert_eq!(c.now_ms(o), r); // still the floor: nothing was accepted
++}
++
++#[test]
++fn c3_replayed_consensus_never_moves_below_floor() {
++    let (mut c, o) = clock(FLOOR);
++    let r = c.floor_ms();
++    for (i, d) in [(1u8, 0i64), (2, 500), (3, -700)] { see(&mut c, i, r, T + d, 0); }
++    c.accept(o).unwrap();
++    // A current consensus raises the floor.
++    let va = (T / 1000 - 600) as u64;
++    assert_eq!(c.check_consensus(va, va + 3 * 3600, o), Ok(true));
++    assert_eq!(c.floor_s(), va);
++    // A replayed older consensus with a valid signature: refused, floor kept.
++    let old = va - 2 * 86400;
++    assert!(matches!(c.check_consensus(old, old + 3 * 3600, o), Err(Reason::ConsensusOlderThanFloor { .. })));
++    assert_eq!(c.floor_s(), va);
++    assert!(c.ready().is_err());
++    assert!(c.now_ms(o) >= c.floor_ms());
++    // Relays that all claim the replay's time cannot take the clock below the floor.
++    let (mut c, o) = clock(va);
++    let r = c.floor_ms();
++    for i in 1..=5u8 { see(&mut c, i, r, (old as i64) * 1000 + 3600_000, 0); }
++    assert!(matches!(c.accept(o), Err(Reason::BelowFloor { .. })));
++    assert_eq!(c.now_ms(o), r);
++}
++
++#[test]
++fn start_below_floor_is_lifted_and_future_start_is_replaced() {
++    let o = Instant::now();
++    let floor_ms = FLOOR as i64 * 1000;
++    let c = TrustedClock::new(o, FLOOR, None, Some(floor_ms - 86_400_000));
++    assert!(c.start_lifted());
++    assert_eq!(c.now_ms(o), floor_ms);
++    let mut c = TrustedClock::new(o, FLOOR, None, Some(T + 86_400_000));
++    for (i, d) in [(1u8, 0i64), (2, 900), (3, -300)] { see(&mut c, i, floor_ms, T + d, 0); }
++    let now = c.accept(o).unwrap();
++    assert!((now - T).abs() <= 30_000);
++}
++
++#[test]
++fn slow_handshake_is_not_used() {
++    let (mut c, o) = clock(FLOOR);
++    assert!(!c.note(vec![1], Kind::Fallback, ClockSkew::None, c.floor_ms(), Duration::from_secs(11), 0, o));
++    assert_eq!(c.sources(), 0);
++}
+diff --git a/p4-tor/tests/decoders090.rs b/p4-tor/tests/decoders090.rs
+new file mode 100644
+index 0000000..925486c
+--- /dev/null
++++ b/p4-tor/tests/decoders090.rs
+@@ -0,0 +1,64 @@
++//! #090 E1: the zstd room. Tor's frames carry no content size, so the decoder
++//! reserves 8 times the compressed size first and zstd's bound only when that is
++//! too small (the bound first when it is the smaller). With LAB088_G2_DIR set (the #086 authority objects), the real full
++//! consensus and diff decode exactly, and one byte less of limit still fails.
++use arti_client::lab_observe::dir::dirclient::{ZSTD_SECOND, decode_for_test as decode};
++use std::sync::atomic::Ordering::Relaxed;
++
++/// A zstd frame without the content size, as Tor's directory caches send it.
++fn tor_frame(data: &[u8]) -> Vec<u8> {
++    let mut e = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
++    e.include_contentsize(false).unwrap();
++    std::io::Write::write_all(&mut e, data).unwrap();
++    e.finish().unwrap()
++}
++
++fn text(n: usize, seed: u32) -> Vec<u8> {
++    // Directory-like text: lines of base64-ish tokens with a little variety.
++    let mut x = seed;
++    (0..n).map(|i| {
++        x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
++        if i % 64 == 63 { b'\n' } else { b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[(x >> 16) as usize % 64] }
++    }).collect()
++}
++
++#[test]
++fn ordinary_ratio_needs_one_room() {
++    let t = text(600_000, 7);
++    let c = tor_frame(&t);
++    assert!(c.len() * 8 >= t.len());
++    let before = ZSTD_SECOND.load(Relaxed);
++    assert_eq!(decode("x-zstd", &c, 1 << 22).unwrap(), t);
++    assert_eq!(ZSTD_SECOND.load(Relaxed), before);
++    assert_eq!(decode("x-zstd", &c, t.len() - 1), Err("too long"));
++    assert_eq!(decode("x-zstd", &c[..c.len() - 3], 1 << 22), Err("io"));
++}
++
++#[test]
++fn high_ratio_takes_the_bound() {
++    let t = vec![b'q'; 900_000];
++    let c = tor_frame(&t);
++    assert!(c.len() * 8 < t.len());
++    let before = ZSTD_SECOND.load(Relaxed);
++    assert_eq!(decode("x-zstd", &c, 1 << 22).unwrap(), t);
++    assert!(ZSTD_SECOND.load(Relaxed) > before);
++    assert_eq!(decode("x-zstd", &c, t.len() - 1), Err("too long"));
++}
++
++#[test]
++fn authority_objects_room() {
++    let Some(dir) = std::env::var_os("LAB088_G2_DIR") else { return };
++    let dir = std::path::PathBuf::from(dir);
++    for obj in ["diff", "full"] {
++        let plain = std::fs::read(dir.join(format!("{obj}.identity"))).unwrap();
++        let c = std::fs::read(dir.join(format!("{obj}.zstd"))).unwrap();
++        let has_size = zstd::zstd_safe::get_frame_content_size(&c).ok().flatten().is_some();
++        let bound = zstd::zstd_safe::decompress_bound(&c).unwrap();
++        let before = ZSTD_SECOND.load(Relaxed);
++        assert!(decode("x-zstd", &c, plain.len()).unwrap() == plain, "{obj}");
++        let second = ZSTD_SECOND.load(Relaxed) - before;
++        assert_eq!(decode("x-zstd", &c, plain.len() - 1), Err("too long"), "{obj}");
++        println!("{obj}.zstd: {} -> {} bytes, content size in frame {has_size}, first room {} ({:.2} x text), bound {} ({:.2} x text), second room used {second}, first room now {}",
++                 c.len(), plain.len(), c.len() * 8, (c.len() * 8) as f64 / plain.len() as f64, bound, bound as f64 / plain.len() as f64, (c.len() as u64 * 8).min(bound));
++    }
++}

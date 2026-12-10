@@ -1,0 +1,2601 @@
+{
+ "experiment": "090",
+ "runs": [
+  {
+   "run": "d1-warm1",
+   "mode": 0,
+   "cold": false,
+   "attempts": [
+    1
+   ],
+   "lab_start_offset_s": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "result": [
+    "PASS"
+   ],
+   "sessions": [
+    {
+     "rtc": [
+      {
+       "reset_reason": 1,
+       "kept": false
+      }
+     ],
+     "start": {
+      "agree": null,
+      "code": "no_estimate",
+      "err_ms": -21254087,
+      "event": "clock_start",
+      "floor_minus_ref_s": -21259,
+      "ready": false,
+      "s": 11.445,
+      "sources": 0,
+      "spread_ms": null,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "probe": [
+      {
+       "round": 1,
+       "tried": 5,
+       "ms": 10034,
+       "accepted": true,
+       "reason": null,
+       "results": [
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -21253.6068,
+         "delay_ms": 1533,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -21254.610995001,
+         "delay_ms": 533,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -21254.306528001,
+         "delay_ms": 841,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -21241.673525001,
+         "delay_ms": 498,
+         "error": null,
+         "kind": null
+        }
+       ],
+       "sources": 4,
+       "agree": 4,
+       "spread_ms": 12937,
+       "offsets_s": [
+        0.3,
+        -0.3,
+        0.7,
+        -12.3
+       ]
+      }
+     ],
+     "clock_set": {
+      "agree": 4,
+      "code": "no_consensus",
+      "err_ms": -139,
+      "event": "clock_set",
+      "floor_minus_ref_s": -21269,
+      "ready": false,
+      "s": 21.683,
+      "sources": 4,
+      "spread_ms": 12937,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "not_ready": [
+      {
+       "event": "clock_not_ready",
+       "reason": "estimate 10499 s after the consensus valid-until",
+       "code": "outside_consensus",
+       "stage": null,
+       "ms": 20,
+       "streams": null,
+       "tor_client_built": null
+      }
+     ],
+     "clock_ready": {
+      "agree": 4,
+      "code": null,
+      "err_ms": -135,
+      "event": "clock_ready",
+      "floor_minus_ref_s": -6951,
+      "ready": true,
+      "s": 103.084,
+      "sources": 4,
+      "spread_ms": 12937,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "ready": {
+      "err_ms": -166,
+      "event": "ready",
+      "s": 103.153
+     },
+     "ticks": [
+      {
+       "s": 81.798,
+       "err_ms": -92,
+       "ready": false
+      },
+      {
+       "s": 141.829,
+       "err_ms": -93,
+       "ready": true
+      }
+     ],
+     "soft_reset": null,
+     "diff_overlap": [],
+     "floor": {
+      "stored": true,
+      "snapshot": true,
+      "rtc": false,
+      "lab_start": false
+     }
+    }
+   ],
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "is_tor": true,
+     "ms": 1828,
+     "t": 105.129
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "is_tor": null,
+     "ms": 5220,
+     "t": 110.539
+    }
+   ],
+   "updates": [],
+   "final": {
+    "ok": 2,
+    "failed": 0
+   },
+   "d4": [
+    {
+     "tcp_connects": 8,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 7,
+     "in_consensus": 6,
+     "in_fallbacks_only": 1,
+     "other": 0
+    }
+   ]
+  },
+  {
+   "run": "d1-warm2",
+   "mode": 0,
+   "cold": false,
+   "attempts": [
+    2
+   ],
+   "lab_start_offset_s": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "result": [
+    "PASS"
+   ],
+   "sessions": [
+    {
+     "rtc": [
+      {
+       "reset_reason": 1,
+       "kept": false
+      }
+     ],
+     "start": {
+      "agree": null,
+      "code": "no_estimate",
+      "err_ms": -7053915,
+      "event": "clock_start",
+      "floor_minus_ref_s": -7059,
+      "ready": false,
+      "s": 10.737,
+      "sources": 0,
+      "spread_ms": null,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "probe": [
+      {
+       "round": 1,
+       "tried": 5,
+       "ms": 945,
+       "accepted": true,
+       "reason": null,
+       "results": [
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -7053.586722001,
+         "delay_ms": 730,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -7054.216489,
+         "delay_ms": 942,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -7053.524918001,
+         "delay_ms": 741,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -7053.463695001,
+         "delay_ms": 741,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -7053.401656001,
+         "delay_ms": 741,
+         "error": null,
+         "kind": null
+        }
+       ],
+       "sources": 5,
+       "agree": 5,
+       "spread_ms": 814,
+       "offsets_s": [
+        -0.1,
+        0.1,
+        -0.1,
+        0.7,
+        0.0
+       ]
+      }
+     ],
+     "clock_set": {
+      "agree": 5,
+      "code": "no_consensus",
+      "err_ms": -405,
+      "event": "clock_set",
+      "floor_minus_ref_s": -7060,
+      "ready": false,
+      "s": 11.89,
+      "sources": 5,
+      "spread_ms": 814,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "not_ready": [
+      {
+       "event": "clock_not_ready",
+       "reason": "consensus valid-after 14400 s below the floor (replayed or stale)",
+       "code": "consensus_older_than_floor",
+       "stage": null,
+       "ms": 20,
+       "streams": null,
+       "tor_client_built": null
+      }
+     ],
+     "clock_ready": {
+      "agree": 5,
+      "code": null,
+      "err_ms": -398,
+      "event": "clock_ready",
+      "floor_minus_ref_s": -3542,
+      "ready": true,
+      "s": 93.607,
+      "sources": 5,
+      "spread_ms": 814,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "ready": {
+      "err_ms": -421,
+      "event": "ready",
+      "s": 93.672
+     },
+     "ticks": [
+      {
+       "s": 71.997,
+       "err_ms": -351,
+       "ready": false
+      },
+      {
+       "s": 132.028,
+       "err_ms": -352,
+       "ready": true
+      }
+     ],
+     "soft_reset": null,
+     "diff_overlap": [],
+     "floor": {
+      "stored": true,
+      "snapshot": true,
+      "rtc": false,
+      "lab_start": false
+     }
+    }
+   ],
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "is_tor": true,
+     "ms": 1075,
+     "t": 94.89
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "is_tor": null,
+     "ms": 3689,
+     "t": 98.768
+    }
+   ],
+   "updates": [],
+   "final": {
+    "ok": 2,
+    "failed": 0
+   },
+   "d4": [
+    {
+     "tcp_connects": 7,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 7,
+     "in_consensus": 7,
+     "in_fallbacks_only": 0,
+     "other": 0
+    }
+   ]
+  },
+  {
+   "run": "d3-past",
+   "mode": 0,
+   "cold": false,
+   "attempts": [
+    3
+   ],
+   "lab_start_offset_s": -86400.0,
+   "panic": false,
+   "unexplained_restart": null,
+   "result": [
+    "PASS"
+   ],
+   "sessions": [
+    {
+     "rtc": [
+      {
+       "reset_reason": 1,
+       "kept": false
+      }
+     ],
+     "start": {
+      "agree": null,
+      "code": "no_estimate",
+      "err_ms": -3642012,
+      "event": "clock_start",
+      "floor_minus_ref_s": -3647,
+      "ready": false,
+      "s": 10.71,
+      "sources": 0,
+      "spread_ms": null,
+      "start": "lab",
+      "start_lifted_to_floor": true,
+      "start_minus_estimate_ms": null
+     },
+     "probe": [
+      {
+       "round": 1,
+       "tried": 5,
+       "ms": 2687,
+       "accepted": true,
+       "reason": null,
+       "results": [
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3642.421459001,
+         "delay_ms": 759,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3641.582097,
+         "delay_ms": 593,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3641.705601,
+         "delay_ms": 578,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3641.644116,
+         "delay_ms": 578,
+         "error": null,
+         "kind": null
+        }
+       ],
+       "sources": 4,
+       "agree": 4,
+       "spread_ms": 839,
+       "offsets_s": [
+        0.0,
+        -0.0,
+        -0.1,
+        0.7
+       ]
+      }
+     ],
+     "clock_set": {
+      "agree": 4,
+      "code": "no_consensus",
+      "err_ms": -346,
+      "event": "clock_set",
+      "floor_minus_ref_s": -3650,
+      "ready": false,
+      "s": 13.591,
+      "sources": 4,
+      "spread_ms": 839,
+      "start": "lab",
+      "start_lifted_to_floor": true,
+      "start_minus_estimate_ms": -86399712
+     },
+     "not_ready": [],
+     "clock_ready": {
+      "agree": 4,
+      "code": null,
+      "err_ms": -347,
+      "event": "clock_ready",
+      "floor_minus_ref_s": -3680,
+      "ready": true,
+      "s": 44.1,
+      "sources": 4,
+      "spread_ms": 839,
+      "start": "lab",
+      "start_lifted_to_floor": true,
+      "start_minus_estimate_ms": -86399712
+     },
+     "ready": {
+      "err_ms": -369,
+      "event": "ready",
+      "s": 44.166
+     },
+     "ticks": [
+      {
+       "s": 73.697,
+       "err_ms": -299,
+       "ready": true
+      }
+     ],
+     "soft_reset": null,
+     "diff_overlap": [],
+     "floor": {
+      "stored": true,
+      "snapshot": true,
+      "rtc": false,
+      "lab_start": true
+     }
+    }
+   ],
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "is_tor": true,
+     "ms": 4078,
+     "t": 48.364
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "is_tor": null,
+     "ms": 4804,
+     "t": 53.299
+    }
+   ],
+   "updates": [],
+   "final": {
+    "ok": 2,
+    "failed": 0
+   },
+   "d4": [
+    {
+     "tcp_connects": 8,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 7,
+     "in_consensus": 6,
+     "in_fallbacks_only": 1,
+     "other": 0
+    }
+   ]
+  },
+  {
+   "run": "d3-future",
+   "mode": 0,
+   "cold": false,
+   "attempts": [
+    4
+   ],
+   "lab_start_offset_s": 86400.0,
+   "panic": false,
+   "unexplained_restart": null,
+   "result": [
+    "PASS"
+   ],
+   "sessions": [
+    {
+     "rtc": [
+      {
+       "reset_reason": 1,
+       "kept": false
+      }
+     ],
+     "start": {
+      "agree": null,
+      "code": "no_estimate",
+      "err_ms": 86399950,
+      "event": "clock_start",
+      "floor_minus_ref_s": -3830,
+      "ready": false,
+      "s": 10.719,
+      "sources": 0,
+      "spread_ms": null,
+      "start": "lab",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "probe": [
+      {
+       "round": 1,
+       "tried": 5,
+       "ms": 10035,
+       "accepted": true,
+       "reason": null,
+       "results": [
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3825.371783001,
+         "delay_ms": 807,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3824.744210001,
+         "delay_ms": 450,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3825.266453,
+         "delay_ms": 912,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        },
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        }
+       ],
+       "sources": 3,
+       "agree": 3,
+       "spread_ms": 628,
+       "offsets_s": [
+        0.1,
+        -0.5,
+        0.0
+       ]
+      }
+     ],
+     "clock_set": {
+      "agree": 3,
+      "code": "no_consensus",
+      "err_ms": 230,
+      "event": "clock_set",
+      "floor_minus_ref_s": -3840,
+      "ready": false,
+      "s": 20.943,
+      "sources": 3,
+      "spread_ms": 628,
+      "start": "lab",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": 86399715
+     },
+     "not_ready": [],
+     "clock_ready": {
+      "agree": 3,
+      "code": null,
+      "err_ms": 236,
+      "event": "clock_ready",
+      "floor_minus_ref_s": -3871,
+      "ready": true,
+      "s": 51.559,
+      "sources": 3,
+      "spread_ms": 628,
+      "start": "lab",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": 86399715
+     },
+     "ready": {
+      "err_ms": 209,
+      "event": "ready",
+      "s": 51.626
+     },
+     "ticks": [
+      {
+       "s": 81.016,
+       "err_ms": 273,
+       "ready": true
+      }
+     ],
+     "soft_reset": null,
+     "diff_overlap": [],
+     "floor": {
+      "stored": true,
+      "snapshot": true,
+      "rtc": false,
+      "lab_start": true
+     }
+    }
+   ],
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "is_tor": true,
+     "ms": 7385,
+     "t": 59.134
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "is_tor": null,
+     "ms": 4604,
+     "t": 63.869
+    }
+   ],
+   "updates": [],
+   "final": {
+    "ok": 2,
+    "failed": 0
+   },
+   "d4": [
+    {
+     "tcp_connects": 9,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 7,
+     "in_consensus": 6,
+     "in_fallbacks_only": 1,
+     "other": 0
+    }
+   ]
+  },
+  {
+   "run": "d4-reset",
+   "mode": 10,
+   "cold": false,
+   "attempts": [
+    5,
+    6
+   ],
+   "lab_start_offset_s": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "result": [
+    "PASS",
+    "PASS"
+   ],
+   "sessions": [
+    {
+     "rtc": [
+      {
+       "reset_reason": 1,
+       "kept": false
+      }
+     ],
+     "start": {
+      "agree": null,
+      "code": "no_estimate",
+      "err_ms": -3972635,
+      "event": "clock_start",
+      "floor_minus_ref_s": -3977,
+      "ready": false,
+      "s": 10.772,
+      "sources": 0,
+      "spread_ms": null,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "probe": [
+      {
+       "round": 1,
+       "tried": 5,
+       "ms": 10044,
+       "accepted": false,
+       "reason": "too few authenticated relays (2 of 3)",
+       "results": [
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3972.656725001,
+         "delay_ms": 536,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3972.585698001,
+         "delay_ms": 541,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        },
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        }
+       ],
+       "sources": 2,
+       "agree": null,
+       "spread_ms": null,
+       "offsets_s": [
+        3972.6,
+        3972.7
+       ]
+      },
+      {
+       "round": 2,
+       "tried": 5,
+       "ms": 2743,
+       "accepted": true,
+       "reason": null,
+       "results": [
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3972.793451,
+         "delay_ms": 1199,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3972.916657,
+         "delay_ms": 1173,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3972.411632,
+         "delay_ms": 652,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -3972.855153001,
+         "delay_ms": 1172,
+         "error": null,
+         "kind": null
+        }
+       ],
+       "sources": 6,
+       "agree": 6,
+       "spread_ms": 505,
+       "offsets_s": [
+        0.1,
+        0.1,
+        -0.1,
+        0.2,
+        -0.1,
+        -0.3
+       ]
+      }
+     ],
+     "clock_set": {
+      "agree": 6,
+      "code": "no_consensus",
+      "err_ms": 75,
+      "event": "clock_set",
+      "floor_minus_ref_s": -4011,
+      "ready": false,
+      "s": 43.887,
+      "sources": 6,
+      "spread_ms": 505,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "not_ready": [],
+     "clock_ready": {
+      "agree": 6,
+      "code": null,
+      "err_ms": 42,
+      "event": "clock_ready",
+      "floor_minus_ref_s": -4041,
+      "ready": true,
+      "s": 74.768,
+      "sources": 6,
+      "spread_ms": 505,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "ready": {
+      "err_ms": 23,
+      "event": "ready",
+      "s": 74.888
+     },
+     "ticks": [
+      {
+       "s": 104.014,
+       "err_ms": 128,
+       "ready": true
+      }
+     ],
+     "soft_reset": {
+      "err_ms": 123,
+      "event": "soft_reset",
+      "s": 99.559
+     },
+     "diff_overlap": [],
+     "floor": {
+      "stored": true,
+      "snapshot": true,
+      "rtc": false,
+      "lab_start": false
+     }
+    },
+    {
+     "rtc": [
+      {
+       "reset_reason": 3,
+       "kept": true
+      }
+     ],
+     "start": {
+      "agree": null,
+      "code": "no_estimate",
+      "err_ms": 84,
+      "event": "clock_start",
+      "floor_minus_ref_s": -4082,
+      "ready": false,
+      "s": 115.369,
+      "sources": 0,
+      "spread_ms": null,
+      "start": "rtc",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "probe": [
+      {
+       "round": 1,
+       "tried": 5,
+       "ms": 1041,
+       "accepted": true,
+       "reason": null,
+       "results": [
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4077.346813,
+         "delay_ms": 813,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4077.106841001,
+         "delay_ms": 1038,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4077.216795,
+         "delay_ms": 932,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4077.600726001,
+         "delay_ms": 600,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4077.522674,
+         "delay_ms": 601,
+         "error": null,
+         "kind": null
+        }
+       ],
+       "sources": 5,
+       "agree": 5,
+       "spread_ms": 494,
+       "offsets_s": [
+        0.0,
+        -0.1,
+        0.3,
+        -0.2,
+        0.2
+       ]
+      }
+     ],
+     "clock_set": {
+      "agree": 5,
+      "code": "no_consensus",
+      "err_ms": 92,
+      "event": "clock_set",
+      "floor_minus_ref_s": -4083,
+      "ready": false,
+      "s": 116.616,
+      "sources": 5,
+      "spread_ms": 494,
+      "start": "rtc",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": -23
+     },
+     "not_ready": [],
+     "clock_ready": {
+      "agree": 5,
+      "code": null,
+      "err_ms": 100,
+      "event": "clock_ready",
+      "floor_minus_ref_s": -4113,
+      "ready": true,
+      "s": 146.184,
+      "sources": 5,
+      "spread_ms": 494,
+      "start": "rtc",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": -23
+     },
+     "ready": {
+      "err_ms": 73,
+      "event": "ready",
+      "s": 146.252
+     },
+     "ticks": [
+      {
+       "s": 176.698,
+       "err_ms": 146,
+       "ready": true
+      }
+     ],
+     "soft_reset": null,
+     "diff_overlap": [],
+     "floor": {
+      "stored": true,
+      "snapshot": true,
+      "rtc": true,
+      "lab_start": false
+     }
+    }
+   ],
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "is_tor": true,
+     "ms": 16044,
+     "t": 91.125
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "is_tor": null,
+     "ms": 8148,
+     "t": 99.489
+    },
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "is_tor": true,
+     "ms": 2254,
+     "t": 148.63
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "is_tor": null,
+     "ms": 9216,
+     "t": 157.978
+    }
+   ],
+   "updates": [],
+   "final": {
+    "ok": 2,
+    "failed": 0
+   },
+   "d4": [
+    {
+     "tcp_connects": 17,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 13,
+     "in_consensus": 9,
+     "in_fallbacks_only": 4,
+     "other": 0
+    },
+    {
+     "tcp_connects": 7,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 7,
+     "in_consensus": 7,
+     "in_fallbacks_only": 0,
+     "other": 0
+    }
+   ]
+  },
+  {
+   "run": "d2-cold1",
+   "mode": 0,
+   "cold": true,
+   "attempts": [
+    7
+   ],
+   "lab_start_offset_s": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "result": [
+    "PASS"
+   ],
+   "sessions": [
+    {
+     "rtc": [
+      {
+       "reset_reason": 1,
+       "kept": false
+      }
+     ],
+     "start": {
+      "agree": null,
+      "code": "no_estimate",
+      "err_ms": -29477215,
+      "event": "clock_start",
+      "floor_minus_ref_s": -29477,
+      "ready": false,
+      "s": 6.327,
+      "sources": 0,
+      "spread_ms": null,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "probe": [
+      {
+       "round": 1,
+       "tried": 5,
+       "ms": 10047,
+       "accepted": true,
+       "reason": null,
+       "results": [
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -29477.186763,
+         "delay_ms": 1576,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -29477.336748001,
+         "delay_ms": 515,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -29477.275376,
+         "delay_ms": 515,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -29476.82671,
+         "delay_ms": 934,
+         "error": null,
+         "kind": null
+        }
+       ],
+       "sources": 4,
+       "agree": 4,
+       "spread_ms": 510,
+       "offsets_s": [
+        -0.4,
+        -0.0,
+        0.0,
+        0.1
+       ]
+      }
+     ],
+     "clock_set": {
+      "agree": 4,
+      "code": "no_consensus",
+      "err_ms": 5,
+      "event": "clock_set",
+      "floor_minus_ref_s": -29488,
+      "ready": false,
+      "s": 16.571,
+      "sources": 4,
+      "spread_ms": 510,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "not_ready": [],
+     "clock_ready": {
+      "agree": 4,
+      "code": null,
+      "err_ms": -8,
+      "event": "clock_ready",
+      "floor_minus_ref_s": -4342,
+      "ready": true,
+      "s": 70.441,
+      "sources": 4,
+      "spread_ms": 510,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "ready": {
+      "err_ms": -52,
+      "event": "ready",
+      "s": 70.543
+     },
+     "ticks": [
+      {
+       "s": 76.698,
+       "err_ms": 53,
+       "ready": true
+      },
+      {
+       "s": 136.72,
+       "err_ms": 51,
+       "ready": true
+      }
+     ],
+     "soft_reset": null,
+     "diff_overlap": [],
+     "floor": {
+      "stored": false,
+      "snapshot": false,
+      "rtc": false,
+      "lab_start": false
+     }
+    }
+   ],
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "is_tor": true,
+     "ms": 2468,
+     "t": 73.192
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "is_tor": null,
+     "ms": 5061,
+     "t": 78.376
+    }
+   ],
+   "updates": [],
+   "final": {
+    "ok": 2,
+    "failed": 0
+   },
+   "d4": [
+    {
+     "tcp_connects": 12,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 10,
+     "in_consensus": 8,
+     "in_fallbacks_only": 2,
+     "other": 0
+    }
+   ]
+  },
+  {
+   "run": "d5-soak",
+   "mode": 9,
+   "cold": false,
+   "attempts": [
+    8
+   ],
+   "lab_start_offset_s": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "result": [
+    "PASS"
+   ],
+   "sessions": [
+    {
+     "rtc": [
+      {
+       "reset_reason": 1,
+       "kept": false
+      }
+     ],
+     "start": {
+      "agree": null,
+      "code": "no_estimate",
+      "err_ms": -4457517,
+      "event": "clock_start",
+      "floor_minus_ref_s": -4462,
+      "ready": false,
+      "s": 10.876,
+      "sources": 0,
+      "spread_ms": null,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "probe": [
+      {
+       "round": 1,
+       "tried": 5,
+       "ms": 1265,
+       "accepted": true,
+       "reason": null,
+       "results": [
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4457.606768,
+         "delay_ms": 724,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4457.545143,
+         "delay_ms": 724,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4457.483180001,
+         "delay_ms": 724,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4457.42094,
+         "delay_ms": 724,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4457.856889,
+         "delay_ms": 1250,
+         "error": null,
+         "kind": null
+        }
+       ],
+       "sources": 5,
+       "agree": 5,
+       "spread_ms": 436,
+       "offsets_s": [
+        0.1,
+        0.3,
+        -0.1,
+        0.0,
+        -0.1
+       ]
+      }
+     ],
+     "clock_set": {
+      "agree": 5,
+      "code": "no_consensus",
+      "err_ms": 13,
+      "event": "clock_set",
+      "floor_minus_ref_s": -4464,
+      "ready": false,
+      "s": 12.349,
+      "sources": 5,
+      "spread_ms": 436,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "not_ready": [],
+     "clock_ready": {
+      "agree": 5,
+      "code": null,
+      "err_ms": -18,
+      "event": "clock_ready",
+      "floor_minus_ref_s": -4495,
+      "ready": true,
+      "s": 43.131,
+      "sources": 5,
+      "spread_ms": 436,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "ready": {
+      "err_ms": -38,
+      "event": "ready",
+      "s": 43.232
+     },
+     "ticks": [
+      {
+       "s": 72.457,
+       "err_ms": 67,
+       "ready": true
+      },
+      {
+       "s": 132.478,
+       "err_ms": 65,
+       "ready": true
+      },
+      {
+       "s": 192.51,
+       "err_ms": 64,
+       "ready": true
+      },
+      {
+       "s": 252.541,
+       "err_ms": 63,
+       "ready": true
+      },
+      {
+       "s": 312.572,
+       "err_ms": 62,
+       "ready": true
+      },
+      {
+       "s": 372.603,
+       "err_ms": 60,
+       "ready": true
+      },
+      {
+       "s": 432.665,
+       "err_ms": 59,
+       "ready": true
+      },
+      {
+       "s": 492.707,
+       "err_ms": 58,
+       "ready": true
+      },
+      {
+       "s": 552.727,
+       "err_ms": 57,
+       "ready": true
+      },
+      {
+       "s": 612.759,
+       "err_ms": 55,
+       "ready": true
+      },
+      {
+       "s": 672.79,
+       "err_ms": 54,
+       "ready": true
+      },
+      {
+       "s": 732.821,
+       "err_ms": 53,
+       "ready": true
+      },
+      {
+       "s": 792.852,
+       "err_ms": 51,
+       "ready": true
+      },
+      {
+       "s": 852.884,
+       "err_ms": 50,
+       "ready": true
+      },
+      {
+       "s": 913.206,
+       "err_ms": 48,
+       "ready": true
+      },
+      {
+       "s": 973.226,
+       "err_ms": 48,
+       "ready": true
+      },
+      {
+       "s": 1033.257,
+       "err_ms": 47,
+       "ready": true
+      },
+      {
+       "s": 1093.288,
+       "err_ms": 46,
+       "ready": true
+      },
+      {
+       "s": 1153.32,
+       "err_ms": 44,
+       "ready": true
+      },
+      {
+       "s": 1213.321,
+       "err_ms": 43,
+       "ready": true
+      },
+      {
+       "s": 1273.352,
+       "err_ms": 42,
+       "ready": true
+      },
+      {
+       "s": 1333.383,
+       "err_ms": 40,
+       "ready": true
+      },
+      {
+       "s": 1393.405,
+       "err_ms": 39,
+       "ready": true
+      },
+      {
+       "s": 1453.426,
+       "err_ms": 38,
+       "ready": true
+      },
+      {
+       "s": 1513.546,
+       "err_ms": 37,
+       "ready": true
+      },
+      {
+       "s": 1573.549,
+       "err_ms": 35,
+       "ready": true
+      },
+      {
+       "s": 1633.638,
+       "err_ms": 34,
+       "ready": true
+      },
+      {
+       "s": 1693.661,
+       "err_ms": 33,
+       "ready": true
+      },
+      {
+       "s": 1753.682,
+       "err_ms": 32,
+       "ready": true
+      },
+      {
+       "s": 1813.714,
+       "err_ms": 30,
+       "ready": true
+      },
+      {
+       "s": 1873.745,
+       "err_ms": 29,
+       "ready": true
+      },
+      {
+       "s": 1933.756,
+       "err_ms": 28,
+       "ready": true
+      },
+      {
+       "s": 1993.787,
+       "err_ms": 26,
+       "ready": true
+      },
+      {
+       "s": 2053.819,
+       "err_ms": 25,
+       "ready": true
+      },
+      {
+       "s": 2113.85,
+       "err_ms": 24,
+       "ready": true
+      },
+      {
+       "s": 2173.891,
+       "err_ms": 23,
+       "ready": true
+      },
+      {
+       "s": 2233.922,
+       "err_ms": 21,
+       "ready": true
+      },
+      {
+       "s": 2293.944,
+       "err_ms": 20,
+       "ready": true
+      },
+      {
+       "s": 2353.955,
+       "err_ms": 19,
+       "ready": true
+      },
+      {
+       "s": 2413.976,
+       "err_ms": 17,
+       "ready": true
+      },
+      {
+       "s": 2473.987,
+       "err_ms": 16,
+       "ready": true
+      },
+      {
+       "s": 2534.016,
+       "err_ms": 15,
+       "ready": true
+      },
+      {
+       "s": 2594.03,
+       "err_ms": 14,
+       "ready": true
+      },
+      {
+       "s": 2654.051,
+       "err_ms": 13,
+       "ready": true
+      },
+      {
+       "s": 2714.082,
+       "err_ms": 11,
+       "ready": true
+      },
+      {
+       "s": 2774.094,
+       "err_ms": 10,
+       "ready": true
+      },
+      {
+       "s": 2834.125,
+       "err_ms": 9,
+       "ready": true
+      },
+      {
+       "s": 2894.156,
+       "err_ms": 8,
+       "ready": true
+      },
+      {
+       "s": 2954.177,
+       "err_ms": 6,
+       "ready": true
+      },
+      {
+       "s": 3014.199,
+       "err_ms": 5,
+       "ready": true
+      },
+      {
+       "s": 3074.22,
+       "err_ms": 4,
+       "ready": true
+      },
+      {
+       "s": 3134.252,
+       "err_ms": 2,
+       "ready": true
+      },
+      {
+       "s": 3194.283,
+       "err_ms": 1,
+       "ready": true
+      },
+      {
+       "s": 3254.304,
+       "err_ms": 0,
+       "ready": true
+      },
+      {
+       "s": 3314.325,
+       "err_ms": -1,
+       "ready": true
+      },
+      {
+       "s": 3374.326,
+       "err_ms": -3,
+       "ready": true
+      },
+      {
+       "s": 3434.357,
+       "err_ms": -4,
+       "ready": true
+      },
+      {
+       "s": 3494.379,
+       "err_ms": -5,
+       "ready": true
+      },
+      {
+       "s": 3554.41,
+       "err_ms": -6,
+       "ready": true
+      },
+      {
+       "s": 3614.441,
+       "err_ms": -8,
+       "ready": true
+      },
+      {
+       "s": 3674.462,
+       "err_ms": -9,
+       "ready": true
+      },
+      {
+       "s": 3734.484,
+       "err_ms": -10,
+       "ready": true
+      },
+      {
+       "s": 3794.495,
+       "err_ms": -11,
+       "ready": true
+      },
+      {
+       "s": 3854.497,
+       "err_ms": -13,
+       "ready": true
+      },
+      {
+       "s": 3914.527,
+       "err_ms": -14,
+       "ready": true
+      },
+      {
+       "s": 3974.559,
+       "err_ms": -15,
+       "ready": true
+      },
+      {
+       "s": 4034.58,
+       "err_ms": -16,
+       "ready": true
+      },
+      {
+       "s": 4094.611,
+       "err_ms": -17,
+       "ready": true
+      },
+      {
+       "s": 4154.633,
+       "err_ms": -19,
+       "ready": true
+      },
+      {
+       "s": 4214.694,
+       "err_ms": -20,
+       "ready": true
+      },
+      {
+       "s": 4274.755,
+       "err_ms": -21,
+       "ready": true
+      },
+      {
+       "s": 4334.766,
+       "err_ms": -23,
+       "ready": true
+      },
+      {
+       "s": 4394.778,
+       "err_ms": -24,
+       "ready": true
+      },
+      {
+       "s": 4454.789,
+       "err_ms": -25,
+       "ready": true
+      },
+      {
+       "s": 4514.8,
+       "err_ms": -26,
+       "ready": true
+      },
+      {
+       "s": 4574.831,
+       "err_ms": -28,
+       "ready": true
+      },
+      {
+       "s": 4634.853,
+       "err_ms": -29,
+       "ready": true
+      },
+      {
+       "s": 4694.874,
+       "err_ms": -30,
+       "ready": true
+      },
+      {
+       "s": 4754.905,
+       "err_ms": -32,
+       "ready": true
+      },
+      {
+       "s": 4815.025,
+       "err_ms": -33,
+       "ready": true
+      },
+      {
+       "s": 4875.028,
+       "err_ms": -34,
+       "ready": true
+      },
+      {
+       "s": 4935.059,
+       "err_ms": -35,
+       "ready": true
+      },
+      {
+       "s": 4995.09,
+       "err_ms": -37,
+       "ready": true
+      },
+      {
+       "s": 5055.101,
+       "err_ms": -38,
+       "ready": true
+      },
+      {
+       "s": 5115.133,
+       "err_ms": -39,
+       "ready": true
+      },
+      {
+       "s": 5175.204,
+       "err_ms": -40,
+       "ready": true
+      },
+      {
+       "s": 5235.235,
+       "err_ms": -41,
+       "ready": true
+      },
+      {
+       "s": 5295.267,
+       "err_ms": -43,
+       "ready": true
+      },
+      {
+       "s": 5355.298,
+       "err_ms": -44,
+       "ready": true
+      },
+      {
+       "s": 5415.329,
+       "err_ms": -45,
+       "ready": true
+      },
+      {
+       "s": 5475.38,
+       "err_ms": -46,
+       "ready": true
+      },
+      {
+       "s": 5535.412,
+       "err_ms": -48,
+       "ready": true
+      },
+      {
+       "s": 5595.443,
+       "err_ms": -49,
+       "ready": true
+      },
+      {
+       "s": 5655.464,
+       "err_ms": -50,
+       "ready": true
+      },
+      {
+       "s": 5715.495,
+       "err_ms": -52,
+       "ready": true
+      },
+      {
+       "s": 5775.526,
+       "err_ms": -53,
+       "ready": true
+      },
+      {
+       "s": 5835.528,
+       "err_ms": -55,
+       "ready": true
+      },
+      {
+       "s": 5895.559,
+       "err_ms": -55,
+       "ready": true
+      },
+      {
+       "s": 5955.58,
+       "err_ms": -57,
+       "ready": true
+      },
+      {
+       "s": 6015.632,
+       "err_ms": -58,
+       "ready": true
+      },
+      {
+       "s": 6075.663,
+       "err_ms": -59,
+       "ready": true
+      },
+      {
+       "s": 6135.694,
+       "err_ms": -61,
+       "ready": true
+      },
+      {
+       "s": 6195.725,
+       "err_ms": -62,
+       "ready": true
+      },
+      {
+       "s": 6255.757,
+       "err_ms": -63,
+       "ready": true
+      },
+      {
+       "s": 6315.768,
+       "err_ms": -64,
+       "ready": true
+      },
+      {
+       "s": 6375.799,
+       "err_ms": -65,
+       "ready": true
+      },
+      {
+       "s": 6435.801,
+       "err_ms": -67,
+       "ready": true
+      },
+      {
+       "s": 6495.832,
+       "err_ms": -68,
+       "ready": true
+      },
+      {
+       "s": 6555.863,
+       "err_ms": -69,
+       "ready": true
+      },
+      {
+       "s": 6615.884,
+       "err_ms": -70,
+       "ready": true
+      },
+      {
+       "s": 6675.916,
+       "err_ms": -72,
+       "ready": true
+      },
+      {
+       "s": 6735.937,
+       "err_ms": -73,
+       "ready": true
+      },
+      {
+       "s": 6795.968,
+       "err_ms": -74,
+       "ready": true
+      },
+      {
+       "s": 6856.0,
+       "err_ms": -76,
+       "ready": true
+      },
+      {
+       "s": 6916.03,
+       "err_ms": -77,
+       "ready": true
+      },
+      {
+       "s": 6976.062,
+       "err_ms": -78,
+       "ready": true
+      },
+      {
+       "s": 7036.093,
+       "err_ms": -79,
+       "ready": true
+      },
+      {
+       "s": 7096.105,
+       "err_ms": -81,
+       "ready": true
+      },
+      {
+       "s": 7156.146,
+       "err_ms": -82,
+       "ready": true
+      },
+      {
+       "s": 7216.167,
+       "err_ms": -83,
+       "ready": true
+      }
+     ],
+     "soft_reset": null,
+     "diff_overlap": [
+      {
+       "blocking_diff_ms": 9123,
+       "diff_seen_ms": 9090,
+       "event": "diff_overlap",
+       "heartbeat_late_max_ms": 201,
+       "n": 1,
+       "stream_ok": true,
+       "stream_total_ms": 9090,
+       "watcher_late_max_diff_ms": 202
+      },
+      {
+       "blocking_diff_ms": 9413,
+       "diff_seen_ms": 9390,
+       "event": "diff_overlap",
+       "heartbeat_late_max_ms": 247,
+       "n": 2,
+       "stream_ok": true,
+       "stream_total_ms": 9390,
+       "watcher_late_max_diff_ms": 202
+      }
+     ],
+     "floor": {
+      "stored": true,
+      "snapshot": true,
+      "rtc": false,
+      "lab_start": false
+     }
+    }
+   ],
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "is_tor": true,
+     "ms": 4781,
+     "t": 48.207
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "is_tor": null,
+     "ms": 8538,
+     "t": 56.912
+    },
+    {
+     "kind": "exit",
+     "tag": 1,
+     "http": 200,
+     "is_tor": true,
+     "ms": 1704,
+     "t": 358.766
+    },
+    {
+     "kind": "onion",
+     "tag": 2,
+     "http": 200,
+     "is_tor": null,
+     "ms": 1879,
+     "t": 658.958
+    },
+    {
+     "kind": "exit",
+     "tag": 3,
+     "http": 200,
+     "is_tor": true,
+     "ms": 1074,
+     "t": 958.159
+    },
+    {
+     "kind": "onion",
+     "tag": 4,
+     "http": 200,
+     "is_tor": null,
+     "ms": 2895,
+     "t": 1260.011
+    },
+    {
+     "kind": "exit",
+     "tag": 5,
+     "event": "stream_first_failure",
+     "t": 1567.122,
+     "error": "exit connect: tor: operation timed out at exit: Timed out while waiting for answer from exit: Timed out while waiting fo"
+    },
+    {
+     "kind": "exit",
+     "tag": 5,
+     "http": 200,
+     "is_tor": true,
+     "ms": 5084,
+     "t": 1577.311
+    },
+    {
+     "kind": "onion",
+     "tag": 6,
+     "http": 200,
+     "is_tor": null,
+     "ms": 1044,
+     "t": 1858.126
+    },
+    {
+     "kind": "exit",
+     "tag": 7,
+     "http": 200,
+     "is_tor": true,
+     "ms": 984,
+     "t": 2158.093
+    },
+    {
+     "kind": "exit",
+     "tag": 1001,
+     "http": 200,
+     "is_tor": true,
+     "ms": 978,
+     "t": 2161.934
+    },
+    {
+     "kind": "onion",
+     "tag": 8,
+     "http": 200,
+     "is_tor": null,
+     "ms": 3600,
+     "t": 2460.736
+    },
+    {
+     "kind": "exit",
+     "tag": 9,
+     "http": 200,
+     "is_tor": true,
+     "ms": 4094,
+     "t": 2761.207
+    },
+    {
+     "kind": "onion",
+     "tag": 10,
+     "http": 200,
+     "is_tor": null,
+     "ms": 1241,
+     "t": 3058.356
+    },
+    {
+     "kind": "exit",
+     "tag": 11,
+     "http": 200,
+     "is_tor": true,
+     "ms": 1359,
+     "t": 3358.489
+    },
+    {
+     "kind": "onion",
+     "tag": 12,
+     "http": 200,
+     "is_tor": null,
+     "ms": 2762,
+     "t": 3659.923
+    },
+    {
+     "kind": "exit",
+     "tag": 13,
+     "http": 200,
+     "is_tor": true,
+     "ms": 2088,
+     "t": 3959.232
+    },
+    {
+     "kind": "onion",
+     "tag": 14,
+     "http": 200,
+     "is_tor": null,
+     "ms": 1916,
+     "t": 4259.124
+    },
+    {
+     "kind": "exit",
+     "tag": 15,
+     "http": 200,
+     "is_tor": true,
+     "ms": 1224,
+     "t": 4558.433
+    },
+    {
+     "kind": "onion",
+     "tag": 16,
+     "http": 200,
+     "is_tor": null,
+     "ms": 933,
+     "t": 4858.087
+    },
+    {
+     "kind": "exit",
+     "tag": 17,
+     "http": 200,
+     "is_tor": true,
+     "ms": 1909,
+     "t": 5159.087
+    },
+    {
+     "kind": "onion",
+     "tag": 18,
+     "http": 200,
+     "is_tor": null,
+     "ms": 3026,
+     "t": 5460.198
+    },
+    {
+     "kind": "exit",
+     "tag": 19,
+     "http": 200,
+     "is_tor": true,
+     "ms": 994,
+     "t": 5758.18
+    },
+    {
+     "kind": "onion",
+     "tag": 20,
+     "http": 200,
+     "is_tor": null,
+     "ms": 1261,
+     "t": 6058.422
+    },
+    {
+     "kind": "exit",
+     "tag": 21,
+     "http": 200,
+     "is_tor": true,
+     "ms": 3953,
+     "t": 6361.18
+    },
+    {
+     "kind": "onion",
+     "tag": 22,
+     "http": 200,
+     "is_tor": null,
+     "ms": 2392,
+     "t": 6659.598
+    },
+    {
+     "kind": "exit",
+     "tag": 1002,
+     "http": 200,
+     "is_tor": true,
+     "ms": 1094,
+     "t": 6727.85
+    },
+    {
+     "kind": "exit",
+     "tag": 23,
+     "http": 200,
+     "is_tor": true,
+     "ms": 994,
+     "t": 6958.205
+    },
+    {
+     "kind": "onion",
+     "tag": 24,
+     "http": 200,
+     "is_tor": null,
+     "ms": 1763,
+     "t": 7258.98
+    }
+   ],
+   "updates": [
+    {
+     "kind": "full",
+     "bytes": 0,
+     "dur_ms": 26169,
+     "window_peak_mb": 13.57,
+     "watcher_late_max_ms": 1457,
+     "watcher_late_max_diff_ms": 0,
+     "blocking_diffs": 0,
+     "blocking_diff_ms": 0,
+     "zstd_second": 0,
+     "failed_downloads": 0
+    },
+    {
+     "kind": "diff",
+     "bytes": 24729,
+     "dur_ms": 270140,
+     "window_peak_mb": 14.59,
+     "watcher_late_max_ms": 1457,
+     "watcher_late_max_diff_ms": 202,
+     "blocking_diffs": 1,
+     "blocking_diff_ms": 9123,
+     "zstd_second": 0,
+     "failed_downloads": 0
+    },
+    {
+     "kind": "diff",
+     "bytes": 32442,
+     "dur_ms": 28019,
+     "window_peak_mb": 14.58,
+     "watcher_late_max_ms": 1457,
+     "watcher_late_max_diff_ms": 202,
+     "blocking_diffs": 2,
+     "blocking_diff_ms": 9413,
+     "zstd_second": 0,
+     "failed_downloads": 0
+    }
+   ],
+   "final": {
+    "ok": 26,
+    "failed": 0
+   },
+   "d4": [
+    {
+     "tcp_connects": 10,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 7,
+     "in_consensus": 7,
+     "in_fallbacks_only": 0,
+     "other": 0
+    },
+    {
+     "tcp_connects": 17,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 8,
+     "in_consensus": 8,
+     "in_fallbacks_only": 0,
+     "other": 0
+    },
+    {
+     "tcp_connects": 18,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 8,
+     "in_consensus": 8,
+     "in_fallbacks_only": 0,
+     "other": 0
+    }
+   ]
+  },
+  {
+   "run": "d1-warm3-t2",
+   "mode": 0,
+   "cold": false,
+   "attempts": [
+    9
+   ],
+   "lab_start_offset_s": null,
+   "panic": false,
+   "unexplained_restart": null,
+   "result": [
+    "PASS"
+   ],
+   "sessions": [
+    {
+     "rtc": [
+      {
+       "reset_reason": 1,
+       "kept": false
+      }
+     ],
+     "start": {
+      "agree": null,
+      "code": "no_estimate",
+      "err_ms": -4608416,
+      "event": "clock_start",
+      "floor_minus_ref_s": -4613,
+      "ready": false,
+      "s": 10.736,
+      "sources": 0,
+      "spread_ms": null,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "probe": [
+      {
+       "round": 1,
+       "tried": 5,
+       "ms": 10035,
+       "accepted": true,
+       "reason": null,
+       "results": [
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4608.316830001,
+         "delay_ms": 844,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": false,
+         "used": null,
+         "skew_s": null,
+         "delay_ms": null,
+         "error": "handshake",
+         "kind": "TorAccessFailed"
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4608.703394001,
+         "delay_ms": 490,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4608.036081,
+         "delay_ms": 1102,
+         "error": null,
+         "kind": null
+        },
+        {
+         "ok": true,
+         "used": true,
+         "skew_s": -4608.641026001,
+         "delay_ms": 542,
+         "error": null,
+         "kind": null
+        }
+       ],
+       "sources": 4,
+       "agree": 4,
+       "spread_ms": 667,
+       "offsets_s": [
+        -0.4,
+        0.2,
+        -0.2,
+        0.2
+       ]
+      }
+     ],
+     "clock_set": {
+      "agree": 4,
+      "code": "no_consensus",
+      "err_ms": 54,
+      "event": "clock_set",
+      "floor_minus_ref_s": -4623,
+      "ready": false,
+      "s": 20.972,
+      "sources": 4,
+      "spread_ms": 667,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "not_ready": [],
+     "clock_ready": {
+      "agree": 4,
+      "code": null,
+      "err_ms": 45,
+      "event": "clock_ready",
+      "floor_minus_ref_s": -4653,
+      "ready": true,
+      "s": 50.655,
+      "sources": 4,
+      "spread_ms": 667,
+      "start": "floor",
+      "start_lifted_to_floor": false,
+      "start_minus_estimate_ms": null
+     },
+     "ready": {
+      "err_ms": 19,
+      "event": "ready",
+      "s": 50.735
+     },
+     "ticks": [
+      {
+       "s": 81.975,
+       "err_ms": 101,
+       "ready": true
+      },
+      {
+       "s": 142.0,
+       "err_ms": 100,
+       "ready": true
+      }
+     ],
+     "soft_reset": null,
+     "diff_overlap": [],
+     "floor": {
+      "stored": true,
+      "snapshot": true,
+      "rtc": false,
+      "lab_start": false
+     }
+    }
+   ],
+   "streams": [
+    {
+     "kind": "exit",
+     "tag": 0,
+     "http": 200,
+     "is_tor": true,
+     "ms": 7814,
+     "t": 58.699
+    },
+    {
+     "kind": "onion",
+     "tag": 0,
+     "http": 200,
+     "is_tor": null,
+     "ms": 25143,
+     "t": 84.074
+    }
+   ],
+   "updates": [],
+   "final": {
+    "ok": 2,
+    "failed": 0
+   },
+   "d4": [
+    {
+     "tcp_connects": 8,
+     "udp_other": 0,
+     "dns": 0,
+     "distinct_targets": 7,
+     "in_consensus": 6,
+     "in_fallbacks_only": 1,
+     "other": 0
+    }
+   ]
+  }
+ ]
+}
