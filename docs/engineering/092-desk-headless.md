@@ -116,3 +116,25 @@ only, once.
 Done on 2026-12-10: PR #12 pointed at 9561e50 and main at 4a1b1b4; merged
 with a merge commit, main is now 386a45b (parents 4a1b1b4 and 9561e50);
 feat/tor-time kept.
+
+## Addendum 2 (2026-12-10): use the fixed core b329744
+
+The Phone chat answered #009: claude/phone-tor-comm-010.md. Read it.
+
+1. Pin the SimpleGo core to fix/phone-18t-core at
+   b3297442058128c0450dc95918b78b3e0bf7f21b (read only, as before). It is
+   based on 253c711, not on 5232f3f: compare the public headers and
+   sg_platform_t with 5232f3f and adapt only our lab device app. Never
+   change the core. If the core needs something our board cannot give,
+   stop and describe it.
+2. Runs already made on 5232f3f stay in the report as they are.
+3. Repeat on b329744: C2 (onion relay and exit, including the d2-r2 path
+   where the CLI joins through the board's invitation) and the C3 soak.
+4. Report what the Phone chat asks for: receipts per contact (joined and
+   invited), every reconnect after the 60 s receive watch with the time
+   since the first unanswered command, opens by onion name and direct
+   (tt count; direct must stay 0), and whether a message sent during a
+   link loss arrives once and in order.
+5. Link losses in these runs are simulated in software (Ethernet PHY down
+   for 30 s). Sascha's ports are PoE, so do not ask him for any more
+   cable or power pulls in #092.
