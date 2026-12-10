@@ -58,3 +58,7 @@ CONFIG_SIMPLEGO_TEST_LINK_PASTE=y
 CONFIG_SIMPLEGO_TEST_TIME_MANUAL=n
 CONFIG_SIMPLEGO_TEST_NET_COUNT=n
 CONFIG_SIMPLEGO_TEST_SERIAL_BY_DEVICE=y
+# Core b329744: its test transport is compiled for "tt count" (opens by transport and
+# onion name); the app registers Arti as the Tor transport again after simplego_core_init.
+CONFIG_SIMPLEGO_TEST_TRANSPORT=y
+CONFIG_SIMPLEGO_RX_DEAD_SEC=60

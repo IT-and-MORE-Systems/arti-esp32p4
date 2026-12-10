@@ -27,6 +27,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 #include "driver/gpio.h"
@@ -55,6 +56,11 @@
 #include "sg_transport.h"
 #include "simplego_core.h"
 #include "simplego_tor.h"
+#if __has_include("sg_profile.h")
+/* Core b329744 (fix/phone-18t-core): the profile key store comes before the load. */
+#include "sg_profile.h"
+#define DESK_HAVE_PROFILE 1
+#endif
 
 extern void lab_event(const char *, int64_t);
 extern void lab_phase(unsigned, unsigned);
@@ -134,6 +140,31 @@ static int radio_off(void)
     return gpio_get_level(C6_ENABLE_GPIO);
 }
 
+/* #092 addendum 2: the link loss is simulated in software (the board's ports are
+ * PoE): the PHY goes into IEEE power down for N s (link down for the driver,
+ * lwIP and Tor), then back up; it negotiates again and DHCP runs again. */
+static esp_eth_phy_t *s_phy;
+static atomic_bool linkloss_busy;
+static void linkloss_task(void *arg)
+{
+    unsigned secs = (unsigned)(uintptr_t)arg;
+    printf("SG92 {\"event\":\"linkloss\",\"phase\":\"down\",\"secs\":%u,\"ms\":%" PRId64 "}\n", secs, esp_timer_get_time() / 1000);
+    esp_err_t down = s_phy->pwrctl(s_phy, false);
+    vTaskDelay(pdMS_TO_TICKS(secs * 1000));
+    esp_err_t up = s_phy->pwrctl(s_phy, true);
+    printf("SG92 {\"event\":\"linkloss\",\"phase\":\"up\",\"rc_down\":%d,\"rc_up\":%d,\"ms\":%" PRId64 "}\n", (int)down, (int)up,
+           esp_timer_get_time() / 1000);
+    atomic_store(&linkloss_busy, false);
+    vTaskDelete(NULL);
+}
+static int linkloss(unsigned secs)
+{
+    if (!s_phy || secs == 0 || secs > 600 || atomic_exchange(&linkloss_busy, true)) return -1;
+    if (xTaskCreate(linkloss_task, "sg92loss", 4096, (void *)(uintptr_t)secs, 4, NULL) == pdPASS) return 0;
+    atomic_store(&linkloss_busy, false);
+    return -1;
+}
+
 static int ethernet_up(void)
 {
     state = xEventGroupCreate();
@@ -151,6 +182,7 @@ static int ethernet_up(void)
     phy_config.reset_gpio_num = PHY_RESET_GPIO;
     esp_eth_phy_t *phy = esp_eth_phy_new_generic(&phy_config);
     if (!phy) return 31;
+    s_phy = phy;
     esp_eth_config_t config = ETH_DEFAULT_CONFIG(mac, phy);
     esp_eth_handle_t handle = NULL;
     if (esp_eth_driver_install(&config, &handle) != ESP_OK) return 32;
@@ -376,6 +408,7 @@ static void console_line(char *line)
     else if (strcmp(line, "mem") == 0) mem_row("asked");
     else if (strcmp(line, "contacts") == 0) contacts_row();
     else if (strcmp(line, "net") == 0) netcount_row("asked");
+    else if (strncmp(line, "linkloss ", 9) == 0) printf("SG92 {\"event\":\"linkloss_asked\",\"rc\":%d}\n", linkloss((unsigned)atoi(line + 9)));
     else if (!simplego_core_test_line(line)) printf("SG92 {\"event\":\"unknown_line\",\"len\":%u}\n", (unsigned)strlen(line));
 }
 
@@ -440,6 +473,9 @@ void app_main(void)
     esp_log_level_set("esp_netif_handlers", ESP_LOG_NONE);
     esp_log_level_set("esp_netif_lwip", ESP_LOG_NONE);
     esp_log_level_set("esp_eth", ESP_LOG_NONE);
+    /* Receipts per contact (#092 addendum 2): the core's "Receipt matched" lines
+     * name the contact by its index only. */
+    esp_log_level_set("RCPT", ESP_LOG_INFO);
     heap_caps_register_failed_alloc_callback(lab_alloc_failed);
     if (flash_bytes != 32 * 1024 * 1024 || esp_psram_get_size() != 32 * 1024 * 1024) { fail("board", 1); return; }
     lab_phase(1, 0);
@@ -454,6 +490,10 @@ void app_main(void)
     simplego_tor_init();
     int rc = simplego_core_init();
     if (rc != 0) { fail("core_init", rc); return; }
+    /* A test build of the core registers its fault-injecting test transport as the
+     * Tor transport in simplego_core_init (CONFIG_SIMPLEGO_TEST_TRANSPORT, for its
+     * "tt count"): Arti takes the place again before anything opens. */
+    if (simplego_core_register_tor_transport(simplego_tor_transport()) != 0) { fail("register_again", 2); return; }
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         /* Never erased by this image: the core's contacts live there. */
@@ -461,6 +501,14 @@ void app_main(void)
         return;
     }
     if (err != ESP_OK) { fail("nvs", err); return; }
+#if DESK_HAVE_PROFILE
+    /* The key store (sg_profile.h): opens the profile without a calculator, moving
+     * the core's plaintext state of an older version into it. A headless desk
+     * cannot enter a calculation: a locked store stops here. */
+    sg_profile_boot_t pb = sg_profile_boot();
+    printf("SG92 {\"event\":\"profile\",\"boot\":%d}\n", (int)pb);
+    if (pb != SG_PROFILE_OPEN) { fail("profile", (int)pb); return; }
+#endif
     if (network_resolver_test() != 0) { fail("resolver", 25); return; }
     if (uart_driver_install(UART_NUM_0, 4096, 0, 0, NULL, 0) != ESP_OK) { fail("uart", 13); return; }
 
