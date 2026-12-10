@@ -3,7 +3,12 @@
 # and the device image with the SimpleGo core (read only clone at 5232f3f).
 # The relay of the core's queues comes from a private sdkconfig fragment, by path only.
 param([string]$Lab = 'D:/t82', [string]$Out = 'D:/t92/desk', [string]$SimpleGo = 'D:/t86/simplego',
-      [string]$Core = '5232f3f', [string]$Private = 'C:/Projects/SimpleGo-private/092', [switch]$SkipRust)
+      [string]$Core = '5232f3f', [string]$Private = 'C:/Projects/SimpleGo-private/092', [switch]$SkipRust,
+      [string]$Relay = 'relay-dns.defaults', [switch]$ExitOff)
+# #094: -Relay names the private fragment (relay-onion.defaults: the core's queues on
+# our onion relay by its onion address); -ExitOff builds the Tor side with the exit
+# path off from the start (SGTOR_EXIT_OFF). Use a new -Out for another fragment: an
+# existing sdkconfig keeps its relay.
 $ErrorActionPreference = 'Stop'
 $env:RUSTUP_HOME = 'D:/SimpleGo/lab/sgtor004c-3ce48f16188347f993c43c333b53af17/rustup'
 $env:RUSTUP_TOOLCHAIN = 'nightly-2026-10-19'
@@ -33,7 +38,7 @@ Copy-Item "$PSScriptRoot/../device/CMakeLists.txt","$PSScriptRoot/../device/part
 Copy-Item "$PSScriptRoot/../device/main/*" "$dev/main" -Force
 $buildDir = "$Out/build"
 $archive = "$Out/sgtor-desk.a"
-$fragment = "$Private/relay-dns.defaults"
+$fragment = "$Private/$Relay"
 if (-not (Test-Path $fragment)) { throw 'Private relay fragment missing' }
 $idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$dev/sdkconfig.defaults;$fragment",
              '-D', 'IDF_TARGET=esp32p4', '-D', "SIMPLEGO_DIR=$SimpleGo", '-D', "SIMPLEGO_TOR_DIR=$torDir")
@@ -46,6 +51,7 @@ if (-not $SkipRust) {
     $env:AR_riscv32imafc_esp_espidf = 'riscv32-esp-elf-ar'
     $env:CFLAGS_riscv32imafc_esp_espidf = "@$buildDir/toolchain/cflags -DESP_PLATFORM -D_GNU_SOURCE -I$buildDir/config -I$env:IDF_PATH/components/esp_libc/platform_include"
     $env:CARGO_TARGET_DIR = "$Lab/target-board"
+    if ($ExitOff) { $env:SGTOR_EXIT_OFF = '1' } else { Remove-Item Env:SGTOR_EXIT_OFF -ErrorAction SilentlyContinue }
     Push-Location $Lab
     try {
         cargo build --release -p p4-tor --features board --target riscv32imafc-esp-espidf '-Zbuild-std=std,panic_abort' '-Zbuild-std-features=optimize_for_size'

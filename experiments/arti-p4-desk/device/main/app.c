@@ -74,6 +74,7 @@ extern void sgtor_service_report(uint32_t tag);
 extern size_t sgtor_service_heap(uint64_t *out, size_t n);
 extern void sgtor_service_clock_row(void);
 extern void sgtor_service_reestimate_now(void);
+extern void sgtor_service_exit_path(int cmd);
 
 #define C6_ENABLE_GPIO 54
 #define PHY_RESET_GPIO 51
@@ -391,6 +392,7 @@ static void tor_job_task(void *arg)
         else if (job == 2) sgtor_service_report(0);
         else if (job == 3) sgtor_service_clock_row();
         else if (job == 4) printf("SG92 {\"event\":\"tor_cold\",\"rc\":%d}\n", simplego_tor_start_cold());
+        else if (job >= 5 && job <= 7) sgtor_service_exit_path(job - 5);
     }
 }
 static void tor_job(uint8_t job)
@@ -405,6 +407,9 @@ static void console_line(char *line)
     else if (strcmp(line, "clock") == 0) tor_job(3);
     else if (strcmp(line, "torcold") == 0) tor_job(4);
     else if (strcmp(line, "reest") == 0) { sgtor_service_reestimate_now(); puts("SG92 {\"event\":\"reest_asked\"}"); }
+    else if (strcmp(line, "exitpath") == 0) tor_job(5);
+    else if (strcmp(line, "exitpath on") == 0) tor_job(6);
+    else if (strcmp(line, "exitpath off") == 0) tor_job(7);
     else if (strcmp(line, "mem") == 0) mem_row("asked");
     else if (strcmp(line, "contacts") == 0) contacts_row();
     else if (strcmp(line, "net") == 0) netcount_row("asked");
