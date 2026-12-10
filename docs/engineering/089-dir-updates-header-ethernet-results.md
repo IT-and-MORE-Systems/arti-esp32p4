@@ -68,3 +68,7 @@ Direct requests: `accept-encoding: deflate, identity, x-tor-lzma, x-zstd`. Anony
 ## 5. Flash method
 
 `run088.py install` (`board088.py`, esptool 5.7.0 from the ESP-IDF 6.1 Python environment) writes only the partition table (0x8000) and the app (0x10000): a normal app flash, no chip erase. Before and after every step the runner checks the chip (ESP32-P4 v1.3), the private base MAC and the 32 MiB flash. It also checks that `nvs_keep` (0x9000), `phy_init` (0xf000) and the core's NVS (0x1850000) equal the private backups. All checks passed. `tor_state` and `tor_dir` were erased only for c2-cold1, and `tor_dir` alone for c3-dirfull1; the #086 Guard state is backed up privately. One erase started with the wrong Python (esptool 4.8.1) stopped before any flash access and was repeated. No eFuse, Secure Boot or flash encryption change. COM14 was never opened.
+
+## Note (2026-12-10)
+
+The board's chip is ESP32-P4 revision v1.3 (as read by the runner's chip check in section 5). Added on review in [#090](090-trusted-time.md).
