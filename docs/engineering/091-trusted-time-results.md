@@ -28,12 +28,10 @@ Exit and onion streams passed in every run. Board bootstraps: 9 of 30. No failur
 - **Monotonic clock.** The wall clock is an offset on `Instant`, which is never set.
 
 **A lying relay is bounded as follows.**
-- **Who can lie.** A time counts only from a channel verified against a fallback's built-in Ed25519 and RSA identity. The network can block or delay, but it cannot forge.
-- **Delay.** A delay can only lower the estimate, and by at most the handshake time, which is capped at 10 s.
-- **A minority of liars.** With fewer than half of the sources lying, the median lies between honest values. The error is at most the honest spread: 0.4 to 12.9 s measured.
-- **A disagreeing set.** The status becomes `inconsistent`.
+- **Who can lie.** Only a channel verified against a fallback's built-in Ed25519 and RSA identity counts. The network can block or delay (at most 10 s, the handshake cap), not forge.
+- **A minority of liars.** The median lies between honest values, so the error is at most the honest spread (0.4 to 12.9 s measured). Disagreement gives `inconsistent`.
 - **A colluding majority** of the randomly picked fallbacks still cannot go below the floor. Forward it gets no further than the valid-until of a real, authority-signed consensus, at most 3 h after its valid-after, because the window check refuses anything later.
-- **Certificates.** They are checked at the floor, which only adds certificates that expired after the floor. That needs the relay's old keys.
+- **Certificates** checked at the floor add only those that expired after it, which needs the relay's old keys.
 
 ## 2. Clock error (board, live Tor over Ethernet; reference: the runner's PC clock at line arrival)
 
@@ -62,7 +60,7 @@ The probe took 0.9 to 2.7 s, or 10 s when a fallback did not answer. NETINFO has
 | C2: 5 sources, lies +6 h, −6 h, +6 h | `relays inconsistent (2 of 5 within 30 s of the median)`; Tor never built; 0 streams |
 | C3: consensus with valid signatures 9 h below the floor (from #088), lab start 12 h back | Start lifted to the floor. Arti loaded the old consensus and reported bootstrapped, but the status said `consensus valid-after 32400 s below the floor`. The clock stayed at the relay estimate; ready only with a fresh consensus 2 s later |
 
-The first two C2 attempts missed their case and are kept in the evidence. Observations add up across rounds (2 per round made 4), and in the other attempt two fallbacks did not answer.
+Two earlier C2 attempts missed their case and stay in the evidence: observations add up across rounds, and two fallbacks did not answer.
 
 ## 4. Small items (E)
 
@@ -81,22 +79,8 @@ The first two C2 attempts missed their case and are kept in the evidence. Observ
 - **Drift.** After start nothing re-estimates the clock. At −21 ppm it drifts about 1.8 s a day. Candidate: a probe every few hours, or Guard NETINFO through a channel manager hook.
 - **Probe connections.** The probe makes 3 to 5 TLS connections to fallback directories at every start, which stock Arti does not.
 - **Executor.** The consensus parse (about 12 s per update) is still on the executor thread.
-- **libc clock.** Arti's status fraction reads the libc clock directly. The board sets libc to the estimate; on the twin it is the PC's clock (status text only).
+- **libc clock.** Arti's status text reads libc directly: the estimate on the board, the PC's clock on the twin.
 
 ## 6. Flash method
 
-**Writes.** `run090.py install` (`board090.py`, esptool 5.7.0 from the ESP-IDF 6.1 Python environment) writes only the partition table (0x8000) and the app (0x10000). That is a normal app flash, no chip erase. Images:
-- `t1`: app SHA-256 `daf0e1117425cd6f…`
-- `t2`: app SHA-256 `005a177f48bb9cfa…`
-
-**Checks.** Before and after every step the runner checks:
-- the chip (ESP32-P4 v1.3), the private base MAC and the 32 MiB flash;
-- `nvs_keep`, `phy_init` and the core's NVS against private backups, which are identical to those of #088.
-
-All checks passed.
-
-**Erases and limits.**
-- `tor_state` and `tor_dir` were erased once, for d2-cold1; the Guard state from before #090 is backed up privately.
-- No eFuse, Secure Boot or flash encryption change.
-- Ethernet was the only uplink.
-- COM14 was never opened.
+`run090.py install` (`board090.py`, esptool 5.7.0 from the ESP-IDF 6.1 Python environment) writes only the partition table (0x8000) and the app (0x10000): a normal app flash, no chip erase. Images `t1` (app SHA-256 `daf0e1117425cd6f…`) and `t2` (`005a177f48bb9cfa…`). Before and after every step the runner checks the chip (ESP32-P4 v1.3), the private base MAC, the 32 MiB flash, and `nvs_keep`, `phy_init` and the core's NVS against private backups (identical to those of #088). All checks passed. `tor_state` and `tor_dir` were erased once, for d2-cold1; the earlier Guard state is backed up privately. No eFuse, Secure Boot or flash encryption change. Ethernet was the only uplink. COM14 was never opened.
