@@ -345,10 +345,19 @@ index 5cf6af9..9e76bb3 100644
                               "clock":timesync::status(&tc)}));
              return Ok(6);
 diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
-index d5d6746..31a8afc 100644
+index d5d6746..736eb59 100644
 --- a/p4-tor/src/board.rs
 +++ b/p4-tor/src/board.rs
-@@ -59,7 +59,7 @@ pub(crate) fn c_heap() -> (usize, usize) {
+@@ -21,6 +21,8 @@ static CLOCK: OnceLock<Arc<Mutex<clock::TrustedClock>>> = OnceLock::new();
+ /// and while a diff was being applied.
+ static WATCH_LATE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+ static WATCH_LATE_DIFF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// #092: the same while a downloaded consensus was being parsed on its blocking task.
++static WATCH_LATE_PARSE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+ 
+ #[path = "../../p4-runtime-probe/src/allocator.rs"]
+ #[allow(dead_code)]
+@@ -59,7 +61,7 @@ pub(crate) fn c_heap() -> (usize, usize) {
  
  /// #088 D4 over Ethernet: every TCP connect lwIP saw, against the relays of the
  /// current consensus and Arti's fallback directories. Counts only.
@@ -357,7 +366,44 @@ index d5d6746..31a8afc 100644
      use tor_linkspec::HasAddrs;
      let mut ip = [0u32; 64];
      let mut port = [0u16; 64];
-@@ -302,7 +302,7 @@ fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counter
+@@ -141,13 +143,18 @@ pub(crate) async fn watch_updates(sink: Arc<dyn client::Sink>) {
+     // (start, free before, largest before, global min before, failed before, lowest sampled, window end)
+     let mut win: Option<(Instant, i64, i64, i64, i64, i64, Instant)> = None;
+     let mut heap_before = 0usize;
++    // #092: the watcher's largest lateness inside the current update window.
++    let mut win_late = 0u32;
+     loop {
+         let tick = Instant::now();
+         let diff_before = d::DIFF_ACTIVE.load(Relaxed);
++        let parse_before = d::PARSE_ACTIVE.load(Relaxed);
+         tokio::time::sleep(Duration::from_secs(1)).await;
+         let late = tick.elapsed().saturating_sub(Duration::from_secs(1)).as_millis() as u32;
+         WATCH_LATE.fetch_max(late, Relaxed);
+         if diff_before || d::DIFF_ACTIVE.load(Relaxed) { WATCH_LATE_DIFF.fetch_max(late, Relaxed); }
++        if parse_before || d::PARSE_ACTIVE.load(Relaxed) { WATCH_LATE_PARSE.fetch_max(late, Relaxed); }
++        win_late = win_late.max(late);
+         let (free, min, largest, failed) = psram();
+         let req = d::REQUESTS.load(Relaxed);
+         let usable = d::USABLE.load(Relaxed);
+@@ -155,7 +162,7 @@ pub(crate) async fn watch_updates(sink: Arc<dyn client::Sink>) {
+         let moved = req != seen_req || usable != seen_usable || resp != seen_resp;
+         if moved {
+             let now = Instant::now();
+-            if win.is_none() { alloc::new_phase(); heap_before = alloc::heap().current; }
++            if win.is_none() { alloc::new_phase(); heap_before = alloc::heap().current; win_late = late; }
+             let w = win.get_or_insert((now, free, largest, min, failed, free, now));
+             w.6 = now + Duration::from_secs(150);
+             seen_req = req; seen_usable = usable; seen_resp = resp;
+@@ -173,6 +180,8 @@ pub(crate) async fn watch_updates(sink: Arc<dyn client::Sink>) {
+                     "c_heap":c_heap().0,"detail":update_detail(),
+                     "watcher_late_max_ms":WATCH_LATE.load(Relaxed),"watcher_late_max_diff_ms":WATCH_LATE_DIFF.load(Relaxed),
+                     "blocking_diffs":d::BLOCKING_DIFFS.load(Relaxed),"blocking_diff_ms":d::BLOCKING_DIFF_MS.load(Relaxed),
++                    "blocking_parses":d::BLOCKING_PARSES.load(Relaxed),"blocking_parse_ms":d::BLOCKING_PARSE_MS.load(Relaxed),
++                    "watcher_late_max_parse_ms":WATCH_LATE_PARSE.load(Relaxed),"watcher_late_window_ms":win_late,
+                     "zstd_second":d::dirclient::ZSTD_SECOND.load(Relaxed),
+                     "counters":resp,"res":sink.resources()}));
+                 win = None;
+@@ -302,7 +311,7 @@ fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counter
          "rtc":rtc_ms > 0,"lab_start":lab_ms > 0,"clock":timesync::status(&tc)}));
      let policy = Arc::new(Mutex::new(warm::DirPolicy {
          interval: DIR_INTERVAL, last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 },
@@ -366,7 +412,7 @@ index d5d6746..31a8afc 100644
  
      let tokio_rt = tokio::runtime::Builder::new_multi_thread()
          .worker_threads(2).max_blocking_threads(2).thread_stack_size(200 * 1024)
-@@ -376,9 +376,7 @@ fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counter
+@@ -376,9 +385,7 @@ fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counter
          sink.emit(json!({"event":"bootstrapped_tor","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64}));
          // #090: ready only when the estimate lies inside the verified consensus window.
          {
