@@ -15,6 +15,8 @@
 //!   C tor does for a stream that ends before it opens
 //!   (`connection_ap_process_end_not_open`, three tries). The group keeps the
 //!   new token, so later streams of the group avoid the failing exit circuit.
+//! * #092: an optional gate runs before every open (the board's clock must
+//!   lie inside the verified consensus window); a closed gate is NOT_READY.
 use super::tokens::TokenMap;
 use super::transport::{self as t, Connected, Connector, Target};
 use arti_client::{DataStream, ErrorKind, HasKind, StreamPrefs, TorClient};
@@ -25,14 +27,23 @@ use tor_rtcompat::Runtime;
 /// Attempts per open for exit-side failures (C tor: `MAX_RESOLVE_FAILURES`).
 pub const EXIT_TRIES: u32 = 3;
 
+/// A check before every open; `Err` holds the reason (no identities).
+pub type Gate = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+
 pub struct ArtiConnector<R: Runtime> {
     client: Arc<TorClient<R>>,
     tokens: Arc<TokenMap>,
+    gate: Option<Gate>,
 }
 
 impl<R: Runtime> ArtiConnector<R> {
     pub fn new(client: Arc<TorClient<R>>) -> Arc<Self> {
-        Arc::new(Self { client, tokens: Arc::new(TokenMap::default()) })
+        Arc::new(Self { client, tokens: Arc::new(TokenMap::default()), gate: None })
+    }
+
+    /// #092: with a gate checked before every open.
+    pub fn with_gate(client: Arc<TorClient<R>>, gate: Gate) -> Arc<Self> {
+        Arc::new(Self { client, tokens: Arc::new(TokenMap::default()), gate: Some(gate) })
     }
 }
 
@@ -67,6 +78,12 @@ pub fn code_of(e: &arti_client::Error) -> i32 {
 
 impl<R: Runtime> Connector for ArtiConnector<R> {
     fn connect(&self, target: Target, port: u16, group: u64) -> BoxFuture<'static, Result<Connected, i32>> {
+        if let Some(gate) = &self.gate {
+            if let Err(reason) = gate() {
+                t::emit(serde_json::json!({"event":"stream_blocked","reason":reason}));
+                return Box::pin(async { Err(t::NOT_READY) });
+            }
+        }
         let client = self.client.clone();
         let tokens = self.tokens.clone();
         let (host, onion) = match target {

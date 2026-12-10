@@ -20,9 +20,14 @@
  *                            lost); Tor waits for the link instead of
  *                            failing, and status() shows WAITING_NETWORK
  *
- * Time: Tor starts once sg_time_status() is at least PLAUSIBLE (the same
- * policy as the core's SMP certificate checks); until then status() is
- * SG_TRANSPORT_STATE_WAITING_TIME. The Tor component never sets the clock.
+ * Time (#092): Tor establishes the wall clock itself, without any time from
+ * outside: the floor in flash (newest valid-after of a verified consensus),
+ * the authenticated NETINFO times of at least three relays (the stored
+ * Guards first), and the lifetime of the verified consensus. Until the rule
+ * holds, status() is SG_TRANSPORT_STATE_WAITING_TIME and no stream opens.
+ * Then it sets libc and reports the time to the core with
+ * sg_time_set(SG_TIME_SRC_TOR_VERIFIED) (simplego_tor_clock_set), and
+ * re-estimates it every 3 hours (slewed). (#086 waited for the core's clock.)
  *
  * Entropy: every random byte of the Tor code comes from sg_entropy_fill()
  * (the device's build renames the Tor archive's esp_fill_random,
@@ -32,7 +37,8 @@
  * Names never leave as a DNS query: onion names go to Arti's onion-service
  * client, DNS names and IPv4 literals to an exit, as text.
  *
- * LAB ONLY (#086): the board's Tor client is the #084 lab client.
+ * LAB ONLY (#086, #092): the board's Tor client is the lab client of
+ * experiments/arti-p4-desk.
  *
  * Copyright (C) 2026 Sascha Dämgen, IT & MORE Systems
  * SPDX-License-Identifier: AGPL-3.0
@@ -65,6 +71,13 @@ int simplego_tor_stop(uint32_t timeout_ms);
 
 /** The station got (true) or lost (false) its IP address. Any task. */
 void simplego_tor_network_changed(bool up);
+
+/** #092 lab: stop Tor and start it cold (an empty Guard state is
+ *  provisioned; nothing else provisions one). Returns as simplego_tor_start. */
+int simplego_tor_start_cold(void);
+
+/** #092, called by the Tor service: the Tor-established wall clock (ms). */
+void simplego_tor_clock_set(int64_t ms);
 
 #ifdef __cplusplus
 }

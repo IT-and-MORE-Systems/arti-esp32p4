@@ -1,41 +1,63 @@
 //! Device lifecycle of the SimpleGo Tor transport on the ESP32-P4 (#086,
-//! LAB ONLY): `simplego_tor_start/stop/network_changed` (simplego_tor.h).
+//! #092, LAB ONLY): `simplego_tor_start/stop/network_changed` (simplego_tor.h).
 //!
-//! `sgtor_service_start` spawns the "tor" thread, which does what the #084
-//! session did before its stream tests, and then serves the transport:
+//! `sgtor_service_start` spawns the "tor" thread. #092 (the desk image): Tor
+//! establishes the wall clock itself, without the PC and without any clearnet
+//! time service (the #090 rule, `clock.rs`), and hands it to the core:
 //!
-//! 1. waits for a clock the core's policy calls PLAUSIBLE (WAITING_TIME),
-//! 2. opens the durable Guard state (never provisions: a board without one
-//!    stays FAILED), refuses a clock behind the stored lower bound,
-//! 3. preloads the newest directory slot (Arti validates it on load),
-//! 4. builds the client, bootstraps (STARTING with progress, or
-//!    WAITING_NETWORK while the station has no IP), installs the Arti
-//!    connector and reports READY,
-//! 5. keeps the directory snapshot thread, the update watcher and a resource
-//!    row every 60 s, until `sgtor_service_stop`.
+//! 1. opens the durable Guard state (never provisions on its own: a board
+//!    without one stays FAILED until `sgtor_service_start_cold`), reads the
+//!    stored floor and preloads the newest directory slot,
+//! 2. the clock (status WAITING_TIME): the provisional clock is the floor (or
+//!    the RTC after a soft reset, lifted to the floor). Warm start: the client
+//!    is constructed on a runtime whose wall clock is that floor, and its own
+//!    channel manager opens the channels to the stored primary Guards; their
+//!    authenticated NETINFO times are the samples, fallback directories only
+//!    fill up to three (`timesync::probe_guards`). Cold start: the #090 probe
+//!    of fallback directories. On an accepted median the platform clock, libc
+//!    and the core (`sg_time_set`, SG_TIME_SRC_TOR_VERIFIED) are set; then Arti
+//!    bootstraps (STARTING with progress, or WAITING_NETWORK without a link),
+//! 3. the estimate must lie inside the verified consensus window; then the
+//!    Arti connector is installed with a gate that checks the window again for
+//!    every stream, and the status is READY,
+//! 4. keeps the directory snapshot thread (every newer consensus is saved, the
+//!    one of the bootstrap too; the stored floor rises only with a save), the
+//!    update watcher, the clock re-estimate every 3 h (`timesync::reestimate`,
+//!    slewed, never below the floor), clock and resource rows, until
+//!    `sgtor_service_stop`.
 //!
 //! Stop ends every stream (`CLOSED`), cancels opens, saves nothing new,
 //! flushes the Guard state and drops the client and its runtime.
 use super::arti::ArtiConnector;
 use super::transport as t;
 use crate::board::{self, Board};
-use crate::{client, dirflash, live, warm, wire};
+use crate::{alloc, client, clock, dirflash, live, timesync, warm, wire};
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tor_rtcompat::tokio::{PlatformTime, Source};
 
 unsafe extern "C" {
-    /// Wall-clock ms if sg_time says PLAUSIBLE or better, else -1.
-    fn simplego_tor_utc_ms() -> i64;
+    /// #092: readings the device took at boot, advanced to now: the RTC after a
+    /// soft reset with power on (0 = none) and a laboratory start time (0 = none).
+    fn desk_start_readings(rtc_ms: *mut i64, lab_ms: *mut i64);
+    /// #092: the Tor-verified wall clock for libc and the core (sg_time_set with
+    /// SG_TIME_SRC_TOR_VERIFIED).
+    fn simplego_tor_clock_set(ms: i64);
 }
 
 const SOCKET_SLOTS: usize = 8;
 const MEMORY_MAX: usize = 8 * 1024 * 1024;
+/// Shortest time between two snapshot saves of one session (#084: flash wear).
+/// A new consensus comes about once an hour.
 const DIR_INTERVAL: Duration = Duration::from_secs(600);
 const SAVE_MIN_PSRAM: i64 = 5 * 1024 * 1024;
 const RES_INTERVAL: Duration = Duration::from_secs(60);
+/// #092: the clock is re-estimated from Arti's channels this often.
+const REESTIMATE: Duration = Duration::from_secs(3 * 3600);
+/// A failed estimate is tried again after this pause (fail closed meanwhile).
+const RETRY: Duration = Duration::from_secs(60);
 
 struct Running {
     stop: Arc<AtomicBool>,
@@ -49,6 +71,8 @@ struct Svc {
     sink: Arc<dyn client::Sink>,
     /// Set while a client exists: D4 checks use it.
     client: Mutex<Option<Arc<arti_client::TorClient<live::LiveRuntime>>>>,
+    /// #092: the clock of the running session.
+    clock: Mutex<Option<Arc<Mutex<clock::TrustedClock>>>>,
 }
 
 fn svc() -> &'static Svc {
@@ -57,12 +81,42 @@ fn svc() -> &'static Svc {
         let link = wire::Link::new(false);
         let wire = Arc::new(wire::Counters::default());
         let sink: Arc<dyn client::Sink> = Arc::new(Board { wire: wire.clone(), link: link.clone(), start: Instant::now() });
-        Svc { running: Mutex::new(None), link, wire, sink, client: Mutex::new(None) }
+        Svc { running: Mutex::new(None), link, wire, sink, client: Mutex::new(None), clock: Mutex::new(None) }
     })
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// #092 lab: re-estimate at the next tick instead of after 3 h (console "reest").
+static REEST_NOW: AtomicBool = AtomicBool::new(false);
+/// #092: connects of Tor (relays only) at the moments of a start.
+static CONNECTS_AT_SET: AtomicUsize = AtomicUsize::new(0);
+static CONNECTS_AT_READY: AtomicUsize = AtomicUsize::new(0);
+
+/// #092: keeps a compact copy of the start rows, so a capture that missed the
+/// first seconds (COM8 re-enumerates on a reset) still gets them again with
+/// `start_summary`, 120 s after ready.
+struct Keep { inner: Arc<dyn client::Sink>, kept: Mutex<Vec<Value>> }
+impl client::Sink for Keep {
+    fn emit(&self, row: Value) {
+        let e = row.get("event").and_then(|e| e.as_str()).unwrap_or("");
+        if matches!(e, "tor_start" | "guards_loaded" | "clock_start" | "clock_probe" | "clock_set" | "clock_not_set"
+                       | "bootstrapped_tor" | "clock_ready" | "tor_ready" | "dir_loaded") {
+            let mut r = row.clone();
+            if let Some(o) = r.as_object_mut() {
+                for k in ["res", "observe", "loaded", "hash"] { o.remove(k); }
+                if let Some(c) = o.get_mut("clock").and_then(|c| c.as_object_mut()) { c.remove("obs"); }
+                if let Some(Value::Array(rs)) = o.get_mut("results") {
+                    for x in rs.iter_mut() { if let Some(xo) = x.as_object_mut() { xo.retain(|k, _| matches!(k.as_str(), "kind" | "ok" | "used" | "delay_ms" | "error")); } }
+                }
+            }
+            lock(&self.kept).push(r);
+        }
+        self.inner.emit(row);
+    }
+    fn resources(&self) -> Value { self.inner.resources() }
 }
 
 /// The status a running client shows: no IP beats everything else.
@@ -82,8 +136,7 @@ pub extern "C" fn sgtor_service_init() {
     t::set_logger(Box::new(move |row| sink.emit(row)));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sgtor_service_start() -> i32 {
+fn start(provision: bool) -> i32 {
     let s = svc();
     let mut r = lock(&s.running);
     if let Some(run) = r.as_ref() {
@@ -92,10 +145,10 @@ pub extern "C" fn sgtor_service_start() -> i32 {
     }
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
-    t::set_status(t::STATE_WAITING_TIME, 0, "waiting for a trusted clock");
+    t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
     let thread = std::thread::Builder::new().name("tor".into()).stack_size(48 * 1024).spawn(move || {
         let sink = svc().sink.clone();
-        let rc = match session(stop2) {
+        let rc = match session(stop2, provision) {
             Ok(()) => { t::set_status(t::STATE_OFF, 0, "Tor off"); 0 }
             Err(e) => {
                 let text = format!("{e:#}");
@@ -111,6 +164,17 @@ pub extern "C" fn sgtor_service_start() -> i32 {
         Ok(thread) => { *r = Some(Running { stop, thread }); 0 }
         Err(_) => { t::set_status(t::STATE_FAILED, 0, "cannot start the Tor thread"); -1 }
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_start() -> i32 { start(false) }
+
+/// #092 lab: an explicit cold start (empty Guard state provisioned, as the #090
+/// run record's provisioning bit did). Stops a running session first.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_start_cold() -> i32 {
+    let _ = sgtor_service_stop(5000);
+    start(true)
 }
 
 #[unsafe(no_mangle)]
@@ -151,6 +215,7 @@ pub extern "C" fn sgtor_service_link(up: bool) {
 
 /// D4: how many of the addresses Tor connected to are relays of the current
 /// consensus or fallback directories. Counts only; no address is printed.
+/// #092: also the board-wide lwIP counters (connects, DNS, UDP besides DHCP).
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_check_targets() {
     let s = svc();
@@ -171,6 +236,7 @@ pub extern "C" fn sgtor_service_check_targets() {
     s.sink.emit(json!({"event":"d4_targets","distinct":targets.len(),"in_consensus":in_consensus,
         "in_fallbacks_only":in_fallbacks,"other":neither,"netdir":netdir.is_some(),
         "connects":s.wire.connects.load(Relaxed),"failed":s.wire.failed.load(Relaxed)}));
+    if let Some(c) = client { s.sink.emit(board::d4_row(&c)); }
 }
 
 /// Tor's own heap (every Rust allocation of the archive, counted by the
@@ -197,63 +263,115 @@ pub extern "C" fn sgtor_service_report(tag: u32) {
         "transport":t::counters_json(),"observe":warm::observe(),"res":s.sink.resources()}));
 }
 
-fn session(stop: Arc<AtomicBool>) -> anyhow::Result<()> {
+/// #092: the clock now (console "clock"; the runner stamps its reference on arrival).
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_clock_row() {
     let s = svc();
-    let sink = s.sink.clone();
-    // 1. A clock the core's policy accepts.
-    let utc_ms = loop {
-        if stop.load(Relaxed) { return Ok(()); }
-        let ms = unsafe { simplego_tor_utc_ms() };
-        if ms > 0 { break ms; }
-        std::thread::sleep(Duration::from_secs(1));
-    };
-    starting(0, "loading state");
-    arti_client::lab_observe::dir::dirclient::DEFLATE_ONLY.store(true, Relaxed);
+    let c = lock(&s.clock).clone();
+    let row = match c { Some(c) => timesync::row(&c, "asked"), None => json!({"event":"clock","tag":"asked","clock":Value::Null}) };
+    s.sink.emit(row);
+}
+
+/// #092 lab: re-estimate the clock at the next tick (console "reest").
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_reestimate_now() { REEST_NOW.store(true, Relaxed); }
+
+/// Set the platform clock, libc and the core to the trusted clock.
+fn publish_clock(platform: &PlatformTime, tc: &Mutex<clock::TrustedClock>) -> anyhow::Result<i64> {
+    let ms = lock(tc).now_ms(Instant::now());
+    platform.update(ms, Source::TorVerified, false)?;
+    unsafe { simplego_tor_clock_set(ms) };
+    Ok(ms)
+}
+
+fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+    let s = svc();
+    let keep = Arc::new(Keep { inner: s.sink.clone(), kept: Mutex::new(Vec::new()) });
+    let sink: Arc<dyn client::Sink> = keep.clone();
+    let origin = Instant::now();
+    let (mut rtc_ms, mut lab_ms) = (0i64, 0i64);
+    unsafe { desk_start_readings(&mut rtc_ms, &mut lab_ms) };
+    alloc::register_stage_probe();
     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false)
         .without_time().with_target(true).try_init();
-    let clock = Arc::new(PlatformTime::cold(true));
-    clock.update(utc_ms, Source::Manual, false)?;
+    // #092: no time from the PC or the core. The platform clock stays unset
+    // (Arti's trusted wall clock reads as the epoch) until the rule accepts.
+    let platform = Arc::new(PlatformTime::cold(false));
     let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
     let t0 = Instant::now();
-    sink.emit(json!({"event":"tor_start","lab_only":true,"res":sink.resources()}));
+    sink.emit(json!({"event":"tor_start","lab_only":true,"provision":provision,"rtc":rtc_ms > 0,"lab_start":lab_ms > 0,
+                     "res":sink.resources()}));
     board::stacks(10);
 
-    // 2. Durable state (warm only) and the lower time bound.
-    let state = warm::open_state(false)?;
-    let now = UNIX_EPOCH + Duration::from_millis(utc_ms as u64);
-    let floor = warm::check_floor(&state, now)?;
+    // 1. Durable state (provisioned only on the explicit cold start), floor, directory.
+    let state = warm::open_state(provision)?;
+    let floor = warm::stored_floor(&state)?;
     let guards = warm::guard_fingerprint(&state)?;
     sink.emit(json!({"event":"guards_loaded","floor":floor,"present":guards.is_some(),
         "sample":guards.as_ref().map(|g| g.0),"confirmed":guards.as_ref().map(|g| g.1),"hash":guards.as_ref().map(|g| g.2.clone())}));
-
-    // 3. Directory slot.
-    starting(0, "loading the directory");
     let tl = Instant::now();
     let (loaded, dirs) = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
         .spawn(|| { unsafe { board::tor_lower_priority() }; dirflash::load(Arc::new(dirflash::Board)) })?
         .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
     sink.emit(json!({"event":"dir_loaded","ms":tl.elapsed().as_millis() as u64,"loaded":loaded,"res":sink.resources()}));
     let legacy = loaded.slot.is_some() && loaded.format < 3;
+    let snap_va = if loaded.slot.is_some() { loaded.newest_va } else { 0 };
+    let tc = Arc::new(Mutex::new(clock::TrustedClock::new(origin, floor.max(snap_va),
+        (rtc_ms > 0).then_some(rtc_ms), (lab_ms > 0).then_some(lab_ms))));
+    *lock(&s.clock) = Some(tc.clone());
+    sink.emit(json!({"event":"clock_start","stored_floor":floor,"snapshot_va":snap_va,"build_floor":clock::BUILD_FLOOR_S,
+        "floor_above_snapshot_s":floor.saturating_sub(snap_va),"clock":timesync::status(&tc)}));
     let policy = Arc::new(Mutex::new(warm::DirPolicy {
-        interval: DIR_INTERVAL, last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 },
-        last_save: loaded.slot.map(|_| Instant::now()), saves: 0, failures: 0 }));
+        interval: DIR_INTERVAL, last_va: snap_va, last_save: None, saves: 0, failures: 0 }));
 
     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2).max_blocking_threads(2).thread_stack_size(200 * 1024)
         .on_thread_start(|| unsafe { board::tor_lower_priority() })
         .enable_time().build()?;
-    let handle = tokio_rt.handle().clone();
     let run_sink = sink.clone();
     let counters = s.wire.clone();
     let link = s.link.clone();
     let stop_task = stop.clone();
+    let warm_start = guards.is_some() && !provision;
     let task = tokio_rt.spawn(async move {
         let sink = run_sink;
         let watch_sink = sink.clone();
         tokio::spawn(async move { board::watch_updates(watch_sink).await });
-        let rt = live::runtime(clock.clone(), SOCKET_SLOTS, counters, Some(link))?;
+        // 2. The clock. The client exists, but nothing of Tor runs before the estimate.
+        let floor_t = UNIX_EPOCH + Duration::from_secs(lock(&tc).floor_s());
+        let rt = live::provisional_runtime(platform.clone(), floor_t, origin, SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
         let client = warm::build(rt, Some(MEMORY_MAX))?;
         let owner = client.lab_statemgr();
+        let t_probe = Instant::now();
+        let mut attempt = 0u32;
+        let now_ms = loop {
+            if stop_task.load(Relaxed) { return Ok(()); }
+            attempt += 1;
+            let r = if warm_start {
+                client.lab_construct()?;
+                timesync::probe_guards(&client, &tc, &sink, &timesync::Probe::default()).await
+            } else {
+                let prt = live::probe_runtime(platform.clone(), floor_t, origin, SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
+                timesync::probe(prt, &tc, &sink, &timesync::Probe::default()).await
+            };
+            match r {
+                Ok(ms) => break ms,
+                Err(r) => {
+                    // Fail closed: no Tor, no stream; try again later.
+                    t::set_status(t::STATE_WAITING_TIME, 0, &format!("clock: {r}"));
+                    sink.emit(json!({"event":"clock_not_set","attempt":attempt,"reason":r.to_string(),"code":r.code(),
+                                     "connects":counters.connects.load(Relaxed),"clock":timesync::status(&tc),"res":sink.resources()}));
+                    tokio::time::sleep(RETRY).await;
+                }
+            }
+        };
+        let _ = now_ms;
+        publish_clock(&platform, &tc)?;
+        CONNECTS_AT_SET.store(counters.connects.load(Relaxed), Relaxed);
+        let (g, f) = lock(&tc).kinds();
+        sink.emit(json!({"event":"clock_set","warm":warm_start,"probe_ms":t_probe.elapsed().as_millis() as u64,
+            "since_start_ms":t0.elapsed().as_millis() as u64,"guard_sources":g,"fallback_sources":f,
+            "connects":counters.connects.load(Relaxed),"clock":timesync::status(&tc)}));
         if legacy {
             let (policy, owner, dirs) = (policy.clone(), owner.clone(), dirs.clone());
             let row = tokio::task::spawn_blocking(move || {
@@ -261,7 +379,8 @@ fn session(stop: Arc<AtomicBool>) -> anyhow::Result<()> {
             }).await?;
             sink.emit(json!({"event":"dir_migrated","row":row}));
         }
-        // 4. Bootstrap, with progress for status().
+        // Bootstrap, with progress for status().
+        starting(0, "loading the directory");
         let mut events = client.bootstrap_events();
         let progress = tokio::spawn(async move {
             use futures::StreamExt;
@@ -273,15 +392,30 @@ fn session(stop: Arc<AtomicBool>) -> anyhow::Result<()> {
         let boot = client::bootstrap(&client, &sink, false).await;
         progress.abort();
         let boot = boot?;
+        sink.emit(json!({"event":"bootstrapped_tor","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64}));
+        // 3. Ready only inside a verified consensus window (no floor is stored here).
+        loop {
+            if stop_task.load(Relaxed) { return Ok(()); }
+            match timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)).await {
+                Ok(_) => break,
+                Err(r) => t::set_status(t::STATE_STARTING, 99, &format!("clock: {r}")),
+            }
+        }
         *lock(&svc().client) = Some(client.clone());
-        t::install(tokio::runtime::Handle::current(), ArtiConnector::new(client.clone()));
+        let gate_client = client.clone();
+        let gate_tc = tc.clone();
+        let gate: Arc<dyn Fn() -> Result<(), String> + Send + Sync> =
+            Arc::new(move || timesync::gate(&gate_client, &gate_tc).map_err(|r| r.to_string()));
+        t::install(tokio::runtime::Handle::current(), ArtiConnector::with_gate(client.clone(), gate));
         if svc().link.is_up() { t::set_status(t::STATE_READY, 100, "ready") }
         else { t::set_status(t::STATE_WAITING_NETWORK, 0, "waiting for the network") }
-        sink.emit(json!({"event":"tor_ready","since_start_ms":t0.elapsed().as_millis() as u64,
-            "bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
+        CONNECTS_AT_READY.store(counters.connects.load(Relaxed), Relaxed);
+        sink.emit(json!({"event":"tor_ready","warm":warm_start,"since_start_ms":t0.elapsed().as_millis() as u64,
+            "bootstrap_ms":boot.as_millis() as u64,"utc_ms":lock(&tc).now_ms(Instant::now()),
+            "connects":counters.connects.load(Relaxed),"observe":warm::observe(),"res":sink.resources()}));
         board::stacks(11);
 
-        // 5. Snapshot thread (as in #084) and the resource rows.
+        // 4. Snapshot thread: every newer consensus is saved (the bootstrap's too).
         let snap_stop = Arc::new(AtomicBool::new(false));
         let snap = {
             let (snap_stop, policy, owner, sink, dirs) = (snap_stop.clone(), policy.clone(), owner.clone(), sink.clone(), dirs.clone());
@@ -290,9 +424,13 @@ fn session(stop: Arc<AtomicBool>) -> anyhow::Result<()> {
                 let pause = || std::thread::sleep(Duration::from_millis(20));
                 let mut next = Instant::now() + Duration::from_secs(20);
                 let mut deferred = 0u32;
+                let mut seen_complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
                 while !snap_stop.load(Relaxed) {
                     std::thread::sleep(Duration::from_millis(500));
-                    if Instant::now() < next { continue; }
+                    let complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
+                    let after_update = complete != seen_complete;
+                    seen_complete = complete;
+                    if !after_update && Instant::now() < next { continue; }
                     next = Instant::now() + Duration::from_secs(60);
                     let (free, _, _, _) = board::psram();
                     if free < SAVE_MIN_PSRAM { deferred += 1; continue; }
@@ -306,13 +444,53 @@ fn session(stop: Arc<AtomicBool>) -> anyhow::Result<()> {
             })?
         };
         let mut next_res = Instant::now() + RES_INTERVAL;
+        let mut next_tick = Instant::now() + Duration::from_secs(60);
+        let mut next_reest = Instant::now() + REESTIMATE;
+        let mut last_reest = Instant::now();
+        let mut connects_row = Some(Instant::now() + Duration::from_secs(120));
+        let mut gate_ok = true;
         let mut tag = 0u32;
         while !stop_task.load(Relaxed) {
             tokio::time::sleep(Duration::from_millis(200)).await;
-            if Instant::now() >= next_res {
+            let now = Instant::now();
+            if now >= next_res {
                 next_res += RES_INTERVAL;
                 tag += 1;
                 sgtor_service_report(tag);
+            }
+            if connects_row.is_some_and(|t| now >= t) {
+                connects_row = None;
+                sink.emit(json!({"event":"start_connects","warm":warm_start,"at_clock_set":CONNECTS_AT_SET.load(Relaxed),
+                    "at_ready":CONNECTS_AT_READY.load(Relaxed),"ready_plus_120s":counters.connects.load(Relaxed),
+                    "failed":counters.failed.load(Relaxed),"chan_built":arti_client::lab_observe::chan::built()}));
+                let rows = std::mem::take(&mut *lock(&keep.kept));
+                sink.emit(json!({"event":"start_summary","rows":rows}));
+            }
+            if now >= next_tick {
+                next_tick += Duration::from_secs(60);
+                // Follow a slew: platform clock, libc and core (steps of at most 30 ms).
+                let left = lock(&tc).slew_left_ms(now);
+                if left != 0 || tag % 10 == 0 { let _ = publish_clock(&platform, &tc); }
+                let (ms, ready) = { let c = lock(&tc); (c.now_ms(now), c.ready().is_ok()) };
+                sink.emit(json!({"event":"tick_clock","utc_ms":ms,"ready":ready,"slew_left_ms":left}));
+                // The window check of every stream, also as the status.
+                let g = timesync::gate(&client, &tc);
+                if g.is_ok() != gate_ok {
+                    gate_ok = g.is_ok();
+                    sink.emit(json!({"event":"clock_gate","ok":gate_ok,"reason":g.as_ref().err().map(|r| r.to_string()),
+                                     "clock":timesync::status(&tc)}));
+                    if !gate_ok { t::set_status(t::STATE_STARTING, 99, &format!("clock: {}", g.err().map(|r| r.to_string()).unwrap_or_default())); }
+                    else if svc().link.is_up() { t::set_status(t::STATE_READY, 100, "ready") }
+                }
+            }
+            if now >= next_reest || REEST_NOW.swap(false, Relaxed) {
+                next_reest = now + REESTIMATE;
+                let (r, mut row) = timesync::reestimate(&tc, last_reest);
+                if r.is_ok() { let _ = publish_clock(&platform, &tc); }
+                last_reest = now;
+                row["event"] = json!("clock_reestimate");
+                row["res"] = sink.resources();
+                sink.emit(row);
             }
         }
         // Stop: streams end, nothing new is saved, the Guard state is flushed.
@@ -328,9 +506,9 @@ fn session(stop: Arc<AtomicBool>) -> anyhow::Result<()> {
         drop(client);
         Ok::<_, anyhow::Error>(())
     });
-    let _ = handle;
     let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("Tor task: {e}")));
     tokio_rt.shutdown_timeout(Duration::from_secs(3));
+    *lock(&s.clock) = None;
     drop(state);
     board::stacks(13);
     result

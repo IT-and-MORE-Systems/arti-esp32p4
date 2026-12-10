@@ -31,6 +31,7 @@ extern void sgtor_status(uint32_t *state, uint8_t *progress, char *detail, size_
 /* rust/board_smp.rs */
 extern void sgtor_service_init(void);
 extern int  sgtor_service_start(void);
+extern int  sgtor_service_start_cold(void);
 extern int  sgtor_service_stop(uint32_t timeout_ms);
 extern void sgtor_service_link(bool up);
 
@@ -100,7 +101,7 @@ int simplego_tor_init(void)
  * more stack than internal RAM can spare (#080): every thread created from
  * here on takes its stack from PSRAM, and the threads they create inherit
  * that. The caller's own setting is restored afterwards. */
-int simplego_tor_start(void)
+static int start_with(int (*fn)(void))
 {
     esp_pthread_cfg_t saved;
     bool had = esp_pthread_get_cfg(&saved) == ESP_OK;
@@ -108,11 +109,14 @@ int simplego_tor_start(void)
     cfg.inherit_cfg = true;
     cfg.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     if (esp_pthread_set_cfg(&cfg) != ESP_OK) return -1;
-    int rc = sgtor_service_start();
+    int rc = fn();
     if (!had) saved = esp_pthread_get_default_config();
     esp_pthread_set_cfg(&saved);
     return rc;
 }
+int simplego_tor_start(void) { return start_with(sgtor_service_start); }
+/* #092 lab: an explicit cold start (provisions an empty Guard state). */
+int simplego_tor_start_cold(void) { return start_with(sgtor_service_start_cold); }
 
 int simplego_tor_stop(uint32_t timeout_ms) { return sgtor_service_stop(timeout_ms); }
 
@@ -120,8 +124,21 @@ void simplego_tor_network_changed(bool up) { sgtor_service_link(up); }
 
 /* ---- for the Rust service ---------------------------------------------- */
 
+/** #092: the clock Tor established (the median of at least three
+ *  authenticated relays, never below the floor in flash; rust/board_smp.rs)
+ *  for libc and the core. The core's policy rates SG_TIME_SRC_TOR_VERIFIED
+ *  as PLAUSIBLE, which its SMP certificate date checks require. libc is set
+ *  to the millisecond first, so sg_time_set finds it within a second and
+ *  does not set it again. */
+void simplego_tor_clock_set(int64_t ms)
+{
+    struct timeval tv = {.tv_sec = (time_t)(ms / 1000), .tv_usec = (suseconds_t)((ms % 1000) * 1000)};
+    settimeofday(&tv, NULL);
+    sg_time_set((time_t)(ms / 1000), SG_TIME_SRC_TOR_VERIFIED);
+}
+
 /** Wall-clock milliseconds if the core's policy gives at least PLAUSIBLE,
- *  else -1 (Tor waits: SG_TRANSPORT_STATE_WAITING_TIME). */
+ *  else -1 (#086: Tor waited for it; #092 sets the clock itself instead). */
 int64_t simplego_tor_utc_ms(void)
 {
     sg_time_status_t st;
