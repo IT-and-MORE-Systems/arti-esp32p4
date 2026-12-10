@@ -276,6 +276,11 @@ pub extern "C" fn sgtor_service_clock_row() {
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_reestimate_now() { REEST_NOW.store(true, Relaxed); }
 
+/// #094 lab: the exit path's budget and switch (console "exitpath", "exitpath
+/// on", "exitpath off"): 0 status, 1 on, 2 off; emits an `exit_path` row.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_exit_path(cmd: i32) { super::arti::exit_path_cmd(cmd); }
+
 /// Set the platform clock, libc and the core to the trusted clock.
 fn publish_clock(platform: &PlatformTime, tc: &Mutex<clock::TrustedClock>) -> anyhow::Result<i64> {
     let ms = lock(tc).now_ms(Instant::now());
