@@ -85,6 +85,14 @@ async def one_start(root, label, run_label, kind, folder):
         elif kind == "cold":
             dev.expect_boot = True
             dev.write("torcolddir")
+        elif kind == "staletest":
+            # #100: a cold restart in which Arti refuses every consensus as stale.
+            dev.expect_boot = True
+            dev.write("torstaletest")
+        elif kind == "probefail":
+            # #100: a warm restart whose clock probe counts the first Guard as failed.
+            dev.expect_boot = True
+            dev.write("torprobefail")
         ready = await dev.wait(lambda r: r.get("_p") == "SG96" and r.get("event") == "phase" and r.get("phase") == "ready", 15 * 60, t0)
         rec["ready_seen"] = ready is not None
         if ready is None:
@@ -211,7 +219,7 @@ def main():
     s = sub.add_parser("time")
     s.add_argument("label")
     s.add_argument("run_label")
-    s.add_argument("kind", choices=["install", "warm", "cold"])
+    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest"])
     s = sub.add_parser("fetch", help="the history of the running board (no reset) into RUN's receipt")
     s.add_argument("label")
     s.add_argument("run_label")

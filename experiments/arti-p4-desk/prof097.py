@@ -22,6 +22,11 @@ microdescriptors): count, bytes on the wire and decoded, first start and last
 end, time to the headers, in the body, decoding; and the rounds (start, all
 responses in, applied, usable) from the timeline events.
 
+#100: `clock` lists the clock probe rounds (round, kind, candidates tried,
+replacements, results as kind and outcome, time) and `stale` the consensus
+refusals under the device's floor (`stale_refused`, `stale_let_through`
+events: seconds below the floor, count) and `clock_not_ready` codes.
+
 Names, counts and times only; no address, name, key or text leaves the capture.
 """
 import json
@@ -38,10 +43,24 @@ def run(folder):
     boots = [i for i, line in enumerate(lines) if line.startswith('SG27 {"event":"boot"')]
     if boots:
         lines = lines[boots[-1]:]
-    out = {"run": Path(folder).name, "prof": None, "hw": None, "phases": [], "relay": {}}
+    out = {"run": Path(folder).name, "prof": None, "hw": None, "phases": [], "relay": {}, "clock": [], "stale": []}
     connecting, reconnect_log, answers, onion, warmup = [], [], [], [], None
     offset = None
     for line in lines:
+        if '"event":"clock_probe"' in line or '"event":"clock_not_ready"' in line:
+            try:
+                row = json.loads(line[line.index("{"):])
+            except ValueError:
+                row = None
+            if row and row.get("event") == "clock_probe":
+                out["clock"].append({"round": row.get("round"), "kind": row.get("kind"), "tried": row.get("tried"),
+                                     "replacements": row.get("replacements"), "ms": row.get("ms"),
+                                     "since_origin_ms": row.get("since_origin_ms"), "accepted": row.get("accepted"),
+                                     "results": [[r.get("kind"), "ok" if r.get("ok") else (r.get("error") or r.get("launched")),
+                                                  r.get("delay_ms") or r.get("ms") or r.get("at_ms")] for r in row.get("results", [])]})
+            elif row:
+                out["stale"].append(["clock_not_ready", row.get("code")])
+            continue
         m = LOG.search(line)
         if m:
             t = int(m.group(1))
@@ -61,6 +80,7 @@ def run(folder):
             if ev == "prof" and row.get("tag") == "ready":
                 out["prof"] = {k: row[k] for k in ("ms", "parts", "marks", "steps")}
                 out["download"] = download(row.get("reqs") or [], row.get("events") or [])
+                out["stale"] += [[n, ms, a, b] for n, ms, a, b in row.get("events") or [] if n.startswith("stale_")]
             elif ev == "hw" and row.get("tag") == "boot":
                 out["hw"] = {k: v for k, v in row.items() if k != "event"}
             elif ev == "phase" and "phase" in row and prefix == "SG96 {":

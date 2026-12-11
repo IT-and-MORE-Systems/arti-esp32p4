@@ -83,6 +83,8 @@ extern void sgtor_status_history_print(void);
 extern void sgtor_service_prof_row(void);
 extern int sgtor_lab_preload(void);
 extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t *relay_id);
+extern void sgtor_lab_probe_fail_first(void);
+extern void sgtor_lab_stale_test(void);
 extern void sgtor_service_hw_row(void);
 extern void netcount_leaks(uint32_t *tcp_not_tor, uint32_t *dns, uint32_t *udp);
 
@@ -220,8 +222,14 @@ static int64_t rtc_ms_at_boot, rtc_taken_us;
  * directory (it stays in flash). The restart is soft, so the RTC is not kept
  * either: the start matches one after power on. */
 #define COLD_DIR_MAGIC 0x53473936u
+/* #100 lab ("torprobefail"): one restart whose clock probe counts the first
+ * stored Guard as failed (not contacted); the directory is used as usual. */
+#define PROBE_FAIL_MAGIC 0x53473130u
+/* #100 lab ("torstaletest"): one cold restart (stored directory ignored) in
+ * which Arti's own floor is the current time, so it refuses consensuses. */
+#define STALE_TEST_MAGIC 0x53473131u
 static RTC_NOINIT_ATTR uint32_t cold_dir_flag;
-static bool cold_dir_boot;
+static bool cold_dir_boot, probe_fail_boot, stale_test_boot;
 static void rtc_capture(void)
 {
     struct timeval tv;
@@ -231,11 +239,13 @@ static void rtc_capture(void)
     int reason = (int)esp_reset_reason();
     bool soft = reason == ESP_RST_SW || reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
                 reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT;
-    cold_dir_boot = cold_dir_flag == COLD_DIR_MAGIC;
+    stale_test_boot = cold_dir_flag == STALE_TEST_MAGIC;
+    cold_dir_boot = cold_dir_flag == COLD_DIR_MAGIC || stale_test_boot;
+    probe_fail_boot = cold_dir_flag == PROBE_FAIL_MAGIC;
     cold_dir_flag = 0;
-    rtc_ms_at_boot = soft && !cold_dir_boot && ms >= BUILD_FLOOR_MS ? ms : 0;
-    printf("SG92 {\"event\":\"rtc\",\"reset_reason\":%d,\"kept\":%s,\"cold_dir\":%s}\n", reason,
-           rtc_ms_at_boot ? "true" : "false", cold_dir_boot ? "true" : "false");
+    rtc_ms_at_boot = soft && !cold_dir_boot && !probe_fail_boot && ms >= BUILD_FLOOR_MS ? ms : 0;
+    printf("SG92 {\"event\":\"rtc\",\"reset_reason\":%d,\"kept\":%s,\"cold_dir\":%s,\"probe_fail\":%s}\n", reason,
+           rtc_ms_at_boot ? "true" : "false", cold_dir_boot ? "true" : "false", probe_fail_boot ? "true" : "false");
 }
 /* For the Tor session: the RTC after a soft reset, no laboratory start time. */
 void desk_start_readings(int64_t *rtc_ms, int64_t *lab_ms)
@@ -436,15 +446,21 @@ static void register_warmup(void)
 
 /* #096 lab: stop Tor (the Guard state is flushed), then restart once with the
  * stored directory ignored. */
-static void torcolddir(void)
+static void tor_restart_with(uint32_t magic)
 {
     int rc = simplego_tor_stop(8000);
-    cold_dir_flag = COLD_DIR_MAGIC;
-    printf("SG96 {\"event\":\"cold_dir_restart\",\"stop_rc\":%d}\n", rc);
+    cold_dir_flag = magic;
+    printf("SG96 {\"event\":\"cold_dir_restart\",\"stop_rc\":%d,\"probe_fail\":%s}\n", rc,
+           magic == PROBE_FAIL_MAGIC ? "true" : "false");
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(200));
     esp_restart();
 }
+static void torcolddir(void) { tor_restart_with(COLD_DIR_MAGIC); }
+/* #100 lab: restart once with the first Guard counted as failed by the probe. */
+static void torprobefail(void) { tor_restart_with(PROBE_FAIL_MAGIC); }
+/* #100 lab: a cold restart in which Arti refuses every consensus as stale. */
+static void torstaletest(void) { tor_restart_with(STALE_TEST_MAGIC); }
 
 /* Rust jobs need more stack than the console task has (#086 d1-r1); they run
  * on this worker, whose 48 KiB stack is in PSRAM (no flash access). */
@@ -461,6 +477,8 @@ static void tor_job_task(void *arg)
         else if (job == 4) printf("SG92 {\"event\":\"tor_cold\",\"rc\":%d}\n", simplego_tor_start_cold());
         else if (job >= 5 && job <= 7) sgtor_service_exit_path(job - 5);
         else if (job == 8) torcolddir();
+        else if (job == 11) torprobefail();
+        else if (job == 12) torstaletest();
         else if (job == 9) sgtor_service_prof_row();
         else if (job == 10) sgtor_service_hw_row();
     }
@@ -482,6 +500,8 @@ static void console_line(char *line)
     else if (strcmp(line, "exitpath off") == 0) tor_job(7);
     else if (strcmp(line, "torstatus") == 0) torstatus_row();
     else if (strcmp(line, "torcolddir") == 0) tor_job(8);
+    else if (strcmp(line, "torprobefail") == 0) tor_job(11);
+    else if (strcmp(line, "torstaletest") == 0) tor_job(12);
     else if (strcmp(line, "torphases") == 0) sgtor_status_history_print();
     else if (strcmp(line, "torprof") == 0) tor_job(9);
     else if (strcmp(line, "torhw") == 0) tor_job(10);
@@ -576,6 +596,8 @@ void app_main(void)
     simplego_tor_status_set_net_counts(netcount_leaks);
     if (simplego_tor_status_init() != 0) { fail("tor_status", 9); return; }
     if (cold_dir_boot) sgtor_service_ignore_dir(true);
+    if (probe_fail_boot) sgtor_lab_probe_fail_first();
+    if (stale_test_boot) sgtor_lab_stale_test();
     /* #097: the flash owner first, then the stored directory is loaded and
      * parsed ahead on other threads while the network and the core come up. */
     if (flash_owner_start(true) != 0) { fail("flash_owner", 64); return; }

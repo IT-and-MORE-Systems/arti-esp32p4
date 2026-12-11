@@ -181,6 +181,19 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     }
 }
 
+/// #100 lab: the next warm-start clock probe counts the first stored Guard as
+/// failed without contacting it (exercises the fallback replacement).
+static PROBE_FAIL_FIRST: AtomicBool = AtomicBool::new(false);
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_probe_fail_first() { PROBE_FAIL_FIRST.store(true, Relaxed); }
+
+/// #100 lab: for one start, Arti's floor (only Arti's, not the device's check)
+/// is the accepted clock's time, so every downloaded consensus counts as stale
+/// there: the refusals, Arti's retries and the bound run on the board.
+static STALE_TEST: AtomicBool = AtomicBool::new(false);
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_stale_test() { STALE_TEST.store(true, Relaxed); }
+
 /// #098 lab: the home relay the core will open first (host, port, its keyHash
 /// as the isolation's relay id), set by the device after the core loaded.
 static WARMUP: Mutex<Option<(String, u16, [u8; 32])>> = Mutex::new(None);
@@ -581,7 +594,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             attempt += 1;
             let r = if warm_start {
                 client.lab_construct()?;
-                timesync::probe_guards(&client, &tc, &sink, &timesync::Probe::default()).await
+                let cfg = timesync::Probe { lab_fail_first_guard: PROBE_FAIL_FIRST.swap(false, Relaxed), ..Default::default() };
+                timesync::probe_guards(&client, &tc, &sink, &cfg).await
             } else {
                 let prt = live::probe_runtime(platform.clone(), floor_t, origin, SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
                 timesync::probe(prt, &tc, &sink, &timesync::Probe::default()).await
@@ -650,6 +664,15 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // unchanged), microdescriptors parsed off the executor, a usable
         // directory reported at once (tor-dirmgr `lab::set_stream_apply`).
         arti_client::lab_observe::dir::set_stream_apply(true);
+        // #100 lab: the trusted clock's floor also for Arti's downloads: a
+        // consensus below it is refused as from a bad cache, so Arti asks
+        // another (bounded); the device's own check below stays as it was.
+        arti_client::lab_observe::dir::set_consensus_floor(lock(&tc).floor_s());
+        if STALE_TEST.swap(false, Relaxed) {
+            let now_s = (lock(&tc).now_ms(Instant::now()) / 1000).max(0) as u64;
+            arti_client::lab_observe::dir::set_consensus_floor(now_s);
+            sink.emit(json!({"event":"stale_test","arti_floor_above_device_floor_s":now_s.saturating_sub(lock(&tc).floor_s())}));
+        }
         // #099 lab: an LZMA consensus is decoded on an idle-priority thread
         // while it arrives (tor-dirclient `lab::set_stream_xz`).
         arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || unsafe { board::tor_lower_priority() });
@@ -663,7 +686,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         loop {
             if stop_task.load(Relaxed) { return Ok(()); }
             match timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)).await {
-                Ok(_) => { st::update(|x| x.clock_blocked = st::BLOCKED_NONE); break }
+                Ok(_) => {
+                    st::update(|x| x.clock_blocked = st::BLOCKED_NONE);
+                    // #100: a floor raised by this consensus applies to Arti's next downloads.
+                    arti_client::lab_observe::dir::set_consensus_floor(lock(&tc).floor_s());
+                    break
+                }
                 Err(r) => {
                     st::update(|x| x.clock_blocked = st::clock_blocked(r.code()));
                     t::set_status(t::STATE_STARTING, 99, &format!("clock: {r}"))
@@ -688,6 +716,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         }
         CONNECTS_AT_READY.store(counters.connects.load(Relaxed), Relaxed);
         sink.emit(json!({"event":"tor_ready","warm":warm_start,"since_start_ms":t0.elapsed().as_millis() as u64,
+            "stale_refused":arti_client::lab_observe::dir::stale_refusals(),
             "bootstrap_ms":boot.as_millis() as u64,"utc_ms":lock(&tc).now_ms(Instant::now()),
             "connects":counters.connects.load(Relaxed),"observe":warm::observe(),"res":sink.resources()}));
         board::stacks(11);

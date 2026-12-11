@@ -1,0 +1,483 @@
+diff --git a/crates/arti-client/src/lib.rs b/crates/arti-client/src/lib.rs
+index 05000a8..ffb8a00 100644
+--- a/crates/arti-client/src/lib.rs
++++ b/crates/arti-client/src/lib.rs
+@@ -75,6 +75,7 @@ pub use config::TorClientConfig;
+ /// #082 laboratory observation counters (no relay identities).
+ pub mod lab_observe {
+     /// Onion-service stems per vanguard mode (none, lite, full).
++    #[cfg(feature = "onion-service-client")]
+     pub use tor_circmgr::lab_hs_stems as hs_stems;
+     /// Vanguard picks, mode and set sizes.
+     #[cfg(feature = "vanguards")]
+diff --git a/crates/tor-circmgr/src/lib.rs b/crates/tor-circmgr/src/lib.rs
+index 57d7f0b..5e00787 100644
+--- a/crates/tor-circmgr/src/lib.rs
++++ b/crates/tor-circmgr/src/lib.rs
+@@ -103,6 +103,8 @@ cfg_if::cfg_if! {
+ pub use err::Error;
+ pub use isolation::IsolationToken;
+ /// #082 laboratory observation: onion-service stems by vanguard mode.
++/// (#100: only with onion-service paths, so the crate builds without them.)
++#[cfg(feature = "hs-common")]
+ pub use path::hspath::lab as lab_hs_stems;
+ 
+ /// #096 lab: multi-hop circuits built (every kind) and general circuits open
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index ceca3ee..df399b2 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -687,6 +687,7 @@ async fn lab_apply_response<R: Runtime>(
+         && dir_response.status_code() == 200 && !dir_response.output_unchecked().is_empty();
+     if consensus_req { crate::lab::stage(1); }
+     let source = dir_response.source().cloned();
++    if let (true, Some(s)) = (consensus_req, source.as_ref()) { crate::lab::note_consensus_source(s); }
+     let text = match String::from_utf8(dir_response.into_output_unchecked())
+         .map_err(Error::BadUtf8FromDirectory)
+     {
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index ce9851e..1583e31 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -1824,6 +1824,92 @@ pub mod lab {
+     /// as it is one. Off: Arti's own behaviour (apply after the whole round).
+     static STREAM_APPLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
++    /// #100: the device's floor for consensus valid-after times (its trusted
++    /// clock's floor, #090). A downloaded consensus below it is refused like a
++    /// document a cache should not have sent (`Error::Unwanted`): Arti marks
++    /// that cache failed and asks another, at most `MAX_STALE_REFUSALS` times
++    /// per floor. After that it is let through, and the device's own check
++    /// refuses it as before (BLOCKED). The floor is never lowered here.
++    #[cfg(not(test))]
++    static FLOOR_S: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
++    #[cfg(not(test))]
++    static STALE_REFUSED: AtomicU32 = AtomicU32::new(0);
++    // Tests run in parallel threads: each test thread has its own floor.
++    #[cfg(test)]
++    thread_local! {
++        static FLOOR_S: std::sync::Mutex<Option<u64>> = const { std::sync::Mutex::new(None) };
++        static STALE_REFUSED: AtomicU32 = const { AtomicU32::new(0) };
++    }
++    #[cfg(not(test))]
++    fn with_floor<T>(f: impl FnOnce(&std::sync::Mutex<Option<u64>>, &AtomicU32) -> T) -> T {
++        f(&FLOOR_S, &STALE_REFUSED)
++    }
++    #[cfg(test)]
++    fn with_floor<T>(f: impl FnOnce(&std::sync::Mutex<Option<u64>>, &AtomicU32) -> T) -> T {
++        FLOOR_S.with(|fl| STALE_REFUSED.with(|n| f(fl, n)))
++    }
++    /// #100: refusals per floor before the device's own check decides.
++    pub const MAX_STALE_REFUSALS: u32 = 3;
++
++    /// #100: set the floor (Unix seconds); a new floor restarts the count. A
++    /// lower floor than the one set is ignored.
++    pub fn set_consensus_floor(floor_s: u64) {
++        with_floor(|fl, refused| {
++            let mut f = fl.lock().unwrap_or_else(|p| p.into_inner());
++            if f.is_none_or(|old| floor_s >= old) {
++                if *f != Some(floor_s) {
++                    refused.store(0, Relaxed);
++                }
++                *f = Some(floor_s);
++            }
++        })
++    }
++
++    /// #100: caches that served a consensus, by order of first appearance (a
++    /// hash of the relay identity, kept in memory only; rows carry the index).
++    static CONS_SOURCES: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
++
++    /// #100: the index of the cache that served a consensus (0 = the first
++    /// one seen in this process), as a timeline event. No identity leaves.
++    pub(crate) fn note_consensus_source(source: &tor_dirclient::SourceInfo) {
++        use std::hash::{Hash, Hasher};
++        let mut h = std::collections::hash_map::DefaultHasher::new();
++        format!("{:?}", source.cache_id()).hash(&mut h);
++        let key = h.finish();
++        let idx = {
++            let mut v = CONS_SOURCES.lock().unwrap_or_else(|p| p.into_inner());
++            match v.iter().position(|k| *k == key) {
++                Some(i) => i,
++                None => { v.push(key); v.len() - 1 }
++            }
++        };
++        tor_llcrypto::lab_prof::event("cons_source", idx as u64, 0);
++    }
++
++    /// #100: stale consensuses refused under the current floor.
++    pub fn stale_refusals() -> u32 {
++        with_floor(|_, refused| refused.load(Relaxed))
++    }
++
++    /// #100: whether a downloaded consensus with this valid-after is refused now.
++    pub(crate) fn refuse_stale(valid_after: std::time::SystemTime) -> bool {
++        with_floor(|fl, refused| {
++            let Some(floor) = *fl.lock().unwrap_or_else(|p| p.into_inner()) else { return false };
++            let va = valid_after.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
++            if va >= floor {
++                return false;
++            }
++            let n = refused.load(Relaxed);
++            if n >= MAX_STALE_REFUSALS {
++                tor_llcrypto::lab_prof::event("stale_let_through", floor - va, u64::from(n));
++                return false;
++            }
++            refused.store(n + 1, Relaxed);
++            tor_llcrypto::lab_prof::event("stale_refused", floor - va, u64::from(n + 1));
++            true
++        })
++    }
++
+     /// #099: turn the streamed apply on or off.
+     pub fn set_stream_apply(on: bool) {
+         STREAM_APPLY.store(on, Relaxed);
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 7774b51..3d470cc 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -572,6 +572,11 @@ impl<R: Runtime> GetConsensusState<R> {
+                     return Err(Error::Unwanted("consensus was older than requested"));
+                 }
+             }
++            // #100: a downloaded consensus below the device's floor is refused
++            // like one older than requested, so Arti asks another cache.
++            if matches!(source, DocSource::DirServer { .. }) && crate::lab::refuse_stale(lifetime.valid_after()) {
++                return Err(Error::Unwanted("consensus older than the device's floor"));
++            }
+             (meta, parsed)
+         };
+ 
+@@ -1737,6 +1742,104 @@ mod test {
+             .collect()
+     }
+ 
++    /// #100: the consensus of mdconsensus2.txt with its lifetime one hour
++    /// earlier (as a cache that lags behind serves it). Its signatures no longer
++    /// match, which does not matter: the floor refuses it before they are checked.
++    fn stale_consensus2() -> String {
++        CONSENSUS2
++            .replacen("valid-after 2021-10-27 21:26:40", "valid-after 2021-10-27 20:26:40", 1)
++            .replacen("fresh-until 2021-10-27 21:27:00", "fresh-until 2021-10-27 20:27:00", 1)
++            .replacen("valid-until 2021-10-27 21:27:20", "valid-until 2021-10-27 20:27:20", 1)
++    }
++
++    /// #100: the authorities that signed mdconsensus2.txt.
++    fn consensus2_authorities() -> AuthorityContactsBuilder {
++        let mut builder = AuthorityContacts::builder();
++        for id in [
++            "17447C92250D02BF17EA127F4BFED73EDC351025",
++            "80091EF12DCDF803E87AE7114E77E05C3FC3A61D",
++            "FB73296E2241B835A3ACBD4D2FC58A1864362779",
++        ] {
++            builder.v3idents().push(rsa(id));
++        }
++        builder
++    }
++
++    /// #100: a cache serves a consensus below the device's floor first, then a
++    /// fresh one. The first is refused as a document the cache should not have
++    /// sent (Arti then marks that cache failed and asks another); the state does
++    /// not move. The second is taken as before. Nothing below the floor is taken.
++    #[test]
++    fn stale_consensus_refused_then_fresh_taken() {
++        tor_rtcompat::test_with_one_runtime!(|rt| async move {
++            let rt = make_time_shifted_runtime(test_time(), rt);
++            let cfg = make_dirmgr_config(Some(consensus2_authorities()));
++            // The floor is the fresh consensus's valid-after (2021-10-27 21:26:40 UTC).
++            crate::lab::set_consensus_floor(1_635_370_000);
++            let mut state = GetConsensusState::new(rt.clone(), cfg, CacheUsage::CacheOkay, None,
++                #[cfg(feature = "dirfilter")]
++                Arc::new(crate::filter::NilFilter));
++            let req = crate::docid::ClientRequest::Consensus(
++                tor_dirclient::request::ConsensusRequest::new(ConsensusFlavor::Microdesc));
++            let source = DocSource::DirServer { source: None };
++
++            let stale = stale_consensus2();
++            let mut changed = false;
++            let outcome = state.add_from_download(&stale, &req, source.clone(), None, &mut changed);
++            let err = outcome.expect_err("a consensus below the floor is refused");
++            assert!(matches!(err, Error::Unwanted(_)), "{err:?}");
++            assert!(err.indicates_cache_failure(), "the cache is marked failed");
++            assert!(matches!(err.bootstrap_action(), crate::err::BootstrapAction::Nonfatal));
++            assert!(!changed);
++            assert!(!state.can_advance());
++            assert_eq!(state.missing_docs().len(), 1);
++            assert_eq!(crate::lab::stale_refusals(), 1);
++
++            let mut changed = false;
++            let outcome = state.add_from_download(CONSENSUS2, &req, source.clone(), None, &mut changed);
++            assert!(outcome.is_ok(), "{outcome:?}");
++            assert!(changed);
++            assert!(state.can_advance());
++            assert_eq!(crate::lab::stale_refusals(), 1);
++        });
++    }
++
++    /// #100: refusals are bounded: after `MAX_STALE_REFUSALS` the stale
++    /// consensus is let through to the device's own check (which refuses it and
++    /// reports BLOCKED, as before #100). A consensus at the floor is never refused.
++    #[test]
++    fn stale_refusals_are_bounded() {
++        tor_rtcompat::test_with_one_runtime!(|rt| async move {
++            let rt = make_time_shifted_runtime(test_time(), rt);
++            let req = crate::docid::ClientRequest::Consensus(
++                tor_dirclient::request::ConsensusRequest::new(ConsensusFlavor::Microdesc));
++            let source = DocSource::DirServer { source: None };
++            crate::lab::set_consensus_floor(1_635_370_000);
++            let stale = stale_consensus2();
++            for i in 0..=crate::lab::MAX_STALE_REFUSALS {
++                let cfg = make_dirmgr_config(Some(consensus2_authorities()));
++                let mut state = GetConsensusState::new(rt.clone(), cfg, CacheUsage::CacheOkay, None,
++                    #[cfg(feature = "dirfilter")]
++                    Arc::new(crate::filter::NilFilter));
++                let mut changed = false;
++                let outcome = state.add_from_download(&stale, &req, source.clone(), None, &mut changed);
++                if i < crate::lab::MAX_STALE_REFUSALS {
++                    assert!(matches!(outcome, Err(Error::Unwanted(_))), "refusal {i}: {outcome:?}");
++                } else {
++                    assert!(outcome.is_ok(), "let through after the bound: {outcome:?}");
++                }
++            }
++            // A lower floor is ignored; a cached (not downloaded) consensus is never refused.
++            crate::lab::set_consensus_floor(1);
++            let cfg = make_dirmgr_config(Some(consensus2_authorities()));
++            let mut state = GetConsensusState::new(rt.clone(), cfg, CacheUsage::CacheOkay, None,
++                #[cfg(feature = "dirfilter")]
++                Arc::new(crate::filter::NilFilter));
++            let mut changed = false;
++            assert!(state.set_unverified_consensus_text(DocSource::LocalCache, &stale, None, &mut changed).is_ok());
++        });
++    }
++
+     #[test]
+     fn get_consensus_state() {
+         tor_rtcompat::test_with_one_runtime!(|rt| async move {
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index b121a2c..3738dfb 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -38,6 +38,12 @@ fn main() -> anyhow::Result<()> {
+             .with_writer(std::io::stderr).init();
+     }
+     let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
++    // #100: P4TOR_STALE_TEST=1: Arti's floor is the current time, so it refuses
++    // every downloaded consensus as stale (bounded), then takes one.
++    if std::env::var_os("P4TOR_STALE_TEST").is_some() {
++        let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
++        arti_client::lab_observe::dir::set_consensus_floor(now_s);
++    }
+     // #099: P4TOR_STREAM=1 turns on the streamed apply and the streamed LZMA decoding.
+     if std::env::var_os("P4TOR_STREAM").is_some() {
+         arti_client::lab_observe::dir::set_stream_apply(true);
+@@ -74,6 +80,19 @@ fn main() -> anyhow::Result<()> {
+         let rt = live::runtime(clock, 8, counters.clone(), Some(wire::Link::new(true)))?;
+         let client = warm::build(rt, None)?;
+         let owner = client.lab_statemgr();
++        // #100: P4TOR_GUARD_PROBE=1 runs the board's warm-start clock probe first
++        // (stored Guards, fallback replacements); P4TOR_PROBE_FAIL=1 counts the
++        // first Guard as failed without contacting it.
++        if std::env::var_os("P4TOR_GUARD_PROBE").is_some() {
++            use p4_tor::{clock, timesync};
++            let tc = Mutex::new(clock::TrustedClock::new(Instant::now(), floor, None, None));
++            client.lab_construct()?;
++            let cfg = timesync::Probe { lab_fail_first_guard: std::env::var_os("P4TOR_PROBE_FAIL").is_some(), ..Default::default() };
++            let t = Instant::now();
++            let r = timesync::probe_guards(&client, &tc, &sink, &cfg).await;
++            sink.emit(json!({"event":"guard_probe_done","ok":r.is_ok(),"ms":t.elapsed().as_millis() as u64,
++                             "reason":r.err().map(|e| e.to_string())}));
++        }
+         if let Some(s) = std::env::var("P4TOR_FORCE_FULL_S").ok().and_then(|v| v.parse::<u64>().ok()) {
+             // Lab switch: a full consensus download on the running client.
+             tokio::spawn(async move {
+diff --git a/p4-tor/src/timesync.rs b/p4-tor/src/timesync.rs
+index b5ec188..07ecfef 100644
+--- a/p4-tor/src/timesync.rs
++++ b/p4-tor/src/timesync.rs
+@@ -31,13 +31,23 @@ pub struct Probe {
+     pub pause: Duration,
+     pub timeout: Duration,
+     pub liars_ms: Vec<i64>,
++    /// #100 lab: the first stored Guard counts as failed and is not contacted
++    /// (to exercise the replacement path on the board).
++    pub lab_fail_first_guard: bool,
+ }
+ impl Default for Probe {
+     fn default() -> Self {
+-        Probe { per_round: 5, rounds: 4, pause: Duration::from_secs(20), timeout: Duration::from_secs(20), liars_ms: Vec::new() }
++        Probe { per_round: 5, rounds: 4, pause: Duration::from_secs(20), timeout: Duration::from_secs(20), liars_ms: Vec::new(),
++                lab_fail_first_guard: false }
+     }
+ }
+ 
++/// #100: in the Guard round, a candidate that has not answered after this long
++/// gets a replacement from the fallback list (it keeps running too).
++pub const HEDGE_AFTER: Duration = Duration::from_secs(3);
++/// #100: at most this many fallback replacements in the Guard round.
++pub const MAX_REPLACEMENTS: usize = 4;
++
+ /// Fallback directories from Arti's built-in configuration.
+ pub fn fallbacks() -> anyhow::Result<Vec<OwnedChanTarget>> {
+     let cfg = crate::client::config(std::path::Path::new("/tor"), None)?;
+@@ -214,9 +224,15 @@ pub async fn probe_guards<R: Runtime>(client: &arti_client::TorClient<R>, clock:
+     let origin = clock.lock().expect("clock").origin();
+     let mut last = Reason::NoEstimate;
+     for round in 1..=cfg.rounds {
+-        let (picks, kind): (Vec<OwnedChanTarget>, Kind) = if round == 1 {
+-            (guards.clone(), Kind::Guard)
+-        } else {
++        if round == 1 {
++            let (accepted, row) = guard_round(&mgr, &guards, &all, &order, &mut next, clock, cfg, &mut lies, ref_origin_ms, origin).await;
++            sink.emit(row);
++            match accepted {
++                Ok(ms) => return Ok(ms),
++                Err(r) => { last = r; continue; }
++            }
++        }
++        let (picks, kind): (Vec<OwnedChanTarget>, Kind) = {
+             let want = match &last {
+                 Reason::TooFewSources { have, need } => need.saturating_sub(*have).max(1),
+                 Reason::Inconsistent { .. } => 2,
+@@ -267,6 +283,142 @@ pub async fn probe_guards<R: Runtime>(client: &arti_client::TorClient<R>, clock:
+     Err(last)
+ }
+ 
++/// #100: the Guard round. The stored primary Guards are probed in parallel; a
++/// Guard (or replacement) that fails, or has not answered after `HEDGE_AFTER`,
++/// gets at once a replacement from the shuffled built-in fallback list (at most
++/// `MAX_REPLACEMENTS`), instead of waiting for the round to end. The rule is
++/// asked after every answer and decides as before (at least three
++/// authenticated relays, strict majority, never below the floor). Channels
++/// that answer after the decision: fallback channels are closed as before,
++/// Guard channels stay for Arti. Returns the decision and the round's row.
++#[allow(clippy::too_many_arguments)]
++async fn guard_round<R: Runtime>(
++    mgr: &Arc<tor_chanmgr::ChanMgr<R>>,
++    guards: &[OwnedChanTarget],
++    all: &[OwnedChanTarget],
++    order: &[usize],
++    next: &mut usize,
++    clock: &Mutex<TrustedClock>,
++    cfg: &Probe,
++    lies: &mut impl Iterator<Item = i64>,
++    ref_origin_ms: i64,
++    origin: Instant,
++) -> (Result<i64, Reason>, Value) {
++    use futures::stream::{FuturesUnordered, StreamExt};
++    let timeout = cfg.timeout;
++    let launch = |slot: usize, t: OwnedChanTarget, kind: Kind| {
++        let mgr = Arc::clone(mgr);
++        async move {
++            let start = Instant::now();
++            let r = tokio::time::timeout(timeout, mgr.get_or_launch(&t, tor_chanmgr::ChannelUsage::Dir)).await;
++            (slot, t, kind, start, start.elapsed(), r)
++        }
++    };
++    let t_round = Instant::now();
++    let mut inflight = FuturesUnordered::new();
++    // In flight: slot, start, already given a replacement.
++    let mut pending: Vec<(usize, Instant, bool)> = Vec::new();
++    let mut rows = Vec::new();
++    let mut slot = 0usize;
++    let mut replacements = 0usize;
++    let mut tried = 0usize;
++    // A replacement: the next fallback in the shuffled order, if any is left.
++    let replace = |why: &'static str, slot: &mut usize, rows: &mut Vec<Value>, replacements: &mut usize, next: &mut usize|
++        -> Option<(usize, OwnedChanTarget)> {
++        if *replacements >= MAX_REPLACEMENTS { return None; }
++        let i = *order.get(*next)?;
++        *next += 1;
++        *replacements += 1;
++        let s = *slot;
++        *slot += 1;
++        rows.push(json!({"slot":s,"kind":"fallback","launched":"replacement","why":why,"at_ms":t_round.elapsed().as_millis() as u64}));
++        Some((s, all[i].clone()))
++    };
++    for (i, g) in guards.iter().enumerate() {
++        let s = slot;
++        slot += 1;
++        tried += 1;
++        if i == 0 && cfg.lab_fail_first_guard {
++            rows.push(json!({"slot":s,"kind":"guard","ok":false,"error":"lab_failed","ms":0}));
++            if let Some((rs, t)) = replace("failed", &mut slot, &mut rows, &mut replacements, next) {
++                pending.push((rs, Instant::now(), false));
++                inflight.push(launch(rs, t, Kind::Fallback));
++                tried += 1;
++            }
++            continue;
++        }
++        pending.push((s, Instant::now(), false));
++        inflight.push(launch(s, g.clone(), Kind::Guard));
++    }
++    let mut accepted: Option<Result<i64, Reason>> = None;
++    while !inflight.is_empty() {
++        tokio::select! {
++            Some((s, t, kind, start, delay, r)) = inflight.next() => {
++                pending.retain(|p| p.0 != s);
++                let ok = match r {
++                    Ok(Ok((chan, _))) => {
++                        let skew = chan.clock_skew();
++                        if kind == Kind::Fallback { chan.terminate(); }
++                        let shift = lies.next().unwrap_or(0);
++                        let used = clock.lock().expect("clock").note(relay_key(&t), kind, skew, ref_origin_ms, delay, shift, start);
++                        rows.push(json!({"slot":s,"kind":kind.name(),"ok":true,"skew_s":skew.as_secs_f64(),"delay_ms":delay.as_millis() as u64,
++                                         "used":used,"lab_lie_s":if shift != 0 { Some(shift / 1000) } else { None }}));
++                        true
++                    }
++                    Ok(Err(e)) => {
++                        rows.push(json!({"slot":s,"kind":kind.name(),"ok":false,"error":"handshake",
++                                         "kind_err":format!("{:?}", tor_error::HasKind::kind(&e)),"ms":delay.as_millis() as u64}));
++                        false
++                    }
++                    Err(_) => {
++                        rows.push(json!({"slot":s,"kind":kind.name(),"ok":false,"error":"timeout","ms":delay.as_millis() as u64}));
++                        false
++                    }
++                };
++                if ok {
++                    let a = clock.lock().expect("clock").accept(Instant::now());
++                    if a.is_ok() { accepted = Some(a); break; }
++                } else if let Some((rs, rt)) = replace("failed", &mut slot, &mut rows, &mut replacements, next) {
++                    pending.push((rs, Instant::now(), false));
++                    inflight.push(launch(rs, rt, Kind::Fallback));
++                    tried += 1;
++                }
++            }
++            _ = tokio::time::sleep(Duration::from_millis(250)) => {
++                let now = Instant::now();
++                let slow: Vec<usize> = pending.iter().filter(|p| !p.2 && now.duration_since(p.1) >= HEDGE_AFTER).map(|p| p.0).collect();
++                for s in slow {
++                    if let Some(p) = pending.iter_mut().find(|p| p.0 == s) { p.2 = true; }
++                    if let Some((rs, rt)) = replace("slow", &mut slot, &mut rows, &mut replacements, next) {
++                        pending.push((rs, Instant::now(), false));
++                        inflight.push(launch(rs, rt, Kind::Fallback));
++                        tried += 1;
++                    }
++                }
++            }
++        }
++    }
++    let late = inflight.len();
++    if late > 0 {
++        // Decided: the rest finish in the background; fallback channels are closed.
++        tokio::spawn(async move {
++            while let Some((_, _, kind, _, _, r)) = inflight.next().await {
++                if let (Kind::Fallback, Ok(Ok((chan, _)))) = (kind, r) { chan.terminate(); }
++            }
++        });
++    }
++    let now = Instant::now();
++    let (accepted, status) = {
++        let mut c = clock.lock().expect("clock");
++        let a = match accepted { Some(a) => a, None => c.accept(now) };
++        (a, c.status(now))
++    };
++    let row = json!({"event":"clock_probe","mode":"guards","round":1,"kind":"guard","tried":tried,"replacements":replacements,
++        "left_running":late,"ms":t_round.elapsed().as_millis() as u64,"since_origin_ms":now.duration_since(origin).as_millis() as u64,
++        "results":rows,"accepted":accepted.is_ok(),"reason":accepted.as_ref().err().map(|r| r.to_string()),"clock":status});
++    (accepted, row)
++}
++
+ /// #092: re-estimate the running clock from the NETINFO times of the channels
+ /// Arti already has: every verified client channel still open, and every one
+ /// whose handshake finished after `since`, newest per relay. Each record holds

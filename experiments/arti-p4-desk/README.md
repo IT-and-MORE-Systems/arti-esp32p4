@@ -25,7 +25,8 @@ transport), #088 (Ethernet) and #090 (clock).
 | `lab/lab097.patch` | #097: on top of `lab096.patch` (commit "lab096 state (start of #097)"): timing probes (`lab_prof`), the crypto-engine switch with known-answer vectors (`lab_hw`), the stored directory parsed ahead (`lab_pre`, `dirflash` parse ahead, late preload). |
 | `lab/lab098.patch` | #098: on top of `lab097.patch` (commit "lab097 state (start of #098)"): the stored consensus's SHA3 on a second thread during its parse (host test `p4-tor/tests/sha3_098.rs`), thread priorities of the parse ahead. |
 | `lab/lab099.patch` | #099: on top of `lab098.patch` (commit "lab098 state (start of #099)"): request and round timing (`lab_prof::req`, `event`), directory responses applied as they arrive (`set_stream_apply`), LZMA decoded while it arrives (`set_stream_xz`; host test `p4-tor/tests/xz_099.rs`). |
-| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096` to `099`). |
+| `lab/lab100.patch` | #100: on top of `lab099.patch` (commit "lab099 state (start of #100)"): the device's floor for Arti's downloads (`set_consensus_floor`, bounded refusals, tor-dirmgr state tests), the Guard round with immediate fallback replacements (`timesync::guard_round`), tor-circmgr builds without onion-service paths. |
+| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096` to `100`). |
 | `device/` | The headless app (ESP-IDF 6.1.1): Ethernet, the core, the serial console, memory rows, lwIP counters (`netcount.c`), the flash owner, the resolver guard. |
 | `run096.py` | #096: phase timing of one start (`install`, `warm`, `cold`) and the table; #097: `ask` sends console lines to the running board. |
 | `prof097.py` | #097: the warm-start profile, crypto check and the core's relay timing of a run, from its private capture. |
@@ -167,3 +168,13 @@ once), and an LZMA consensus is decoded on an idle-priority thread while it arri
 image's TCP window is 65,535 bytes (no window scaling). The `prof` row now carries every
 directory request (`reqs`: kind, encoding, status, start, headers, body and decoding time,
 bytes) and the rounds (`events`); `prof097.py` sums them per kind (`download`).
+
+## #100: recovering from a stale consensus and a slow clock probe
+
+The session gives the trusted clock's floor to Arti's directory manager: a downloaded consensus
+below it is refused as from a bad cache, and Arti asks another (at most 3 times, then the
+device's own check decides as before). The warm-start clock probe replaces a failed or slow
+Guard at once with a built-in fallback (at most 4). Lab restarts: `torprobefail` (the first
+Guard counts as failed, not contacted) and `torstaletest` (a cold start in which only Arti's
+floor is the current time); `run096.py time LABEL RUN probefail|staletest`. tor-dirmgr's own
+tests run in the lab: `cargo test --release -p tor-dirmgr --features "lab-compact-cache rusqlite/bundled" --lib`.

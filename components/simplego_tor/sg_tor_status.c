@@ -113,7 +113,9 @@ static sg_tor_phase_t derive(const sgtor_raw_t *r, uint8_t *blocked)
     if (r->clock_blocked) { *blocked = r->clock_blocked; return SG_TOR_PHASE_BLOCKED; }
     if (r->svc == SVC_CLOCK) return SG_TOR_PHASE_CLOCK;
     /* #098: the clock is set; the stored directory loaded at boot is awaited. */
-    if (r->svc == SVC_DIR_WAIT) return r->dir_stored ? SG_TOR_PHASE_DIR_STORED : SG_TOR_PHASE_GUARDS_LOAD;
+    /* #100: without a stored directory (a cold start) the wait ends in a
+     * consensus download, so it shows as DIR_CONSENSUS. */
+    if (r->svc == SVC_DIR_WAIT) return r->dir_stored ? SG_TOR_PHASE_DIR_STORED : SG_TOR_PHASE_DIR_CONSENSUS;
     bool online = smp_relay_link() == SG_RELAY_LINK_ONLINE;
     if (r->svc == SVC_READY) {
         if (online) {
