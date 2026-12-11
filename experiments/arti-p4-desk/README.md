@@ -21,8 +21,10 @@ transport), #088 (Ethernet) and #090 (clock).
 | --- | --- |
 | [`components/simplego_tor`](../../components/simplego_tor) | The Tor transport. `rust/board_smp.rs` is the desk session: clock, bootstrap, readiness, snapshots, re-estimate. `sg_transport_tor.c` hands the clock to libc and the core (`simplego_tor_clock_set`). |
 | `lab/lab092.patch` | The Arti lab (`D:/t82`) against its #090 state (commit "lab090 state (start of #092)", the working tree of `lab090.patch`). Apply with `git apply --ignore-whitespace`. |
-| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patch. |
+| `lab/lab096.patch` | #096: on top of `lab092.patch` (commit "lab092 state (start of #096)"): counts for the status (multi-hop circuits built, open general circuits, usable primary Guards) and dropping a preloaded directory unused. |
+| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096`). |
 | `device/` | The headless app (ESP-IDF 6.1.1): Ethernet, the core, the serial console, memory rows, lwIP counters (`netcount.c`), the flash owner, the resolver guard. |
+| `run096.py` | #096: phase timing of one start (`install`, `warm`, `cold`) and the table. |
 | `run092.py`, `board092.py` | COM8 runner (scenarios `warm`, `cold`, `power`, `c2`, `soak`; #094 onion only: `c2o`, `soako`) and flash checks. |
 | `probe094.py` | #094: TCP to one of our relays through an exit of the PC's Tor, one exit connection per probe. |
 | `probe095.py` | #095: TLS to the home relay's onion address (or `--target dns`, through one exit) with the CA fingerprint checked. |
@@ -101,3 +103,25 @@ Same mechanism as #094 with the private fragment `relay-home-onion.defaults` (in
 (a relay list whose `onion` entry is used), `--pair H,I` (contact keys), `--hours`,
 `--loss-min`; scenario `attach` exchanges once with each of the pair on the running
 board, without a reset (no bootstrap).
+
+## #096: the Tor status for the screens
+
+`components/simplego_tor/include/simplego_tor_status.h` (beside the frozen transport API
+v1): phases from power on to ready and afterwards, a PUBLIC and an UNLOCKED snapshot, a
+callback for phase changes. `rust/status.rs` keeps the session's raw state,
+`sg_tor_status.c` derives the phase every 100 ms and rounds. Checks:
+`python -m unittest components/simplego_tor/test/test_status_header.py` (field and
+function lists, sizes, names) and the host tests `status_text_*` in `rust/tests.rs`
+(`cargo test --release -p p4-tor --features host,durable --test sgtor` in the lab, with
+tests.rs copied to `p4-tor/tests/sgtor.rs`).
+
+Console: `torstatus` (PUBLIC and UNLOCKED as one `SG96` row), `torphases` (the phase
+changes since boot with their times, for a capture that missed the first seconds),
+`torcolddir` (stop Tor, restart once in software with the stored directory ignored and
+the RTC not kept; tor_state and tor_dir stay as they are). Every phase change is also
+an `SG96 {"event":"phase",...}` row. Timing:
+
+```powershell
+python -B run096.py PRIVATE time LABEL RUN install|warm|cold
+python -B run096.py PRIVATE table RUN1 RUN2 RUN3
+```
