@@ -11,9 +11,11 @@
 # (commit "lab098 state (start of #099)", lab098.patch applied on top).
 # #100: with WHICH 100, write lab100.patch, the lab against its #099 state
 # (commit "lab099 state (start of #100)", lab099.patch applied on top).
+# #101: with WHICH 101, write lab101.patch, the lab against its #100 state
+# (commit "lab100 state (start of #101)"): the host twin's relay list only.
 # components/simplego_tor/rust is copied into p4-tor/src/sgtor (and tests.rs
 # into p4-tor/tests/sgtor.rs) by hand or build-desk.ps1 and is not part of a
-# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100]
+# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100|101]
 set -e
 lab=$1; out=$2; which=${3:-092}
 case "$which" in
@@ -28,7 +30,9 @@ case "$which" in
          new="p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
     100) from='^lab099 state (start of #100)'
          new="p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
-    *) echo "WHICH is 092, 096, 097, 098, 099 or 100" >&2; exit 2 ;;
+    101) from='^lab100 state (start of #101)'
+         new="p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
+    *) echo "WHICH is 092, 096, 097, 098, 099, 100 or 101" >&2; exit 2 ;;
 esac
 base=$(git -C "$lab" log --format=%H --grep="$from" -1)
 test -n "$base"

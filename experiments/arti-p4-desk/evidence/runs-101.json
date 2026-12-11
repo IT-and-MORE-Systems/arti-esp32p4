@@ -1,0 +1,935 @@
+{
+ "assignment": "101",
+ "attach_c2": {
+  "error": null,
+  "once": {
+   "c2d_dup": 0,
+   "c2d_once": 2,
+   "c2d_sent": 2,
+   "d2c_dup": 0,
+   "d2c_once": 2,
+   "d2c_sent": 2,
+   "missing": []
+  }
+ },
+ "core": "2b814e1 (feat/phone-19b-batch-sub)",
+ "note": "Times in s since the app started. sub: the core's 'SUB: subscribed' lines and its block summary. outside_capture: counts by category from the Dream Machine capture (leak101.py); no address.",
+ "outside_capture": {
+  "counts": {
+   "arp_from_board": 75,
+   "arp_to_board": 8,
+   "dhcp": 12,
+   "frames": 13751,
+   "tcp_relay_packets": 13656
+  },
+  "duration_s": 2696.2,
+  "per_boot": {
+   "cold_boot": {
+    "board_dhcp": 2,
+    "board_leak_counters": {
+     "direct_tcp": 0,
+     "dns": 0,
+     "udp": 0
+    },
+    "capture_dhcp_from_board": 2,
+    "capture_syn_from_board": 8
+   },
+   "soak_boot": {
+    "board_dhcp": 5,
+    "board_dns": 0,
+    "board_tcp_connects": 11,
+    "board_udp_other": 0,
+    "capture_dhcp_from_board": 4,
+    "capture_syn_from_board": 11,
+    "note": "the board's fifth DHCP message is a RELEASE handed to lwIP after the link went down; it never left the board"
+   }
+  },
+  "tcp_other_connections_opened_by_board": 0,
+  "tcp_relay_connections_opened_by_board": 19,
+  "tcp_relay_distinct_relays": 10,
+  "udp_other_by_port": {},
+  "unclassified": {}
+ },
+ "runs": [
+  {
+   "app_sha256": "ae2b63787c29ccd55a40700c8ed0362cbb408e54f5523e6a57de5c7e3180c760",
+   "attempt": "booked by install",
+   "board_counters_end": null,
+   "clock_probe": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "ms": 650,
+     "replacements": 0,
+     "results": [
+      [
+       "guard",
+       "ok",
+       644
+      ],
+      [
+       "guard",
+       "ok",
+       638
+      ],
+      [
+       "guard",
+       "ok",
+       645
+      ]
+     ],
+     "round": 1,
+     "since_origin_ms": 1583,
+     "tried": 3
+    }
+   ],
+   "elf_sha256": "74e214310da5043d4fb70064a9eb688dccdc607d5a68dd6c808567410a8183a3",
+   "error": null,
+   "image": "r101a",
+   "kind": "warm (install)",
+   "link_loss": null,
+   "once": null,
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 3.0
+    },
+    {
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.2
+    },
+    {
+     "phase": "clock",
+     "s": 4.6
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.1
+    },
+    {
+     "phase": "dir_certs",
+     "s": 10.7
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 13.5
+    },
+    {
+     "phase": "first_circuit",
+     "s": 14.9
+    },
+    {
+     "phase": "relay_connect",
+     "s": 17.7
+    },
+    {
+     "phase": "ready",
+     "s": 34.1
+    }
+   ],
+   "relay": {
+    "answers_before_ready": 0,
+    "core_start": 16102,
+    "first_answer": null,
+    "log_minus_timer_ms": 2135,
+    "onion_streams": [
+     {
+      "at": 25884,
+      "group": 1,
+      "ms": 9781,
+      "rc": 0
+     },
+     {
+      "at": 25990,
+      "group": 1,
+      "ms": 10663,
+      "rc": 0
+     }
+    ],
+    "ready": 34132,
+    "tor_ready": 15210,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 25993,
+      "ms": 10667,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t101w1",
+   "sub": [
+    {
+     "at_s": 34.1,
+     "ms": 4986,
+     "queues": 10
+    },
+    {
+     "blocks": 1,
+     "frames_in": 2,
+     "no_answer": 0,
+     "refused": 4,
+     "subs": 14
+    }
+   ],
+   "torstatus_end": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 5,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 65,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   }
+  },
+  {
+   "app_sha256": "ae2b63787c29ccd55a40700c8ed0362cbb408e54f5523e6a57de5c7e3180c760",
+   "attempt": 45,
+   "board_counters_end": null,
+   "clock_probe": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "ms": 666,
+     "replacements": 0,
+     "results": [
+      [
+       "guard",
+       "ok",
+       656
+      ],
+      [
+       "guard",
+       "ok",
+       651
+      ],
+      [
+       "guard",
+       "ok",
+       660
+      ]
+     ],
+     "round": 1,
+     "since_origin_ms": 1396,
+     "tried": 3
+    }
+   ],
+   "elf_sha256": "74e214310da5043d4fb70064a9eb688dccdc607d5a68dd6c808567410a8183a3",
+   "error": null,
+   "image": "r101a",
+   "kind": "warm",
+   "link_loss": null,
+   "once": null,
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.3
+    },
+    {
+     "phase": "clock",
+     "s": 4.6
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.0
+    },
+    {
+     "phase": "dir_certs",
+     "s": 10.9
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 13.7
+    },
+    {
+     "phase": "first_circuit",
+     "s": 15.2
+    },
+    {
+     "phase": "relay_connect",
+     "s": 17.6
+    },
+    {
+     "phase": "ready",
+     "s": 34.6
+    }
+   ],
+   "relay": {
+    "answers_before_ready": 0,
+    "core_start": 16059,
+    "first_answer": null,
+    "log_minus_timer_ms": 2134,
+    "onion_streams": [
+     {
+      "at": 27955,
+      "group": 1,
+      "ms": 12556,
+      "rc": 0
+     },
+     {
+      "at": 28011,
+      "group": 1,
+      "ms": 11951,
+      "rc": 0
+     }
+    ],
+    "ready": 34592,
+    "tor_ready": 15271,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 27959,
+      "ms": 12561,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t101w2",
+   "sub": [
+    {
+     "at_s": 34.6,
+     "ms": 2872,
+     "queues": 10
+    },
+    {
+     "blocks": 1,
+     "frames_in": 2,
+     "no_answer": 0,
+     "refused": 4,
+     "subs": 14
+    }
+   ],
+   "torstatus_end": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 5,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 70,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   }
+  },
+  {
+   "app_sha256": "ae2b63787c29ccd55a40700c8ed0362cbb408e54f5523e6a57de5c7e3180c760",
+   "attempt": 46,
+   "board_counters_end": null,
+   "clock_probe": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "ms": 509,
+     "replacements": 0,
+     "results": [
+      [
+       "guard",
+       "ok",
+       500
+      ],
+      [
+       "guard",
+       "ok",
+       498
+      ],
+      [
+       "guard",
+       "ok",
+       505
+      ]
+     ],
+     "round": 1,
+     "since_origin_ms": 1185,
+     "tried": 3
+    }
+   ],
+   "elf_sha256": "74e214310da5043d4fb70064a9eb688dccdc607d5a68dd6c808567410a8183a3",
+   "error": null,
+   "image": "r101a",
+   "kind": "cold",
+   "link_loss": null,
+   "once": null,
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.2
+    },
+    {
+     "phase": "clock",
+     "s": 4.5
+    },
+    {
+     "phase": "dir_consensus",
+     "s": 5.4
+    },
+    {
+     "phase": "dir_certs",
+     "s": 18.2
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 22.1
+    },
+    {
+     "phase": "first_circuit",
+     "s": 41.1
+    },
+    {
+     "phase": "relay_connect",
+     "s": 42.9
+    },
+    {
+     "phase": "ready",
+     "s": 51.3
+    }
+   ],
+   "relay": {
+    "answers_before_ready": 0,
+    "core_start": 42010,
+    "first_answer": null,
+    "log_minus_timer_ms": 2136,
+    "onion_streams": [
+     {
+      "at": 47058,
+      "group": 1,
+      "ms": 5046,
+      "rc": 0
+     },
+     {
+      "at": 47148,
+      "group": 1,
+      "ms": 5312,
+      "rc": 0
+     }
+    ],
+    "ready": 51340,
+    "tor_ready": 41474,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 47152,
+      "ms": 5316,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t101c",
+   "sub": [
+    {
+     "at_s": 51.3,
+     "ms": 2063,
+     "queues": 10
+    },
+    {
+     "blocks": 1,
+     "frames_in": 2,
+     "no_answer": 0,
+     "refused": 4,
+     "subs": 14
+    }
+   ],
+   "torstatus_end": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 5,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 1,
+     "dir_age_min": 70,
+     "dir_relays": 8500,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 32,
+     "uptime_min": 1
+    }
+   }
+  },
+  {
+   "app_sha256": "ae2b63787c29ccd55a40700c8ed0362cbb408e54f5523e6a57de5c7e3180c760",
+   "attempt": 47,
+   "board_counters_end": null,
+   "clock_probe": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "ms": 3911,
+     "replacements": 1,
+     "results": [
+      [
+       "guard",
+       "ok",
+       395
+      ],
+      [
+       "guard",
+       "ok",
+       396
+      ],
+      [
+       "fallback",
+       "replacement",
+       3191
+      ],
+      [
+       "fallback",
+       "ok",
+       717
+      ]
+     ],
+     "round": 1,
+     "since_origin_ms": 4586,
+     "tried": 4
+    }
+   ],
+   "elf_sha256": "74e214310da5043d4fb70064a9eb688dccdc607d5a68dd6c808567410a8183a3",
+   "error": null,
+   "image": "r101a",
+   "kind": "cold, during the outside capture",
+   "link_loss": null,
+   "once": null,
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.2
+    },
+    {
+     "phase": "clock",
+     "s": 4.5
+    },
+    {
+     "phase": "dir_consensus",
+     "s": 8.8
+    },
+    {
+     "phase": "dir_certs",
+     "s": 21.3
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 25.2
+    },
+    {
+     "phase": "first_circuit",
+     "s": 44.9
+    },
+    {
+     "phase": "relay_connect",
+     "s": 46.8
+    },
+    {
+     "phase": "ready",
+     "s": 56.2
+    }
+   ],
+   "relay": {
+    "answers_before_ready": 0,
+    "core_start": 45951,
+    "first_answer": null,
+    "log_minus_timer_ms": 2143,
+    "onion_streams": [
+     {
+      "at": 49820,
+      "group": 1,
+      "ms": 3868,
+      "rc": 0
+     },
+     {
+      "at": 50028,
+      "group": 1,
+      "ms": 4516,
+      "rc": 0
+     }
+    ],
+    "ready": 56231,
+    "tor_ready": 45160,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 50032,
+      "ms": 4520,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t101bc",
+   "sub": [
+    {
+     "at_s": 56.2,
+     "ms": 2186,
+     "queues": 10
+    },
+    {
+     "blocks": 1,
+     "frames_in": 2,
+     "no_answer": 0,
+     "refused": 4,
+     "subs": 14
+    }
+   ],
+   "torstatus_end": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 5,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 5,
+     "dir_age_min": 15,
+     "dir_relays": 8500,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 16,
+     "uptime_min": 1
+    }
+   }
+  },
+  {
+   "app_sha256": "ae2b63787c29ccd55a40700c8ed0362cbb408e54f5523e6a57de5c7e3180c760",
+   "attempt": 48,
+   "board_counters_end": {
+    "dhcp": 5,
+    "distinct_targets": 3,
+    "dns": 0,
+    "event": "d4",
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "netdir": true,
+    "other": 0,
+    "resolver_refused": 0,
+    "targets_overflow": 0,
+    "tcp_connects": 11,
+    "udp_other": 0
+   },
+   "clock_probe": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "ms": 679,
+     "replacements": 0,
+     "results": [
+      [
+       "guard",
+       "ok",
+       666
+      ],
+      [
+       "guard",
+       "ok",
+       668
+      ],
+      [
+       "guard",
+       "ok",
+       670
+      ]
+     ],
+     "round": 1,
+     "since_origin_ms": 1441,
+     "tried": 3
+    }
+   ],
+   "elf_sha256": "74e214310da5043d4fb70064a9eb688dccdc607d5a68dd6c808567410a8183a3",
+   "error": null,
+   "image": "r101a",
+   "kind": "warm, 30 min soak with a software link loss, during the outside capture",
+   "link_loss": {
+    "at_s": 951.5,
+    "down_seen": true,
+    "ip_back_after_down_s": 33.0,
+    "targets": [
+     {
+      "arrived": 2,
+      "cli": "labH",
+      "in_order": true,
+      "last_arrival_after_ip_s": 13.6,
+      "once": true,
+      "sent": 2
+     },
+     {
+      "arrived": 2,
+      "cli": "labI",
+      "in_order": true,
+      "last_arrival_after_ip_s": 25.0,
+      "once": true,
+      "sent": 2
+     }
+    ]
+   },
+   "once": {
+    "c2d_dup": 0,
+    "c2d_once": 6,
+    "c2d_sent": 6,
+    "d2c_dup": 0,
+    "d2c_once": 10,
+    "d2c_sent": 10,
+    "missing": []
+   },
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.2
+    },
+    {
+     "phase": "clock",
+     "s": 4.6
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.1
+    },
+    {
+     "phase": "dir_certs",
+     "s": 11.1
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 13.9
+    },
+    {
+     "phase": "first_circuit",
+     "s": 15.3
+    },
+    {
+     "phase": "relay_connect",
+     "s": 17.5
+    },
+    {
+     "phase": "ready",
+     "s": 33.5
+    },
+    {
+     "phase": "reconnecting",
+     "s": 669.1
+    },
+    {
+     "phase": "ready",
+     "s": 674.1
+    },
+    {
+     "phase": "link_lost",
+     "s": 951.0
+    },
+    {
+     "phase": "reconnecting",
+     "s": 984.0
+    },
+    {
+     "phase": "ready",
+     "s": 990.9
+    }
+   ],
+   "relay": {
+    "answers_before_ready": 0,
+    "core_start": 17078,
+    "first_answer": null,
+    "log_minus_timer_ms": 2137,
+    "onion_streams": [
+     {
+      "at": 27584,
+      "group": 1,
+      "ms": 10505,
+      "rc": 0
+     },
+     {
+      "at": 27588,
+      "group": 1,
+      "ms": 12098,
+      "rc": 0
+     },
+     {
+      "at": 42233,
+      "group": 3,
+      "ms": 3655,
+      "rc": 0
+     },
+     {
+      "at": 51632,
+      "group": 3,
+      "ms": 145,
+      "rc": 0
+     }
+    ],
+    "ready": 33495,
+    "tor_ready": 15372,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 27604,
+      "ms": 12114,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t101bs",
+   "sub": [
+    {
+     "at_s": 33.4,
+     "ms": 2726,
+     "queues": 10
+    },
+    {
+     "blocks": 1,
+     "frames_in": 2,
+     "no_answer": 0,
+     "refused": 4,
+     "subs": 14
+    },
+    {
+     "at_s": 674.0,
+     "ms": 1892,
+     "queues": 10
+    },
+    {
+     "blocks": 1,
+     "frames_in": 2,
+     "no_answer": 0,
+     "refused": 4,
+     "subs": 14
+    },
+    {
+     "at_s": 990.9,
+     "ms": 1839,
+     "queues": 10
+    },
+    {
+     "blocks": 1,
+     "frames_in": 2,
+     "no_answer": 0,
+     "refused": 4,
+     "subs": 14
+    }
+   ],
+   "torstatus_end": null
+  }
+ ]
+}

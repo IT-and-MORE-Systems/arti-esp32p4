@@ -135,6 +135,13 @@ static void event(void *arg, esp_event_base_t base, int32_t id, void *data)
         xEventGroupSetBits(state, GOT_IP);
         printf("SG88 {\"event\":\"eth_ip\",\"up\":true,\"ms\":%" PRId64 ",\"since_link_down_ms\":%" PRId64 "}\n",
                now / 1000, link_down_us ? (now - link_down_us) / 1000 : -1);
+        /* #101 lab: the LAN address and gateway, for the outside capture's
+         * filter. Only in the private run capture; never published. */
+        {
+            const ip_event_got_ip_t *g = (const ip_event_got_ip_t *)data;
+            printf("SG101 {\"event\":\"lan\",\"ip\":\"" IPSTR "\",\"gw\":\"" IPSTR "\"}\n",
+                   IP2STR(&g->ip_info.ip), IP2STR(&g->ip_info.gw));
+        }
         simplego_tor_network_changed(true);
     } else if (base == IP_EVENT && id == IP_EVENT_ETH_LOST_IP) {
         bool had_ip = xEventGroupGetBits(state) & GOT_IP;
@@ -576,6 +583,9 @@ void app_main(void)
     /* Receipts per contact (#092 addendum 2): the core's "Receipt matched" lines
      * name the contact by its index only. */
     esp_log_level_set("RCPT", ESP_LOG_INFO);
+    /* #101: core Phone 19b logs its batched subscription ("SUB: subscribed
+     * m queues in X ms") at INFO. */
+    esp_log_level_set("SUB", ESP_LOG_INFO);
     heap_caps_register_failed_alloc_callback(lab_alloc_failed);
     if (flash_bytes != 32 * 1024 * 1024 || esp_psram_get_size() != 32 * 1024 * 1024) { fail("board", 1); return; }
     lab_phase(1, 0);
