@@ -111,6 +111,9 @@ def run_row(r):
         "link_loss": r.get("link_loss"), "contact_e": r.get("contact_e"), "join_resp": r.get("c2b_join_resp"),
         # #094: onion only (contacts F and G), tt count and the exit path per run.
         "onion_only": r.get("onion_only"), "contact_f": r.get("contact_F"), "contact_g": r.get("contact_G"),
+        # #095: every new contact of an onion-only run (keys F, G, H, I, ...) and the run options.
+        "onion_contacts": {k[8:]: v for k, v in r.items() if k.startswith("contact_") and k[8:].isupper()} or None,
+        "opts": r.get("opts"),
         "tt": r.get("tt"), "exit": r.get("exit"),
         "panic": r.get("panic"), "unexplained_restart": r.get("unexplained_restart"),
         "reset_reasons": [b["reset_reason"] for b in r.get("boots", [])], "seconds": r.get("seconds"),
@@ -131,7 +134,13 @@ def main():
     for d in sorted((root / "matched").iterdir()):
         images[d.name] = json.loads((d / "identity.json").read_text())
     ledger = json.loads((root / "attempts.json").read_text())["board"]
-    stock = [json.loads(Path(f).read_text()) for f in sys.argv[3:]]
+    stock = [json.loads(Path(f).read_text()) for f in sys.argv[3:] if not f.endswith(".jsonl")]
+    # #095: onion probes (probe095.py ledgers, given as .jsonl): result, step, times only.
+    onion_probes = []
+    for f in [f for f in sys.argv[3:] if f.endswith(".jsonl")]:
+        for line in Path(f).read_text().splitlines():
+            e = json.loads(line)
+            onion_probes.append({k: e.get(k) for k in ("at", "ok", "step", "alpn", "tls", "chain", "ms_tcp", "ms")})
     # #094: the PC's probes through an exit (probe094.py): result and local time only.
     probes = []
     if (root / "exit-ledger.jsonl").exists():
@@ -140,10 +149,10 @@ def main():
             e = json.loads(line)
             probes.append({"src": e["src"], "relay": e["relay"], "ok": e["ok"], "code": e["code"], "ms": e["ms"],
                            "at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["t"]))})
-    data = {"assignment": "092 and 094", "core": "SimpleGo 5232f3f (images d1 to d3) and b329744 (d4 on), read only", "arti": "2.9.0 lab (lab092.patch)",
+    data = {"assignment": "092, 094 and 095", "core": "SimpleGo 5232f3f (images d1 to d3) and b329744 (d4 on), read only", "arti": "2.9.0 lab (lab092.patch)",
             "images": images, "board_attempts": [e["label"] for e in ledger], "runs": runs,
             "stopped_runs": [{k: v for k, v in r.items() if k != "mem_rows"} | {"memory": mem(r.get("mem_rows"))} for r in stopped], "stock_arti_pc": stock,
-            "pc_exit_probes_094": probes}
+            "pc_exit_probes_094": probes, "pc_onion_probes_095": onion_probes}
     out.write_text(json.dumps(data, indent=1) + "\n")
     print(f"{len(runs)} run(s), {len(ledger)} ledger entries -> {out}")
 
