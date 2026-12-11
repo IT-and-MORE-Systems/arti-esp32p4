@@ -28,6 +28,9 @@
 extern unsigned resolver_denied(void);
 
 static atomic_uint tcp_connects, udp_other, dhcp_msgs, dns_lookups, target_overflow, hostname_sent;
+/* #096: TCP connects to a target Tor did not connect to (the status's leak counter). */
+static atomic_uint not_tor;
+extern bool sgtor_service_is_tor_target(uint32_t ip_be, uint16_t port);
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 #define TARGETS 64
 static uint32_t target_ip[TARGETS];
@@ -107,6 +110,8 @@ err_t __wrap_tcp_connect(struct tcp_pcb *pcb, const ip_addr_t *ipaddr, u16_t por
 {
     atomic_fetch_add(&tcp_connects, 1);
     note_target(ipaddr, port);
+    if (!ipaddr || !IP_IS_V4(ipaddr) || !sgtor_service_is_tor_target(ip_2_ip4(ipaddr)->addr, port))
+        atomic_fetch_add(&not_tor, 1);
     return __real_tcp_connect(pcb, ipaddr, port, connected);
 }
 
@@ -152,6 +157,15 @@ err_t __wrap_dns_gethostbyname_addrtype(const char *name, ip_addr_t *addr, dns_f
     return ERR_ARG;
 }
 
+/* #096, simplego_tor_status.h's leak counters: TCP connects not made by Tor,
+ * DNS lookups tried, UDP datagrams other than DHCP. */
+void netcount_leaks(uint32_t *tcp_not_tor, uint32_t *dns, uint32_t *udp)
+{
+    *tcp_not_tor = atomic_load(&not_tor);
+    *dns = atomic_load(&dns_lookups);
+    *udp = atomic_load(&udp_other);
+}
+
 /* For the Rust session: TCP connects, other UDP, DHCP messages, DNS lookups,
  * refused resolver calls (minus the two of the boot self-test), overflow. */
 size_t netcount_totals(uint32_t *out, size_t n)
@@ -181,5 +195,6 @@ void netcount_row(const char *tag)
     netcount_totals(t, 6);
     printf("SG88 {\"event\":\"netcount\",\"tag\":\"%s\",\"tcp_connects\":%" PRIu32 ",\"udp_other\":%" PRIu32
            ",\"dhcp\":%" PRIu32 ",\"dns\":%" PRIu32 ",\"resolver_refused\":%" PRIu32 ",\"distinct_targets\":%u"
-           ",\"hostname_sent\":%u}\n", tag, t[0], t[1], t[2], t[3], t[4], targets, atomic_load(&hostname_sent));
+           ",\"hostname_sent\":%u,\"not_tor\":%u}\n", tag, t[0], t[1], t[2], t[3], t[4], targets, atomic_load(&hostname_sent),
+           atomic_load(&not_tor));
 }
