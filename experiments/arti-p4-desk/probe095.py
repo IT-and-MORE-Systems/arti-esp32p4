@@ -1,6 +1,6 @@
 """#095 onion probe (LAB ONLY): TLS to an SMP relay's onion address through the PC's Tor.
 
-  probe095.py PRIVATE_095 KEY_FILE [--count 3] [--gap 75]
+  probe095.py PRIVATE_095 KEY_FILE [--count 3] [--gap 75] [--target onion|dns]
 
 The onion name is read from PRIVATE_095/home-onion.txt and the relay's key hash
 (the server fingerprint of its smp:// address) from KEY_FILE (relays.json of
@@ -9,7 +9,8 @@ copy) runs with OnionTrafficOnly: no exit stream is possible. A probe passes
 when the TLS handshake completes with ALPN smp/1 and the SHA-256 of the chain's
 CA certificate equals the relay's key hash; it is closed at once, nothing is
 sent. Results (local time, ok, step, ms) go to PRIVATE_095/onion-ledger.jsonl
-and stdout.
+and stdout. --target dns probes the relay's public name instead, through an exit
+(one exit connection per probe; Tor without OnionTrafficOnly, #094 budget).
 """
 import argparse
 import base64
@@ -41,10 +42,10 @@ def socks_onion(host, port, timeout):
     return s, None
 
 
-def probe(host, port, key):
+def probe(host, port, key, timeout=TIMEOUT):
     t0 = time.monotonic()
     try:
-        s, err = socks_onion(host, port, TIMEOUT)
+        s, err = socks_onion(host, port, timeout)
     except (socket.timeout, OSError):
         return {"ok": False, "step": "connect_timeout", "ms": round((time.monotonic() - t0) * 1000)}
     if s is None:
@@ -78,16 +79,19 @@ def main():
     p.add_argument("keyfile", type=Path)
     p.add_argument("--count", type=int, default=3)
     p.add_argument("--gap", type=int, default=75)
+    p.add_argument("--target", choices=("onion", "dns"), default="onion")
     a = p.parse_args()
-    host = (a.root / "home-onion.txt").read_text().strip()
-    key = json.loads(a.keyfile.read_text())["dns"]["key"]
-    tor = start_tor(a.root / "probe-tor.log", onion_only=True)
+    relay = json.loads(a.keyfile.read_text())["dns"]
+    key = relay["key"]
+    host = (a.root / "home-onion.txt").read_text().strip() if a.target == "onion" else relay["host"]
+    tor = start_tor(a.root / "probe-tor.log", onion_only=a.target == "onion")
     results = []
     try:
         for i in range(a.count):
             if i:
                 time.sleep(a.gap)
-            r = probe(host, 5223, key) | {"at": time.strftime("%Y-%m-%d %H:%M:%S")}
+            # Through an exit: 28 s, below CircuitStreamTimeout 30, so one exit connection.
+            r = probe(host, 5223, key, TIMEOUT if a.target == "onion" else 28) | {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "target": a.target}
             with (a.root / "onion-ledger.jsonl").open("a") as f:
                 f.write(json.dumps(r, sort_keys=True) + "\n")
             results.append(r)

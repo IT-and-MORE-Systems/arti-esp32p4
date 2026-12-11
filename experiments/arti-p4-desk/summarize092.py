@@ -140,7 +140,7 @@ def main():
     for f in [f for f in sys.argv[3:] if f.endswith(".jsonl")]:
         for line in Path(f).read_text().splitlines():
             e = json.loads(line)
-            onion_probes.append({k: e.get(k) for k in ("at", "ok", "step", "alpn", "tls", "chain", "ms_tcp", "ms")})
+            onion_probes.append({k: e.get(k) for k in ("at", "target", "ok", "step", "alpn", "tls", "chain", "ms_tcp", "ms")})
     # #094: the PC's probes through an exit (probe094.py): result and local time only.
     probes = []
     if (root / "exit-ledger.jsonl").exists():

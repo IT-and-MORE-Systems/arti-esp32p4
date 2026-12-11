@@ -28,6 +28,8 @@ the PC's Tor takes onion traffic only, CLIs A and B are not started)
          onion address only) and invites CLI G (new profile, relay listing
          both hosts); two each way on F and G; a link loss of 30 s with two
          messages to each sent while it is down; tt count before and after
+  attach #095: no reset and no bootstrap: the running board (it reconnects by
+         itself after a relay restart); one exchange with each of the pair
   soako  4 h, a message every 5 min each way (F and G alternate), the link
          loss in software after 100 min, updates and the re-estimate counted
 
@@ -61,8 +63,8 @@ TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
 TORRC = "D:/t86/torbundle/torrc"
 TOR_SOCKS = 9056
 COPY = list(FILES.values()) + ["flasher_args.json", ELF, "sg_desk_device.map", "config/sdkconfig.json"]
-MINUTES = {"warm": 25, "cold": 30, "power": 35, "c2": 50, "c2b": 60, "soak": 260, "c2o": 60, "soako": 260}
-ONION_ONLY = ("c2o", "soako")
+MINUTES = {"attach": 20, "warm": 25, "cold": 30, "power": 35, "c2": 50, "c2b": 60, "soak": 260, "c2o": 60, "soako": 260}
+ONION_ONLY = ("c2o", "soako", "attach")
 LOGS = [("rx_dead", re.compile(r"\((\d+)\) PING: No answer for (\d+) s after a command: receive direction dead")),
         ("rot_dead", re.compile(r"\((\d+)\) \S+: \[ROT\] no answer for (\d+) s after a command")),
         ("conn_lost", re.compile(r"\((\d+)\) \S+: NET: Connection lost \(error (-?\d+)\)")),
@@ -707,6 +709,11 @@ async def scenario(root, label, name, run_label, folder, relays):
             if not ok:
                 rec["error"] = "no Tor ready after power on"
                 return rec
+        elif name == "attach":
+            # #095: the board keeps running (no reset, no bootstrap booked).
+            t0 = dev.now()
+            dev.expect_boot = False
+            rec["attach"] = True
         else:
             if name == "cold":
                 rec["attempt"] = reserve(root, run_label)
@@ -750,7 +757,11 @@ async def scenario(root, label, name, run_label, folder, relays):
             await cli_d.connect()
             if name == "soak":
                 pairs.append((cli_d, read(cli_root / "labD.json")))
-        if name == "c2o":
+        if name == "attach":
+            for cli, c in pairs:
+                await exchange(dev, cli, c["slot"], c["contactId"], rec, f"attach-{cli.name}")
+            await tt_count(dev, rec, "end")
+        elif name == "c2o":
             for cli, c in pairs:
                 for i in range(2):
                     await exchange(dev, cli, c["slot"], c["contactId"], rec, f"c2o-{cli.name}-{i}")
