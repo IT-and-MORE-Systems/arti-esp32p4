@@ -119,6 +119,9 @@ void esp_task_wdt_isr_user_handler(void) { atomic_fetch_add(&wdt_events, 1); }
 unsigned tor_wdt_events(void) { return atomic_load(&wdt_events); }
 /* #082: Tor runtime threads run at idle priority. */
 void tor_lower_priority(void) { vTaskPrioritySet(NULL, tskIDLE_PRIORITY); }
+/* #098: the stored consensus's parse at the main task's priority (1), the
+ * microdescriptors' at idle: the consensus is needed first. */
+void tor_task_priority(unsigned p) { vTaskPrioritySet(NULL, p); }
 
 extern unsigned network_epoch(void);
 size_t tor_resources(int64_t *out, size_t n)
