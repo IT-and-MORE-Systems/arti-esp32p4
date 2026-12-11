@@ -46,7 +46,38 @@ unsafe extern "C" {
     /// #092: the Tor-verified wall clock for libc and the core (sg_time_set with
     /// SG_TIME_SRC_TOR_VERIFIED).
     fn simplego_tor_clock_set(ms: i64);
+    /// #097: time since boot, microseconds.
+    fn esp_timer_get_time() -> i64;
 }
+
+/// #097: milliseconds since boot.
+fn boot_ms() -> i64 { (unsafe { esp_timer_get_time() }) / 1000 }
+
+/// #097: the session's steps (name, ms since boot), for the profile row.
+static STEPS: Mutex<Vec<(&'static str, i64)>> = Mutex::new(Vec::new());
+fn step(name: &'static str) { lock(&STEPS).push((name, boot_ms())); }
+
+/// #097: the profile of the directory work and the session's steps, as one row
+/// (counts and times only).
+fn prof_row(tag: &str) -> Value {
+    use arti_client::lab_observe::prof;
+    let now = boot_ms();
+    let parts: Vec<Value> = prof::snapshot().into_iter()
+        .map(|(n, ns, calls, bytes)| json!([n, (ns / 100_000) as f64 / 10.0, calls, bytes])).collect();
+    let marks: Vec<Value> = prof::marks().into_iter()
+        .map(|(n, age)| json!([n, now - age.as_millis() as i64])).collect();
+    let steps: Vec<Value> = lock(&STEPS).iter().map(|(n, ms)| json!([n, ms])).collect();
+    json!({"event":"prof","tag":tag,"ms":now,"parts":parts,"marks":marks,"steps":steps})
+}
+
+/// #097 lab: every known-answer vector through the crypto engines, their
+/// timing and state (console "torhw"; runs on the console's job worker).
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_hw_row() { svc().sink.emit(super::hw::report()); }
+
+/// #097 lab: the profile row now (console "torprof").
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_prof_row() { svc().sink.emit(prof_row("asked")); }
 
 const SOCKET_SLOTS: usize = 8;
 const MEMORY_MAX: usize = 8 * 1024 * 1024;
@@ -98,6 +129,49 @@ static CONNECTS_AT_READY: AtomicUsize = AtomicUsize::new(0);
 /// #096 lab: the next session starts without the stored directory (it is read
 /// and kept in flash, but not given to Arti). Set by the device before the start.
 static IGNORE_DIR: AtomicBool = AtomicBool::new(false);
+/// #097: the stored directory's load, started at boot (`sgtor_service_preload`).
+type DirLoad = (dirflash::Loaded, Arc<dirflash::Dir>);
+static PRELOAD: Mutex<Option<std::thread::JoinHandle<DirLoad>>> = Mutex::new(None);
+/// #097: the preload dropped the stored directory (the lab cold start).
+static PRELOAD_DISCARDED: AtomicBool = AtomicBool::new(false);
+/// #097: the hardware backend's boot row, emitted when the session starts.
+static HW_ROW: Mutex<Option<Value>> = Mutex::new(None);
+
+/// #097: at boot, before the network: the crypto engines are checked and
+/// turned on, and the stored directory is loaded and parsed ahead on other
+/// threads (`dirflash`), while the device brings up its network and its core.
+/// Call `sgtor_service_ignore_dir` first if the start shall ignore it.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_preload() -> i32 {
+    use arti_client::lab_observe::dir_snapshot;
+    let mut slot = lock(&PRELOAD);
+    if slot.is_some() { return 0; }
+    let ignore = IGNORE_DIR.load(Relaxed);
+    dirflash::PARSE_AHEAD.store(!ignore, Relaxed);
+    dirflash::early_reset();
+    dir_snapshot::preload_begin();
+    let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(48 * 1024).spawn(move || {
+        /// Ends the preload for every waiter, even after a panic.
+        struct End;
+        impl Drop for End { fn drop(&mut self) { arti_client::lab_observe::dir_snapshot::preload_end(); } }
+        let _end = End;
+        // Idle priority (as Tor's other threads): the device's own start-up
+        // (core, storage, network) is never held up by this work.
+        unsafe { board::tor_lower_priority() };
+        step("hw_start");
+        *lock(&HW_ROW) = Some(super::hw::boot());
+        step("preload_start");
+        let r = dirflash::load(Arc::new(dirflash::Board));
+        if ignore { PRELOAD_DISCARDED.store(dir_snapshot::take_preload_unused(), Relaxed); }
+        step("preload_end");
+        r
+    });
+    match spawned {
+        Ok(h) => { *slot = Some(h); 0 }
+        Err(_) => { dir_snapshot::preload_end(); -1 }
+    }
+}
+
 /// #096: how often the status refresher reads the directory's relay count.
 const RELAYS_EVERY: Duration = Duration::from_secs(30);
 
@@ -353,29 +427,44 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let platform = Arc::new(PlatformTime::cold(false));
     let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
     let t0 = Instant::now();
+    // #097: the steps of the boot-time preload stay (one session per boot).
+    step("session");
     sink.emit(json!({"event":"tor_start","lab_only":true,"provision":provision,"rtc":rtc_ms > 0,"lab_start":lab_ms > 0,
                      "res":sink.resources()}));
     board::stacks(10);
 
     // 1. Durable state (provisioned only on the explicit cold start), floor, directory.
     let state = warm::open_state(provision)?;
+    step("state_open");
     let floor = warm::stored_floor(&state)?;
     let guards = warm::guard_fingerprint(&state)?;
     sink.emit(json!({"event":"guards_loaded","floor":floor,"present":guards.is_some(),
         "sample":guards.as_ref().map(|g| g.0),"confirmed":guards.as_ref().map(|g| g.1),"hash":guards.as_ref().map(|g| g.2.clone())}));
     let tl = Instant::now();
-    let (loaded, dirs) = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
-        .spawn(|| { unsafe { board::tor_lower_priority() }; dirflash::load(Arc::new(dirflash::Board)) })?
-        .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
-    // #096 lab: the stored directory stays in flash, Arti starts without it.
+    step("dir_load_start");
+    if let Some(row) = lock(&HW_ROW).take() { sink.emit(row); }
     let ignore_dir = IGNORE_DIR.load(Relaxed);
-    let discarded = ignore_dir && arti_client::lab_observe::dir_snapshot::discard_preload();
-    sink.emit(json!({"event":"dir_loaded","ms":tl.elapsed().as_millis() as u64,"loaded":loaded,"ignored":ignore_dir,
-                     "discarded":discarded,"res":sink.resources()}));
-    let dir_stored = loaded.slot.is_some() && !ignore_dir;
+    // #097: the load started at boot answers the floor as soon as its index is
+    // checked; its end is joined after the clock. Without a preload, the load
+    // runs here as before #097.
+    let preloaded = lock(&PRELOAD).take();
+    let (early, dir_load) = match preloaded {
+        Some(h) => (dirflash::early_wait(), Err(h)),
+        None => {
+            let r: DirLoad = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
+                .spawn(|| { unsafe { board::tor_lower_priority() }; dirflash::load(Arc::new(dirflash::Board)) })?
+                .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
+            // #096 lab: the stored directory stays in flash, Arti starts without it.
+            if ignore_dir { PRELOAD_DISCARDED.store(arti_client::lab_observe::dir_snapshot::discard_preload(), Relaxed); }
+            let e = dirflash::Early { slot: r.0.slot.is_some(), format: r.0.format, newest_va: r.0.newest_va };
+            (e, Ok(r))
+        }
+    };
+    step("dir_load_end");
+    let dir_stored = early.slot && !ignore_dir;
     st::update(|r| r.dir_stored = u8::from(dir_stored));
-    let legacy = dir_stored && loaded.format < 3;
-    let snap_va = if loaded.slot.is_some() { loaded.newest_va } else { 0 };
+    let legacy = dir_stored && early.format < 3;
+    let snap_va = if early.slot { early.newest_va } else { 0 };
     let tc = Arc::new(Mutex::new(clock::TrustedClock::new(origin, floor.max(snap_va),
         (rtc_ms > 0).then_some(rtc_ms), (lab_ms > 0).then_some(lab_ms))));
     *lock(&s.clock) = Some(tc.clone());
@@ -401,6 +490,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let floor_t = UNIX_EPOCH + Duration::from_secs(lock(&tc).floor_s());
         let rt = live::provisional_runtime(platform.clone(), floor_t, origin, SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
         let client = warm::build(rt, Some(MEMORY_MAX))?;
+        step("client_built");
         let owner = client.lab_statemgr();
         // #096: counts for the status, once a second (relays less often).
         {
@@ -461,6 +551,17 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             }
         };
         let _ = now_ms;
+        step("clock_accepted");
+        // #097: the stored directory's load (and its parse ahead) is joined here.
+        let preloaded = dir_load.is_err();
+        let (loaded, dirs) = match dir_load {
+            Ok(r) => r,
+            Err(h) => tokio::task::spawn_blocking(move || h.join()).await?
+                .map_err(|_| anyhow::anyhow!("directory preload thread panicked"))?,
+        };
+        step("dir_joined");
+        sink.emit(json!({"event":"dir_loaded","ms":tl.elapsed().as_millis() as u64,"loaded":loaded,"ignored":ignore_dir,
+                         "discarded":PRELOAD_DISCARDED.load(Relaxed),"preloaded":preloaded,"res":sink.resources()}));
         st::update(|x| x.clock_blocked = st::BLOCKED_NONE);
         publish_clock(&platform, &tc)?;
         CONNECTS_AT_SET.store(counters.connects.load(Relaxed), Relaxed);
@@ -492,7 +593,9 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 if t::status().state != t::STATE_READY { starting(pct, client::phase_of(&s.to_string())); }
             }
         });
+        step("bootstrap_start");
         let boot = client::bootstrap(&client, &sink, false).await;
+        step("bootstrap_end");
         booting.store(false, Relaxed);
         let boot = match boot { Ok(b) => b, Err(e) => { progress.abort(); return Err(e); } };
         sink.emit(json!({"event":"bootstrapped_tor","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64}));
@@ -514,6 +617,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             Arc::new(move || timesync::gate(&gate_client, &gate_tc).map_err(|r| r.to_string()));
         t::install(tokio::runtime::Handle::current(), ArtiConnector::with_gate(client.clone(), gate));
         st::set_svc(st::SVC_READY);
+        step("tor_ready");
+        sink.emit(prof_row("ready"));
         if svc().link.is_up() { t::set_status(t::STATE_READY, 100, "ready") }
         else { t::set_status(t::STATE_WAITING_NETWORK, 0, "waiting for the network") }
         CONNECTS_AT_READY.store(counters.connects.load(Relaxed), Relaxed);

@@ -79,6 +79,9 @@ extern void sgtor_service_reestimate_now(void);
 extern void sgtor_service_exit_path(int cmd);
 extern void sgtor_service_ignore_dir(bool on);
 extern void sgtor_status_history_print(void);
+extern void sgtor_service_prof_row(void);
+extern int sgtor_lab_preload(void);
+extern void sgtor_service_hw_row(void);
 extern void netcount_leaks(uint32_t *tcp_not_tor, uint32_t *dns, uint32_t *udp);
 
 #define C6_ENABLE_GPIO 54
@@ -445,6 +448,8 @@ static void tor_job_task(void *arg)
         else if (job == 4) printf("SG92 {\"event\":\"tor_cold\",\"rc\":%d}\n", simplego_tor_start_cold());
         else if (job >= 5 && job <= 7) sgtor_service_exit_path(job - 5);
         else if (job == 8) torcolddir();
+        else if (job == 9) sgtor_service_prof_row();
+        else if (job == 10) sgtor_service_hw_row();
     }
 }
 static void tor_job(uint8_t job)
@@ -465,6 +470,8 @@ static void console_line(char *line)
     else if (strcmp(line, "torstatus") == 0) torstatus_row();
     else if (strcmp(line, "torcolddir") == 0) tor_job(8);
     else if (strcmp(line, "torphases") == 0) sgtor_status_history_print();
+    else if (strcmp(line, "torprof") == 0) tor_job(9);
+    else if (strcmp(line, "torhw") == 0) tor_job(10);
     else if (strcmp(line, "mem") == 0) mem_row("asked");
     else if (strcmp(line, "contacts") == 0) contacts_row();
     else if (strcmp(line, "net") == 0) netcount_row("asked");
@@ -551,6 +558,10 @@ void app_main(void)
     simplego_tor_status_set_net_counts(netcount_leaks);
     if (simplego_tor_status_init() != 0) { fail("tor_status", 9); return; }
     if (cold_dir_boot) sgtor_service_ignore_dir(true);
+    /* #097: the flash owner first, then the stored directory is loaded and
+     * parsed ahead on other threads while the network and the core come up. */
+    if (flash_owner_start(true) != 0) { fail("flash_owner", 64); return; }
+    lab_event("tor_preload", sgtor_lab_preload());
     int rc = simplego_core_init();
     if (rc != 0) { fail("core_init", rc); return; }
     /* A test build of the core registers its fault-injecting test transport as the
@@ -585,7 +596,6 @@ void app_main(void)
     idle_internal = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
     idle_psram = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
     lab_phase(2, 0);
-    if (flash_owner_start(true) != 0) { fail("flash_owner", 64); return; }
     /* Tor's threads take their stacks from PSRAM (simplego_tor_start, #086). */
 
     events = xQueueCreate(24, sizeof(sg_event_t));

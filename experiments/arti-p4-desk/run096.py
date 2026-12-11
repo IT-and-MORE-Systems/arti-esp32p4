@@ -130,6 +130,43 @@ def time_cmd(root, label, run_label, kind):
     print(json.dumps(rec.get("phases")))
 
 
+async def ask(root, label, folder, lines, events, wait_s):
+    """#097: console lines to the running board (no reset, no bootstrap); the
+    rows of `events` that answer them."""
+    ids = r92.read(root / "matched" / label / "identity.json")
+    dev = r92.Device(folder, ids)
+    dev.expect_boot = False
+    threading.Thread(target=dev.reader, daemon=True).start()
+    try:
+        t1 = dev.now()
+        for line in lines:
+            dev.write("")
+            await asyncio.sleep(0.5)
+            dev.write(line)
+            await asyncio.sleep(1)
+        await dev.wait(lambda r: r.get("event") == events[-1] and r.get("tag") == "asked", wait_s, t1)
+        await asyncio.sleep(1)
+        return [{k: v for k, v in r.items() if not k.startswith("_")} for r in dev.find(lambda r: r.get("event") in events, t1)]
+    finally:
+        dev.stop = True
+        await asyncio.sleep(0.3)
+        if dev.port:
+            dev.port.close()
+        dev.out.close()
+
+
+def ask_cmd(root, label, run_label, lines):
+    folder = root / "runs" / run_label
+    n = len(list(folder.glob("ask*")))
+    sub = folder / f"ask{n}"
+    sub.mkdir()
+    rows = asyncio.run(ask(root, label, sub, lines, ["prof", "hw"], 120))
+    rec = r92.read(folder / "receipt.json")
+    rec.setdefault("asked", []).extend(rows)
+    r92.save(folder / "receipt.json", rec)
+    print(json.dumps([{k: r.get(k) for k in ("event", "tag", "kat_pass", "kat_fail", "kat_skipped", "sha_on", "sha_min", "rsa_on")} for r in rows]))
+
+
 def fetch_cmd(root, label, run_label):
     folder = root / "runs" / run_label
     n = len(list(folder.glob("device*.uart")))
@@ -178,6 +215,10 @@ def main():
     s = sub.add_parser("fetch", help="the history of the running board (no reset) into RUN's receipt")
     s.add_argument("label")
     s.add_argument("run_label")
+    s = sub.add_parser("ask", help="#097: console lines to the running board (no reset); hw and prof rows into RUN's receipt")
+    s.add_argument("label")
+    s.add_argument("run_label")
+    s.add_argument("lines", nargs="+")
     s = sub.add_parser("table")
     s.add_argument("runs", nargs="+")
     a = p.parse_args()
@@ -185,6 +226,8 @@ def main():
         time_cmd(a.root, a.label, a.run_label, a.kind)
     elif a.cmd == "fetch":
         fetch_cmd(a.root, a.label, a.run_label)
+    elif a.cmd == "ask":
+        ask_cmd(a.root, a.label, a.run_label, a.lines)
     else:
         table_cmd(a.root, a.runs)
 
