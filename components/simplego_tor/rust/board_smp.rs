@@ -67,7 +67,14 @@ fn prof_row(tag: &str) -> Value {
     let marks: Vec<Value> = prof::marks().into_iter()
         .map(|(n, age)| json!([n, now - age.as_millis() as i64])).collect();
     let steps: Vec<Value> = lock(&STEPS).iter().map(|(n, ms)| json!([n, ms])).collect();
-    json!({"event":"prof","tag":tag,"ms":now,"parts":parts,"marks":marks,"steps":steps})
+    // #099: directory requests [kind, encoding, status, start ms since boot,
+    // headers ms, body ms, decode ms, wire bytes, out bytes] and timeline events
+    // [name, ms since boot, a, b].
+    let reqs: Vec<Value> = prof::reqs().into_iter().map(|(r, age)| json!([r.kind, r.enc, r.status,
+        now - age.as_millis() as i64, r.headers_ms, r.body_ms, r.decode_ms, r.wire, r.out])).collect();
+    let events: Vec<Value> = prof::events().into_iter()
+        .map(|(n, age, a, b)| json!([n, now - age.as_millis() as i64, a, b])).collect();
+    json!({"event":"prof","tag":tag,"ms":now,"parts":parts,"marks":marks,"steps":steps,"reqs":reqs,"events":events})
 }
 
 /// #097 lab: every known-answer vector through the crypto engines, their
@@ -639,6 +646,13 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 if t::status().state != t::STATE_READY { starting(pct, client::phase_of(&s.to_string())); }
             }
         });
+        // #099 lab: each directory response is applied as it arrives (requests
+        // unchanged), microdescriptors parsed off the executor, a usable
+        // directory reported at once (tor-dirmgr `lab::set_stream_apply`).
+        arti_client::lab_observe::dir::set_stream_apply(true);
+        // #099 lab: an LZMA consensus is decoded on an idle-priority thread
+        // while it arrives (tor-dirclient `lab::set_stream_xz`).
+        arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || unsafe { board::tor_lower_priority() });
         step("bootstrap_start");
         let boot = client::bootstrap(&client, &sink, false).await;
         step("bootstrap_end");

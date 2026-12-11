@@ -43,8 +43,12 @@ CONFIG_LWIP_MAX_SOCKETS=10
 CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=32
 CONFIG_LWIP_TCP_MSS=1440
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=11520
-CONFIG_LWIP_TCP_WND_DEFAULT=32768
-CONFIG_LWIP_TCP_RECVMBOX_SIZE=32
+# #099: the largest window without window scaling (no new TCP option in the
+# SYN; only the advertised value changes). The cold start's consensus came at
+# 79 KB/s against a 32 KiB window and about 0.35 s to the first response. The
+# mailbox holds a full window of 1440-byte segments.
+CONFIG_LWIP_TCP_WND_DEFAULT=65535
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
 CONFIG_LWIP_TCP_QUEUE_OOSEQ=y
 CONFIG_LWIP_UDP_RECVMBOX_SIZE=6
 CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096

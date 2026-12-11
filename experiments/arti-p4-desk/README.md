@@ -24,7 +24,8 @@ transport), #088 (Ethernet) and #090 (clock).
 | `lab/lab096.patch` | #096: on top of `lab092.patch` (commit "lab092 state (start of #096)"): counts for the status (multi-hop circuits built, open general circuits, usable primary Guards) and dropping a preloaded directory unused. |
 | `lab/lab097.patch` | #097: on top of `lab096.patch` (commit "lab096 state (start of #097)"): timing probes (`lab_prof`), the crypto-engine switch with known-answer vectors (`lab_hw`), the stored directory parsed ahead (`lab_pre`, `dirflash` parse ahead, late preload). |
 | `lab/lab098.patch` | #098: on top of `lab097.patch` (commit "lab097 state (start of #098)"): the stored consensus's SHA3 on a second thread during its parse (host test `p4-tor/tests/sha3_098.rs`), thread priorities of the parse ahead. |
-| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096`, `097`, `098`). |
+| `lab/lab099.patch` | #099: on top of `lab098.patch` (commit "lab098 state (start of #099)"): request and round timing (`lab_prof::req`, `event`), directory responses applied as they arrive (`set_stream_apply`), LZMA decoded while it arrives (`set_stream_xz`; host test `p4-tor/tests/xz_099.rs`). |
+| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096` to `099`). |
 | `device/` | The headless app (ESP-IDF 6.1.1): Ethernet, the core, the serial console, memory rows, lwIP counters (`netcount.c`), the flash owner, the resolver guard. |
 | `run096.py` | #096: phase timing of one start (`install`, `warm`, `cold`) and the table; #097: `ask` sends console lines to the running board. |
 | `prof097.py` | #097: the warm-start profile, crypto check and the core's relay timing of a run, from its private capture. |
@@ -156,3 +157,13 @@ keeps that rendezvous circuit, and the core's own open joins it (`SG82 {"event":
 stream rows carry `at`, ms since boot). The app prints both clocks at boot
 (`SG98 {"event":"clocks"}`): the core's log clock counts from the CPU reset, about 2.1 s ahead;
 `prof097.py` puts the core's lines on the timer's time line with it.
+
+## #099: a faster cold start
+
+The session turns on two lab switches before the bootstrap: each directory response is applied
+as it arrives (the requests run in a task of their own, exactly as Arti launches them;
+microdescriptors are parsed and hashed on a blocking thread; a usable directory is reported at
+once), and an LZMA consensus is decoded on an idle-priority thread while it arrives. The desk
+image's TCP window is 65,535 bytes (no window scaling). The `prof` row now carries every
+directory request (`reqs`: kind, encoding, status, start, headers, body and decoding time,
+bytes) and the rounds (`events`); `prof097.py` sums them per kind (`download`).

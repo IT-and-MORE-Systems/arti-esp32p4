@@ -1,0 +1,1256 @@
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 9b558eb..1ddefe9 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -279,6 +279,11 @@ where
+     let req = req.make_request().map_err(wrap_err)?;
+     let method = req.method().clone();
+     let encoded = util::encode_request(&req);
++    // #099 lab: timing and byte counts of this request (no content is kept).
++    let t_start = std::time::Instant::now();
++    let path = req.uri().path();
++    let req_kind: u8 = if path.contains("consensus") { 0 } else if path.contains("/tor/keys/") { 1 }
++        else if path.contains("/tor/micro/") { 2 } else { 3 };
+ 
+     // Write the request.
+     for chunk in encoded.iter() {
+@@ -300,7 +305,24 @@ where
+     let header = read_headers(runtime, &mut buffered)
+         .await
+         .map_err(wrap_err)?;
++    let t_headers = std::time::Instant::now();
++    let enc_code: u8 = match header.encoding.as_deref() {
++        None | Some("identity") => 0,
++        Some("deflate") => 1,
++        Some("x-tor-lzma") => 2,
++        Some("x-zstd") => 3,
++        Some(_) => 4,
++    };
++    let note = |status: u16, decode: Duration, wire: u64, out: u64| {
++        let now = std::time::Instant::now();
++        let ms = |d: Duration| d.as_millis().min(u32::MAX as u128) as u32;
++        tor_llcrypto::lab_prof::req(tor_llcrypto::lab_prof::Req {
++            kind: req_kind, enc: enc_code, status, start: t_start,
++            headers_ms: ms(t_headers - t_start), body_ms: ms(now - t_headers), decode_ms: ms(decode), wire, out,
++        });
++    };
+     if header.status != Some(200) {
++        note(header.status.unwrap_or(0), Duration::ZERO, 0, 0);
+         return Ok(DirResponse::new(
+             method,
+             header.status.unwrap_or(0),
+@@ -318,20 +340,67 @@ where
+     let mut result = Vec::new();
+     // #088 lab: xz and zstd (on a direct request, as before) are read whole,
+     // within the same object size limit, and decoded in one shot into `result`.
++    let meter = Arc::new(lab::MeterCounts::default());
++    let mut decode_time = Duration::ZERO;
+     let ok = match lab::one_shot(header.encoding.as_deref(), anonymized) {
++        // #099 lab: an LZMA body decoded by a thread while it arrives.
++        #[cfg(feature = "xz")]
++        Some(lab::OneShot::Lzma) if lab::stream_xz() => {
++            let mut compressed = Vec::new();
++            let t = std::time::Instant::now();
++            let r = match lab::XzThread::start(maxlen, consensus) {
++                Some(xz) => {
++                    let mut tee = lab::Tee::new(&mut buffered, xz.sender());
++                    let read = read_and_decompress(runtime, &mut tee, maxlen, &mut compressed).await;
++                    drop(tee);
++                    let done = xz.finish().await;
++                    match (read, done) {
++                        (Err(e), _) => Err(e),
++                        (Ok(()), Some((Ok(text), d))) => { decode_time = d; result = text; Ok(()) }
++                        (Ok(()), Some((Err(e), _))) => Err(e),
++                        // The thread ended without a result: decode in one shot.
++                        (Ok(()), None) => lab::decode(lab::OneShot::Lzma, &compressed, maxlen, &mut result, consensus),
++                    }
++                }
++                None => match read_and_decompress(runtime, &mut buffered, maxlen, &mut compressed).await {
++                    Ok(()) => lab::decode(lab::OneShot::Lzma, &compressed, maxlen, &mut result, consensus),
++                    Err(e) => Err(e),
++                },
++            };
++            let _ = t;
++            meter.wire.fetch_add(compressed.len(), std::sync::atomic::Ordering::Relaxed);
++            r
++        }
+         Some(kind) => {
+             let mut compressed = Vec::new();
+-            match read_and_decompress(runtime, &mut buffered, maxlen, &mut compressed).await {
+-                Ok(()) => lab::decode(kind, &compressed, maxlen, &mut result, consensus),
++            let r = match read_and_decompress(runtime, &mut buffered, maxlen, &mut compressed).await {
++                Ok(()) => {
++                    let _p = tor_llcrypto::lab_prof::span_bytes(31, compressed.len());
++                    let t = std::time::Instant::now();
++                    let r = lab::decode(kind, &compressed, maxlen, &mut result, consensus);
++                    decode_time = t.elapsed();
++                    r
++                }
+                 Err(e) => Err(e),
+-            }
++            };
++            meter.wire.fetch_add(compressed.len(), std::sync::atomic::Ordering::Relaxed);
++            r
+         }
+         None => {
+-            let mut decoder =
+-                get_decoder(buffered, header.encoding.as_deref(), anonymized).map_err(wrap_err)?;
+-            read_and_decompress(runtime, &mut decoder, maxlen, &mut result).await
++            let wire = lab::Meter::new(buffered, Arc::clone(&meter), false);
++            let decoder =
++                get_decoder(wire, header.encoding.as_deref(), anonymized).map_err(wrap_err)?;
++            let mut decoder = lab::Meter::new(decoder, Arc::clone(&meter), true);
++            let r = read_and_decompress(runtime, &mut decoder, maxlen, &mut result).await;
++            decode_time = Duration::from_micros(u64::from(meter.busy_us.load(std::sync::atomic::Ordering::Relaxed)));
++            r
+         }
+     };
++    {
++        let wire = meter.wire.load(std::sync::atomic::Ordering::Relaxed);
++        let _p = tor_llcrypto::lab_prof::span_bytes(30, wire);
++        note(200, decode_time, wire as u64, result.len() as u64);
++    }
+ 
+     let ok = match (partial_ok, ok, result.len()) {
+         (true, Err(e), n) if n > 0 => {
+@@ -552,6 +621,254 @@ where
+ 
+ /// #084 laboratory switches.
+ pub mod lab {
++    /// #099: decode LZMA bodies while they arrive (`XzThread`). Off: as before.
++    static STREAM_XZ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    /// #099: a function the decoder thread calls first (the board lowers its priority).
++    static THREAD_HOOK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
++
++    /// #099: turn the streamed LZMA decoding on or off, with the thread hook.
++    pub fn set_stream_xz(on: bool, hook: fn()) {
++        let _ = THREAD_HOOK.set(hook);
++        STREAM_XZ.store(on, std::sync::atomic::Ordering::Relaxed);
++    }
++
++    #[cfg_attr(not(feature = "xz"), allow(dead_code))]
++    pub(crate) fn stream_xz() -> bool {
++        STREAM_XZ.load(std::sync::atomic::Ordering::Relaxed)
++    }
++
++    /// #099: an AsyncRead that passes every chunk it reads to a channel too.
++    #[cfg(feature = "xz")]
++    pub(crate) struct Tee<'a, B> {
++        inner: &'a mut B,
++        tx: Option<std::sync::mpsc::Sender<Vec<u8>>>,
++    }
++
++    #[cfg(feature = "xz")]
++    impl<'a, B> Tee<'a, B> {
++        pub(crate) fn new(inner: &'a mut B, tx: std::sync::mpsc::Sender<Vec<u8>>) -> Self {
++            Tee { inner, tx: Some(tx) }
++        }
++    }
++
++    #[cfg(feature = "xz")]
++    impl<B: futures::io::AsyncRead + Unpin> futures::io::AsyncRead for Tee<'_, B> {
++        fn poll_read(
++            self: std::pin::Pin<&mut Self>,
++            cx: &mut std::task::Context<'_>,
++            buf: &mut [u8],
++        ) -> std::task::Poll<std::io::Result<usize>> {
++            let this = self.get_mut();
++            let r = std::pin::Pin::new(&mut *this.inner).poll_read(cx, buf);
++            if let std::task::Poll::Ready(Ok(n)) = &r {
++                if *n > 0 {
++                    // A decoder that has stopped (an error) no longer listens.
++                    if this.tx.as_ref().is_some_and(|tx| tx.send(buf[..*n].to_vec()).is_err()) {
++                        this.tx = None;
++                    }
++                }
++            }
++            r
++        }
++    }
++
++    /// The decoder thread's input: the chunks in order, then the end.
++    #[cfg(feature = "xz")]
++    struct ChanReader {
++        rx: std::sync::mpsc::Receiver<Vec<u8>>,
++        cur: Vec<u8>,
++        pos: usize,
++    }
++
++    #[cfg(feature = "xz")]
++    impl std::io::Read for ChanReader {
++        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
++            use std::io::BufRead as _;
++            let n = {
++                let b = self.fill_buf()?;
++                let n = b.len().min(out.len());
++                out[..n].copy_from_slice(&b[..n]);
++                n
++            };
++            self.consume(n);
++            Ok(n)
++        }
++    }
++
++    #[cfg(feature = "xz")]
++    impl std::io::BufRead for ChanReader {
++        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
++            while self.pos >= self.cur.len() {
++                match self.rx.recv() {
++                    Ok(c) => { self.cur = c; self.pos = 0; }
++                    Err(_) => return Ok(&[]),
++                }
++            }
++            Ok(&self.cur[self.pos..])
++        }
++        fn consume(&mut self, n: usize) {
++            self.pos += n;
++        }
++    }
++
++    /// Output of the decoder thread: the text (or the error the one-shot
++    /// decoder would report) and the time it spent.
++    #[cfg(feature = "xz")]
++    type XzDone = (crate::RequestResult<Vec<u8>>, std::time::Duration);
++
++    /// #099: an LZMA decoder on its own thread, fed while the body arrives.
++    /// Same decoder, limit and error mapping as `decode`; an .xz container
++    /// (Arti's tests) is collected and decoded in one shot by `decode`.
++    #[cfg(feature = "xz")]
++    pub(crate) struct XzThread {
++        tx: std::sync::mpsc::Sender<Vec<u8>>,
++        done: futures::channel::oneshot::Receiver<XzDone>,
++    }
++
++    #[cfg(feature = "xz")]
++    impl XzThread {
++        pub(crate) fn start(maxlen: usize, consensus: bool) -> Option<Self> {
++            let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
++            let (dtx, done) = futures::channel::oneshot::channel();
++            std::thread::Builder::new().name("dirxz".into()).stack_size(32 * 1024).spawn(move || {
++                if let Some(h) = THREAD_HOOK.get() { h() }
++                let _p = tor_llcrypto::lab_prof::span(31);
++                let t = std::time::Instant::now();
++                let mut input = ChanReader { rx, cur: Vec::new(), pos: 0 };
++                let r: Result<crate::RequestResult<Vec<u8>>, ()> = (|| {
++                    use std::io::BufRead as _;
++                    let head = input.fill_buf().map_err(|_| ())?.to_vec();
++                    if head.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0]) {
++                        // Rare: collect the rest and use the one-shot path.
++                        let mut all = Vec::new();
++                        std::io::Read::read_to_end(&mut input, &mut all).map_err(|_| ())?;
++                        let mut out = Vec::new();
++                        return Ok(decode(OneShot::Lzma, &all, maxlen, &mut out, consensus).map(|()| out));
++                    }
++                    let mut out = Vec::new();
++                    // About the size of a consensus, so the vector rarely grows (#084).
++                    let guess = if consensus { (4 << 20).min(maxlen) } else { 0 };
++                    if out.try_reserve_exact(guess).is_err() {
++                        return Ok(Err(io_err(std::io::ErrorKind::OutOfMemory)));
++                    }
++                    use lzma_rs::lab::IntoError;
++                    let r = match lzma_rs::lab::lzma_decompress_into(&mut input, &mut out, maxlen) {
++                        Ok(()) => { out.shrink_to_fit(); Ok(out) }
++                        Err(IntoError::TooLong) => Err(crate::err::RequestError::ResponseTooLong(maxlen.saturating_add(1))),
++                        Err(IntoError::OutOfMemory) => Err(io_err(std::io::ErrorKind::OutOfMemory)),
++                        Err(IntoError::Invalid(_)) => Err(io_err(std::io::ErrorKind::InvalidData)),
++                    };
++                    DECODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                    if r.is_err() { DECODE_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
++                    Ok(r)
++                })();
++                if let Ok(r) = r {
++                    let _ = dtx.send((r, t.elapsed()));
++                }
++            }).ok()?;
++            Some(XzThread { tx, done })
++        }
++
++        pub(crate) fn sender(&self) -> std::sync::mpsc::Sender<Vec<u8>> {
++            self.tx.clone()
++        }
++
++        /// The end of the body: the decoder's result, `None` if it gave none.
++        pub(crate) async fn finish(self) -> Option<XzDone> {
++            drop(self.tx);
++            self.done.await.ok()
++        }
++    }
++
++    /// #099: for tests outside this crate: `data` LZMA-compressed, then decoded
++    /// by the streamed decoder (fed in `chunk`-byte pieces) and by the one-shot
++    /// decoder. `flip`: a byte of the compressed stream changed first.
++    #[cfg(feature = "xz")]
++    pub fn lzma_streamed_vs_oneshot_for_test(data: &[u8], chunk: usize, maxlen: usize, flip: Option<usize>)
++        -> (Result<Vec<u8>, String>, Result<Vec<u8>, String>) {
++        let mut src = Vec::new();
++        lzma_rs::lzma_compress(&mut &data[..], &mut src).expect("compress");
++        if let Some(i) = flip { let i = i % src.len(); src[i] ^= 0x5a; }
++        let one = {
++            let mut out = Vec::new();
++            decode(OneShot::Lzma, &src, maxlen, &mut out, true).map(|()| out).map_err(|e| format!("{e:?}"))
++        };
++        let streamed = futures::executor::block_on(async {
++            let xz = XzThread::start(maxlen, true).expect("thread");
++            let tx = xz.sender();
++            for c in src.chunks(chunk.max(1)) { let _ = tx.send(c.to_vec()); }
++            drop(tx);
++            match xz.finish().await {
++                Some((r, _)) => r.map_err(|e| format!("{e:?}")),
++                None => Err("no result".to_string()),
++            }
++        });
++        (streamed, one)
++    }
++
++    #[cfg(feature = "xz")]
++    fn io_err(k: std::io::ErrorKind) -> crate::err::RequestError {
++        crate::err::RequestError::IoError(std::sync::Arc::new(std::io::Error::from(k)))
++    }
++
++    /// #099: counts of a metered reader (shared, so they survive the move into a decoder).
++    #[derive(Default, Debug)]
++    pub(crate) struct MeterCounts {
++        /// Bytes consumed from the wire reader.
++        pub(crate) wire: std::sync::atomic::AtomicUsize,
++        /// Microseconds spent inside the decoder's reads (no 64-bit atomics on the board).
++        pub(crate) busy_us: std::sync::atomic::AtomicU32,
++    }
++
++    /// #099: a reader that counts bytes (`busy` false: the wire side) or the
++    /// time spent in its reads (`busy` true: the decoder side). Reads pass through.
++    pub(crate) struct Meter<B> {
++        inner: B,
++        counts: std::sync::Arc<MeterCounts>,
++        busy: bool,
++    }
++
++    impl<B> Meter<B> {
++        pub(crate) fn new(inner: B, counts: std::sync::Arc<MeterCounts>, busy: bool) -> Self {
++            Meter { inner, counts, busy }
++        }
++    }
++
++    impl<B: futures::io::AsyncRead + Unpin> futures::io::AsyncRead for Meter<B> {
++        fn poll_read(
++            self: std::pin::Pin<&mut Self>,
++            cx: &mut std::task::Context<'_>,
++            buf: &mut [u8],
++        ) -> std::task::Poll<std::io::Result<usize>> {
++            use std::sync::atomic::Ordering::Relaxed;
++            let this = self.get_mut();
++            let t = std::time::Instant::now();
++            let r = std::pin::Pin::new(&mut this.inner).poll_read(cx, buf);
++            if this.busy {
++                this.counts.busy_us.fetch_add(t.elapsed().as_micros() as u32, Relaxed);
++            } else if let std::task::Poll::Ready(Ok(n)) = &r {
++                this.counts.wire.fetch_add(*n, Relaxed);
++            }
++            r
++        }
++    }
++
++    impl<B: futures::io::AsyncBufRead + Unpin> futures::io::AsyncBufRead for Meter<B> {
++        fn poll_fill_buf(
++            self: std::pin::Pin<&mut Self>,
++            cx: &mut std::task::Context<'_>,
++        ) -> std::task::Poll<std::io::Result<&[u8]>> {
++            std::pin::Pin::new(&mut self.get_mut().inner).poll_fill_buf(cx)
++        }
++        fn consume(self: std::pin::Pin<&mut Self>, amt: usize) {
++            let this = self.get_mut();
++            if !this.busy {
++                this.counts.wire.fetch_add(amt, std::sync::atomic::Ordering::Relaxed);
++            }
++            std::pin::Pin::new(&mut this.inner).consume(amt)
++        }
++    }
++
+     use std::sync::atomic::AtomicBool;
+     /// Advertise only `deflate, identity` in Accept-Encoding.
+     pub static DEFLATE_ONLY: AtomicBool = AtomicBool::new(false);
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 908c1c1..ceca3ee 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -341,13 +341,14 @@ async fn perform_download<R: Runtime>(
+     parallelism: u8,
+     schedule: &mut TaskSchedule<R>,
+     state: &mut Box<dyn DirState>,
++    tx_usable: &mut Option<oneshot::Sender<()>>,
+ ) -> Result<DownloadOutcome> {
+     let reset_time = no_more_than_a_week_from(*now, state.reset_time());
+ 
+     *now = {
+         let dirmgr = upgrade_weak_ref(dirmgr)?;
+         futures::select_biased! {
+-            outcome = download_attempt(&dirmgr, state, parallelism.into(), attempt_id).fuse() => {
++            outcome = download_attempt(&dirmgr, state, parallelism.into(), attempt_id, tx_usable).fuse() => {
+                 if let Err(e) = outcome {
+                     warn_report!(e, attempt=%attempt_id, "Error while downloading.");
+                     propagate_fatal_errors!(Err(e));
+@@ -455,12 +456,36 @@ pub(crate) fn make_requests_for_documents<R: Runtime>(
+ 
+ /// Launch a single client request and get an associated response.
+ #[instrument(level = "trace", skip_all)]
++/// #099 lab: the kind of a request (0 consensus, 1 certificates, 2 microdescriptors, 3 other).
++fn lab_req_kind(r: &ClientRequest) -> u64 {
++    match r {
++        ClientRequest::Consensus(_) => 0,
++        ClientRequest::AuthCert(_) => 1,
++        ClientRequest::Microdescs(_) => 2,
++        #[allow(unreachable_patterns)]
++        _ => 3,
++    }
++}
++
++/// #099 lab: the kind of the first missing document (as `lab_req_kind`).
++fn lab_doc_kind(d: &[DocId]) -> u64 {
++    match d.first() {
++        Some(DocId::LatestConsensus { .. }) => 0,
++        Some(DocId::AuthCert(_)) => 1,
++        Some(DocId::Microdesc(_)) => 2,
++        _ => 3,
++    }
++}
++
+ async fn fetch_single<R: Runtime>(
+     rt: &R,
+     request: ClientRequest,
+     current_netdir: Option<&NetDir>,
+     circmgr: Arc<CircMgr<R>>,
+ ) -> Result<(ClientRequest, DirResponse)> {
++    // #099 lab: from here to the response, the circuit included.
++    let kind = lab_req_kind(&request);
++    tor_llcrypto::lab_prof::event("fetch_start", kind, 0);
+     let dirinfo: DirInfo = match current_netdir {
+         Some(netdir) => netdir.into(),
+         None => tor_circmgr::DirInfo::Nothing,
+@@ -469,6 +494,7 @@ async fn fetch_single<R: Runtime>(
+         tor_dirclient::get_resource(request.as_requestable(), dirinfo, rt, circmgr.clone()).await;
+ 
+     note_request_outcome(&circmgr, &outcome);
++    tor_llcrypto::lab_prof::event("fetch_end", kind, outcome.as_ref().map_or(0, |r| u64::from(r.status_code())));
+ 
+     let resource = outcome?;
+     Ok((request, resource))
+@@ -644,124 +670,240 @@ pub(crate) fn load<R: Runtime>(
+ /// This can launch one or more download requests, but will not launch more
+ /// than `parallelism` requests at a time.
+ #[instrument(level = "trace", skip_all)]
+-async fn download_attempt<R: Runtime>(
++/// One downloaded response applied to `state` (Arti's loop body of
++/// `download_attempt`, moved here for #099 unchanged, so that the streamed
++/// apply uses the same code).
++async fn lab_apply_response<R: Runtime>(
+     dirmgr: &Arc<DirMgr<R>>,
+     state: &mut Box<dyn DirState>,
+-    parallelism: usize,
+     attempt_id: AttemptId,
++    client_req: ClientRequest,
++    dir_response: DirResponse,
++    n_errors: &mut usize,
++    prepare_off_executor: bool,
+ ) -> Result<()> {
+-    let missing = state.missing_docs();
+-    let fetched = fetch_multiple(Arc::clone(dirmgr), attempt_id, &missing, parallelism).await?;
+-    let mut n_errors = 0;
+-    for (client_req, dir_response) in fetched {
+-        // #088: stage marks only for a consensus that arrived (not a 304).
+-        let consensus_req = matches!(client_req, ClientRequest::Consensus(_))
+-            && dir_response.status_code() == 200 && !dir_response.output_unchecked().is_empty();
+-        if consensus_req { crate::lab::stage(1); }
+-        let source = dir_response.source().cloned();
+-        let text = match String::from_utf8(dir_response.into_output_unchecked())
+-            .map_err(Error::BadUtf8FromDirectory)
+-        {
+-            Ok(t) => t,
+-            Err(e) => {
+-                if let Some(source) = source {
+-                    n_errors += 1;
+-                    note_cache_error(dirmgr.circmgr()?.deref(), &source, &e);
+-                }
+-                continue;
++    // #088: stage marks only for a consensus that arrived (not a 304).
++    let consensus_req = matches!(client_req, ClientRequest::Consensus(_))
++        && dir_response.status_code() == 200 && !dir_response.output_unchecked().is_empty();
++    if consensus_req { crate::lab::stage(1); }
++    let source = dir_response.source().cloned();
++    let text = match String::from_utf8(dir_response.into_output_unchecked())
++        .map_err(Error::BadUtf8FromDirectory)
++    {
++        Ok(t) => t,
++        Err(e) => {
++            if let Some(source) = source {
++                *n_errors += 1;
++                note_cache_error(dirmgr.circmgr()?.deref(), &source, &e);
+             }
+-        };
+-        // #090: a consensus diff is applied on a blocking task, so the executor
+-        // threads keep serving streams and timers while it runs (12 s on the board).
+-        let expanded = if consensus_req && tor_consdiff::looks_like_diff(&text) {
+-            let (dm, req) = (Arc::clone(dirmgr), client_req.clone());
+-            let t = std::time::Instant::now();
+-            // The handle is not Send; the result comes back on a oneshot channel
+-            // (the detached task runs to its end either way).
+-            let (tx, rx) = futures::channel::oneshot::channel();
+-            crate::lab::DIFF_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-            crate::lab::DIFF_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+-            drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
+-                let _ = tx.send(dm.expand_response_text(&req, text));
+-            }));
+-            let r = rx.await.unwrap_or(Err(Error::Unwanted("consensus diff task ended without a result")));
+-            crate::lab::DIFF_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+-            crate::lab::note_blocking_diff(t.elapsed());
+-            r
+-        } else {
+-            dirmgr.expand_response_text(&client_req, text)
+-        };
+-        match expanded {
+-            Ok(text) => {
+-                if consensus_req { crate::lab::stage(4); }
+-                // #088: the store keeps this very text (a second reference) instead of a copy.
+-                let text = std::sync::Arc::new(text);
+-                if consensus_req { crate::lab::offer_text(Some(std::sync::Arc::clone(&text))); }
+-                let doc_source = DocSource::DirServer {
+-                    source: source.clone(),
++            return Ok(());
++        }
++    };
++    // #090: a consensus diff is applied on a blocking task, so the executor
++    // threads keep serving streams and timers while it runs (12 s on the board).
++    let expanded = if consensus_req && tor_consdiff::looks_like_diff(&text) {
++        let (dm, req) = (Arc::clone(dirmgr), client_req.clone());
++        let t = std::time::Instant::now();
++        // The handle is not Send; the result comes back on a oneshot channel
++        // (the detached task runs to its end either way).
++        let (tx, rx) = futures::channel::oneshot::channel();
++        crate::lab::DIFF_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        crate::lab::DIFF_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
++        drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
++            let _ = tx.send(dm.expand_response_text(&req, text));
++        }));
++        let r = rx.await.unwrap_or(Err(Error::Unwanted("consensus diff task ended without a result")));
++        crate::lab::DIFF_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
++        crate::lab::note_blocking_diff(t.elapsed());
++        r
++    } else {
++        let _p = tor_llcrypto::lab_prof::span_bytes(29, text.len());
++        dirmgr.expand_response_text(&client_req, text)
++    };
++    match expanded {
++        Ok(text) => {
++            if consensus_req { crate::lab::stage(4); }
++            // #088: the store keeps this very text (a second reference) instead of a copy.
++            let text = std::sync::Arc::new(text);
++            if consensus_req { crate::lab::offer_text(Some(std::sync::Arc::clone(&text))); }
++            let doc_source = DocSource::DirServer {
++                source: source.clone(),
++            };
++            // #092: the consensus is parsed on a blocking task (12.5 s on the board),
++            // as the diff is since #090; `add_from_download` then uses that parse.
++            if consensus_req {
++                let (t, src) = (std::sync::Arc::clone(&text), doc_source.clone());
++                let started = std::time::Instant::now();
++                let (tx, rx) = futures::channel::oneshot::channel();
++                crate::lab::PARSE_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
++                drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
++                    crate::state::lab_preparse(&src, &t);
++                    drop(t);
++                    let _ = tx.send(());
++                }));
++                let _ = rx.await;
++                crate::lab::PARSE_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
++                crate::lab::note_blocking_parse(started.elapsed());
++            }
++            let mut changed = false;
++            // #099: in the streamed apply, microdescriptors are parsed and hashed
++            // on a blocking thread; the checks below them are unchanged.
++            let prepared = if prepare_off_executor && matches!(client_req, ClientRequest::Microdescs(_)) {
++                let (t, src) = (std::sync::Arc::clone(&text), doc_source.clone());
++                let (tx, rx) = futures::channel::oneshot::channel();
++                drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
++                    let _p = tor_llcrypto::lab_prof::span_bytes(32, t.len());
++                    let _ = tx.send(crate::state::lab_prepare_mds(&t, &src));
++                }));
++                rx.await.ok()
++            } else {
++                None
++            };
++            let outcome = {
++                let _p = tor_llcrypto::lab_prof::span_bytes(25 + lab_req_kind(&client_req).min(2) as usize, text.len());
++                let pre = match prepared {
++                    Some(pre) => state.lab_add_mds_prepared(&text, &client_req, doc_source.clone(), Some(&dirmgr.store), &mut changed, pre),
++                    None => None,
+                 };
+-                // #092: the consensus is parsed on a blocking task (12.5 s on the board),
+-                // as the diff is since #090; `add_from_download` then uses that parse.
+-                if consensus_req {
+-                    let (t, src) = (std::sync::Arc::clone(&text), doc_source.clone());
+-                    let started = std::time::Instant::now();
+-                    let (tx, rx) = futures::channel::oneshot::channel();
+-                    crate::lab::PARSE_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+-                    drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
+-                        crate::state::lab_preparse(&src, &t);
+-                        drop(t);
+-                        let _ = tx.send(());
+-                    }));
+-                    let _ = rx.await;
+-                    crate::lab::PARSE_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+-                    crate::lab::note_blocking_parse(started.elapsed());
+-                }
+-                let mut changed = false;
+-                let outcome = state.add_from_download(
+-                    &text,
+-                    &client_req,
+-                    doc_source,
+-                    Some(&dirmgr.store),
+-                    &mut changed,
+-                );
+-                crate::state::lab_clear_preparsed();
+-                crate::lab::offer_text(None);
+-                drop(text);
+-                if consensus_req { crate::lab::stage(7); }
+-
+-                if !changed {
+-                    debug_assert!(outcome.is_err());
++                match pre {
++                    Some(r) => r,
++                    None => state.add_from_download(
++                        &text,
++                        &client_req,
++                        doc_source,
++                        Some(&dirmgr.store),
++                        &mut changed,
++                    ),
+                 }
++            };
++            crate::state::lab_clear_preparsed();
++            crate::lab::offer_text(None);
++            drop(text);
++            if consensus_req { crate::lab::stage(7); }
+ 
+-                if let Some(source) = source {
+-                    if let Err(e) = &outcome {
+-                        n_errors += 1;
+-                        note_cache_error(dirmgr.circmgr()?.deref(), &source, e);
+-                    } else {
+-                        note_cache_success(dirmgr.circmgr()?.deref(), &source);
+-                    }
+-                }
++            if !changed {
++                debug_assert!(outcome.is_err());
++            }
+ 
++            if let Some(source) = source {
+                 if let Err(e) = &outcome {
+-                    dirmgr.note_errors(attempt_id, 1);
+-                    warn_report!(e, "error while adding directory info");
++                    *n_errors += 1;
++                    note_cache_error(dirmgr.circmgr()?.deref(), &source, e);
++                } else {
++                    note_cache_success(dirmgr.circmgr()?.deref(), &source);
+                 }
+-                propagate_fatal_errors!(outcome);
+             }
+-            Err(e) => {
+-                warn_report!(e, "Error when expanding directory text");
+-                if let Some(source) = source {
+-                    n_errors += 1;
+-                    note_cache_error(dirmgr.circmgr()?.deref(), &source, &e);
++
++            if let Err(e) = &outcome {
++                dirmgr.note_errors(attempt_id, 1);
++                warn_report!(e, "error while adding directory info");
++            }
++            propagate_fatal_errors!(outcome);
++        }
++        Err(e) => {
++            warn_report!(e, "Error when expanding directory text");
++            if let Some(source) = source {
++                *n_errors += 1;
++                note_cache_error(dirmgr.circmgr()?.deref(), &source, &e);
++            }
++            propagate_fatal_errors!(Err(e));
++        }
++    }
++    Ok(())
++}
++
++/// #099 LAB: one round with each response applied as it arrives.
++///
++/// The requests are those `fetch_multiple` makes, launched by a task of their
++/// own with the same `buffer_unordered(parallelism)`, so they start exactly
++/// when Arti would start them (a slot frees) whatever the processing here
++/// takes. Each 200 response is applied with Arti's own code; after each, the
++/// directory changes are applied as at the end of a round, and a usable
++/// directory is reported then, as Arti does after a round that left it usable.
++/// Dropping this future (a reset) drops the request task with it.
++async fn lab_stream_round<R: Runtime>(
++    dirmgr: &Arc<DirMgr<R>>,
++    state: &mut Box<dyn DirState>,
++    parallelism: usize,
++    attempt_id: AttemptId,
++    tx_usable: &mut Option<oneshot::Sender<()>>,
++    missing: &[DocId],
++    n_errors: &mut usize,
++) -> Result<()> {
++    use futures::task::SpawnExt as _;
++    let requests = {
++        let store = dirmgr.store.lock().expect("store lock poisoned");
++        make_requests_for_documents(&dirmgr.runtime, missing, &**store, &dirmgr.config.get())?
++    };
++    let round_kind = lab_doc_kind(missing);
++    let n_requests = requests.len();
++    let circmgr = dirmgr.circmgr()?;
++    let netdir = dirmgr.netdir(tor_netdir::Timeliness::Timely).ok();
++    let (tx, mut rx) = futures::channel::mpsc::unbounded();
++    let rt = dirmgr.runtime.clone();
++    let driver = async move {
++        let mut responses = futures::stream::iter(requests)
++            .map(|query| fetch_single(&rt, query, netdir.as_deref(), circmgr.clone()))
++            .buffer_unordered(parallelism);
++        while let Some(r) = responses.next().await {
++            if tx.unbounded_send(r).is_err() {
++                break;
++            }
++        }
++    };
++    let _driver = dirmgr
++        .runtime
++        .spawn_with_handle(driver)
++        .map_err(|e| Error::from_spawn("directory request task", e))?;
++    let mut got = 0usize;
++    while let Some(r) = rx.next().await {
++        got += 1;
++        match r {
++            Ok((request, response)) if response.status_code() == 200 => {
++                lab_apply_response(dirmgr, state, attempt_id, request, response, n_errors, true).await?;
++                propagate_fatal_errors!(apply_state(dirmgr, state, attempt_id));
++                if state.is_ready(Readiness::Usable) {
++                    if let Some(tx) = tx_usable.take() {
++                        tor_llcrypto::lab_prof::event("usable_in_round", round_kind, got as u64);
++                        let _ = tx.send(());
++                    }
+                 }
+-                propagate_fatal_errors!(Err(e));
+             }
++            Ok((_, response)) => {
++                trace!("cache declined request; reported status {:?}", response.status_code());
++            }
++            Err(e) => warn_report!(e, "error while downloading"),
++        }
++    }
++    tor_llcrypto::lab_prof::event("round_fetched", round_kind, n_requests as u64);
++    Ok(())
++}
++
++async fn download_attempt<R: Runtime>(
++    dirmgr: &Arc<DirMgr<R>>,
++    state: &mut Box<dyn DirState>,
++    parallelism: usize,
++    attempt_id: AttemptId,
++    tx_usable: &mut Option<oneshot::Sender<()>>,
++) -> Result<()> {
++    let missing = state.missing_docs();
++    let round_kind = lab_doc_kind(&missing);
++    tor_llcrypto::lab_prof::event("round_start", round_kind, missing.len() as u64);
++    let mut n_errors = 0;
++    if crate::lab::stream_apply() {
++        lab_stream_round(dirmgr, state, parallelism, attempt_id, tx_usable, &missing, &mut n_errors).await?;
++    } else {
++        let fetched = fetch_multiple(Arc::clone(dirmgr), attempt_id, &missing, parallelism).await?;
++        tor_llcrypto::lab_prof::event("round_fetched", round_kind, fetched.len() as u64);
++        for (client_req, dir_response) in fetched {
++            lab_apply_response(dirmgr, state, attempt_id, client_req, dir_response, &mut n_errors, false).await?;
+         }
+     }
+     if n_errors != 0 {
+         dirmgr.note_errors(attempt_id, n_errors);
+     }
+     dirmgr.update_progress(attempt_id, state.bootstrap_progress());
++    tor_llcrypto::lab_prof::event("round_applied", round_kind, 0);
+ 
+     Ok(())
+ }
+@@ -836,7 +978,7 @@ pub(crate) async fn download<R: Runtime>(
+             }
+ 
+             info!(attempt=%attempt_id, "{}: {}", attempt + 1, state.describe());
+-            match perform_download(attempt_id, &dirmgr, &mut now, parallelism, schedule, state)
++            match perform_download(attempt_id, &dirmgr, &mut now, parallelism, schedule, state, tx_usable)
+                 .await?
+             {
+                 DownloadOutcome::DownloadFailed => continue 'next_state,
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 2deeff6..ce9851e 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -1818,6 +1818,22 @@ pub mod lab {
+     struct Log { rows: [Row; 48], n: usize, t0: Option<std::time::Instant>, last: [Row; 48], last_n: usize }
+     static STAGES: std::sync::Mutex<Log> = std::sync::Mutex::new(Log {
+         rows: [(0, 0, 0, 0); 48], n: 0, t0: None, last: [(0, 0, 0, 0); 48], last_n: 0 });
++    /// #099: apply each downloaded response as it arrives (requests launched
++    /// exactly as before, by a task of their own), parse and hash
++    /// microdescriptors on a blocking thread, report a usable directory as soon
++    /// as it is one. Off: Arti's own behaviour (apply after the whole round).
++    static STREAM_APPLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++    /// #099: turn the streamed apply on or off.
++    pub fn set_stream_apply(on: bool) {
++        STREAM_APPLY.store(on, Relaxed);
++    }
++
++    /// #099: whether the streamed apply is on.
++    pub fn stream_apply() -> bool {
++        STREAM_APPLY.load(Relaxed)
++    }
++
+     /// Record stage `i` (no allocation). Stage 0 starts a new log; a log that
+     /// got a response is kept as the last one (a request that got no new
+     /// consensus does not overwrite it).
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 1a8a70e..7774b51 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -103,6 +103,20 @@ pub(crate) trait DirState: Send {
+     /// SHA-256 of the exact text that was parsed. Only the microdescriptor
+     /// state takes them (as `add_from_cache` would); others drop them.
+     fn lab_add_microdescs(&mut self, _mds: Vec<(Microdesc, MdDigest)>, _changed: &mut bool) {}
++    /// #099 LAB: a downloaded microdescriptor response whose parse and digests
++    /// were computed off the executor (`lab_prepare_mds`). `None`: this state
++    /// takes no microdescriptors (the caller uses `add_from_download`).
++    fn lab_add_mds_prepared(
++        &mut self,
++        _text: &str,
++        _request: &ClientRequest,
++        _source: DocSource,
++        _storage: Option<&Mutex<DynStore>>,
++        _changed: &mut bool,
++        _prepared: LabMdPrepared,
++    ) -> Option<Result<()>> {
++        None
++    }
+     /// Return a list of the documents we're missing.
+     ///
+     /// If every document on this list were to be loaded or downloaded, then
+@@ -376,7 +390,12 @@ static PREPARSED: Mutex<Option<Preparsed>> = Mutex::new(None);
+ 
+ /// #092 LAB: parse a downloaded consensus (run on a blocking task).
+ pub(crate) fn lab_preparse(source: &DocSource, text: &str) {
+-    let r = parse_consensus_text(source, text);
++    // #099: with the streamed apply on, its SHA3 digests on a second thread (#098).
++    let r = if crate::lab::stream_apply() {
++        lab_parse_with_sha3_alongside(source, text)
++    } else {
++        parse_consensus_text(source, text)
++    };
+     *PREPARSED.lock().unwrap_or_else(|p| p.into_inner()) = Some(((text.as_ptr() as usize, text.len()), r));
+ }
+ 
+@@ -400,7 +419,7 @@ pub(crate) fn lab_preparse_begin(text: &str) {
+ /// store hands out the same buffer). Returns the SHA3-256 digests of its
+ /// signed part and of the whole text, as `ConsensusMeta` computed them.
+ pub(crate) fn lab_preparse_stored(text: &str) -> Option<([u8; 32], [u8; 32])> {
+-    let r = lab_parse_with_sha3_alongside(text);
++    let r = lab_parse_with_sha3_alongside(&DocSource::LocalCache, text);
+     let digests = r.as_ref().ok().map(|(m, _)| (*m.sha3_256_of_signed(), *m.sha3_256_of_whole()));
+     *PREPARSED.lock().unwrap_or_else(|p| p.into_inner()) = Some(((text.as_ptr() as usize, text.len()), r));
+     let mut pending = PREPARSE_PENDING.lock().unwrap_or_else(|p| p.into_inner());
+@@ -424,9 +443,8 @@ pub(crate) fn lab_preparse_release() {
+ /// parser reports the same boundary, else they are computed again from the
+ /// parser's offset, exactly as before. Same function results as
+ /// `parse_consensus_text`.
+-fn lab_parse_with_sha3_alongside(text: &str) -> Result<(ConsensusMeta, MdConsensusUnverified)> {
++fn lab_parse_with_sha3_alongside(source: &DocSource, text: &str) -> Result<(ConsensusMeta, MdConsensusUnverified)> {
+     use parse2::NetdocParseableUnverified as _;
+-    let source = DocSource::LocalCache;
+     let at = text.find("\ndirectory-signature ").map(|i| i + 1);
+     std::thread::scope(|s| {
+         let helper = at.and_then(|at| {
+@@ -452,6 +470,39 @@ fn lab_parse_with_sha3_alongside(text: &str) -> Result<(ConsensusMeta, MdConsens
+     })
+ }
+ 
++/// #099 LAB: a downloaded microdescriptor response parsed and hashed: per
++/// document its parse (the legacy onion key dropped, #088), its byte range and
++/// the SHA-256 of exactly that range (`None` if the range is not in the text).
++pub(crate) type LabMdPrepared = std::result::Result<
++    Vec<(StdResult<Microdesc, parse2::ParseError>, usize, usize, Option<MdDigest>)>,
++    tor_error::Bug,
++>;
++
++/// #099 LAB: parse and hash a downloaded microdescriptor response (needs no
++/// state, so it can run on a blocking thread). The digest uses the hardware
++/// backend only when the streamed apply is on; else the software SHA-256 as
++/// before #099.
++pub(crate) fn lab_prepare_mds(text: &str, source: &DocSource) -> LabMdPrepared {
++    let file = source.for_parse_input();
++    let input = ParseInput::new(text, &file);
++    let parsed = {
++        let _p = tor_llcrypto::lab_prof::span_bytes(13, text.len());
++        parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&input)?
++    };
++    let hw = crate::lab::stream_apply();
++    Ok(parsed.into_iter().map(|(r, start, end)| {
++        let r = r.map(|mut md| { md.onion_key = Default::default(); md });
++        let digest = match (&r, text.get(start..end)) {
++            (Ok(_), Some(txt)) => {
++                let _p = tor_llcrypto::lab_prof::span_bytes(14, txt.len());
++                Some(if hw { tor_llcrypto::lab_hw::sha256(&[txt.as_bytes()]) } else { tor_llcrypto::d::Sha256::digest(txt).into() })
++            }
++            _ => None,
++        };
++        (r, start, end, digest)
++    }).collect())
++}
++
+ /// #097 LAB: give up a pending parse (its text was not kept).
+ pub(crate) fn lab_preparse_abandon(text: &str) {
+     let key = (text.as_ptr() as usize, text.len());
+@@ -823,7 +874,11 @@ impl<R: Runtime> DirState for GetCertsState<R> {
+         let mut newcerts = Vec::new();
+         let filename = source.for_parse_input();
+         let input = ParseInput::new(text, &filename);
+-        for (cert, startpos, endpos) in parse2::parse_netdoc_multiple_sophisticated(&input)? {
++        let parsed_certs = {
++            let _p = tor_llcrypto::lab_prof::span_bytes(5, text.len());
++            parse2::parse_netdoc_multiple_sophisticated(&input)?
++        };
++        for (cert, startpos, endpos) in parsed_certs {
+             let cert_text = text
+                 .get(startpos..endpos)
+                 .ok_or_else(|| internal!("parser returned invalid string boundary"))?;
+@@ -1153,6 +1208,84 @@ impl<R: Runtime> GetMicrodescsState<R> {
+     }
+ 
+     /// Add a bunch of microdescriptors to the in-progress netdir.
++    /// #099: the checks and bookkeeping of a downloaded microdescriptor
++    /// response, given its parse and digests (`lab_prepare_mds`): Arti's
++    /// `add_from_download`, unchanged from here on.
++    fn lab_apply_mds(
++        &mut self,
++        text: &str,
++        request: &ClientRequest,
++        source: DocSource,
++        storage: Option<&Mutex<DynStore>>,
++        changed: &mut bool,
++        prepared: LabMdPrepared,
++    ) -> Result<()> {
++        let requested: HashSet<_> = if let ClientRequest::Microdescs(req) = request {
++            req.digests().collect()
++        } else {
++            return Err(internal!("expected a microdesc request").into());
++        };
++        let mut new_mds = Vec::new();
++        let mut nonfatal_err = None;
++
++        for (microdesc, start, end, digest) in prepared? {
++            let md = match microdesc {
++                Err(e) => {
++                    nonfatal_err.get_or_insert_with(|| Error::from_parse(source.clone(), e));
++                    continue;
++                }
++                Ok(a) => a,
++            };
++
++            let txt = text
++                .get(start..end)
++                .ok_or_else(|| internal!("Parser returned invalid string indices"))?;
++            let digest: MdDigest = digest.ok_or_else(|| internal!("Parser returned invalid string indices"))?;
++
++            if !requested.contains(&digest) {
++                warn!(
++                    "Received microdescriptor from {} we did not ask for: {:?}",
++                    source, digest
++                );
++                nonfatal_err.get_or_insert(Error::Unwanted("un-requested microdescriptor"));
++                continue;
++            }
++            new_mds.push((txt, md, digest));
++        }
++
++        let mark_listed = self.meta.lifetime().valid_after();
++        let store_span = tor_llcrypto::lab_prof::span(28);
++        if let Some(store) = storage {
++            let mut s = store
++                .lock()
++                //.get_mut()
++                .expect("Directory storage lock poisoned");
++            if !self.newly_listed.is_empty() {
++                s.update_microdescs_listed(&self.newly_listed, mark_listed)?;
++                self.newly_listed.clear();
++            }
++            if !new_mds.is_empty() {
++                s.store_microdescs(
++                    &new_mds
++                        .iter()
++                        .map(|(text, _md, digest)| (*text, digest))
++                        .collect::<Vec<_>>(),
++                    mark_listed,
++                )?;
++            }
++        }
++
++        drop(store_span);
++        let _p = tor_llcrypto::lab_prof::span(15);
++        self.register_microdescs(
++            new_mds.into_iter().map(|(_text, md, digest)| (md, digest)),
++            &source,
++            changed,
++        );
++
++        opt_err_to_result(nonfatal_err)
++    }
++
+     fn register_microdescs<I>(&mut self, mds: I, _source: &DocSource, changed: &mut bool)
+     where
+         I: IntoIterator<Item = (Microdesc, MdDigest)>,
+@@ -1293,72 +1426,21 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+         storage: Option<&Mutex<DynStore>>,
+         changed: &mut bool,
+     ) -> Result<()> {
+-        let requested: HashSet<_> = if let ClientRequest::Microdescs(req) = request {
+-            req.digests().collect()
+-        } else {
+-            return Err(internal!("expected a microdesc request").into());
+-        };
+-        let mut new_mds = Vec::new();
+-        let mut nonfatal_err = None;
+-
+-        let file = source.for_parse_input();
+-        let input = ParseInput::new(text, &file);
+-        for (microdesc, start, end) in
+-            parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&input)?
+-        {
+-            let md = match microdesc {
+-                Err(e) => {
+-                    nonfatal_err.get_or_insert_with(|| Error::from_parse(source.clone(), e));
+-                    continue;
+-                }
+-                // #088 lab: drop the legacy (TAP) onion key once it parsed (see above).
+-                Ok(mut a) => { a.onion_key = Default::default(); a }
+-            };
+-
+-            let txt = text
+-                .get(start..end)
+-                .ok_or_else(|| internal!("Parser returned invalid string indices"))?;
+-            let digest: MdDigest = tor_llcrypto::d::Sha256::digest(txt).into();
+-
+-            if !requested.contains(&digest) {
+-                warn!(
+-                    "Received microdescriptor from {} we did not ask for: {:?}",
+-                    source, digest
+-                );
+-                nonfatal_err.get_or_insert(Error::Unwanted("un-requested microdescriptor"));
+-                continue;
+-            }
+-            new_mds.push((txt, md, digest));
+-        }
+-
+-        let mark_listed = self.meta.lifetime().valid_after();
+-        if let Some(store) = storage {
+-            let mut s = store
+-                .lock()
+-                //.get_mut()
+-                .expect("Directory storage lock poisoned");
+-            if !self.newly_listed.is_empty() {
+-                s.update_microdescs_listed(&self.newly_listed, mark_listed)?;
+-                self.newly_listed.clear();
+-            }
+-            if !new_mds.is_empty() {
+-                s.store_microdescs(
+-                    &new_mds
+-                        .iter()
+-                        .map(|(text, _md, digest)| (*text, digest))
+-                        .collect::<Vec<_>>(),
+-                    mark_listed,
+-                )?;
+-            }
+-        }
+-
+-        self.register_microdescs(
+-            new_mds.into_iter().map(|(_text, md, digest)| (md, digest)),
+-            &source,
+-            changed,
+-        );
+-
+-        opt_err_to_result(nonfatal_err)
++        // #099: parsing and hashing are a function of the text alone
++        // (`lab_prepare_mds`); the download path may run it off the executor.
++        let prepared = lab_prepare_mds(text, &source);
++        self.lab_apply_mds(text, request, source, storage, changed, prepared)
++    }
++    fn lab_add_mds_prepared(
++        &mut self,
++        text: &str,
++        request: &ClientRequest,
++        source: DocSource,
++        storage: Option<&Mutex<DynStore>>,
++        changed: &mut bool,
++        prepared: LabMdPrepared,
++    ) -> Option<Result<()>> {
++        Some(self.lab_apply_mds(text, request, source, storage, changed, prepared))
+     }
+     fn advance(self: Box<Self>) -> Box<dyn DirState> {
+         self
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index f18723b..f79b971 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -35,9 +35,17 @@ pub const NAMES: &[&str] = &[
+     "sha1_hw",           // 22 SHA-1 done by the hardware backend
+     "rsa_hw",            // 23 RSA checks done by the hardware backend
+     "md_preparse",       // 24 microdescriptors parsed ahead (other core)
++    "apply_cons",        // 25 #099: a downloaded consensus applied (add_from_download)
++    "apply_certs",       // 26 #099: downloaded certificates applied
++    "apply_mds",         // 27 #099: downloaded microdescriptors applied (includes 13-15, 28)
++    "md_store",          // 28 #099: downloaded microdescriptor texts stored
++    "expand",            // 29 #099: a response turned into document text (diff applied)
++    "dl_decoder_busy",   // 30 #099: time inside the streaming decoder's reads (decompression)
++    "dl_decode_oneshot", // 31 #099: one-shot decoding of a whole body (xz, zstd)
++    "md_prepare",        // 32 #099: downloaded microdescriptors parsed and hashed off the executor
+ ];
+ /// Number of parts.
+-pub const N: usize = 25;
++pub const N: usize = 33;
+ const _: () = assert!(NAMES.len() == N);
+ 
+ /// Points reached, first time only.
+@@ -102,6 +110,63 @@ pub fn mark(m: usize) {
+     }
+ }
+ 
++/// #099: one directory request as the directory client saw it.
++#[derive(Clone, Copy, Debug)]
++pub struct Req {
++    /// 0 consensus, 1 authority certificates, 2 microdescriptors, 3 other.
++    pub kind: u8,
++    /// Content encoding: 0 none, 1 deflate, 2 x-tor-lzma, 3 x-zstd, 4 other.
++    pub enc: u8,
++    /// HTTP status.
++    pub status: u16,
++    /// When the request was written.
++    pub start: Instant,
++    /// Request written to the end of the response headers.
++    pub headers_ms: u32,
++    /// Headers to the end of the body (reading and streaming decompression).
++    pub body_ms: u32,
++    /// Of that, time inside the decoder's reads, or the one-shot decode.
++    pub decode_ms: u32,
++    /// Body bytes as received (compressed).
++    pub wire: u64,
++    /// Body bytes after decompression.
++    pub out: u64,
++}
++
++static REQS: Mutex<Vec<Req>> = Mutex::new(Vec::new());
++/// #099: timeline events: name, time, two numbers.
++static EVENTS: Mutex<Vec<(&'static str, Instant, u64, u64)>> = Mutex::new(Vec::new());
++
++/// #099: record a request (at most 128 are kept).
++pub fn req(r: Req) {
++    if let Ok(mut v) = REQS.lock() {
++        if v.len() < 128 {
++            v.push(r);
++        }
++    }
++}
++
++/// #099: record an event (at most 512 are kept).
++pub fn event(name: &'static str, a: u64, b: u64) {
++    if let Ok(mut v) = EVENTS.lock() {
++        if v.len() < 512 {
++            v.push((name, Instant::now(), a, b));
++        }
++    }
++}
++
++/// #099: the requests, each with the age of its start now.
++pub fn reqs() -> Vec<(Req, std::time::Duration)> {
++    let now = Instant::now();
++    REQS.lock().map(|v| v.iter().map(|r| (*r, now.duration_since(r.start))).collect()).unwrap_or_default()
++}
++
++/// #099: the events, each with its age now.
++pub fn events() -> Vec<(&'static str, std::time::Duration, u64, u64)> {
++    let now = Instant::now();
++    EVENTS.lock().map(|v| v.iter().map(|(n, t, a, b)| (*n, now.duration_since(*t), *a, *b)).collect()).unwrap_or_default()
++}
++
+ /// One part: name, nanoseconds, calls, bytes.
+ pub type Row = (&'static str, u64, u64, u64);
+ 
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index 0c7771d..b121a2c 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -38,6 +38,11 @@ fn main() -> anyhow::Result<()> {
+             .with_writer(std::io::stderr).init();
+     }
+     let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
++    // #099: P4TOR_STREAM=1 turns on the streamed apply and the streamed LZMA decoding.
++    if std::env::var_os("P4TOR_STREAM").is_some() {
++        arti_client::lab_observe::dir::set_stream_apply(true);
++        arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || ());
++    }
+     let counters = Arc::new(wire::Counters::default());
+     let sink: Arc<dyn client::Sink> = Arc::new(Host { wire: counters.clone(), start: Instant::now() });
+     let t0 = Instant::now();
+@@ -78,6 +83,10 @@ fn main() -> anyhow::Result<()> {
+         }
+         let boot = client::bootstrap(&client, &sink, true).await?;
+         sink.emit(json!({"event":"ready","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
++        // #099: requests and events, counts and times only.
++        let reqs: Vec<Value> = arti_client::lab_observe::prof::reqs().into_iter().map(|(r, _)| json!([r.kind, r.enc, r.status, r.headers_ms, r.body_ms, r.decode_ms, r.wire, r.out])).collect();
++        let ev: Vec<Value> = arti_client::lab_observe::prof::events().into_iter().map(|(n, age, a, b)| json!([n, age.as_millis() as u64, a, b])).collect();
++        sink.emit(json!({"event":"prof099","reqs":reqs,"events":ev}));
+         if streams {
+             if let Err(e) = client::exit_stream(&client, &sink, 1).await { sink.emit(json!({"event":"exit_error","error":format!("{e:#}")})); }
+             let after = warm::guard_fingerprint(&owner)?;
+diff --git a/p4-tor/tests/xz_099.rs b/p4-tor/tests/xz_099.rs
+new file mode 100644
+index 0000000..39a8ca4
+--- /dev/null
++++ b/p4-tor/tests/xz_099.rs
+@@ -0,0 +1,41 @@
++//! #099: the LZMA decoder fed while the body arrives gives the one-shot
++//! decoder's result: the same text for any chunk size, an error for a damaged
++//! stream and for an object over the size limit.
++use arti_client::lab_observe::dir::dirclient as dc;
++
++fn text(n: usize) -> Vec<u8> {
++    // Directory-like text: repeated lines with changing numbers.
++    let mut v = Vec::new();
++    let mut i = 0u64;
++    while v.len() < n {
++        v.extend_from_slice(format!("r relay{i} {:x} 192.0.2.{} 9001 0\ns Fast Running Stable Valid\nw Bandwidth={}\n",
++            i.wrapping_mul(0x9e3779b97f4a7c15), i % 250, i * 37 % 100000).as_bytes());
++        i += 1;
++    }
++    v.truncate(n);
++    v
++}
++
++#[test]
++fn streamed_equals_one_shot() {
++    let data = text(600_000);
++    for chunk in [1, 7, 4096, 16384, 65536, 1 << 20] {
++        let (s, o) = dc::lzma_streamed_vs_oneshot_for_test(&data, chunk, 4 << 20, None);
++        assert_eq!(s.as_deref().ok(), Some(&data[..]), "chunk {chunk}");
++        assert_eq!(s, o, "chunk {chunk}");
++    }
++}
++
++#[test]
++fn errors_as_one_shot() {
++    let data = text(300_000);
++    // Over the limit: both refuse.
++    let (s, o) = dc::lzma_streamed_vs_oneshot_for_test(&data, 4096, 100_000, None);
++    assert!(s.is_err() && o.is_err(), "{s:?} {o:?}");
++    // A damaged stream: neither returns the text.
++    for flip in [20usize, 1000, 30_000] {
++        let (s, o) = dc::lzma_streamed_vs_oneshot_for_test(&data, 4096, 4 << 20, Some(flip));
++        assert!(s.as_deref().ok() != Some(&data[..]), "flip {flip}");
++        assert_eq!(s.is_ok(), o.is_ok(), "flip {flip}: {s:?} {o:?}");
++    }
++}
