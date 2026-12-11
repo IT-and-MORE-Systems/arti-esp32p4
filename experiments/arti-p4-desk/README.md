@@ -6,7 +6,9 @@ only uplink, and a wall clock that Tor establishes without the PC.
 [Assignment #092](../../docs/engineering/092-desk-headless.md),
 [results #093](../../docs/engineering/093-desk-headless-results.md);
 [assignment #094](../../docs/engineering/094-desk-b329744.md),
-[results #094](../../docs/engineering/094-desk-b329744-results.md).
+[results #094](../../docs/engineering/094-desk-b329744-results.md);
+[assignment #095](../../docs/engineering/095-home-relay-onion.md),
+[results #095](../../docs/engineering/095-home-relay-onion-results.md).
 
 After power on nothing comes from the PC: no run record, no time, no Wi-Fi
 credentials (none are built in; neither `esp_wifi` nor `esp_hosted` is linked and the
@@ -23,6 +25,7 @@ transport), #088 (Ethernet) and #090 (clock).
 | `device/` | The headless app (ESP-IDF 6.1.1): Ethernet, the core, the serial console, memory rows, lwIP counters (`netcount.c`), the flash owner, the resolver guard. |
 | `run092.py`, `board092.py` | COM8 runner (scenarios `warm`, `cold`, `power`, `c2`, `soak`; #094 onion only: `c2o`, `soako`) and flash checks. |
 | `probe094.py` | #094: TCP to one of our relays through an exit of the PC's Tor, one exit connection per probe. |
+| `probe095.py` | #095: TLS to the home relay's onion address (or `--target dns`, through one exit) with the CA fingerprint checked. |
 | `stock092.py` | TCP connects per start of stock Arti 2.9.0 on the PC, warm and cold. |
 | `summarize092.py`, `privacy092.py` | Public summary of the runs; privacy check before every push. |
 | `evidence/` | Public results: numbers, fixed names, hashes. |
@@ -90,3 +93,11 @@ build), and the exit path is off from the start. The runner's `c2o` and `soako`
 scenarios then use new contacts F (the board joins) and G (the board invites, the
 CLI joins) and start the PC's Tor with `OnionTrafficOnly`, so the PC makes no exit
 connection either; CLIs A and B are not started.
+
+## #095: the home relay by its onion address
+
+Same mechanism as #094 with the private fragment `relay-home-onion.defaults` (in the
+#095 private folder, `-Private`). Runner options for the onion scenarios: `--relays FILE`
+(a relay list whose `onion` entry is used), `--pair H,I` (contact keys), `--hours`,
+`--loss-min`; scenario `attach` exchanges once with each of the pair on the running
+board, without a reset (no bootstrap).

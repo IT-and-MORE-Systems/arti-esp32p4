@@ -12,6 +12,7 @@ plus the staged files, for:
 Exit status 1 and the offending path (never the value) on a hit.
 
 usage: privacy092.py PRIVATE_092 PRIVATE_090 PRIVATE_088 PRIVATE_086 [DIR ...] [--base=REV]
+(#095: pass the #095 private folder as a DIR)
 """
 import json
 from pathlib import Path
@@ -52,6 +53,19 @@ def main():
                 secret.add(value.encode())
                 secret |= {p.encode() for p in re.split(r"[@,/:#?=&]", value) if len(p) >= 12}
     secret.add((p092 / "relay-dns.defaults").read_text().split("=", 1)[1].strip().strip('"').encode())
+    # #095: a private folder among the extra ones may hold a relay list (relays*.json)
+    # and the home relay's onion name (home-onion.txt): their values are needles too.
+    for folder in extra:
+        for path in folder.glob("relays*.json") if folder.is_dir() else []:
+            for relay in json.loads(path.read_text()).values():
+                for key, value in relay.items():
+                    if key != "name" and isinstance(value, str) and len(value) >= 6:
+                        secret.add(value.encode())
+                        secret |= {p.encode() for p in re.split(r"[@,/:#?=&]", value) if len(p) >= 12}
+        onion = folder / "home-onion.txt"
+        if onion.is_file():
+            name = onion.read_text().strip()
+            secret |= {name.encode(), name.split(".")[0].encode()}
     secret -= p88.privacy086.PUBLIC
     for folder in (p092, p090, p088):
         log = Path(json.loads((folder / "app.json").read_text())["identity_log"])

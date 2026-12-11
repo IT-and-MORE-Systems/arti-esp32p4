@@ -28,6 +28,8 @@ the PC's Tor takes onion traffic only, CLIs A and B are not started)
          onion address only) and invites CLI G (new profile, relay listing
          both hosts); two each way on F and G; a link loss of 30 s with two
          messages to each sent while it is down; tt count before and after
+  attach #095: no reset and no bootstrap: the running board (it reconnects by
+         itself after a relay restart); one exchange with each of the pair
   soako  4 h, a message every 5 min each way (F and G alternate), the link
          loss in software after 100 min, updates and the re-estimate counted
 
@@ -61,8 +63,8 @@ TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
 TORRC = "D:/t86/torbundle/torrc"
 TOR_SOCKS = 9056
 COPY = list(FILES.values()) + ["flasher_args.json", ELF, "sg_desk_device.map", "config/sdkconfig.json"]
-MINUTES = {"warm": 25, "cold": 30, "power": 35, "c2": 50, "c2b": 60, "soak": 260, "c2o": 60, "soako": 260}
-ONION_ONLY = ("c2o", "soako")
+MINUTES = {"attach": 20, "warm": 25, "cold": 30, "power": 35, "c2": 50, "c2b": 60, "soak": 260, "c2o": 60, "soako": 260}
+ONION_ONLY = ("c2o", "soako", "attach")
 LOGS = [("rx_dead", re.compile(r"\((\d+)\) PING: No answer for (\d+) s after a command: receive direction dead")),
         ("rot_dead", re.compile(r"\((\d+)\) \S+: \[ROT\] no answer for (\d+) s after a command")),
         ("conn_lost", re.compile(r"\((\d+)\) \S+: NET: Connection lost \(error (-?\d+)\)")),
@@ -140,6 +142,8 @@ def token():
 
 
 ASK = None
+# #095: the onion pair's contact keys, the soak's hours and the link loss minute.
+OPTS = {"pair": ("F", "G"), "hours": 4.0, "loss_min": 100.0}
 
 
 def say(text):
@@ -705,6 +709,11 @@ async def scenario(root, label, name, run_label, folder, relays):
             if not ok:
                 rec["error"] = "no Tor ready after power on"
                 return rec
+        elif name == "attach":
+            # #095: the board keeps running (no reset, no bootstrap booked).
+            t0 = dev.now()
+            dev.expect_boot = False
+            rec["attach"] = True
         else:
             if name == "cold":
                 rec["attempt"] = reserve(root, run_label)
@@ -725,18 +734,20 @@ async def scenario(root, label, name, run_label, folder, relays):
         pairs = [(cli_a, a), (cli_b, b)] if not onion_only else []
         if onion_only:
             await tt_count(dev, rec, "start")
-            f = read(cli_root / "labF.json") if (cli_root / "labF.json").exists() else None
-            g = read(cli_root / "labG.json") if (cli_root / "labG.json").exists() else None
-            cli_f = Cli("labF", cli_root / "F", 5306, relays["onion"]["uri_board"], socks=TOR_SOCKS)
-            cli_g = Cli("labG", cli_root / "G", 5307, relays["onion"]["uri_cli"], socks=TOR_SOCKS)
+            # #095: OPTS pair (default F and G of #094; H and I on the home relay's onion).
+            kf, kg = OPTS["pair"]
+            f = read(cli_root / f"lab{kf}.json") if (cli_root / f"lab{kf}.json").exists() else None
+            g = read(cli_root / f"lab{kg}.json") if (cli_root / f"lab{kg}.json").exists() else None
+            cli_f = Cli(f"lab{kf}", cli_root / kf, 5306, relays["onion"]["uri_board"], socks=TOR_SOCKS)
+            cli_g = Cli(f"lab{kg}", cli_root / kg, 5307, relays["onion"]["uri_cli"], socks=TOR_SOCKS)
             clis += [cli_f, cli_g]
             await cli_f.connect()
             await cli_g.connect()
             if f is None and name == "c2o":
-                f = await board_joins(dev, rec, cli_f, "F", cli_root)
+                f = await board_joins(dev, rec, cli_f, kf, cli_root)
                 await contacts(dev, rec)
             if g is None and name == "c2o":
-                g = await board_invites(dev, rec, cli_g, "G", cli_root)
+                g = await board_invites(dev, rec, cli_g, kg, cli_root)
                 await contacts(dev, rec)
             pairs = [(cli, c) for cli, c in ((cli_f, f), (cli_g, g)) if c]
         cli_d = None
@@ -746,7 +757,11 @@ async def scenario(root, label, name, run_label, folder, relays):
             await cli_d.connect()
             if name == "soak":
                 pairs.append((cli_d, read(cli_root / "labD.json")))
-        if name == "c2o":
+        if name == "attach":
+            for cli, c in pairs:
+                await exchange(dev, cli, c["slot"], c["contactId"], rec, f"attach-{cli.name}")
+            await tt_count(dev, rec, "end")
+        elif name == "c2o":
             for cli, c in pairs:
                 for i in range(2):
                     await exchange(dev, cli, c["slot"], c["contactId"], rec, f"c2o-{cli.name}-{i}")
@@ -852,20 +867,20 @@ async def scenario(root, label, name, run_label, folder, relays):
             k = 0
             pulled = False
             asked = None
-            while time.monotonic() - start < 4 * 3600:
+            while time.monotonic() - start < OPTS["hours"] * 3600:
                 cli, c = pairs[k % len(pairs)]
                 for x, _ in pairs:
                     await x.alive()
                 await exchange(dev, cli, c["slot"], c["contactId"], rec, f"soak-{k}")
                 k += 1
                 nxt = start + k * 5 * 60
-                if asked is None and time.monotonic() - start > 100 * 60 and rec["image"] >= "d4":
+                if asked is None and time.monotonic() - start > OPTS["loss_min"] * 60 and rec["image"] >= "d4":
                     # #092 addendum 2: the link loss in software (PoE ports), with messages
                     # sent while the link is down.
                     asked = dev.now()
                     await link_loss(dev, rec, pairs, t0)
                     pulled = True
-                elif asked is None and time.monotonic() - start > 100 * 60:
+                elif asked is None and time.monotonic() - start > OPTS["loss_min"] * 60:
                     # Asked right after an exchange; the messages keep their 5 min rhythm.
                     asked = dev.now()
                     say("Bitte jetzt das Ethernet-Kabel am Board abziehen, 30 Sekunden warten und wieder einstecken.")
@@ -961,9 +976,10 @@ def run(root, label, name, run_label):
     folder = root / "runs" / run_label
     folder.mkdir(parents=True)
     ASK = folder / "ask.txt"
-    relays = read(root / "relays.json")
+    relays = read(OPTS["relays"]) if OPTS.get("relays") else read(root / "relays.json")
     rec = asyncio.run(scenario(root, label, name, run_label, folder, relays))
     rec["uart_sha256"] = sha((folder / "device.uart").read_bytes())
+    rec["opts"] = {k: v for k, v in OPTS.items() if k != "relays"}
     save(folder / "receipt.json", rec)
     show = {k: rec.get(k) for k in ("label", "attempt", "tor_ready_s", "clock_set", "clock_ready", "once", "error", "panic",
                                      "unexplained_restart", "seconds", "c1_first_message_in_s", "c1_first_message_out_s")}
@@ -982,6 +998,10 @@ def main():
     s = sub.add_parser("erase"); s.add_argument("--state", action="store_true"); s.add_argument("--dir", action="store_true")
     s = sub.add_parser("run"); s.add_argument("label"); s.add_argument("scenario", choices=sorted(MINUTES))
     s.add_argument("run_label")
+    s.add_argument("--relays", type=Path, help="#095: relays file (field onion: uri_board, uri_cli)")
+    s.add_argument("--pair", default="F,G", help="#095: contact keys of the onion pair")
+    s.add_argument("--hours", type=float, default=4.0)
+    s.add_argument("--loss-min", type=float, default=100.0)
     a = p.parse_args()
     if a.cmd == "backup":
         # The reset after the read boots the installed headless image: a bootstrap.
@@ -1000,6 +1020,9 @@ def main():
         reserve(a.root, "erase-boot")
         board(a.root, "erase", *flags)
     else:
+        OPTS.update(pair=tuple(a.pair.split(",")), hours=a.hours, loss_min=a.loss_min, relays=a.relays)
+        rec_opts = {k: (str(v) if isinstance(v, Path) else v) for k, v in OPTS.items() if k != "relays"}
+        print(json.dumps({"opts": rec_opts}), flush=True)
         run(a.root, a.label, a.scenario, a.run_label)
 
 
