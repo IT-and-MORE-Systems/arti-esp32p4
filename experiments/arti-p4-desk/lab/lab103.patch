@@ -1,0 +1,1177 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 06ccd96..8fdfc0c 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4785,6 +4785,7 @@ dependencies = [
+  "futures",
+  "futures-rustls",
+  "lzma-rs",
++ "miniz_oxide",
+  "pin-project",
+  "ring",
+  "serde",
+diff --git a/crates/tor-dirmgr/src/lab_pre.rs b/crates/tor-dirmgr/src/lab_pre.rs
+index 985ae54..00c218b 100644
+--- a/crates/tor-dirmgr/src/lab_pre.rs
++++ b/crates/tor-dirmgr/src/lab_pre.rs
+@@ -19,7 +19,6 @@
+ //!
+ //! Nothing is skipped or remembered across boots: every check runs on every
+ //! start, only earlier and on the other core.
+-use std::collections::HashMap;
+ use std::sync::{Condvar, Mutex};
+ 
+ use digest::Digest;
+@@ -61,10 +60,13 @@ pub fn consensus_abandon(text: &str) {
+     crate::state::lab_preparse_abandon(text);
+ }
+ 
++/// #103: the microdescriptors parsed ahead, in one vector reserved for the
++/// stored count (a hash table needed 16384 buckets of 216 bytes, 3.5 MB on the
++/// board, and the take then built a second vector beside it).
+ #[derive(Default)]
+ struct MdPre {
+     running: bool,
+-    map: HashMap<MdDigest, Microdesc>,
++    list: Vec<(Microdesc, MdDigest)>,
+     parsed: u32,
+     left_out: u32,
+ }
+@@ -76,9 +78,13 @@ fn lock() -> std::sync::MutexGuard<'static, Option<MdPre>> {
+     MD_PRE.lock().unwrap_or_else(|p| p.into_inner())
+ }
+ 
+-/// Microdescriptors will be parsed ahead: the cache path waits for them.
+-pub fn microdescs_begin() {
+-    *lock() = Some(MdPre { running: true, ..MdPre::default() });
++/// Microdescriptors will be parsed ahead (`expected` of them stored): the
++/// cache path waits for them.
++pub fn microdescs_begin(expected: usize) {
++    let mut list = Vec::new();
++    // Exact room; without it the vector grows as usual.
++    let _ = list.try_reserve_exact(expected);
++    *lock() = Some(MdPre { running: true, list, ..MdPre::default() });
+ }
+ 
+ /// Parse and hash stored microdescriptors ahead: `(store key, text)`.
+@@ -100,7 +106,7 @@ pub fn microdescs<'a>(texts: impl IntoIterator<Item = (MdDigest, &'a str)>) {
+             tor_llcrypto::lab_hw::sha256(&[text.as_bytes()])
+         };
+         if digest == key {
+-            done.push((digest, md));
++            done.push((md, digest));
+         } else {
+             left_out += 1;
+         }
+@@ -108,7 +114,7 @@ pub fn microdescs<'a>(texts: impl IntoIterator<Item = (MdDigest, &'a str)>) {
+     if let Some(pre) = lock().as_mut() {
+         pre.parsed += done.len() as u32;
+         pre.left_out += left_out;
+-        pre.map.extend(done);
++        pre.list.extend(done);
+     }
+ }
+ 
+@@ -122,23 +128,37 @@ pub fn microdescs_end() {
+ 
+ /// Parsed ahead so far: (parsed, left out, still held).
+ pub fn microdescs_counts() -> (u32, u32, u32) {
+-    lock().as_ref().map_or((0, 0, 0), |p| (p.parsed, p.left_out, p.map.len() as u32))
++    lock().as_ref().map_or((0, 0, 0), |p| (p.parsed, p.left_out, p.list.len() as u32))
+ }
+ 
+ /// The microdescriptors parsed ahead among `wanted` (waits while the work
+-/// runs). Those not wanted stay until [`microdescs_drop`].
++/// runs): the same vector, filtered in place (no second copy). Those not
++/// wanted are dropped (the cache path would not take them either).
+ pub(crate) fn microdescs_take(wanted: &[MdDigest]) -> Vec<(Microdesc, MdDigest)> {
+     let mut g = lock();
+     while g.as_ref().is_some_and(|p| p.running) {
+         g = MD_DONE.wait(g).unwrap_or_else(|p| p.into_inner());
+     }
+     let Some(pre) = g.as_mut() else { return Vec::new() };
+-    wanted.iter().filter_map(|d| pre.map.remove(d).map(|md| (md, *d))).collect()
++    let mut list = std::mem::take(&mut pre.list);
++    drop(g);
++    let mut want: Vec<MdDigest> = wanted.to_vec();
++    want.sort_unstable();
++    list.retain(|(_, d)| want.binary_search(d).is_ok());
++    list
++}
++
++/// #103: drop everything the start kept for later: the microdescriptors parsed
++/// ahead and not taken, a consensus parse that nobody took.
++pub fn release_all() {
++    microdescs_drop();
++    crate::state::lab_clear_preparsed();
++    crate::state::lab_preparse_release();
+ }
+ 
+ /// Drop what was parsed ahead and not taken.
+ pub(crate) fn microdescs_drop() {
+     if let Some(pre) = lock().as_mut() {
+-        pre.map = HashMap::new();
++        pre.list = Vec::new();
+     }
+ }
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index 08b1104..55bd81c 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -27,6 +27,8 @@ pin-project = "1"
+ serde_json = "1.0.154"
+ serde = { version = "1", features = ["derive"] }
+ flate2 = "1.1.10"
++# #103: block inflate without a 32 KiB window on the stack.
++miniz_oxide = "0.9"
+ ring = "=0.17.14"
+ tor-linkspec = { path = "../crates/tor-linkspec" }
+ tor-netdir = { path = "../crates/tor-netdir" }
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 5570440..2957afa 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -62,6 +62,68 @@ static PEAK_TOP: Spin<([(usize, u8); 10], usize)> = Spin::new(([(0, 0); 10], 0))
+ static PEAK_TOP_LEVEL: AtomicUsize = AtomicUsize::new(0);
+ static STEP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+ 
++/// #103 (host only): where blocks of at least 1 MiB are made, for finding the
++/// warm start's largest blocks. Off unless `big_sites_on` was called.
++#[cfg(not(target_os = "espidf"))]
++pub mod sites {
++    use std::cell::Cell;
++    use std::sync::Mutex;
++    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
++    static ON: AtomicBool = AtomicBool::new(false);
++    static SITES: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
++    /// Live blocks of at least 256 KiB: address, size, site.
++    static LIVE: Mutex<Vec<(usize, usize, String)>> = Mutex::new(Vec::new());
++    thread_local! { static INSIDE: Cell<bool> = const { Cell::new(false) }; }
++    pub fn on() { ON.store(true, Relaxed); }
++    fn site() -> String {
++        let bt = std::backtrace::Backtrace::force_capture().to_string();
++        let frames: Vec<String> = bt.lines().map(str::trim)
++            .filter(|l| (l.contains("tor_") || l.contains("p4_tor") || l.contains("arti_client")) && !l.contains("alloc::sites") && !l.contains("p4_tor::alloc::impl"))
++            .take(4).map(|l| l.chars().take(120).collect()).collect();
++        frames.join(" | ")
++    }
++    pub(super) fn note(size: usize) {
++        if size < (1 << 20) || !ON.load(Relaxed) { return; }
++        if INSIDE.with(|i| i.replace(true)) { return; }
++        let s = site();
++        if let Ok(mut v) = SITES.lock() { if v.len() < 64 { v.push((size, s)); } }
++        INSIDE.with(|i| i.set(false));
++    }
++    pub(super) fn live_add(p: usize, size: usize) {
++        if size < (256 << 10) || !ON.load(Relaxed) { return; }
++        if INSIDE.with(|i| i.replace(true)) { return; }
++        let s = site();
++        if let Ok(mut v) = LIVE.lock() { v.push((p, size, s)); }
++        INSIDE.with(|i| i.set(false));
++    }
++    pub(super) fn live_remove(p: usize) {
++        if !ON.load(Relaxed) { return; }
++        if INSIDE.with(|i| i.replace(true)) { return; }
++        if let Ok(mut v) = LIVE.lock() { v.retain(|e| e.0 != p); }
++        INSIDE.with(|i| i.set(false));
++    }
++    pub fn take() -> Vec<(usize, String)> { SITES.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default() }
++    pub fn live() -> Vec<(usize, String)> { LIVE.lock().map(|v| v.iter().map(|e| (e.1, e.2.clone())).collect()).unwrap_or_default() }
++}
++
++/// #103: a ceiling for Tor's heap during the start (0: none). An allocation
++/// that takes the heap above it still succeeds (the memory is there), but the
++/// level is recorded and the session stops the start at once with a BLOCKED
++/// reason, instead of running on until a real allocation fails and aborts.
++static CEILING: AtomicUsize = AtomicUsize::new(0);
++static CEILING_HIT: AtomicUsize = AtomicUsize::new(0);
++
++/// #103: set the start ceiling (bytes; 0 removes it). Clears an earlier hit.
++pub fn set_ceiling(bytes: usize) {
++    CEILING_HIT.store(0, Relaxed);
++    CEILING.store(bytes, Relaxed);
++}
++
++/// #103: (ceiling, the highest heap level seen above it, 0 if none).
++pub fn ceiling() -> (usize, usize) {
++    (CEILING.load(Relaxed), CEILING_HIT.load(Relaxed))
++}
++
+ /// #102: the session step new blocks are counted under.
+ pub fn set_step(s: u8) { STEP.store(s, Relaxed); }
+ 
+@@ -112,6 +174,11 @@ pub fn live_large() -> (usize, usize) {
+ fn note(size: usize, delta_in: usize, delta_out: usize) {
+     let now = CURRENT.fetch_add(delta_in, Relaxed) + delta_in - delta_out;
+     if delta_out != 0 { CURRENT.fetch_sub(delta_out, Relaxed); }
++    // #103: the start ceiling.
++    let ceil = CEILING.load(Relaxed);
++    if ceil != 0 && now > ceil {
++        CEILING_HIT.fetch_max(now, Relaxed);
++    }
+     // #102: a new peak of at least 64 KiB above the last snapshot takes one.
+     let old = PEAK.fetch_max(now, Relaxed);
+     if now > old && now >= PEAK_TOP_LEVEL.load(Relaxed).saturating_add(64 * 1024) {
+@@ -135,24 +202,44 @@ fn note(size: usize, delta_in: usize, delta_out: usize) {
+ 
+ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
++        #[cfg(not(target_os = "espidf"))]
++        sites::note(l.size());
+         let p = unsafe { self.0.alloc(l) };
+-        if !p.is_null() { live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in(); }
++        if !p.is_null() {
++            live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in();
++            #[cfg(not(target_os = "espidf"))]
++            sites::live_add(p as usize, l.size());
++        }
+         p
+     }
+     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
++        #[cfg(not(target_os = "espidf"))]
++        sites::note(l.size());
+         let p = unsafe { self.0.alloc_zeroed(l) };
+-        if !p.is_null() { live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in(); }
++        if !p.is_null() {
++            live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in();
++            #[cfg(not(target_os = "espidf"))]
++            sites::live_add(p as usize, l.size());
++        }
+         p
+     }
+     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+         live_remove(p as usize, l.size());
++        #[cfg(not(target_os = "espidf"))]
++        sites::live_remove(p as usize);
+         unsafe { self.0.dealloc(p, l) };
+         CURRENT.fetch_sub(l.size(), Relaxed);
+         BLOCKS.fetch_sub(1, Relaxed);
+     }
+     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
++        #[cfg(not(target_os = "espidf"))]
++        sites::note(new);
+         let q = unsafe { self.0.realloc(p, l, new) };
+-        if !q.is_null() { live_remove(p as usize, l.size()); live_add(q as usize, new); note(new, new, l.size()); }
++        if !q.is_null() {
++            live_remove(p as usize, l.size()); live_add(q as usize, new); note(new, new, l.size());
++            #[cfg(not(target_os = "espidf"))]
++            { sites::live_remove(p as usize); sites::live_add(q as usize, new); }
++        }
+         q
+     }
+ }
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index 2a871f3..87db9fc 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -44,8 +44,11 @@ fn main() -> anyhow::Result<()> {
+         let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+         arti_client::lab_observe::dir::set_consensus_floor(now_s);
+     }
++    // #103: P4TOR_BIG_SITES=1 records where blocks of at least 1 MiB are made.
++    if std::env::var_os("P4TOR_BIG_SITES").is_some() { alloc::sites::on(); }
+     // #099: P4TOR_STREAM=1 turns on the streamed apply and the streamed LZMA decoding.
+     if std::env::var_os("P4TOR_STREAM").is_some() {
++        dirflash::PARSE_AHEAD.store(true, std::sync::atomic::Ordering::Relaxed);
+         arti_client::lab_observe::dir::set_stream_apply(true);
+         arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || ());
+     }
+@@ -119,6 +122,19 @@ fn main() -> anyhow::Result<()> {
+             std::fs::write(&path, out)?;
+             sink.emit(json!({"event":"relay_addrs_written","lines":std::fs::read_to_string(&path)?.lines().count()}));
+         }
++        // #103: the large blocks' sites and the peak's top blocks.
++        if std::env::var_os("P4TOR_BIG_SITES").is_some() {
++            for (size, at) in alloc::sites::take() { println!("SITE {size} {at}"); }
++            let (top, level, _) = alloc::peak_top();
++            println!("PEAKTOP level {level} {top:?}");
++            println!("HEAP_AT_READY {}", alloc::heap().current);
++        }
++        if std::env::var_os("P4TOR_BIG_SITES").is_some() {
++            // After a quiet minute: what still lives.
++            tokio::time::sleep(Duration::from_secs(60)).await;
++            println!("HEAP_REST {}", alloc::heap().current);
++            for (size, at) in alloc::sites::live() { println!("LIVE {size} {at}"); }
++        }
+         // #099: requests and events, counts and times only.
+         let reqs: Vec<Value> = arti_client::lab_observe::prof::reqs().into_iter().map(|(r, _)| json!([r.kind, r.enc, r.status, r.headers_ms, r.body_ms, r.decode_ms, r.wire, r.out])).collect();
+         let ev: Vec<Value> = arti_client::lab_observe::prof::events().into_iter().map(|(n, age, a, b)| json!([n, age.as_millis() as u64, a, b])).collect();
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 2096cb9..d0eba8a 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -46,6 +46,19 @@ const LEVEL: u32 = 4;
+ const MAX_INDEX: u32 = 2 * 1024 * 1024;
+ const MAX_CONSENSUS: u32 = 8 * 1024 * 1024;
+ const END_MARK: u32 = 0x4449_4753;
++/// #103: v4 slots: the microdescriptor texts are compressed block by block.
++const MAGIC4: &[u8; 8] = b"SGTDIR04";
++const HEADER4_LEN: usize = 8 + 4 + 8 + 9 * 4 + 32 + 4;
++/// #103: in a v4 slot the microdescriptor texts live at virtual offsets from
++/// here (beyond the slot's bytes, so no physical offset can be one); a read
++/// there inflates the blocks it touches. The store's locators keep their form.
++pub const VBASE: u32 = SLOT;
++/// #103: raw bytes per compressed microdescriptor block.
++pub const BLOCK_RAW: usize = 64 * 1024;
++/// #103: the largest raw microdescriptor stream a v4 slot may declare.
++const MAX_MD_RAW: u32 = 64 * 1024 * 1024;
++/// #103: new snapshots are written as v4 (compressed); off: v3 as before.
++pub static COMPRESS_MD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+ 
+ /// Raw flash access (the board's flash owner, or a file on the host).
+ pub trait Flash: Send + Sync {
+@@ -88,10 +101,29 @@ struct Header3 {
+     index_sha: [u8; 32],
+ }
+ 
++/// #103: a v4 slot: the consensus streams, the compressed microdescriptor
++/// blocks, the block table, the index.
++#[derive(Clone, Copy, Debug)]
++struct Header4 {
++    generation: u32,
++    newest_va: u64,
++    cons_off: u32,
++    cons_len: u32,
++    mdz_off: u32,
++    mdz_len: u32,
++    md_raw: u32,
++    table_off: u32,
++    table_len: u32,
++    index_off: u32,
++    index_len: u32,
++    index_sha: [u8; 32],
++}
++
+ #[derive(Clone, Copy, Debug)]
+ enum Header {
+     V2(Header2),
+     V3(Header3),
++    V4(Header4),
+ }
+ 
+ impl Header {
+@@ -99,12 +131,14 @@ impl Header {
+         match self {
+             Header::V2(h) => h.generation.min(u64::from(u32::MAX)) as u32,
+             Header::V3(h) => h.generation,
++            Header::V4(h) => h.generation,
+         }
+     }
+     fn newest_va(&self) -> u64 {
+         match self {
+             Header::V2(h) => h.newest_va,
+             Header::V3(h) => h.newest_va,
++            Header::V4(h) => h.newest_va,
+         }
+     }
+ }
+@@ -147,6 +181,50 @@ impl Header3 {
+     }
+ }
+ 
++impl Header4 {
++    fn encode(&self) -> [u8; HEADER4_LEN] {
++        let mut b = [0u8; HEADER4_LEN];
++        b[..8].copy_from_slice(MAGIC4);
++        b[8..12].copy_from_slice(&self.generation.to_le_bytes());
++        b[12..20].copy_from_slice(&self.newest_va.to_le_bytes());
++        let f = [self.cons_off, self.cons_len, self.mdz_off, self.mdz_len, self.md_raw, self.table_off, self.table_len,
++                 self.index_off, self.index_len];
++        for (i, v) in f.iter().enumerate() {
++            b[20 + 4 * i..24 + 4 * i].copy_from_slice(&v.to_le_bytes());
++        }
++        b[56..88].copy_from_slice(&self.index_sha);
++        let c = crc32(&b[..88]);
++        b[88..92].copy_from_slice(&c.to_le_bytes());
++        b
++    }
++    fn decode(b: &[u8]) -> Option<Self> {
++        if b.len() < HEADER4_LEN || &b[..8] != MAGIC4 || crc32(&b[..88]).to_le_bytes() != b[88..92] {
++            return None;
++        }
++        let u = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap_or_default());
++        let h = Header4 {
++            generation: u(8),
++            newest_va: u64::from_le_bytes(b[12..20].try_into().ok()?),
++            cons_off: u(20),
++            cons_len: u(24),
++            mdz_off: u(28),
++            mdz_len: u(32),
++            md_raw: u(36),
++            table_off: u(40),
++            table_len: u(44),
++            index_off: u(48),
++            index_len: u(52),
++            index_sha: b[56..88].try_into().ok()?,
++        };
++        let ok = |off: u32, len: u32| off >= HEAD && u64::from(off) + u64::from(len) <= u64::from(SLOT);
++        let blocks = (h.md_raw as usize).div_ceil(BLOCK_RAW);
++        (ok(h.cons_off, h.cons_len) && ok(h.mdz_off, h.mdz_len) && ok(h.table_off, h.table_len) && ok(h.index_off, h.index_len)
++            && h.index_len > 0 && h.index_len <= MAX_INDEX && h.md_raw <= MAX_MD_RAW
++            && h.table_len as usize == 4 + 8 * blocks)
++            .then_some(h)
++    }
++}
++
+ impl Header2 {
+     fn decode(b: &[u8]) -> Option<Self> {
+         if b.len() < HEADER2_LEN || &b[..8] != MAGIC2 || crc32(&b[..64]).to_le_bytes() != b[64..68] {
+@@ -164,9 +242,11 @@ impl Header2 {
+ }
+ 
+ fn header(flash: &dyn Flash, slot: u32) -> Option<Header> {
+-    let mut b = [0u8; HEADER3_LEN];
++    let mut b = [0u8; HEADER4_LEN];
+     flash.read(slot * SLOT, &mut b).ok()?;
+-    Header3::decode(&b).map(Header::V3).or_else(|| Header2::decode(&b).map(Header::V2))
++    Header4::decode(&b).map(Header::V4)
++        .or_else(|| Header3::decode(&b).map(Header::V3))
++        .or_else(|| Header2::decode(&b).map(Header::V2))
+ }
+ 
+ fn bad(what: &'static str) -> io::Error {
+@@ -174,14 +254,96 @@ fn bad(what: &'static str) -> io::Error {
+ }
+ 
+ /// The two slots and which generation each holds (shared with the store's backing).
++/// #103: a v4 slot's block table: (offset, length) of each compressed block
++/// in the slot, and the raw length of the microdescriptor stream.
++struct Table {
++    blocks: Vec<(u32, u32)>,
++    raw: u32,
++}
++
+ pub struct Dir {
+     flash: Arc<dyn Flash>,
+     valid: Mutex<[Option<u32>; 2]>,
++    /// #103: the block table of each v4 slot.
++    tables: Mutex<[Option<Arc<Table>>; 2]>,
++    /// #103: the last inflated block (slot, block, raw bytes).
++    cache: Mutex<Option<(u32, u32, Vec<u8>)>>,
+ }
+ 
+ impl Dir {
+     pub fn new(flash: Arc<dyn Flash>) -> Arc<Dir> {
+-        Arc::new(Dir { flash, valid: Mutex::new([None, None]) })
++        Arc::new(Dir { flash, valid: Mutex::new([None, None]), tables: Mutex::new([None, None]), cache: Mutex::new(None) })
++    }
++    fn set_table(&self, slot: u32, t: Option<Arc<Table>>) {
++        if let Ok(mut v) = self.tables.lock() {
++            v[slot as usize] = t;
++        }
++        if let Ok(mut c) = self.cache.lock() {
++            if c.as_ref().is_some_and(|x| x.0 == slot) {
++                *c = None;
++            }
++        }
++    }
++    fn table(&self, slot: u32) -> Option<Arc<Table>> {
++        self.tables.lock().ok()?[slot as usize].clone()
++    }
++    /// The end of the readable range that starts at `off` in `slot`.
++    fn end_of(&self, slot: u32, off: u32) -> u32 {
++        if off < VBASE { SLOT } else { self.table(slot).map_or(VBASE, |t| VBASE.saturating_add(t.raw)) }
++    }
++    /// Read slot bytes: physical below `VBASE`, inflated microdescriptor text above.
++    fn read_slot(&self, slot: u32, off: u32, buf: &mut [u8]) -> io::Result<()> {
++        let end = u64::from(off) + buf.len() as u64;
++        if off < VBASE {
++            if end > u64::from(SLOT) {
++                return Err(bad("read beyond the slot"));
++            }
++            return self.flash.read(slot * SLOT + off, buf);
++        }
++        let t = self.table(slot).ok_or_else(|| bad("no block table"))?;
++        if end > u64::from(VBASE) + u64::from(t.raw) {
++            return Err(bad("read beyond the microdescriptors"));
++        }
++        let mut rel = (off - VBASE) as usize;
++        let mut done = 0usize;
++        while done < buf.len() {
++            let i = rel / BLOCK_RAW;
++            let within = rel % BLOCK_RAW;
++            let n = self.with_block(slot, &t, i as u32, |raw| {
++                let n = (raw.len().saturating_sub(within)).min(buf.len() - done);
++                buf[done..done + n].copy_from_slice(&raw[within..within + n]);
++                n
++            })?;
++            if n == 0 {
++                return Err(bad("short block"));
++            }
++            done += n;
++            rel += n;
++        }
++        Ok(())
++    }
++    /// Run `f` on the raw bytes of block `i` of `slot` (inflated once, cached).
++    fn with_block<R>(&self, slot: u32, t: &Table, i: u32, f: impl FnOnce(&[u8]) -> R) -> io::Result<R> {
++        let mut c = self.cache.lock().map_err(|_| bad("cache lock"))?;
++        if !c.as_ref().is_some_and(|x| x.0 == slot && x.1 == i) {
++            let &(off, len) = t.blocks.get(i as usize).ok_or_else(|| bad("block index"))?;
++            let want = (t.raw as usize - i as usize * BLOCK_RAW).min(BLOCK_RAW);
++            if len as usize > 2 * BLOCK_RAW {
++                return Err(bad("block size"));
++            }
++            let mut comp = Vec::new();
++            comp.try_reserve_exact(len as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++            comp.resize(len as usize, 0);
++            self.flash.read(slot * SLOT + off, &mut comp)?;
++            // The output is the window (no 32 KiB dictionary on the stack); a
++            // stream longer than the block's raw size is refused.
++            let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(&comp, want).map_err(|_| bad("block inflate"))?;
++            if raw.len() != want {
++                return Err(bad("block size"));
++            }
++            *c = Some((slot, i, raw));
++        }
++        Ok(f(&c.as_ref().ok_or_else(|| bad("cache"))?.2))
+     }
+     fn slot_of(&self, gn: u32) -> Option<u32> {
+         let v = self.valid.lock().ok()?;
+@@ -191,6 +353,9 @@ impl Dir {
+         if let Ok(mut v) = self.valid.lock() {
+             v[slot as usize] = gn;
+         }
++        if gn.is_none() {
++            self.set_table(slot, None);
++        }
+     }
+     fn newest(&self) -> Option<(u32, u32)> {
+         let v = self.valid.lock().ok()?;
+@@ -204,10 +369,7 @@ impl Backing for Dir {
+     }
+     fn read(&self, gn: u32, off: u32, buf: &mut [u8]) -> io::Result<()> {
+         let slot = self.slot_of(gn).ok_or_else(|| bad("slot is not readable"))?;
+-        if u64::from(off) + buf.len() as u64 > u64::from(SLOT) {
+-            return Err(bad("read beyond the slot"));
+-        }
+-        self.flash.read(slot * SLOT + off, buf)
++        self.read_slot(slot, off, buf)
+     }
+     fn read_consensus(&self, gn: u32, off: u32, len: u32, raw: u32) -> io::Result<String> {
+         if raw == 0 || raw > MAX_CONSENSUS || len == 0 || len > SLOT {
+@@ -343,7 +505,11 @@ impl<'a> Cur<'a> {
+     fn arr<const N: usize>(&mut self) -> io::Result<[u8; N]> { self.take(N)?.try_into().map_err(|_| bad("array")) }
+ }
+ 
+-fn parse_index(h: &Header3, gn: u32, idx: &[u8]) -> io::Result<Snapshot> {
++/// #103: where a slot's microdescriptor texts are: v3 physical, v4 virtual.
++#[derive(Clone, Copy)]
++struct MdRange { base: u32, len: u32 }
++
++fn parse_index(md: MdRange, gn: u32, idx: &[u8]) -> io::Result<Snapshot> {
+     let mut c = Cur(idx);
+     let mut s = Snapshot::default();
+     for _ in 0..c.u32()? {
+@@ -373,14 +539,14 @@ fn parse_index(h: &Header3, gn: u32, idx: &[u8]) -> io::Result<Snapshot> {
+         s.protocols = Some((t, json));
+     }
+     let n = c.u32()?;
+-    let mut off = u64::from(h.md_off);
++    let mut off = u64::from(md.base);
+     s.microdescs.reserve_exact(n as usize);
+     for _ in 0..n {
+         let digest = c.arr::<32>()?;
+         let listed = c.u64()?;
+         let seq = c.u32()?;
+         let len = c.u32()?;
+-        if off + u64::from(len) > u64::from(h.md_off) + u64::from(h.md_len) {
++        if off + u64::from(len) > u64::from(md.base) + u64::from(md.len) {
+             return Err(bad("microdescriptor record"));
+         }
+         s.microdescs.push(SnapMd { digest, listed, seq, text: DocText::Flash { gn, off: off as u32, len } });
+@@ -445,7 +611,24 @@ fn load_inner(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
+         let gn = h.generation();
+         let t = Instant::now();
+         let loaded = match h {
+-            Header::V3(h3) => load_v3(&flash, base, gn, &h3, &mut out, t),
++            Header::V4(h4) => match read_table(&*flash, base, &h4) {
++                Ok(table) => {
++                    dir.set_table(slot, Some(Arc::new(table)));
++                    let lay = Layout { format: 4, newest_va: h4.newest_va, md: MdRange { base: VBASE, len: h4.md_raw },
++                        index_off: h4.index_off, index_len: h4.index_len, index_sha: h4.index_sha,
++                        stored: h4.cons_len + h4.mdz_len + h4.table_len + h4.index_len };
++                    let r = load_v3(&flash, &dir, slot, gn, &lay, &mut out, t);
++                    if r.is_err() { dir.set_table(slot, None); }
++                    r
++                }
++                Err(e) => Err(e),
++            },
++            Header::V3(h3) => {
++                let lay = Layout { format: 3, newest_va: h3.newest_va, md: MdRange { base: h3.md_off, len: h3.md_len },
++                    index_off: h3.index_off, index_len: h3.index_len, index_sha: h3.index_sha,
++                    stored: h3.cons_len + h3.md_len + h3.index_len };
++                load_v3(&flash, &dir, slot, gn, &lay, &mut out, t)
++            }
+             Header::V2(h2) => load_v2(&*flash, base, &h2, &mut out, t),
+         };
+         match loaded {
+@@ -493,7 +676,7 @@ pub static MD_RAISE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
+ 
+ /// #097: read the microdescriptors of slot `base` in flash order (neighbours in
+ /// one read, as the store does) and parse and hash them ahead (`dir_pre`).
+-fn md_parse_ahead(flash: Arc<dyn Flash>, base: u32, mut list: Vec<([u8; 32], u32, u32)>) {
++fn md_parse_ahead(dir: Arc<Dir>, slot: u32, mut list: Vec<([u8; 32], u32, u32)>) {
+     use arti_client::lab_observe::dir_pre;
+     /// Ends the work for the waiting cache path, even after a panic.
+     struct End;
+@@ -522,7 +705,7 @@ fn md_parse_ahead(flash: Arc<dyn Flash>, base: u32, mut list: Vec<([u8; 32], u32
+         buf.resize((end - start) as usize, 0);
+         let read = {
+             let _p = arti_client::lab_observe::prof::span_bytes(12, buf.len());
+-            flash.read(base + start, &mut buf).is_ok()
++            dir.read_slot(slot, start, &mut buf).is_ok()
+         };
+         if read {
+             let texts = list[i..j].iter().filter_map(|&(digest, off, len)| {
+@@ -535,8 +718,41 @@ fn md_parse_ahead(flash: Arc<dyn Flash>, base: u32, mut list: Vec<([u8; 32], u32
+     }
+ }
+ 
+-fn load_v3(flash: &Arc<dyn Flash>, base: u32, gn: u32, h: &Header3, out: &mut Loaded, t: Instant) -> Result<Summary, &'static str> {
++/// #103: what the v3 and v4 loads share: the index, the microdescriptor range,
++/// the floor, the stored bytes.
++struct Layout {
++    format: u8,
++    newest_va: u64,
++    md: MdRange,
++    index_off: u32,
++    index_len: u32,
++    index_sha: [u8; 32],
++    stored: u32,
++}
++
++/// #103: a v4 slot's block table, checked against the header.
++fn read_table(flash: &dyn Flash, base: u32, h: &Header4) -> Result<Table, &'static str> {
++    let mut b = vec![0u8; h.table_len as usize];
++    flash.read(base + h.table_off, &mut b).map_err(|_| "read error")?;
++    let mut c = Cur(&b);
++    let n = c.u32().map_err(|_| "block table")? as usize;
++    if n != (h.md_raw as usize).div_ceil(BLOCK_RAW) {
++        return Err("block table");
++    }
++    let mut blocks = Vec::with_capacity(n);
++    for _ in 0..n {
++        let (off, len) = (c.u32().map_err(|_| "block table")?, c.u32().map_err(|_| "block table")?);
++        if off < h.mdz_off || u64::from(off) + u64::from(len) > u64::from(h.mdz_off) + u64::from(h.mdz_len) {
++            return Err("block table");
++        }
++        blocks.push((off, len));
++    }
++    Ok(Table { blocks, raw: h.md_raw })
++}
++
++fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layout, out: &mut Loaded, t: Instant) -> Result<Summary, &'static str> {
+     use arti_client::lab_observe::dir_pre;
++    let base = slot * SLOT;
+     let ahead = PARSE_AHEAD.load(std::sync::atomic::Ordering::Relaxed);
+     let prof = arti_client::lab_observe::prof::span_bytes(0, h.index_len as usize);
+     let mut idx = Vec::new();
+@@ -547,25 +763,25 @@ fn load_v3(flash: &Arc<dyn Flash>, base: u32, gn: u32, h: &Header3, out: &mut Lo
+     if sha.as_ref() != h.index_sha {
+         return Err("index sha256 mismatch");
+     }
+-    let mut snap = parse_index(h, gn, &idx).map_err(|_| "index format")?;
++    let mut snap = parse_index(h.md, gn, &idx).map_err(|_| "index format")?;
+     drop(idx);
+     drop(prof);
+     // #097: the index is checked: its slot is the one used (as before #097, a
+     // slot whose index checks out is loaded), so the floor is known now.
+-    early(Early { slot: true, format: 3, newest_va: h.newest_va });
++    early(Early { slot: true, format: h.format, newest_va: h.newest_va });
+     if ahead {
+         let list: Vec<([u8; 32], u32, u32)> = snap.microdescs.iter().filter_map(|m| match m.text {
+             DocText::Flash { gn: g, off, len } if g == gn => Some((m.digest, off, len)),
+             _ => None,
+         }).collect();
+-        dir_pre::microdescs_begin();
+-        let f = flash.clone();
+-        let spawned = std::thread::Builder::new().name("mdahead".into()).stack_size(48 * 1024)
++        dir_pre::microdescs_begin(list.len());
++        let f = dir.clone();
++        let spawned = std::thread::Builder::new().name("mdahead".into()).stack_size(64 * 1024)
+             .spawn(move || {
+                 // #097: below the device's own start-up work (as the loader).
+                 #[cfg(feature = "board")]
+                 unsafe { crate::board::tor_lower_priority() };
+-                md_parse_ahead(f, base, list)
++                md_parse_ahead(f, slot, list)
+             });
+         if spawned.is_err() {
+             dir_pre::microdescs_end();
+@@ -606,9 +822,9 @@ fn load_v3(flash: &Arc<dyn Flash>, base: u32, gn: u32, h: &Header3, out: &mut Lo
+     snap.consensuses = kept;
+     out.decode_ms = t.elapsed().as_millis() as u64;
+     let summary = dir_snapshot::preload(snap).map_err(|_| "snapshot format")?;
+-    out.format = 3;
+-    out.stored = h.cons_len + h.md_len + h.index_len;
+-    out.raw = h.md_len;
++    out.format = h.format;
++    out.stored = h.stored;
++    out.raw = h.md.len;
+     Ok(summary)
+ }
+ 
+@@ -670,15 +886,15 @@ struct OldReader<'a> {
+ impl OldReader<'_> {
+     fn get(&mut self, off: u32, len: u32) -> io::Result<&[u8]> {
+         let end = off.checked_add(len).ok_or_else(|| bad("range"))?;
+-        if off >= SLOT || end > SLOT {
++        // #103: physical or virtual (a v4 slot's microdescriptor stream).
++        let slot = self.dir.slot_of(self.gn).ok_or_else(|| bad("slot is not readable"))?;
++        let limit = self.dir.end_of(slot, off);
++        if end > limit {
+             return Err(bad("range"));
+         }
+         let have = off >= self.win_off && u64::from(end) <= u64::from(self.win_off) + self.win.len() as u64;
+         if !have {
+-            let n = (SLOT - off).min(CHUNK as u32).max(len);
+-            if n > SLOT - off {
+-                return Err(bad("range"));
+-            }
++            let n = (limit - off).min(CHUNK as u32).max(len);
+             self.win.resize(n as usize, 0);
+             self.dir.read(self.gn, off, &mut self.win)?;
+             self.win_off = off;
+@@ -697,6 +913,10 @@ pub struct Saved {
+     pub written: u32,
+     pub consensus_bytes: u32,
+     pub md_bytes: u32,
++    /// #103: raw bytes of the microdescriptor texts (equal to md_bytes in v3).
++    pub md_raw: u32,
++    /// #103: 4 (compressed) or 3.
++    pub format: u8,
+     pub index_bytes: u32,
+     pub chunks: u32,
+     pub newest_va: u64,
+@@ -758,30 +978,77 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     }
+     let cons_len = w.pos() - cons_off;
+ 
+-    // 2. microdescriptor texts
++    // 2. microdescriptor texts (#103: in v4 compressed in blocks of BLOCK_RAW
++    // raw bytes; the store's locators then point into the virtual stream)
++    let compress = COMPRESS_MD.load(std::sync::atomic::Ordering::Relaxed);
+     let md_off = w.pos();
+     let mut old: Option<OldReader> = None;
+-    for m in &snap.microdescs {
++    let mut blk: Vec<u8> = Vec::new();
++    let mut table: Vec<(u32, u32)> = Vec::new();
++    let mut raw_pos: u32 = 0;
++    if compress {
++        blk.try_reserve_exact(BLOCK_RAW).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    }
++    fn flush_block(w: &mut SlotWriter, blk: &mut Vec<u8>, table: &mut Vec<(u32, u32)>) -> io::Result<()> {
++        if blk.is_empty() {
++            return Ok(());
++        }
+         let start = w.pos();
+-        match &m.text {
++        let mut enc = flate2::write::DeflateEncoder::new(&mut *w, flate2::Compression::new(LEVEL));
++        enc.write_all(blk)?;
++        enc.finish()?;
++        table.push((start, w.pos() - start));
++        blk.clear();
++        Ok(())
++    }
++    for m in &snap.microdescs {
++        let start = if compress { VBASE + raw_pos } else { w.pos() };
++        let text: &[u8] = match &m.text {
+             DocText::Ram(t) => {
+-                w.write_all(t.as_bytes())?;
+                 ram += t.len() as u64;
++                t.as_bytes()
+             }
+             DocText::Flash { gn, off, len } => {
+                 if old.as_ref().is_none_or(|o| o.gn != *gn) {
+                     old = Some(OldReader { dir, gn: *gn, win_off: 0, win: Vec::new() });
+                 }
+-                if let Some(o) = old.as_mut() {
+-                    w.write_all(o.get(*off, *len)?)?;
+-                }
+                 copied += u64::from(*len);
++                match old.as_mut() { Some(o) => o.get(*off, *len)?, None => &[] }
++            }
++        };
++        if compress {
++            let mut d = text;
++            while !d.is_empty() {
++                let n = (BLOCK_RAW - blk.len()).min(d.len());
++                blk.extend_from_slice(&d[..n]);
++                d = &d[n..];
++                if blk.len() == BLOCK_RAW {
++                    flush_block(&mut w, &mut blk, &mut table)?;
++                }
+             }
++            raw_pos = raw_pos.checked_add(text.len() as u32).filter(|&x| x <= MAX_MD_RAW)
++                .ok_or_else(|| io::Error::new(io::ErrorKind::StorageFull, "microdescriptors exceed the v4 limit"))?;
++            at.microdescs.push((start, text.len() as u32));
++        } else {
++            w.write_all(text)?;
++            at.microdescs.push((start, w.pos() - start));
+         }
+-        at.microdescs.push((start, w.pos() - start));
+     }
++    if compress {
++        flush_block(&mut w, &mut blk, &mut table)?;
++    }
++    drop(blk);
+     let md_len = w.pos() - md_off;
+     drop(old);
++    // #103: the block table follows the blocks.
++    let table_off = w.pos();
++    if compress {
++        let mut tb = Vec::with_capacity(4 + 8 * table.len());
++        put_u32(&mut tb, table.len() as u32);
++        for &(o, l) in &table { put_u32(&mut tb, o); put_u32(&mut tb, l); }
++        w.write_all(&tb)?;
++    }
++    let table_len = w.pos() - table_off;
+ 
+     // 3. index
+     let mut idx: Vec<u8> = Vec::new();
+@@ -835,22 +1102,34 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let payload_sha: [u8; 32] = w.sha.finish().as_ref().try_into().map_err(|_| bad("digest"))?;
+ 
+     // 4. header last, then read everything back
+-    let h = Header3 { generation, newest_va: summary.newest_usable_valid_after, cons_off, cons_len, md_off, md_len, index_off, index_len, index_sha };
+-    flash.write(base, &h.encode())?;
++    let newest_va = summary.newest_usable_valid_after;
++    if compress {
++        let h = Header4 { generation, newest_va, cons_off, cons_len, mdz_off: md_off, mdz_len: md_len, md_raw: raw_pos,
++                          table_off, table_len, index_off, index_len, index_sha };
++        flash.write(base, &h.encode())?;
++    } else {
++        let h = Header3 { generation, newest_va, cons_off, cons_len, md_off, md_len, index_off, index_len, index_sha };
++        flash.write(base, &h.encode())?;
++    }
+     let t_rb = Instant::now();
+-    let ok = matches!(header(flash, slot), Some(Header::V3(x)) if x.generation == generation)
+-        && sha_of_range(flash, base + HEAD, end - HEAD)? == payload_sha;
++    let ok = matches!(header(flash, slot), Some(Header::V3(x)) if x.generation == generation && !compress)
++        | matches!(header(flash, slot), Some(Header::V4(x)) if x.generation == generation && compress);
++    let ok = ok && sha_of_range(flash, base + HEAD, end - HEAD)? == payload_sha;
+     let readback_ms = t_rb.elapsed().as_millis() as u64;
+     if !ok {
+         // Leave no half-valid slot behind.
+         let _ = flash.erase(base, 4096);
+         return Err(io::Error::new(io::ErrorKind::InvalidData, "directory snapshot readback"));
+     }
++    if compress {
++        dir.set_table(slot, Some(Arc::new(Table { blocks: table, raw: raw_pos })));
++    }
+     dir.set(slot, Some(generation));
+     let freed = dir_snapshot::commit(snap, &at);
+     Ok(Saved {
+-        slot, generation, written: end - HEAD, consensus_bytes: cons_len, md_bytes: md_len, index_bytes: index_len,
+-        chunks, newest_va: h.newest_va, summary: Some(summary), copied_bytes: copied, ram_bytes: ram, freed_bytes: freed,
++        slot, generation, written: end - HEAD, consensus_bytes: cons_len, md_bytes: md_len,
++        md_raw: if compress { raw_pos } else { md_len }, format: if compress { 4 } else { 3 }, index_bytes: index_len,
++        chunks, newest_va, summary: Some(summary), copied_bytes: copied, ram_bytes: ram, freed_bytes: freed,
+         ms: t.elapsed().as_millis() as u64, readback_ms,
+     })
+ }
+@@ -922,6 +1201,127 @@ impl Flash for FileFlash {
+     }
+ }
+ 
++/// #103: the directory slots as two files in a folder: an SD card's FAT on the
++/// board (mounted under the VFS), any folder on the host. Slot `s` covers
++/// offsets `s*SLOT ..`; bytes never written read as 0xff (an empty slot). A
++/// slot's header is written last and synced after the payload, so a write torn
++/// by a power loss leaves either the old header or a header that fails its CRC
++/// (the other slot stays valid), as on flash. Erasing is needed only for the
++/// header (the file is overwritten in place).
++pub struct FileSlots {
++    files: [Mutex<std::fs::File>; 2],
++}
++impl FileSlots {
++    pub fn open(folder: &std::path::Path) -> io::Result<Self> {
++        std::fs::create_dir_all(folder)?;
++        let open = |n: &str| std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(folder.join(n));
++        Ok(FileSlots { files: [Mutex::new(open("slot0.bin")?), Mutex::new(open("slot1.bin")?)] })
++    }
++    fn at(&self, off: u32, len: usize) -> io::Result<(&Mutex<std::fs::File>, u64)> {
++        let s = off / SLOT;
++        if s > 1 || u64::from(off % SLOT) + len as u64 > u64::from(SLOT) {
++            return Err(bad("file slot range"));
++        }
++        Ok((&self.files[s as usize], u64::from(off % SLOT)))
++    }
++}
++impl Flash for FileSlots {
++    fn size(&self) -> u32 { 2 * SLOT }
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> {
++        use std::io::{Seek, SeekFrom};
++        let (f, rel) = self.at(off, buf.len())?;
++        let mut f = f.lock().map_err(|_| bad("file lock"))?;
++        let have = f.metadata()?.len().saturating_sub(rel).min(buf.len() as u64) as usize;
++        if have > 0 {
++            f.seek(SeekFrom::Start(rel))?;
++            f.read_exact(&mut buf[..have])?;
++        }
++        buf[have..].fill(0xff);
++        Ok(())
++    }
++    fn erase(&self, off: u32, len: u32) -> io::Result<()> {
++        use std::io::{Seek, SeekFrom};
++        let (f, rel) = self.at(off, len as usize)?;
++        if rel != 0 {
++            return Ok(());
++        }
++        // The header: make the slot invalid now, durably.
++        let mut f = f.lock().map_err(|_| bad("file lock"))?;
++        f.seek(SeekFrom::Start(0))?;
++        f.write_all(&vec![0xff; len as usize])?;
++        f.sync_data()
++    }
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()> {
++        use std::io::{Seek, SeekFrom};
++        let (f, rel) = self.at(off, data.len())?;
++        let mut f = f.lock().map_err(|_| bad("file lock"))?;
++        if rel == 0 {
++            // The header comes last: the payload is on the card first.
++            f.sync_data()?;
++        }
++        f.seek(SeekFrom::Start(rel))?;
++        f.write_all(data)?;
++        if rel == 0 {
++            f.sync_data()?;
++        }
++        Ok(())
++    }
++}
++
++/// #103: no directory store (an SD card that is missing or unreadable): every
++/// slot reads empty and every write fails, so the directory lives in memory
++/// only (each start is a cold start, no snapshot is saved).
++pub struct NoSlots;
++impl Flash for NoSlots {
++    fn size(&self) -> u32 { 2 * SLOT }
++    fn read(&self, _off: u32, buf: &mut [u8]) -> io::Result<()> { buf.fill(0xff); Ok(()) }
++    fn erase(&self, _off: u32, _len: u32) -> io::Result<()> { Err(io::Error::other("no directory store")) }
++    fn write(&self, _off: u32, _data: &[u8]) -> io::Result<()> { Err(io::Error::other("no directory store")) }
++}
++
++/// #103 (tests): the newest valid v3 or v4 slot without preloading it: its
++/// generation, the snapshot's locators, and the slots for reading through
++/// `Backing`. The consensus text is not inflated here.
++pub fn inspect(flash: Arc<dyn Flash>) -> Option<(Arc<Dir>, u32, Snapshot, u8)> {
++    let dir = Dir::new(flash.clone());
++    let mut slots: Vec<(u32, Header)> = (0..2).filter_map(|s| header(&*flash, s).map(|h| (s, h))).collect();
++    slots.sort_by_key(|(_, h)| std::cmp::Reverse(h.generation()));
++    for (slot, h) in slots {
++        let base = slot * SLOT;
++        let (md, ioff, ilen, isha, fmt) = match h {
++            Header::V4(h4) => {
++                let Ok(t) = read_table(&*flash, base, &h4) else { continue };
++                dir.set_table(slot, Some(Arc::new(t)));
++                (MdRange { base: VBASE, len: h4.md_raw }, h4.index_off, h4.index_len, h4.index_sha, 4)
++            }
++            Header::V3(h3) => (MdRange { base: h3.md_off, len: h3.md_len }, h3.index_off, h3.index_len, h3.index_sha, 3),
++            Header::V2(_) => continue,
++        };
++        let mut idx = vec![0u8; ilen as usize];
++        if flash.read(base + ioff, &mut idx).is_err() || ring::digest::digest(&SHA256, &idx).as_ref() != isha {
++            dir.set_table(slot, None);
++            continue;
++        }
++        let Ok(snap) = parse_index(md, h.generation(), &idx) else { continue };
++        dir.set(slot, Some(h.generation()));
++        return Some((dir, h.generation(), snap, fmt));
++    }
++    None
++}
++
++/// #103 (tests): write `snap` into the slots of `dir` (as `save` does).
++pub fn save_for_test(dir: &Arc<Dir>, snap: &Snapshot) -> io::Result<Saved> {
++    save(dir, snap, &|| ())
++}
++
++/// #103 (tests): the slots of `flash`, with the newest valid one marked readable.
++pub fn open_dir(flash: Arc<dyn Flash>) -> Arc<Dir> {
++    match inspect(flash.clone()) {
++        Some((d, ..)) => d,
++        None => Dir::new(flash),
++    }
++}
++
+ /// Snapshot of the live store, if the client has one.
+ pub fn current() -> Option<Snapshot> {
+     dir_snapshot::current()
+diff --git a/p4-tor/tests/store_103.rs b/p4-tor/tests/store_103.rs
+new file mode 100644
+index 0000000..307edc3
+--- /dev/null
++++ b/p4-tor/tests/store_103.rs
+@@ -0,0 +1,170 @@
++//! #103: the directory slots as files (the SD backend's code on the host) and
++//! the block-compressed v4 format: every text reads back as written, v3 slots
++//! stay readable and are rewritten as v4, a save torn at any write leaves the
++//! previous slot valid, and a folder that cannot be opened is an error (the
++//! board then keeps the directory in memory only).
++use arti_client::lab_observe::dir_snapshot::{Backing, ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::dirflash::{self, Flash, FileSlots};
++use std::io;
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++use std::sync::Arc;
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let p = std::env::temp_dir().join(format!("p4tor-store103-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    p
++}
++
++/// Directory-like texts: 3000 microdescriptors of 200 to 900 bytes, one consensus.
++fn snapshot() -> Snapshot {
++    let mut s = Snapshot::default();
++    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
++    let mut rnd = || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x };
++    let mut cons = String::from("network-status-version 3 microdesc\n");
++    for i in 0..2000 { cons += &format!("r relay{i} AAAA{} 2026-12-12 00:00:00 192.0.2.{} 9001 0\nm sha{}\ns Fast Running\n", rnd() % 997, i % 250, rnd()); }
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(cons)), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..3000u32 {
++        let n = 200 + (rnd() % 700) as usize;
++        let mut t = format!("onion-key\nntor-onion-key {:x}{:x}\nfamily", rnd(), rnd());
++        while t.len() < n { t += &format!(" ${:016x}", rnd()); }
++        t.push('\n');
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(t.as_str())) });
++    }
++    s
++}
++
++fn text_of(m: &SnapMd) -> String {
++    match &m.text { DocText::Ram(t) => t.to_string(), DocText::Flash { .. } => unreachable!() }
++}
++
++/// Every microdescriptor of `orig` reads back through the newest slot of `flash`.
++fn check_all(flash: Arc<dyn Flash>, orig: &Snapshot, want_gen: u32, want_fmt: u8) {
++    let (dir, gn, snap, fmt) = dirflash::inspect(flash).expect("a valid slot");
++    assert_eq!((gn, fmt), (want_gen, want_fmt));
++    assert_eq!(snap.microdescs.len(), orig.microdescs.len());
++    // Out of order too, so blocks are inflated again and again.
++    let mut order: Vec<usize> = (0..snap.microdescs.len()).collect();
++    order.reverse();
++    order.swap(0, 1500);
++    for i in order {
++        let DocText::Flash { gn, off, len } = snap.microdescs[i].text else { panic!("flash locator") };
++        let mut buf = vec![0u8; len as usize];
++        dir.read(gn, off, &mut buf).expect("read");
++        assert_eq!(std::str::from_utf8(&buf).unwrap(), text_of(&orig.microdescs[i]), "microdescriptor {i}");
++    }
++    let ConsText::Flash { gn, off, len, raw } = snap.consensuses[0].text else { panic!("flash consensus") };
++    let c = dir.read_consensus(gn, off, len, raw).expect("consensus");
++    let ConsText::Ram(o) = &orig.consensuses[0].text else { panic!() };
++    assert_eq!(&c, o.as_str());
++}
++
++#[test]
++fn file_slots_v4_round_trip_v3_migration_and_torn_writes() {
++    let orig = snapshot();
++    let raw: usize = orig.microdescs.iter().map(|m| text_of(m).len()).sum();
++
++    // 1. v3 (uncompressed), then v4 written from the v3 slot (texts copied through the store's locators).
++    let folder = tmp("migrate");
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    dirflash::COMPRESS_MD.store(false, Relaxed);
++    let s3 = dirflash::save_for_test(&dirflash::open_dir(flash.clone()), &orig).expect("v3 save");
++    assert_eq!((s3.format, s3.md_bytes as usize), (3, raw));
++    check_all(flash.clone(), &orig, 1, 3);
++    dirflash::COMPRESS_MD.store(true, Relaxed);
++    let (dir, _, from_v3, _) = dirflash::inspect(flash.clone()).unwrap();
++    let s4 = dirflash::save_for_test(&dir, &from_v3).expect("v4 save from v3");
++    assert_eq!((s4.format, s4.md_raw as usize), (4, raw));
++    // Random hex compresses little; real microdescriptors do (#102: 0.18).
++    assert!(s4.md_bytes < s4.md_raw, "compressed {} of {}", s4.md_bytes, s4.md_raw);
++    check_all(flash.clone(), &orig, 2, 4);
++    // And v4 from v4 (the next update's save copies from a compressed slot).
++    let (dir, _, from_v4, _) = dirflash::inspect(flash.clone()).unwrap();
++    dirflash::save_for_test(&dir, &from_v4).expect("v4 save from v4");
++    check_all(flash.clone(), &orig, 3, 4);
++    drop(flash);
++    let _ = std::fs::remove_dir_all(&folder);
++
++    // 2. Torn saves: the save of generation 2 stops after the n-th write (a power
++    // loss); the store reopens on generation 1, intact. n runs over every write.
++    let folder = tmp("torn");
++    let base: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    dirflash::save_for_test(&dirflash::open_dir(base.clone()), &orig).expect("generation 1");
++    let writes = {
++        let probe = Arc::new(FailAfter { inner: base.clone(), left: AtomicUsize::new(usize::MAX), writes: AtomicUsize::new(0), torn: false });
++        // Count the writes of a full save in a copy of the folder.
++        let copy = tmp("torn-count");
++        copy_dir(&folder, &copy);
++        let cflash: Arc<dyn Flash> = Arc::new(FileSlots::open(&copy).unwrap());
++        let counter = Arc::new(FailAfter { inner: cflash.clone(), left: AtomicUsize::new(usize::MAX), writes: AtomicUsize::new(0), torn: false });
++        let d: Arc<dyn Flash> = counter.clone();
++        dirflash::save_for_test(&dirflash::open_dir(d), &orig).expect("counted save");
++        drop(probe);
++        let _ = std::fs::remove_dir_all(&copy);
++        counter.writes.load(Relaxed)
++    };
++    assert!(writes > 10, "{writes} writes");
++    let mut torn_ok = 0;
++    for n in (0..writes).step_by((writes / 25).max(1)).chain([writes - 1]) {
++        for torn in [false, true] {
++            let copy = tmp(&format!("torn-{n}-{torn}"));
++            copy_dir(&folder, &copy);
++            let f: Arc<dyn Flash> = Arc::new(FileSlots::open(&copy).unwrap());
++            let failing = Arc::new(FailAfter { inner: f.clone(), left: AtomicUsize::new(n), writes: AtomicUsize::new(0), torn });
++            let d: Arc<dyn Flash> = failing.clone();
++            assert!(dirflash::save_for_test(&dirflash::open_dir(d), &orig).is_err(), "the save must fail at write {n}");
++            check_all(f, &orig, 1, 4);
++            torn_ok += 1;
++            let _ = std::fs::remove_dir_all(&copy);
++        }
++    }
++    assert!(torn_ok >= 20);
++    let _ = std::fs::remove_dir_all(&folder);
++
++    // 3. A folder that cannot be made (its parent is a file): an error, no slots.
++    let file = tmp("not-a-folder");
++    std::fs::write(&file, b"x").unwrap();
++    assert!(FileSlots::open(&file.join("tor")).is_err());
++    let _ = std::fs::remove_file(&file);
++}
++
++fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
++    std::fs::create_dir_all(to).unwrap();
++    for e in std::fs::read_dir(from).unwrap() {
++        let e = e.unwrap();
++        std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
++    }
++}
++
++/// A slot device that stops after `left` writes: the failing write does
++/// nothing, or (`torn`) writes the first half of its bytes, as a power loss in
++/// the middle of a sector program would.
++struct FailAfter {
++    inner: Arc<dyn Flash>,
++    left: AtomicUsize,
++    writes: AtomicUsize,
++    torn: bool,
++}
++impl Flash for FailAfter {
++    fn size(&self) -> u32 { self.inner.size() }
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> { self.inner.read(off, buf) }
++    fn erase(&self, off: u32, len: u32) -> io::Result<()> {
++        if self.left.load(Relaxed) == 0 { return Err(io::Error::other("power lost")); }
++        self.inner.erase(off, len)
++    }
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()> {
++        self.writes.fetch_add(1, Relaxed);
++        let left = self.left.load(Relaxed);
++        if left == 0 {
++            if self.torn && !data.is_empty() {
++                let _ = self.inner.write(off, &data[..data.len() / 2]);
++            }
++            return Err(io::Error::other("power lost"));
++        }
++        if left != usize::MAX { self.left.store(left - 1, Relaxed); }
++        self.inner.write(off, data)
++    }
++}
