@@ -149,15 +149,17 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     let ignore = IGNORE_DIR.load(Relaxed);
     dirflash::PARSE_AHEAD.store(!ignore, Relaxed);
     dirflash::early_reset();
+    arti_client::lab_observe::dir_pre::set_thread_hook(|| unsafe { board::tor_task_priority(1) });
     dir_snapshot::preload_begin();
     let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(48 * 1024).spawn(move || {
         /// Ends the preload for every waiter, even after a panic.
         struct End;
         impl Drop for End { fn drop(&mut self) { arti_client::lab_observe::dir_snapshot::preload_end(); } }
         let _end = End;
-        // Idle priority (as Tor's other threads): the device's own start-up
-        // (core, storage, network) is never held up by this work.
-        unsafe { board::tor_lower_priority() };
+        // #098: the main task's priority (1), shared fairly with the device's
+        // own start-up; the consensus is needed first. The microdescriptors'
+        // thread runs at idle priority (dirflash).
+        unsafe { board::tor_task_priority(1) };
         step("hw_start");
         *lock(&HW_ROW) = Some(super::hw::boot());
         step("preload_start");
@@ -170,6 +172,44 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
         Ok(h) => { *slot = Some(h); 0 }
         Err(_) => { dir_snapshot::preload_end(); -1 }
     }
+}
+
+/// #098 lab: the home relay the core will open first (host, port, its keyHash
+/// as the isolation's relay id), set by the device after the core loaded.
+static WARMUP: Mutex<Option<(String, u16, [u8; 32])>> = Mutex::new(None);
+
+/// #098 lab: the onion connection to the home relay is started by the Tor side
+/// as soon as streams can open: one stream with exactly the isolation the core
+/// uses for it (relay id = keyHash, purpose MAIN, no slot), closed at once. Arti
+/// keeps that rendezvous circuit for this isolation (10 min after last use), so
+/// the core's own open finds it built or being built. Nothing is checked
+/// differently; no host is logged.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sgtor_lab_set_warmup(host: *const std::ffi::c_char, port: u16, relay_id: *const u8) {
+    if host.is_null() || relay_id.is_null() { return; }
+    let Ok(h) = (unsafe { std::ffi::CStr::from_ptr(host) }).to_str() else { return };
+    let mut id = [0u8; 32];
+    // SAFETY: the caller passes 32 bytes.
+    id.copy_from_slice(unsafe { std::slice::from_raw_parts(relay_id, 32) });
+    *lock(&WARMUP) = Some((h.to_string(), port, id));
+}
+
+fn warmup(sink: Arc<dyn client::Sink>) {
+    let Some((host, port, relay_id)) = lock(&WARMUP).clone() else { return };
+    let iso = t::Isolation { relay_id, purpose: 0, peer_slot: -1, slot_generation: 0 };
+    step("warmup_start");
+    let mut tries = Vec::new();
+    for attempt in 1..=2 {
+        let t0 = Instant::now();
+        let rc = match t::open(&host, port, &iso, 60_000) {
+            Ok(s) => { t::close(s); 0 }
+            Err(e) => e,
+        };
+        tries.push(json!({"attempt":attempt,"rc":rc,"ms":t0.elapsed().as_millis() as u64,"end":boot_ms()}));
+        if rc == 0 { break; }
+    }
+    step("warmup_end");
+    sink.emit(json!({"event":"warmup","tries":tries}));
 }
 
 /// #096: how often the status refresher reads the directory's relay count.
@@ -214,6 +254,7 @@ pub extern "C" fn sgtor_service_init() {
     t::set_status(t::STATE_OFF, 0, "Tor off");
     let sink = s.sink.clone();
     t::set_logger(Box::new(move |row| sink.emit(row)));
+    t::set_clock(|| boot_ms().max(0) as u64);
 }
 
 fn start(provision: bool) -> i32 {
@@ -552,6 +593,11 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         };
         let _ = now_ms;
         step("clock_accepted");
+        // #098: from here the device waits for the stored directory (status).
+        st::set_svc(st::SVC_DIR_WAIT);
+        // #098: the clock is set: the microdescriptors' thread may rise above the
+        // Tokio workers (raised earlier, it slowed the clock's probe by 2 s).
+        dirflash::MD_RAISE.store(true, Relaxed);
         // #097: the stored directory's load (and its parse ahead) is joined here.
         let preloaded = dir_load.is_err();
         let (loaded, dirs) = match dir_load {
@@ -621,6 +667,11 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         sink.emit(prof_row("ready"));
         if svc().link.is_up() { t::set_status(t::STATE_READY, 100, "ready") }
         else { t::set_status(t::STATE_WAITING_NETWORK, 0, "waiting for the network") }
+        // #098 lab: start the home relay's onion connection now (see `warmup`).
+        if lock(&WARMUP).is_some() && t::status().state == t::STATE_READY {
+            let ws = sink.clone();
+            tokio::task::spawn_blocking(move || warmup(ws));
+        }
         CONNECTS_AT_READY.store(counters.connects.load(Relaxed), Relaxed);
         sink.emit(json!({"event":"tor_ready","warm":warm_start,"since_start_ms":t0.elapsed().as_millis() as u64,
             "bootstrap_ms":boot.as_millis() as u64,"utc_ms":lock(&tc).now_ms(Instant::now()),

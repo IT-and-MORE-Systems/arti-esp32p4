@@ -65,6 +65,11 @@ boot check).
 
 ## 4. Earlier messenger start (measured; core unchanged)
 
+**Correction (2026-12-11, #098):** the core's times below (reconnect start, relay answers) are
+its log clock, which counts from the CPU reset and runs 2.07 to 2.10 s ahead of the esp_timer
+time of every other row here. On one time line the core starts 0.6 to 1.5 s after Tor ready,
+not 2.7 to 3.6 s; the first answers are 2.1 s earlier. See [#098](098-relay-early-results.md).
+
 | ms since boot | t97p1 | t97b1 | t97b2 |
 | --- | --- | --- | --- |
 | Tor ready (streams can open) | 40.4 | 19.2 | 19.5 |

@@ -40,6 +40,7 @@
 #include "esp_event.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
+#include "esp_log_timestamp.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_private/esp_clk.h"
@@ -81,6 +82,7 @@ extern void sgtor_service_ignore_dir(bool on);
 extern void sgtor_status_history_print(void);
 extern void sgtor_service_prof_row(void);
 extern int sgtor_lab_preload(void);
+extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t *relay_id);
 extern void sgtor_service_hw_row(void);
 extern void netcount_leaks(uint32_t *tcp_not_tor, uint32_t *dns, uint32_t *udp);
 
@@ -421,6 +423,17 @@ static void torstatus_row(void)
            u.reconnects, u.uptime_min, u.tor_heap_half_mb);
 }
 
+/* #098 lab: the home relay the core opens first (its active relay; an onion
+ * host only), for the Tor side's warm-up. Nothing about it is printed. */
+static void register_warmup(void)
+{
+    smp_server_t *s = smp_servers_get_active();
+    size_t n = s ? strnlen(s->host, sizeof(s->host)) : 0;
+    bool onion = n > 6 && n < sizeof(s->host) && strcmp(s->host + n - 6, ".onion") == 0;
+    if (onion) sgtor_lab_set_warmup(s->host, s->port ? s->port : 5223, s->key_hash);
+    printf("SG98 {\"event\":\"warmup_set\",\"set\":%s}\n", onion ? "true" : "false");
+}
+
 /* #096 lab: stop Tor (the Guard state is flushed), then restart once with the
  * stored directory ignored. */
 static void torcolddir(void)
@@ -546,6 +559,11 @@ void app_main(void)
     heap_caps_register_failed_alloc_callback(lab_alloc_failed);
     if (flash_bytes != 32 * 1024 * 1024 || esp_psram_get_size() != 32 * 1024 * 1024) { fail("board", 1); return; }
     lab_phase(1, 0);
+    /* #098: the ESP log clock counts from the CPU reset, esp_timer from the
+     * app's start: one row with both, to put the core's log lines on the
+     * timer's time line. */
+    printf("SG98 {\"event\":\"clocks\",\"log_ms\":%lu,\"timer_ms\":%lld}\n",
+           (unsigned long)esp_log_timestamp(), (long long)(esp_timer_get_time() / 1000));
 
     int level = radio_off();
     printf("SG88 {\"event\":\"radio\",\"wifi_linked\":false,\"c6_enable_gpio\":%d,\"c6_enable_level\":%d}\n",
@@ -606,6 +624,7 @@ void app_main(void)
                                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) { fail("tor_jobs", 8); return; }
     simplego_core_set_event_handler(on_core_event, NULL);
     if (simplego_core_load() != 0) { fail("core_load", 4); return; }
+    register_warmup();
     if (simplego_core_transport_mode() != SG_TRANSPORT_TOR_STRICT) {
         rc = simplego_core_set_transport_mode(SG_TRANSPORT_TOR_STRICT, 10000);
         lab_event("set_tor_strict", rc);

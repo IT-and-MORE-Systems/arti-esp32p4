@@ -23,7 +23,8 @@ transport), #088 (Ethernet) and #090 (clock).
 | `lab/lab092.patch` | The Arti lab (`D:/t82`) against its #090 state (commit "lab090 state (start of #092)", the working tree of `lab090.patch`). Apply with `git apply --ignore-whitespace`. |
 | `lab/lab096.patch` | #096: on top of `lab092.patch` (commit "lab092 state (start of #096)"): counts for the status (multi-hop circuits built, open general circuits, usable primary Guards) and dropping a preloaded directory unused. |
 | `lab/lab097.patch` | #097: on top of `lab096.patch` (commit "lab096 state (start of #097)"): timing probes (`lab_prof`), the crypto-engine switch with known-answer vectors (`lab_hw`), the stored directory parsed ahead (`lab_pre`, `dirflash` parse ahead, late preload). |
-| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096`, `097`). |
+| `lab/lab098.patch` | #098: on top of `lab097.patch` (commit "lab097 state (start of #098)"): the stored consensus's SHA3 on a second thread during its parse (host test `p4-tor/tests/sha3_098.rs`), thread priorities of the parse ahead. |
+| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096`, `097`, `098`). |
 | `device/` | The headless app (ESP-IDF 6.1.1): Ethernet, the core, the serial console, memory rows, lwIP counters (`netcount.c`), the flash owner, the resolver guard. |
 | `run096.py` | #096: phase timing of one start (`install`, `warm`, `cold`) and the table; #097: `ask` sends console lines to the running board. |
 | `prof097.py` | #097: the warm-start profile, crypto check and the core's relay timing of a run, from its private capture. |
@@ -144,3 +145,14 @@ in the lab.
 python -B run096.py PRIVATE ask LABEL RUN torhw torprof
 python -B prof097.py PRIVATE/runs/RUN
 ```
+
+
+## #098: from Tor ready to the relay online
+
+After the core loaded, the app gives the Tor side the home relay it opens first
+(`sgtor_lab_set_warmup`: onion host, port, keyHash; nothing is printed). At READY the Tor side
+opens one stream with exactly the core's isolation (keyHash, MAIN, no slot) and closes it; Arti
+keeps that rendezvous circuit, and the core's own open joins it (`SG82 {"event":"warmup"}`,
+stream rows carry `at`, ms since boot). The app prints both clocks at boot
+(`SG98 {"event":"clocks"}`): the core's log clock counts from the CPU reset, about 2.1 s ahead;
+`prof097.py` puts the core's lines on the timer's time line with it.

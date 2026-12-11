@@ -1,0 +1,174 @@
+diff --git a/crates/tor-dirmgr/src/docmeta.rs b/crates/tor-dirmgr/src/docmeta.rs
+index 74cb073..384e0ea 100644
+--- a/crates/tor-dirmgr/src/docmeta.rs
++++ b/crates/tor-dirmgr/src/docmeta.rs
+@@ -113,6 +113,17 @@ impl ConsensusMeta {
+     }
+ }
+ 
++/// #098 LAB: the two digests of `from_parsed_text`, for a text whose first
++/// `directory-signature ` item starts at `unsigned_body_len`; `None` when the
++/// text at that offset is not the token (as `from_parsed_text`).
++pub(crate) fn lab_sha3_at(text: &str, unsigned_body_len: usize) -> Option<([u8; 32], [u8; 32])> {
++    if !text.get(unsigned_body_len..)?.starts_with(SIGNED_TAIL) {
++        return None;
++    }
++    let (signed, remainder) = text.split_at_checked(unsigned_body_len + SIGNED_TAIL.len())?;
++    Some(sha3_dual(signed, remainder))
++}
++
+ /// Compute the sha3-256 digests of signed_part on its own, and of
+ /// signed_part concatenated with remainder.
+ fn sha3_dual(signed_part: impl AsRef<[u8]>, remainder: impl AsRef<[u8]>) -> ([u8; 32], [u8; 32]) {
+diff --git a/crates/tor-dirmgr/src/lab_pre.rs b/crates/tor-dirmgr/src/lab_pre.rs
+index 6773f65..985ae54 100644
+--- a/crates/tor-dirmgr/src/lab_pre.rs
++++ b/crates/tor-dirmgr/src/lab_pre.rs
+@@ -28,6 +28,21 @@ use tor_netdoc::parse2::{self, ParseInput};
+ 
+ use crate::DocSource;
+ 
++/// #098: a function every thread started here calls first (the board sets
++/// its priority with it).
++static THREAD_HOOK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
++
++/// Set the hook (once).
++pub fn set_thread_hook(f: fn()) {
++    let _ = THREAD_HOOK.set(f);
++}
++
++pub(crate) fn run_thread_hook() {
++    if let Some(f) = THREAD_HOOK.get() {
++        f();
++    }
++}
++
+ /// Parse a stored consensus ahead (see the module docs). Call
+ /// [`consensus_begin`] first, on the thread that keeps the text, so that the
+ /// cache path waits for this parse. Returns the SHA3-256 digests of the
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 38e244e..1a8a70e 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -400,7 +400,7 @@ pub(crate) fn lab_preparse_begin(text: &str) {
+ /// store hands out the same buffer). Returns the SHA3-256 digests of its
+ /// signed part and of the whole text, as `ConsensusMeta` computed them.
+ pub(crate) fn lab_preparse_stored(text: &str) -> Option<([u8; 32], [u8; 32])> {
+-    let r = parse_consensus_text(&DocSource::LocalCache, text);
++    let r = lab_parse_with_sha3_alongside(text);
+     let digests = r.as_ref().ok().map(|(m, _)| (*m.sha3_256_of_signed(), *m.sha3_256_of_whole()));
+     *PREPARSED.lock().unwrap_or_else(|p| p.into_inner()) = Some(((text.as_ptr() as usize, text.len()), r));
+     let mut pending = PREPARSE_PENDING.lock().unwrap_or_else(|p| p.into_inner());
+@@ -417,6 +417,41 @@ pub(crate) fn lab_preparse_release() {
+     PREPARSE_DONE.notify_all();
+ }
+ 
++/// #098 LAB: `parse_consensus_text` for a stored consensus, with its SHA3
++/// digests computed on another thread while the text is parsed. The boundary
++/// of the signed part is found as `ConsensusMeta::from_stored_text` finds it
++/// (the first `\ndirectory-signature `); the digests are used only when the
++/// parser reports the same boundary, else they are computed again from the
++/// parser's offset, exactly as before. Same function results as
++/// `parse_consensus_text`.
++fn lab_parse_with_sha3_alongside(text: &str) -> Result<(ConsensusMeta, MdConsensusUnverified)> {
++    use parse2::NetdocParseableUnverified as _;
++    let source = DocSource::LocalCache;
++    let at = text.find("\ndirectory-signature ").map(|i| i + 1);
++    std::thread::scope(|s| {
++        let helper = at.and_then(|at| {
++            std::thread::Builder::new().name("sha3".into()).stack_size(16 * 1024).spawn_scoped(s, move || {
++                crate::lab_pre::run_thread_hook();
++                (at, crate::docmeta::lab_sha3_at(text, at))
++            }).ok()
++        });
++        let _p = tor_llcrypto::lab_prof::span_bytes(3, text.len());
++        let filename = source.for_parse_input();
++        let input = ParseInput::new(text, &filename);
++        let parsed = parse2::parse_netdoc::<MdConsensusUnverified>(&input);
++        let ahead = helper.and_then(|h| h.join().ok());
++        let parsed = parsed.map_err(|e| Error::from_parse(source.clone(), e))?;
++        let lifetime = parsed.inspect_unverified().0.preamble.lifetime.clone();
++        let boundary = parsed.sigs.unsigned_body_len;
++        let meta = match ahead {
++            Some((at, Some((signed, whole)))) if at == boundary => ConsensusMeta::new(lifetime, signed, whole),
++            _ => ConsensusMeta::from_parsed_text(text, boundary, lifetime)
++                .ok_or_else(|| internal!("parser returned invalid signature boundary"))?,
++        };
++        Ok((meta, parsed))
++    })
++}
++
+ /// #097 LAB: give up a pending parse (its text was not kept).
+ pub(crate) fn lab_preparse_abandon(text: &str) {
+     let key = (text.as_ptr() as usize, text.len());
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 736eb59..783f730 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -43,6 +43,8 @@ unsafe extern "C" {
+     fn state_stats(used: *mut usize, free: *mut usize) -> i32;
+     fn tor_wdt_events() -> u32;
+     pub(crate) fn tor_lower_priority();
++    /// #098: set the calling task's FreeRTOS priority.
++    pub(crate) fn tor_task_priority(p: u32);
+     /// #088: lwIP counters of the whole board (netcount.c): TCP connects, UDP
+     /// datagrams other than DHCP, DHCP messages, DNS lookups, refused resolver calls.
+     fn netcount_totals(out: *mut u32, n: usize) -> usize;
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index a31d847..2096cb9 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -486,6 +486,10 @@ fn load_v2(flash: &dyn Flash, base: u32, h: &Header2, out: &mut Loaded, t: Insta
+ /// #097: parse the stored directory ahead while it loads (the consensus on the
+ /// loading thread, the microdescriptors on another). Off: as before #097.
+ pub static PARSE_AHEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++/// #098: set when the clock is accepted; the microdescriptors' thread (idle
++/// priority until then, below the device's start-up and the clock's probe)
++/// then rises to the main task's priority.
++pub static MD_RAISE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
+ /// #097: read the microdescriptors of slot `base` in flash order (neighbours in
+ /// one read, as the store does) and parse and hash them ahead (`dir_pre`).
+@@ -500,7 +504,13 @@ fn md_parse_ahead(flash: Arc<dyn Flash>, base: u32, mut list: Vec<([u8; 32], u32
+     list.sort_unstable_by_key(|&(_, off, _)| off);
+     let mut buf: Vec<u8> = Vec::new();
+     let mut i = 0;
++    let mut raised = false;
+     while i < list.len() {
++        if !raised && MD_RAISE.load(std::sync::atomic::Ordering::Relaxed) {
++            raised = true;
++            #[cfg(feature = "board")]
++            unsafe { crate::board::tor_task_priority(1) };
++        }
+         let start = list[i].1;
+         let mut end = start + list[i].2;
+         let mut j = i + 1;
+diff --git a/p4-tor/tests/sha3_098.rs b/p4-tor/tests/sha3_098.rs
+new file mode 100644
+index 0000000..1d50550
+--- /dev/null
++++ b/p4-tor/tests/sha3_098.rs
+@@ -0,0 +1,23 @@
++//! #098: the stored consensus's parse with its SHA3 digests computed on another
++//! thread (`dir_pre::consensus`) gives the digests of the cache path's own
++//! computation (`consensus_digests`, `ConsensusMeta`), for both test
++//! consensuses of tor-dirmgr, and the known vector of #084.
++use arti_client::lab_observe::{dir_pre, dir_snapshot};
++
++const CONSENSUS: &str = include_str!("../../crates/tor-dirmgr/testdata/mdconsensus1.txt");
++const CONSENSUS2: &str = include_str!("../../crates/tor-dirmgr/testdata/mdconsensus2.txt");
++
++#[test]
++fn sha3_alongside_equals_the_cache_path() {
++    for text in [CONSENSUS, CONSENSUS2] {
++        let old = dir_snapshot::consensus_digests(text).expect("old path");
++        dir_pre::consensus_begin(text);
++        let new = dir_pre::consensus(text).expect("new path");
++        dir_pre::consensus_abandon(text);
++        assert_eq!(old, new);
++    }
++    dir_pre::consensus_begin(CONSENSUS);
++    let (signed, _) = dir_pre::consensus(CONSENSUS).expect("new path");
++    dir_pre::consensus_abandon(CONSENSUS);
++    assert_eq!(signed.iter().map(|b| format!("{b:02x}")).collect::<String>(), "25ecd2aeb7be3e4c221b039c7ee90872eb6a005227074bc7db7958bc4fa9887a");
++}

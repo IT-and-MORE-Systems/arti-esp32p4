@@ -56,7 +56,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from board092 import ELF, FILES, layout  # noqa: E402
 
-LIMIT = 30
+# #098: Sascha granted 6 more bootstraps for #098 (the ledger goes past 30; keep counting).
+LIMIT = 36
 CLI_EXE = "D:/SimpleGo/tools/simplex-chat-7.1.5/simplex-chat.exe"
 # C2's CLI: Tor Expert Bundle 16.0.4 for Windows (signature checked in #086), client only.
 TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"

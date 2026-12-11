@@ -1,0 +1,2330 @@
+{
+ "assignment": "098",
+ "note": "Times in ms since the app started (esp_timer). The core's log lines are put on that time line with the measured offset of its log clock (log_minus_timer_ms). Onion streams: end (at), duration (ms), result, isolation group; the warm-up and the core share group 1.",
+ "runs": [
+  {
+   "app_sha256": "5321c323da7f2a37b4b3b95aa232650dd5fe8419454b40975b2f7096d6f21e5b",
+   "attempt": "booked by install",
+   "elf_sha256": "14cd3ccf952d37832049faf41d537518b9cb3707749a868b8702c3c82210880f",
+   "image": "o97b",
+   "kind": "#097 final, warm (relay times re-read on one clock)",
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 3.9
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.1
+    },
+    {
+     "phase": "clock",
+     "s": 4.5
+    },
+    {
+     "phase": "dir_stored",
+     "s": 13.3
+    },
+    {
+     "phase": "dir_certs",
+     "s": 14.8
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 17.6
+    },
+    {
+     "phase": "first_circuit",
+     "s": 19.0
+    },
+    {
+     "phase": "relay_connect",
+     "s": 19.9
+    },
+    {
+     "phase": "ready",
+     "s": 59.6
+    }
+   ],
+   "profile_at_tor_ready": {
+    "marks": [
+     [
+      "load_start",
+      13276
+     ],
+     [
+      "cons_parsed",
+      13277
+     ],
+     [
+      "cons_validated",
+      14747
+     ],
+     [
+      "mds_done",
+      17535
+     ],
+     [
+      "netdir_usable",
+      17602
+     ],
+     [
+      "load_end",
+      17660
+     ]
+    ],
+    "ms": 19161,
+    "parts": [
+     [
+      "flash_index",
+      268.2,
+      1,
+      497952
+     ],
+     [
+      "flash_inflate",
+      634.7,
+      1,
+      3561763
+     ],
+     [
+      "cons_sha3",
+      4872.6,
+      1,
+      3561763
+     ],
+     [
+      "cons_parse",
+      11165.0,
+      1,
+      3561763
+     ],
+     [
+      "cons_sig_digest",
+      67.8,
+      1,
+      3556842
+     ],
+     [
+      "cert_parse",
+      29.0,
+      9,
+      20787
+     ],
+     [
+      "cert_verify",
+      1030.9,
+      9,
+      0
+     ],
+     [
+      "cons_verify",
+      387.7,
+      1,
+      0
+     ],
+     [
+      "rsa_verify",
+      1446.2,
+      30,
+      8960
+     ],
+     [
+      "ed25519_verify",
+      156.8,
+      6,
+      348
+     ],
+     [
+      "store_cons",
+      0.1,
+      1,
+      0
+     ],
+     [
+      "store_certs",
+      0.6,
+      1,
+      0
+     ],
+     [
+      "store_mds",
+      921.4,
+      73,
+      4701965
+     ],
+     [
+      "md_digest",
+      2046.7,
+      9919,
+      4701965
+     ],
+     [
+      "md_register",
+      2016.1,
+      1,
+      0
+     ],
+     [
+      "cache_cons",
+      0.3,
+      1,
+      0
+     ],
+     [
+      "cache_certs",
+      1468.5,
+      1,
+      0
+     ],
+     [
+      "netdir_apply",
+      59.3,
+      4,
+      0
+     ],
+     [
+      "load_total",
+      4384.3,
+      1,
+      0
+     ],
+     [
+      "sha256_hw",
+      1862.6,
+      9920,
+      8258827
+     ],
+     [
+      "rsa_hw",
+      1437.7,
+      30,
+      8960
+     ],
+     [
+      "md_preparse",
+      9225.4,
+      9919,
+      4701965
+     ]
+    ],
+    "steps": [
+     [
+      "hw_start",
+      142
+     ],
+     [
+      "preload_start",
+      998
+     ],
+     [
+      "session",
+      4109
+     ],
+     [
+      "state_open",
+      4215
+     ],
+     [
+      "dir_load_start",
+      4249
+     ],
+     [
+      "dir_load_end",
+      4261
+     ],
+     [
+      "client_built",
+      4458
+     ],
+     [
+      "clock_accepted",
+      6207
+     ],
+     [
+      "preload_end",
+      13160
+     ],
+     [
+      "dir_joined",
+      13162
+     ],
+     [
+      "bootstrap_start",
+      13276
+     ],
+     [
+      "bootstrap_end",
+      19110
+     ],
+     [
+      "tor_ready",
+      19161
+     ]
+    ]
+   },
+   "ready_seen": true,
+   "relay": {
+    "answers_before_ready": 7,
+    "core_start": 19933,
+    "first_answer": 44822,
+    "log_minus_timer_ms": 2102,
+    "offset_from": "status before RECONNECT",
+    "onion_streams": [
+     {
+      "at": null,
+      "group": 1,
+      "ms": 9829,
+      "rc": -3
+     },
+     {
+      "at": null,
+      "group": 1,
+      "ms": 4138,
+      "rc": 0
+     }
+    ],
+    "ready": 59649,
+    "tor_ready": 19161,
+    "warmup": null
+   },
+   "run": "t97b1",
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 105,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 2
+    }
+   },
+   "unexplained_restart": null
+  },
+  {
+   "app_sha256": "5321c323da7f2a37b4b3b95aa232650dd5fe8419454b40975b2f7096d6f21e5b",
+   "attempt": 26,
+   "elf_sha256": "14cd3ccf952d37832049faf41d537518b9cb3707749a868b8702c3c82210880f",
+   "image": "o97b",
+   "kind": "#097 final, warm (relay times re-read on one clock)",
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 3.0
+    },
+    {
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.2
+    },
+    {
+     "phase": "clock",
+     "s": 4.6
+    },
+    {
+     "phase": "dir_stored",
+     "s": 13.3
+    },
+    {
+     "phase": "dir_certs",
+     "s": 14.8
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 17.6
+    },
+    {
+     "phase": "first_circuit",
+     "s": 19.0
+    },
+    {
+     "phase": "relay_connect",
+     "s": 19.9
+    },
+    {
+     "phase": "ready",
+     "s": 56.2
+    }
+   ],
+   "profile_at_tor_ready": {
+    "marks": [
+     [
+      "load_start",
+      13268
+     ],
+     [
+      "cons_parsed",
+      13269
+     ],
+     [
+      "cons_validated",
+      14725
+     ],
+     [
+      "mds_done",
+      17512
+     ],
+     [
+      "netdir_usable",
+      17579
+     ],
+     [
+      "load_end",
+      17639
+     ]
+    ],
+    "ms": 19481,
+    "parts": [
+     [
+      "flash_index",
+      269.2,
+      1,
+      497952
+     ],
+     [
+      "flash_inflate",
+      640.9,
+      1,
+      3561763
+     ],
+     [
+      "cons_sha3",
+      4873.3,
+      1,
+      3561763
+     ],
+     [
+      "cons_parse",
+      11153.5,
+      1,
+      3561763
+     ],
+     [
+      "cons_sig_digest",
+      68.4,
+      1,
+      3556842
+     ],
+     [
+      "cert_parse",
+      28.9,
+      9,
+      20787
+     ],
+     [
+      "cert_verify",
+      1021.2,
+      9,
+      0
+     ],
+     [
+      "cons_verify",
+      383.8,
+      1,
+      0
+     ],
+     [
+      "rsa_verify",
+      1430.7,
+      30,
+      8960
+     ],
+     [
+      "ed25519_verify",
+      169.1,
+      6,
+      348
+     ],
+     [
+      "store_cons",
+      0.1,
+      1,
+      0
+     ],
+     [
+      "store_certs",
+      0.5,
+      1,
+      0
+     ],
+     [
+      "store_mds",
+      915.2,
+      73,
+      4701965
+     ],
+     [
+      "md_digest",
+      2012.5,
+      9919,
+      4701965
+     ],
+     [
+      "md_register",
+      2017.9,
+      1,
+      0
+     ],
+     [
+      "cache_cons",
+      0.3,
+      1,
+      0
+     ],
+     [
+      "cache_certs",
+      1454.5,
+      1,
+      0
+     ],
+     [
+      "netdir_apply",
+      62.0,
+      4,
+      0
+     ],
+     [
+      "load_total",
+      4371.3,
+      1,
+      0
+     ],
+     [
+      "sha256_hw",
+      1810.5,
+      9920,
+      8258827
+     ],
+     [
+      "rsa_hw",
+      1422.2,
+      30,
+      8960
+     ],
+     [
+      "md_preparse",
+      9269.2,
+      9919,
+      4701965
+     ]
+    ],
+    "steps": [
+     [
+      "hw_start",
+      142
+     ],
+     [
+      "preload_start",
+      997
+     ],
+     [
+      "session",
+      4208
+     ],
+     [
+      "state_open",
+      4308
+     ],
+     [
+      "dir_load_start",
+      4348
+     ],
+     [
+      "dir_load_end",
+      4361
+     ],
+     [
+      "client_built",
+      4564
+     ],
+     [
+      "clock_accepted",
+      6281
+     ],
+     [
+      "preload_end",
+      13151
+     ],
+     [
+      "dir_joined",
+      13154
+     ],
+     [
+      "bootstrap_start",
+      13268
+     ],
+     [
+      "bootstrap_end",
+      19430
+     ],
+     [
+      "tor_ready",
+      19481
+     ]
+    ]
+   },
+   "ready_seen": true,
+   "relay": {
+    "answers_before_ready": 7,
+    "core_start": 21022,
+    "first_answer": 37681,
+    "log_minus_timer_ms": 2096,
+    "offset_from": "status before RECONNECT",
+    "onion_streams": [
+     {
+      "at": null,
+      "group": 1,
+      "ms": 10736,
+      "rc": 0
+     }
+    ],
+    "ready": 56216,
+    "tor_ready": 19481,
+    "warmup": null
+   },
+   "run": "t97b2",
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 110,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   },
+   "unexplained_restart": null
+  },
+  {
+   "app_sha256": "258460c8212e1aef9d2f91c192c0e57e32ba9c3f9dd2de172aa6f0405158d98a",
+   "attempt": "booked by install",
+   "elf_sha256": "bba99b90805ba5833c27d2a7d4010a13fc2f01ff5e7b4c69c2e1e75e44266b3d",
+   "image": "r98a",
+   "kind": "#098 first image (microdescriptor thread at idle priority)",
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.3
+    },
+    {
+     "phase": "clock",
+     "s": 4.6
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.1
+    },
+    {
+     "phase": "dir_certs",
+     "s": 7.7
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 15.2
+    },
+    {
+     "phase": "first_circuit",
+     "s": 16.9
+    },
+    {
+     "phase": "relay_connect",
+     "s": 18.4
+    },
+    {
+     "phase": "dir_update",
+     "s": 59.5
+    },
+    {
+     "phase": "ready",
+     "s": 71.1
+    }
+   ],
+   "profile_at_tor_ready": {
+    "marks": [
+     [
+      "load_start",
+      6140
+     ],
+     [
+      "cons_parsed",
+      6142
+     ],
+     [
+      "cons_validated",
+      7624
+     ],
+     [
+      "mds_done",
+      15055
+     ],
+     [
+      "netdir_usable",
+      15122
+     ],
+     [
+      "load_end",
+      15179
+     ]
+    ],
+    "ms": 16792,
+    "parts": [
+     [
+      "flash_index",
+      205.6,
+      1,
+      499536
+     ],
+     [
+      "flash_inflate",
+      386.7,
+      1,
+      3564096
+     ],
+     [
+      "cons_sha3",
+      2553.6,
+      1,
+      3564096
+     ],
+     [
+      "cons_parse",
+      2577.1,
+      1,
+      3564096
+     ],
+     [
+      "cons_sig_digest",
+      46.0,
+      1,
+      3559175
+     ],
+     [
+      "cert_parse",
+      21.0,
+      9,
+      20787
+     ],
+     [
+      "cert_verify",
+      1041.5,
+      9,
+      0
+     ],
+     [
+      "cons_verify",
+      387.8,
+      1,
+      0
+     ],
+     [
+      "rsa_verify",
+      1452.4,
+      30,
+      8960
+     ],
+     [
+      "ed25519_verify",
+      143.4,
+      6,
+      348
+     ],
+     [
+      "store_cons",
+      0.1,
+      1,
+      0
+     ],
+     [
+      "store_certs",
+      5.7,
+      1,
+      0
+     ],
+     [
+      "store_mds",
+      925.8,
+      73,
+      4717292
+     ],
+     [
+      "md_digest",
+      1680.3,
+      9952,
+      4717292
+     ],
+     [
+      "md_register",
+      2030.2,
+      1,
+      0
+     ],
+     [
+      "cache_cons",
+      1.5,
+      1,
+      0
+     ],
+     [
+      "cache_certs",
+      1476.1,
+      1,
+      0
+     ],
+     [
+      "netdir_apply",
+      59.1,
+      4,
+      0
+     ],
+     [
+      "load_total",
+      9039.1,
+      1,
+      0
+     ],
+     [
+      "sha256_hw",
+      1542.4,
+      9953,
+      8276487
+     ],
+     [
+      "rsa_hw",
+      1433.7,
+      30,
+      8960
+     ],
+     [
+      "md_preparse",
+      10168.5,
+      9952,
+      4717292
+     ]
+    ],
+    "steps": [
+     [
+      "hw_start",
+      146
+     ],
+     [
+      "preload_start",
+      713
+     ],
+     [
+      "preload_end",
+      3980
+     ],
+     [
+      "session",
+      4164
+     ],
+     [
+      "state_open",
+      4269
+     ],
+     [
+      "dir_load_start",
+      4305
+     ],
+     [
+      "dir_load_end",
+      4328
+     ],
+     [
+      "client_built",
+      4497
+     ],
+     [
+      "clock_accepted",
+      6000
+     ],
+     [
+      "dir_joined",
+      6009
+     ],
+     [
+      "bootstrap_start",
+      6140
+     ],
+     [
+      "bootstrap_end",
+      16741
+     ],
+     [
+      "tor_ready",
+      16792
+     ]
+    ]
+   },
+   "ready_seen": true,
+   "relay": {
+    "answers_before_ready": 7,
+    "core_start": 17094,
+    "first_answer": 29941,
+    "log_minus_timer_ms": 2103,
+    "onion_streams": [
+     {
+      "at": 23175,
+      "group": 1,
+      "ms": 6259,
+      "rc": 0
+     },
+     {
+      "at": 23224,
+      "group": 1,
+      "ms": 6129,
+      "rc": 0
+     }
+    ],
+    "ready": 71143,
+    "tor_ready": 16792,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 23179,
+      "ms": 6264,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t98a",
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 5,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 60,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 2
+    }
+   },
+   "unexplained_restart": null
+  },
+  {
+   "app_sha256": "d5e64e928cc58207829ad4ba95bad5fff53cd7b80b742cac19fbe7ac0c51bd62",
+   "attempt": "booked by install",
+   "elf_sha256": "3e140d0be8bd1285b3e12f86e35b678690dc848e94205d17c4ebc298e1763748",
+   "image": "r98b",
+   "kind": "#098 second image (raised after the consensus)",
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.3
+    },
+    {
+     "phase": "clock",
+     "s": 4.7
+    },
+    {
+     "phase": "dir_stored",
+     "s": 8.2
+    },
+    {
+     "phase": "dir_certs",
+     "s": 10.6
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 13.5
+    },
+    {
+     "phase": "first_circuit",
+     "s": 14.9
+    },
+    {
+     "phase": "relay_connect",
+     "s": 16.8
+    },
+    {
+     "phase": "ready",
+     "s": 49.1
+    }
+   ],
+   "profile_at_tor_ready": {
+    "marks": [
+     [
+      "load_start",
+      8226
+     ],
+     [
+      "cons_parsed",
+      8228
+     ],
+     [
+      "cons_validated",
+      10496
+     ],
+     [
+      "mds_done",
+      13307
+     ],
+     [
+      "netdir_usable",
+      13379
+     ],
+     [
+      "load_end",
+      13440
+     ]
+    ],
+    "ms": 15149,
+    "parts": [
+     [
+      "flash_index",
+      205.1,
+      1,
+      501072
+     ],
+     [
+      "flash_inflate",
+      388.3,
+      1,
+      3569966
+     ],
+     [
+      "cons_sha3",
+      2563.2,
+      1,
+      3569966
+     ],
+     [
+      "cons_parse",
+      2563.8,
+      1,
+      3569966
+     ],
+     [
+      "cons_sig_digest",
+      46.2,
+      1,
+      3565045
+     ],
+     [
+      "cert_parse",
+      19.1,
+      9,
+      20787
+     ],
+     [
+      "cert_verify",
+      1832.4,
+      9,
+      0
+     ],
+     [
+      "cons_verify",
+      382.5,
+      1,
+      0
+     ],
+     [
+      "rsa_verify",
+      2340.9,
+      30,
+      8960
+     ],
+     [
+      "ed25519_verify",
+      379.3,
+      6,
+      348
+     ],
+     [
+      "store_cons",
+      0.1,
+      1,
+      0
+     ],
+     [
+      "store_certs",
+      0.6,
+      1,
+      0
+     ],
+     [
+      "store_mds",
+      959.1,
+      73,
+      4730243
+     ],
+     [
+      "md_digest",
+      3452.3,
+      9984,
+      4730243
+     ],
+     [
+      "md_register",
+      2030.2,
+      1,
+      0
+     ],
+     [
+      "cache_cons",
+      1.4,
+      1,
+      0
+     ],
+     [
+      "cache_certs",
+      2267.3,
+      1,
+      0
+     ],
+     [
+      "netdir_apply",
+      62.2,
+      4,
+      0
+     ],
+     [
+      "load_total",
+      5213.4,
+      1,
+      0
+     ],
+     [
+      "sha256_hw",
+      834.0,
+      9985,
+      8295308
+     ],
+     [
+      "rsa_hw",
+      2272.3,
+      30,
+      8960
+     ],
+     [
+      "md_preparse",
+      6861.0,
+      9984,
+      4730243
+     ]
+    ],
+    "steps": [
+     [
+      "hw_start",
+      146
+     ],
+     [
+      "preload_start",
+      713
+     ],
+     [
+      "preload_end",
+      3968
+     ],
+     [
+      "session",
+      4175
+     ],
+     [
+      "state_open",
+      4275
+     ],
+     [
+      "dir_load_start",
+      4309
+     ],
+     [
+      "dir_load_end",
+      4321
+     ],
+     [
+      "client_built",
+      4654
+     ],
+     [
+      "clock_accepted",
+      8097
+     ],
+     [
+      "dir_joined",
+      8104
+     ],
+     [
+      "bootstrap_start",
+      8226
+     ],
+     [
+      "bootstrap_end",
+      15098
+     ],
+     [
+      "tor_ready",
+      15149
+     ]
+    ]
+   },
+   "ready_seen": true,
+   "relay": {
+    "answers_before_ready": 7,
+    "core_start": 16196,
+    "first_answer": 31087,
+    "log_minus_timer_ms": 2103,
+    "onion_streams": [
+     {
+      "at": 23891,
+      "group": 1,
+      "ms": 7694,
+      "rc": 0
+     },
+     {
+      "at": 24366,
+      "group": 1,
+      "ms": 9118,
+      "rc": 0
+     }
+    ],
+    "ready": 49088,
+    "tor_ready": 15149,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 24370,
+      "ms": 9122,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t98b1",
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 4,
+     "dir_age_min": 65,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   },
+   "unexplained_restart": null
+  },
+  {
+   "app_sha256": "d5e64e928cc58207829ad4ba95bad5fff53cd7b80b742cac19fbe7ac0c51bd62",
+   "attempt": 29,
+   "elf_sha256": "3e140d0be8bd1285b3e12f86e35b678690dc848e94205d17c4ebc298e1763748",
+   "image": "r98b",
+   "kind": "#098 second image",
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.2
+    },
+    {
+     "phase": "clock",
+     "s": 4.7
+    },
+    {
+     "phase": "dir_stored",
+     "s": 8.4
+    },
+    {
+     "phase": "dir_certs",
+     "s": 10.8
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 13.6
+    },
+    {
+     "phase": "first_circuit",
+     "s": 15.0
+    },
+    {
+     "phase": "relay_connect",
+     "s": 18.3
+    },
+    {
+     "phase": "ready",
+     "s": 57.1
+    }
+   ],
+   "profile_at_tor_ready": {
+    "marks": [
+     [
+      "load_start",
+      8601
+     ],
+     [
+      "cons_parsed",
+      8602
+     ],
+     [
+      "cons_validated",
+      10622
+     ],
+     [
+      "mds_done",
+      13439
+     ],
+     [
+      "netdir_usable",
+      13507
+     ],
+     [
+      "load_end",
+      13567
+     ]
+    ],
+    "ms": 15064,
+    "parts": [
+     [
+      "flash_index",
+      205.1,
+      1,
+      501072
+     ],
+     [
+      "flash_inflate",
+      388.7,
+      1,
+      3569966
+     ],
+     [
+      "cons_sha3",
+      2560.5,
+      1,
+      3569966
+     ],
+     [
+      "cons_parse",
+      2577.5,
+      1,
+      3569966
+     ],
+     [
+      "cons_sig_digest",
+      46.1,
+      1,
+      3565045
+     ],
+     [
+      "cert_parse",
+      77.7,
+      9,
+      20787
+     ],
+     [
+      "cert_verify",
+      1469.0,
+      9,
+      0
+     ],
+     [
+      "cons_verify",
+      381.4,
+      1,
+      0
+     ],
+     [
+      "rsa_verify",
+      1916.0,
+      30,
+      8960
+     ],
+     [
+      "ed25519_verify",
+      263.9,
+      6,
+      348
+     ],
+     [
+      "store_cons",
+      0.1,
+      1,
+      0
+     ],
+     [
+      "store_certs",
+      0.6,
+      1,
+      0
+     ],
+     [
+      "store_mds",
+      970.3,
+      73,
+      4730243
+     ],
+     [
+      "md_digest",
+      944.3,
+      9984,
+      4730243
+     ],
+     [
+      "md_register",
+      2030.6,
+      1,
+      0
+     ],
+     [
+      "cache_cons",
+      0.4,
+      1,
+      0
+     ],
+     [
+      "cache_certs",
+      1958.3,
+      1,
+      0
+     ],
+     [
+      "netdir_apply",
+      62.0,
+      4,
+      0
+     ],
+     [
+      "load_total",
+      4965.8,
+      1,
+      0
+     ],
+     [
+      "sha256_hw",
+      876.4,
+      9985,
+      8295308
+     ],
+     [
+      "rsa_hw",
+      1907.4,
+      30,
+      8960
+     ],
+     [
+      "md_preparse",
+      6853.8,
+      9984,
+      4730243
+     ]
+    ],
+    "steps": [
+     [
+      "hw_start",
+      146
+     ],
+     [
+      "preload_start",
+      711
+     ],
+     [
+      "preload_end",
+      3980
+     ],
+     [
+      "session",
+      4172
+     ],
+     [
+      "state_open",
+      4281
+     ],
+     [
+      "dir_load_start",
+      4315
+     ],
+     [
+      "dir_load_end",
+      4327
+     ],
+     [
+      "client_built",
+      4692
+     ],
+     [
+      "clock_accepted",
+      8382
+     ],
+     [
+      "dir_joined",
+      8387
+     ],
+     [
+      "bootstrap_start",
+      8602
+     ],
+     [
+      "bootstrap_end",
+      15005
+     ],
+     [
+      "tor_ready",
+      15064
+     ]
+    ]
+   },
+   "ready_seen": true,
+   "relay": {
+    "answers_before_ready": 7,
+    "core_start": 16204,
+    "first_answer": 42069,
+    "log_minus_timer_ms": 2103,
+    "onion_streams": [
+     {
+      "at": 36191,
+      "group": 1,
+      "ms": 19986,
+      "rc": 0
+     },
+     {
+      "at": 36254,
+      "group": 1,
+      "ms": 21073,
+      "rc": 0
+     }
+    ],
+    "ready": 57122,
+    "tor_ready": 15064,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 36257,
+      "ms": 21077,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t98b2",
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 3,
+     "dir_age_min": 65,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   },
+   "unexplained_restart": null
+  },
+  {
+   "app_sha256": "304144ccd1e7df74a50e47da1674f96ee5043380d5242ecbf7d6715278e42740",
+   "attempt": "booked by install",
+   "elf_sha256": "5e001e0a651a61d9d42cab247afe3a5aa9ff4be069cdede5c2b8ecc8b6818efb",
+   "image": "r98c",
+   "kind": "#098 final image (raised after the clock)",
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.3
+    },
+    {
+     "phase": "clock",
+     "s": 4.6
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.0
+    },
+    {
+     "phase": "dir_certs",
+     "s": 10.4
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 13.3
+    },
+    {
+     "phase": "first_circuit",
+     "s": 14.7
+    },
+    {
+     "phase": "relay_connect",
+     "s": 16.6
+    },
+    {
+     "phase": "ready",
+     "s": 47.9
+    }
+   ],
+   "profile_at_tor_ready": {
+    "marks": [
+     [
+      "load_start",
+      6179
+     ],
+     [
+      "cons_parsed",
+      6181
+     ],
+     [
+      "cons_validated",
+      10189
+     ],
+     [
+      "mds_done",
+      13208
+     ],
+     [
+      "netdir_usable",
+      13276
+     ],
+     [
+      "load_end",
+      13339
+     ]
+    ],
+    "ms": 15066,
+    "parts": [
+     [
+      "flash_index",
+      205.5,
+      1,
+      501072
+     ],
+     [
+      "flash_inflate",
+      389.0,
+      1,
+      3569966
+     ],
+     [
+      "cons_sha3",
+      2576.4,
+      1,
+      3569966
+     ],
+     [
+      "cons_parse",
+      2601.0,
+      1,
+      3569966
+     ],
+     [
+      "cons_sig_digest",
+      46.1,
+      1,
+      3565045
+     ],
+     [
+      "cert_parse",
+      21.9,
+      9,
+      20787
+     ],
+     [
+      "cert_verify",
+      2509.6,
+      9,
+      0
+     ],
+     [
+      "cons_verify",
+      1447.4,
+      1,
+      0
+     ],
+     [
+      "rsa_verify",
+      3969.0,
+      30,
+      8960
+     ],
+     [
+      "ed25519_verify",
+      148.1,
+      6,
+      348
+     ],
+     [
+      "store_cons",
+      0.1,
+      1,
+      0
+     ],
+     [
+      "store_certs",
+      2.7,
+      1,
+      0
+     ],
+     [
+      "store_mds",
+      910.9,
+      73,
+      4730243
+     ],
+     [
+      "md_digest",
+      1141.5,
+      9984,
+      4730243
+     ],
+     [
+      "md_register",
+      2027.2,
+      1,
+      0
+     ],
+     [
+      "cache_cons",
+      1.4,
+      1,
+      0
+     ],
+     [
+      "cache_certs",
+      4005.0,
+      1,
+      0
+     ],
+     [
+      "netdir_apply",
+      64.6,
+      4,
+      0
+     ],
+     [
+      "load_total",
+      7159.3,
+      1,
+      0
+     ],
+     [
+      "sha256_hw",
+      1055.3,
+      9985,
+      8295308
+     ],
+     [
+      "rsa_hw",
+      3951.2,
+      30,
+      8960
+     ],
+     [
+      "md_preparse",
+      8044.3,
+      9984,
+      4730243
+     ]
+    ],
+    "steps": [
+     [
+      "hw_start",
+      146
+     ],
+     [
+      "preload_start",
+      715
+     ],
+     [
+      "preload_end",
+      4007
+     ],
+     [
+      "session",
+      4165
+     ],
+     [
+      "state_open",
+      4275
+     ],
+     [
+      "dir_load_start",
+      4316
+     ],
+     [
+      "dir_load_end",
+      4339
+     ],
+     [
+      "client_built",
+      4501
+     ],
+     [
+      "clock_accepted",
+      5941
+     ],
+     [
+      "dir_joined",
+      5953
+     ],
+     [
+      "bootstrap_start",
+      6179
+     ],
+     [
+      "bootstrap_end",
+      15015
+     ],
+     [
+      "tor_ready",
+      15066
+     ]
+    ]
+   },
+   "ready_seen": true,
+   "relay": {
+    "answers_before_ready": 7,
+    "core_start": 16039,
+    "first_answer": 27383,
+    "log_minus_timer_ms": 2103,
+    "onion_streams": [
+     {
+      "at": 21273,
+      "group": 1,
+      "ms": 6108,
+      "rc": 0
+     },
+     {
+      "at": 21293,
+      "group": 1,
+      "ms": 5253,
+      "rc": 0
+     }
+    ],
+    "ready": 47860,
+    "tor_ready": 15066,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 21291,
+      "ms": 6127,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t98c1",
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 70,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   },
+   "unexplained_restart": null
+  },
+  {
+   "app_sha256": "304144ccd1e7df74a50e47da1674f96ee5043380d5242ecbf7d6715278e42740",
+   "attempt": 31,
+   "elf_sha256": "5e001e0a651a61d9d42cab247afe3a5aa9ff4be069cdede5c2b8ecc8b6818efb",
+   "image": "r98c",
+   "kind": "#098 final image",
+   "panic": false,
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 2.9
+    },
+    {
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.3
+    },
+    {
+     "phase": "clock",
+     "s": 4.6
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.1
+    },
+    {
+     "phase": "dir_certs",
+     "s": 11.1
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 14.0
+    },
+    {
+     "phase": "first_circuit",
+     "s": 15.7
+    },
+    {
+     "phase": "relay_connect",
+     "s": 17.4
+    },
+    {
+     "phase": "ready",
+     "s": 51.2
+    }
+   ],
+   "profile_at_tor_ready": {
+    "marks": [
+     [
+      "load_start",
+      6202
+     ],
+     [
+      "cons_parsed",
+      6202
+     ],
+     [
+      "cons_validated",
+      11014
+     ],
+     [
+      "mds_done",
+      13831
+     ],
+     [
+      "netdir_usable",
+      13903
+     ],
+     [
+      "load_end",
+      13965
+     ]
+    ],
+    "ms": 15764,
+    "parts": [
+     [
+      "flash_index",
+      205.6,
+      1,
+      501072
+     ],
+     [
+      "flash_inflate",
+      390.3,
+      1,
+      3569966
+     ],
+     [
+      "cons_sha3",
+      2561.8,
+      1,
+      3569966
+     ],
+     [
+      "cons_parse",
+      2626.1,
+      1,
+      3569966
+     ],
+     [
+      "cons_sig_digest",
+      47.5,
+      1,
+      3565045
+     ],
+     [
+      "cert_parse",
+      26.2,
+      9,
+      20787
+     ],
+     [
+      "cert_verify",
+      4322.3,
+      9,
+      0
+     ],
+     [
+      "cons_verify",
+      379.5,
+      1,
+      0
+     ],
+     [
+      "rsa_verify",
+      4662.5,
+      30,
+      8960
+     ],
+     [
+      "ed25519_verify",
+      143.3,
+      6,
+      348
+     ],
+     [
+      "store_cons",
+      0.1,
+      1,
+      0
+     ],
+     [
+      "store_certs",
+      0.6,
+      1,
+      0
+     ],
+     [
+      "store_mds",
+      921.9,
+      73,
+      4730243
+     ],
+     [
+      "md_digest",
+      1243.0,
+      9984,
+      4730243
+     ],
+     [
+      "md_register",
+      2035.7,
+      1,
+      0
+     ],
+     [
+      "cache_cons",
+      0.4,
+      1,
+      0
+     ],
+     [
+      "cache_certs",
+      4809.5,
+      1,
+      0
+     ],
+     [
+      "netdir_apply",
+      62.4,
+      4,
+      0
+     ],
+     [
+      "load_total",
+      7763.4,
+      1,
+      0
+     ],
+     [
+      "sha256_hw",
+      1135.3,
+      9985,
+      8295308
+     ],
+     [
+      "rsa_hw",
+      4587.2,
+      30,
+      8960
+     ],
+     [
+      "md_preparse",
+      8049.1,
+      9984,
+      4730243
+     ]
+    ],
+    "steps": [
+     [
+      "hw_start",
+      146
+     ],
+     [
+      "preload_start",
+      715
+     ],
+     [
+      "preload_end",
+      4036
+     ],
+     [
+      "session",
+      4167
+     ],
+     [
+      "state_open",
+      4266
+     ],
+     [
+      "dir_load_start",
+      4300
+     ],
+     [
+      "dir_load_end",
+      4312
+     ],
+     [
+      "client_built",
+      4480
+     ],
+     [
+      "clock_accepted",
+      5996
+     ],
+     [
+      "dir_joined",
+      6007
+     ],
+     [
+      "bootstrap_start",
+      6202
+     ],
+     [
+      "bootstrap_end",
+      15705
+     ],
+     [
+      "tor_ready",
+      15764
+     ]
+    ]
+   },
+   "ready_seen": true,
+   "relay": {
+    "answers_before_ready": 7,
+    "core_start": 17093,
+    "first_answer": 29349,
+    "log_minus_timer_ms": 2103,
+    "onion_streams": [
+     {
+      "at": 21994,
+      "group": 1,
+      "ms": 4899,
+      "rc": 0
+     },
+     {
+      "at": 22064,
+      "group": 1,
+      "ms": 6183,
+      "rc": 0
+     }
+    ],
+    "ready": 51223,
+    "tor_ready": 15764,
+    "warmup": [
+     {
+      "attempt": 1,
+      "end": 22067,
+      "ms": 6187,
+      "rc": 0
+     }
+    ]
+   },
+   "run": "t98c2",
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 75,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   },
+   "unexplained_restart": null
+  }
+ ]
+}
