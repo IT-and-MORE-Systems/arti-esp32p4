@@ -1,0 +1,407 @@
+{
+ "assignment": "096",
+ "note": "Seconds since the app started (esp_timer); ROM and bootloader before that are not counted. Phase names as in simplego_tor_status.h. t96w1 ran on d7s, whose image missed the history command (stale objects): its phases are the live SG96 rows from 3.0 s on (the runner attached after the install).",
+ "runs": [
+  {
+   "app_sha256": "f6e5848a80d822d6f13b73c1bbf67fd0791402f5f6dc81503db154d2412c1ef2",
+   "attempt": "booked by install",
+   "clock_set": {
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 1100,
+    "since_start_ms": 6658,
+    "warm": true
+   },
+   "dir_loaded": {
+    "discarded": false,
+    "ignored": false,
+    "slot": true
+   },
+   "elf_sha256": "e30a9684a352851318d582c2f97d4dbfe980b2169fe78537c007cd92451e4127",
+   "error": null,
+   "history_from_board": false,
+   "image": "d7s",
+   "kind": "warm",
+   "panic": false,
+   "phases": [
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "net_dhcp",
+     "s": 3.0
+    },
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "guards_load",
+     "s": 4.2
+    },
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "clock",
+     "s": 9.7
+    },
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "dir_stored",
+     "s": 10.9
+    },
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "dir_certs",
+     "s": 24.8
+    },
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "dir_microdescs",
+     "s": 39.2
+    },
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "first_circuit",
+     "s": 40.4
+    },
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "relay_connect",
+     "s": 41.6
+    },
+    {
+     "blocked": 0,
+     "pct": null,
+     "phase": "ready",
+     "s": 76.7
+    }
+   ],
+   "phases_before_restart": [],
+   "ready_seen": true,
+   "rtc": null,
+   "run": "t96w1",
+   "tor_ready": {
+    "bootstrap_ms": 28262,
+    "since_start_ms": 36420,
+    "warm": true
+   },
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 1,
+     "dir_age_min": 95,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 2,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 2
+    }
+   },
+   "unexplained_restart": null
+  },
+  {
+   "app_sha256": "2fe15008f2ec10449eab48368b7231c5ae5f2c5c63e32b11f0c4a64640c9a3b4",
+   "attempt": "booked by install",
+   "clock_set": {
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 1014,
+    "since_start_ms": 6571,
+    "warm": true
+   },
+   "dir_loaded": {
+    "discarded": false,
+    "ignored": false,
+    "slot": true
+   },
+   "elf_sha256": "da4095d9294d5162d00953f02cc7eddca6f6b402c626e389d7045f6f6e814ad4",
+   "error": null,
+   "history_from_board": true,
+   "image": "d7t",
+   "kind": "warm",
+   "panic": false,
+   "phases": [
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "net_dhcp",
+     "s": 3.1
+    },
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "guards_load",
+     "s": 4.3
+    },
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "clock",
+     "s": 9.8
+    },
+    {
+     "blocked": 0,
+     "pct": 15,
+     "phase": "dir_stored",
+     "s": 10.9
+    },
+    {
+     "blocked": 0,
+     "pct": 45,
+     "phase": "dir_certs",
+     "s": 25.0
+    },
+    {
+     "blocked": 0,
+     "pct": 100,
+     "phase": "dir_microdescs",
+     "s": 39.6
+    },
+    {
+     "blocked": 0,
+     "pct": 100,
+     "phase": "first_circuit",
+     "s": 41.0
+    },
+    {
+     "blocked": 0,
+     "pct": 100,
+     "phase": "relay_connect",
+     "s": 42.3
+    },
+    {
+     "blocked": 0,
+     "pct": 100,
+     "phase": "ready",
+     "s": 73.5
+    }
+   ],
+   "phases_before_restart": [],
+   "ready_seen": true,
+   "rtc": {
+    "cold_dir": false,
+    "kept": false,
+    "reset_reason": 1
+   },
+   "run": "t96w2",
+   "tor_ready": {
+    "bootstrap_ms": 28630,
+    "since_start_ms": 36838,
+    "warm": true
+   },
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 1,
+     "dir_age_min": 100,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 2
+    }
+   },
+   "unexplained_restart": null
+  },
+  {
+   "app_sha256": "2fe15008f2ec10449eab48368b7231c5ae5f2c5c63e32b11f0c4a64640c9a3b4",
+   "attempt": 22,
+   "clock_set": {
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 1042,
+    "since_start_ms": 6599,
+    "warm": true
+   },
+   "dir_loaded": {
+    "discarded": true,
+    "ignored": true,
+    "slot": true
+   },
+   "elf_sha256": "da4095d9294d5162d00953f02cc7eddca6f6b402c626e389d7045f6f6e814ad4",
+   "error": null,
+   "history_from_board": true,
+   "image": "d7t",
+   "kind": "cold (stored directory ignored)",
+   "panic": false,
+   "phases": [
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "net_dhcp",
+     "s": 3.0
+    },
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "guards_load",
+     "s": 4.2
+    },
+    {
+     "blocked": 0,
+     "pct": 0,
+     "phase": "clock",
+     "s": 9.7
+    },
+    {
+     "blocked": 0,
+     "pct": 15,
+     "phase": "dir_consensus",
+     "s": 10.8
+    },
+    {
+     "blocked": 0,
+     "pct": 36,
+     "phase": "dir_certs",
+     "s": 30.2
+    },
+    {
+     "blocked": 0,
+     "pct": 45,
+     "phase": "dir_microdescs",
+     "s": 35.9
+    },
+    {
+     "blocked": 0,
+     "pct": 100,
+     "phase": "first_circuit",
+     "s": 70.4
+    },
+    {
+     "blocked": 0,
+     "pct": 100,
+     "phase": "relay_connect",
+     "s": 71.2
+    },
+    {
+     "blocked": 0,
+     "pct": 100,
+     "phase": "ready",
+     "s": 130.5
+    }
+   ],
+   "phases_before_restart": [
+    {
+     "phase": "reconnecting",
+     "uptime_s_old_boot": 146.7
+    },
+    {
+     "phase": "off",
+     "uptime_s_old_boot": 147.1
+    }
+   ],
+   "ready_seen": true,
+   "rtc": {
+    "cold_dir": true,
+    "kept": false,
+    "reset_reason": 3
+   },
+   "run": "t96c1",
+   "tor_ready": {
+    "bootstrap_ms": 58905,
+    "since_start_ms": 66479,
+    "warm": true
+   },
+   "torstatus_60s_after_ready": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 4,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 1,
+     "dir_age_min": 45,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 2,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 16,
+     "uptime_min": 3
+    }
+   },
+   "unexplained_restart": null
+  }
+ ]
+}
