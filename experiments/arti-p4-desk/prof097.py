@@ -17,6 +17,11 @@ timing on the same time line (esp_timer, ms since the app started):
                  prints right before its "RECONNECT: Starting" log line
   ready          the READY phase (relay online)
 
+#099: `download` sums the directory requests per kind (consensus, certificates,
+microdescriptors): count, bytes on the wire and decoded, first start and last
+end, time to the headers, in the body, decoding; and the rounds (start, all
+responses in, applied, usable) from the timeline events.
+
 Names, counts and times only; no address, name, key or text leaves the capture.
 """
 import json
@@ -29,6 +34,10 @@ LOG = re.compile(r"[IWE] \((\d+)\) ([A-Za-z_]+): (.*)")
 
 def run(folder):
     lines = (Path(folder) / "device.uart").read_bytes().decode("utf-8", "replace").splitlines()
+    # #099: a cold start's capture begins before its restart: only the last boot counts.
+    boots = [i for i, line in enumerate(lines) if line.startswith('SG27 {"event":"boot"')]
+    if boots:
+        lines = lines[boots[-1]:]
     out = {"run": Path(folder).name, "prof": None, "hw": None, "phases": [], "relay": {}}
     connecting, reconnect_log, answers, onion, warmup = [], [], [], [], None
     offset = None
@@ -51,6 +60,7 @@ def run(folder):
             ev = row.get("event")
             if ev == "prof" and row.get("tag") == "ready":
                 out["prof"] = {k: row[k] for k in ("ms", "parts", "marks", "steps")}
+                out["download"] = download(row.get("reqs") or [], row.get("events") or [])
             elif ev == "hw" and row.get("tag") == "boot":
                 out["hw"] = {k: v for k, v in row.items() if k != "event"}
             elif ev == "phase" and "phase" in row and prefix == "SG96 {":
@@ -82,6 +92,39 @@ def run(folder):
         "ready": ready,
     })
     return out
+
+
+KINDS = ["consensus", "certs", "microdescs", "other"]
+
+
+def download(reqs, events):
+    """#099: per kind and per round (see the module docs)."""
+    kinds = {}
+    for k, enc, status, start, hdr, body, dec, wire, out in reqs:
+        d = kinds.setdefault(KINDS[min(k, 3)], {"n": 0, "enc": enc, "wire": 0, "out": 0, "first_start": start,
+                                                 "last_end": 0, "headers_ms": [], "body_ms": [], "decode_ms": 0})
+        d["n"] += 1
+        d["wire"] += wire
+        d["out"] += out
+        d["first_start"] = min(d["first_start"], start)
+        d["last_end"] = max(d["last_end"], start + hdr + body)
+        d["headers_ms"].append(hdr)
+        d["body_ms"].append(body)
+        d["decode_ms"] += dec
+    for d in kinds.values():
+        for f in ("headers_ms", "body_ms"):
+            v = sorted(d[f])
+            d[f] = {"min": v[0], "median": v[len(v) // 2], "max": v[-1], "sum": sum(v)} if v else None
+    rounds = []
+    for name, ms, a, b in events:
+        if name == "round_start":
+            rounds.append({"kind": KINDS[min(a, 3)], "start": ms, "docs": b})
+        elif rounds and name in ("round_fetched", "round_applied", "usable_in_round"):
+            rounds[-1][name.replace("round_", "")] = ms
+            if name == "usable_in_round":
+                rounds[-1]["usable_after_responses"] = b
+    fetch = [(n, ms, a) for n, ms, a, _ in events if n in ("fetch_start", "fetch_end")]
+    return {"kinds": kinds, "rounds": rounds, "fetch_events": len(fetch)}
 
 
 if __name__ == "__main__":
