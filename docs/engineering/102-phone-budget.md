@@ -53,3 +53,28 @@ internal stacks with the least left: ipc 0.7 KB, sg92mem 2.5 KB, flashown 2.7 KB
 | 6 | Slots on the SD card | 16 MiB flash | SD driver and power; a removed card means a cold start; the slot stays untrusted (all checks run) | E |
 | 7 | Release build without lab code, tracing and JSON rows | about 0.3 MB flash and PSRAM (XIP) | fewer diagnostics | E |
 | 8 | Preload tables freed right after ready | up to 2.3 MB at the warm peak (two blocks of 1.2 and 1.1 MB) | none if unused after ready | E |
+
+## After #103 (added 2026-12-12; the tables above are #102's and stay as measured)
+
+Source: [#103 results](103-tor-shrink-store-results.md). M = measured on the desk board, E =
+estimated.
+
+| Item | #102 | After #103 | Source |
+| --- | --- | --- | --- |
+| Warm start: Tor heap at Tor ready | 16.6 MB | **12.0 MB** (11.95 to 12.05) | M |
+| Warm start: peak incl. the update and save after ready | 16.6 MB | 13.7 MB | M |
+| Warm start: lowest free PSRAM | 9.2 MB | 10.9 to 11.1 MB | M |
+| Cold start: Tor heap at Tor ready | not recorded | 17.0 to 17.1 MB | M |
+| Cold start: peak incl. the save | 17.5 to 18.2 MB (#101) | 17.6 to 18.0 MB | M |
+| At rest (after the first save) | 8.0 to 8.2 MB | 7.7 to 7.8 MB (warm), 8.3 MB (after a cold start's save) | M |
+| Start ceiling that passes (`sgtor_set_start_ceiling`) | none | **warm 12 MiB (12.6 MB), cold 17 MiB (17.8 MB)**; 11 MiB stops a warm start with BLOCKED (memory), memory returned | M |
+| Directory slot per save | 6.1 MB (v3) | **2.27 MB** (v4, block-compressed) | M |
+| Directory store | tor_dir partition, 2 x 8 MiB | partition, or two files on the SD card, or none; a v4 slot fits in about 2.5 MB, two in a 5 MiB partition | M (size), E (partition) |
+| No card (memory only) | | every start cold (about +28 s to Tor ready), about +8.3 MB PSRAM at rest (no save frees the texts) | E |
+| Start-only memory freed at ready (`sgtor_release_start_memory`) | | 0 bytes left to free | M |
+| App image | 5.60 MB | 5.70 MB (FAT and SDMMC 68 KB) | M |
+
+Shrink options of #102 now done: option 2 was a wrong attribution (see the #103 correction): the
+saving came from option 8's neighbour, the microdescriptor table (-4.6 MB at the warm peak);
+option 4 (compressed slots) is built and measured; option 6 (SD card) is built, its board run is
+open (no card answered on the desk board).
