@@ -178,3 +178,12 @@ Guard at once with a built-in fallback (at most 4). Lab restarts: `torprobefail`
 Guard counts as failed, not contacted) and `torstaletest` (a cold start in which only Arti's
 floor is the current time); `run096.py time LABEL RUN probefail|staletest`. tor-dirmgr's own
 tests run in the lab: `cargo test --release -p tor-dirmgr --features "lab-compact-cache rusqlite/bundled" --lib`.
+
+## #101: core Phone 19b and the outside leak check
+
+Built with `-SimpleGo` pointing to a checkout of core `2b814e1` (feat/phone-19b-batch-sub; its
+wolfssl submodule initialised) and `-Core 2b814e1`. The desk app shows the core's `SUB` lines
+(INFO) and prints one private row with its LAN address and gateway for the capture filter.
+`leak101.py CAPTURE HOSTS RELAYS` classifies an outside capture of the board (pcap or pcapng,
+Ethernet) and prints counts only; the capture, the hosts file and the relay list (host-warm
+`P4TOR_RELAY_ADDRS`) stay private.
