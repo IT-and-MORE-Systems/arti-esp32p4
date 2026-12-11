@@ -85,6 +85,14 @@ async def one_start(root, label, run_label, kind, folder):
         elif kind == "cold":
             dev.expect_boot = True
             dev.write("torcolddir")
+        elif kind == "storesd":
+            # #103: a restart with the directory slots on the SD card.
+            dev.expect_boot = True
+            dev.write("torstoresd")
+        elif kind in ("ceilwarm", "ceilcold"):
+            # #103: a restart with a start ceiling for Tor's heap (MB).
+            dev.expect_boot = True
+            dev.write(f"torceil {'cold' if kind == 'ceilcold' else 'warm'} {MB[0]}")
         elif kind == "staletest":
             # #100: a cold restart in which Arti refuses every consensus as stale.
             dev.expect_boot = True
@@ -93,7 +101,10 @@ async def one_start(root, label, run_label, kind, folder):
             # #100: a warm restart whose clock probe counts the first Guard as failed.
             dev.expect_boot = True
             dev.write("torprobefail")
-        ready = await dev.wait(lambda r: r.get("_p") == "SG96" and r.get("event") == "phase" and r.get("phase") == "ready", 15 * 60, t0)
+        # #103: a start under a ceiling may end BLOCKED instead (the ceiling crossed).
+        ends = ("ready", "blocked") if kind.startswith("ceil") else ("ready",)
+        ready = await dev.wait(lambda r: r.get("_p") == "SG96" and r.get("event") == "phase" and r.get("phase") in ends, 15 * 60, t0)
+        rec["ended_in"] = ready.get("phase") if ready else None
         rec["ready_seen"] = ready is not None
         if ready is None:
             rec["error"] = "no READY phase within 15 min"
@@ -175,6 +186,9 @@ def ask_cmd(root, label, run_label, lines):
     print(json.dumps([{k: r.get(k) for k in ("event", "tag", "kat_pass", "kat_fail", "kat_skipped", "sha_on", "sha_min", "rsa_on")} for r in rows]))
 
 
+MB = [0]
+
+
 def fetch_cmd(root, label, run_label):
     folder = root / "runs" / run_label
     n = len(list(folder.glob("device*.uart")))
@@ -219,7 +233,8 @@ def main():
     s = sub.add_parser("time")
     s.add_argument("label")
     s.add_argument("run_label")
-    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest"])
+    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest", "storesd", "ceilwarm", "ceilcold"])
+    s.add_argument("--mb", type=int, default=0, help="#103: the start ceiling for ceilwarm and ceilcold (MB)")
     s = sub.add_parser("fetch", help="the history of the running board (no reset) into RUN's receipt")
     s.add_argument("label")
     s.add_argument("run_label")
@@ -231,6 +246,7 @@ def main():
     s.add_argument("runs", nargs="+")
     a = p.parse_args()
     if a.cmd == "time":
+        MB[0] = a.mb
         time_cmd(a.root, a.label, a.run_label, a.kind)
     elif a.cmd == "fetch":
         fetch_cmd(a.root, a.label, a.run_label)

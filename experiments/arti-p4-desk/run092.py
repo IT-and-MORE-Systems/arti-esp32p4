@@ -61,7 +61,8 @@ from board092 import ELF, FILES, layout  # noqa: E402
 # #100: 6 more (ledger at 37 when #100 started).
 # #101: 6 more (ledger at 43 when #101 started).
 # #102: 4 more (ledger at 48 when #102 started).
-LIMIT = 52
+# #103: 6 more (ledger at 52 when #103 started).
+LIMIT = 58
 CLI_EXE = "D:/SimpleGo/tools/simplex-chat-7.1.5/simplex-chat.exe"
 # C2's CLI: Tor Expert Bundle 16.0.4 for Windows (signature checked in #086), client only.
 TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
