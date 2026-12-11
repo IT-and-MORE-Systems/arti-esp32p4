@@ -40,6 +40,7 @@
 #include "esp_event.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "esp_log_timestamp.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -81,6 +82,8 @@ extern void sgtor_service_exit_path(int cmd);
 extern void sgtor_service_ignore_dir(bool on);
 extern void sgtor_status_history_print(void);
 extern void sgtor_service_prof_row(void);
+extern void sgtor_service_mem_row(const char *tag);
+extern void sgtor_service_dir_update(bool full);
 extern int sgtor_lab_preload(void);
 extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t *relay_id);
 extern void sgtor_lab_probe_fail_first(void);
@@ -266,6 +269,27 @@ void desk_start_readings(int64_t *rtc_ms, int64_t *lab_ms)
 /* ------------------------------------------------------------------ */
 static size_t idle_internal, idle_psram;   /* free with Ethernet up, before core load and Tor */
 
+/* #102: the core's tracked allocator (sg_mem), when the core has one. */
+#if __has_include("sg_mem.h")
+#include "sg_mem.h"
+#define HAVE_SG_MEM 1
+#endif
+
+/* #102: every task's stack high-water mark (lowest free bytes), where its
+ * stack lies (PSRAM or internal) and its priority, as one row. Task names
+ * are the firmware's own (no identifiers). */
+static void stacks_row(const char *tag)
+{
+    static TaskStatus_t tasks[64];
+    unsigned count = uxTaskGetSystemState(tasks, 64, NULL);
+    printf("SG102 {\"event\":\"stacks\",\"tag\":\"%s\",\"s\":%" PRId64 ",\"tasks\":[", tag, esp_timer_get_time() / 1000000);
+    for (unsigned i = 0; i < count; i++) {
+        printf("%s[\"%.16s\",%lu,%d,%u]", i ? "," : "", tasks[i].pcTaskName, (unsigned long)tasks[i].usStackHighWaterMark,
+               esp_ptr_external_ram(tasks[i].pxStackBase) ? 1 : 0, (unsigned)tasks[i].uxCurrentPriority);
+    }
+    printf("]}\n");
+}
+
 void mem_row(const char *tag)
 {
     multi_heap_info_t in, ps;
@@ -284,6 +308,18 @@ void mem_row(const char *tag)
            ps.total_free_bytes, ps.minimum_free_bytes, ps.largest_free_block, idle_internal, idle_psram,
            tor[0], tor[1], tor[2], heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL),
            (int)st.state, sg_contact_count(), (int)ts.validity, (int)ts.source, lab_alloc_failures());
+    /* #102: PSRAM and internal totals, the core's tracked heap, then the Tor side. */
+    size_t core_bytes = 0, core_peak = 0, core_blocks = 0;
+#ifdef HAVE_SG_MEM
+    sg_mem_stats_t cs = {0};
+    sg_mem_stats(&cs);
+    core_bytes = cs.bytes; core_peak = cs.peak_bytes; core_blocks = cs.blocks;
+#endif
+    printf("SG102 {\"event\":\"mem2\",\"tag\":\"%s\",\"s\":%" PRId64 ",\"psram_total\":%zu,\"internal_total\":%zu,"
+           "\"core\":[%zu,%zu,%zu]}\n", tag, esp_timer_get_time() / 1000000,
+           heap_caps_get_total_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM),
+           heap_caps_get_total_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL), core_bytes, core_peak, core_blocks);
+    sgtor_service_mem_row(tag);
 }
 
 static atomic_int fast_samples;     /* 1 s rows while a contact handshake runs */
@@ -299,6 +335,9 @@ static void mem_task(void *arg)
         } else if (esp_timer_get_time() >= next) {
             next = esp_timer_get_time() + 30000000;
             mem_row("tick");
+            /* #102: stacks every other tick (60 s). */
+            static unsigned ticks;
+            if ((ticks++ & 1) == 0) stacks_row("tick");
         }
     }
 }
@@ -513,6 +552,9 @@ static void console_line(char *line)
     else if (strcmp(line, "torprof") == 0) tor_job(9);
     else if (strcmp(line, "torhw") == 0) tor_job(10);
     else if (strcmp(line, "mem") == 0) mem_row("asked");
+    else if (strcmp(line, "stacks") == 0) stacks_row("asked");
+    else if (strcmp(line, "torupdate") == 0) sgtor_service_dir_update(false);
+    else if (strcmp(line, "torupdatefull") == 0) sgtor_service_dir_update(true);
     else if (strcmp(line, "contacts") == 0) contacts_row();
     else if (strcmp(line, "net") == 0) netcount_row("asked");
     else if (strncmp(line, "linkloss ", 9) == 0) printf("SG92 {\"event\":\"linkloss_asked\",\"rc\":%d}\n", linkloss((unsigned)atoi(line + 9)));
