@@ -166,6 +166,59 @@ static CONNECTS_AT_READY: AtomicUsize = AtomicUsize::new(0);
 /// #096 lab: the next session starts without the stored directory (it is read
 /// and kept in flash, but not given to Arti). Set by the device before the start.
 static IGNORE_DIR: AtomicBool = AtomicBool::new(false);
+/// #103: where the directory slots live: 0 the tor_dir flash partition, 1 two
+/// files on the SD card (`/sdcard/tor`), 2 nowhere (the card is missing or
+/// unreadable: the directory lives in memory only). The Guard state never
+/// leaves the internal NVS.
+static DIR_STORE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+const SD_FOLDER: &str = "/sdcard/tor";
+
+/// #103: choose the directory store before the preload (see `DIR_STORE`).
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_dir_store(kind: u8) { DIR_STORE.store(kind.min(2), Relaxed); }
+
+/// #103: the slot device for the chosen store; files that cannot be opened mean
+/// memory only.
+fn slots() -> Arc<dyn dirflash::Flash> {
+    match DIR_STORE.load(Relaxed) {
+        0 => Arc::new(dirflash::Board),
+        1 => match dirflash::FileSlots::open(std::path::Path::new(SD_FOLDER)) {
+            Ok(f) => Arc::new(f),
+            Err(_) => { DIR_STORE.store(2, Relaxed); Arc::new(dirflash::NoSlots) }
+        },
+        _ => Arc::new(dirflash::NoSlots),
+    }
+}
+
+/// #103: a ceiling for Tor's heap during the start, in bytes (0: none). Set it
+/// before the preload. Crossing it stops the start with BLOCKED (memory).
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_set_start_ceiling(bytes: u32) { crate::alloc::set_ceiling(bytes as usize); }
+
+/// #103: free every buffer only the start needed (the microdescriptors parsed
+/// ahead and not taken, an unused consensus parse, a preload nobody took).
+/// Returns the Tor heap freed in bytes. Called at ready; may be called again.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_release_start_memory() -> u32 {
+    let before = crate::alloc::heap().current;
+    arti_client::lab_observe::dir_pre::release_all();
+    let preload = arti_client::lab_observe::dir_snapshot::take_preload_unused();
+    let after = crate::alloc::heap().current;
+    let freed = before.saturating_sub(after);
+    svc().sink.emit(json!({"event":"start_memory_released","freed":freed,"heap_after":after,"preload_dropped":preload}));
+    freed as u32
+}
+
+/// #103: the start crossed its ceiling: say so, free what the start holds, stop.
+fn ceiling_stop(sink: &Arc<dyn client::Sink>, at: &str) -> anyhow::Error {
+    let (ceil, hit) = crate::alloc::ceiling();
+    st::update(|x| x.arti_blocked = st::BLOCKED_MEMORY);
+    sink.emit(json!({"event":"start_ceiling_exceeded","at":at,"ceiling":ceil,"heap_seen":hit,"heap_now":crate::alloc::heap().current}));
+    t::set_status(t::STATE_FAILED, 0, "the start exceeded its memory ceiling");
+    sgtor_release_start_memory();
+    anyhow::anyhow!("the start exceeded its memory ceiling")
+}
+
 /// #097: the stored directory's load, started at boot (`sgtor_service_preload`).
 type DirLoad = (dirflash::Loaded, Arc<dirflash::Dir>);
 static PRELOAD: Mutex<Option<std::thread::JoinHandle<DirLoad>>> = Mutex::new(None);
@@ -200,7 +253,7 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
         step("hw_start");
         *lock(&HW_ROW) = Some(super::hw::boot());
         step("preload_start");
-        let r = dirflash::load(Arc::new(dirflash::Board));
+        let r = dirflash::load(slots());
         if ignore { PRELOAD_DISCARDED.store(dir_snapshot::take_preload_unused(), Relaxed); }
         step("preload_end");
         r
@@ -543,7 +596,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         Some(h) => (dirflash::early_wait(), Err(h)),
         None => {
             let r: DirLoad = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
-                .spawn(|| { unsafe { board::tor_lower_priority() }; dirflash::load(Arc::new(dirflash::Board)) })?
+                .spawn(|| { unsafe { board::tor_lower_priority() }; dirflash::load(slots()) })?
                 .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
             // #096 lab: the stored directory stays in flash, Arti starts without it.
             if ignore_dir { PRELOAD_DISCARDED.store(arti_client::lab_observe::dir_snapshot::discard_preload(), Relaxed); }
@@ -658,7 +711,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         };
         step("dir_joined");
         sink.emit(json!({"event":"dir_loaded","ms":tl.elapsed().as_millis() as u64,"loaded":loaded,"ignored":ignore_dir,
-                         "discarded":PRELOAD_DISCARDED.load(Relaxed),"preloaded":preloaded,"res":sink.resources()}));
+                         "discarded":PRELOAD_DISCARDED.load(Relaxed),"preloaded":preloaded,"store":DIR_STORE.load(Relaxed),
+                         "res":sink.resources()}));
+        // #103: the preload may already have crossed the start ceiling.
+        if crate::alloc::ceiling().1 != 0 { return Err(ceiling_stop(&sink, "preload")); }
         st::update(|x| x.clock_blocked = st::BLOCKED_NONE);
         publish_clock(&platform, &tc)?;
         CONNECTS_AT_SET.store(counters.connects.load(Relaxed), Relaxed);
@@ -707,7 +763,17 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // while it arrives (tor-dirclient `lab::set_stream_xz`).
         arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || unsafe { board::tor_lower_priority() });
         step("bootstrap_start");
-        let boot = client::bootstrap(&client, &sink, false).await;
+        // #103: the bootstrap stops at once when the start crosses its ceiling.
+        let ceiling_watch = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                if crate::alloc::ceiling().1 != 0 { return; }
+            }
+        };
+        let boot = tokio::select! {
+            b = client::bootstrap(&client, &sink, false) => b,
+            () = ceiling_watch => { progress.abort(); return Err(ceiling_stop(&sink, "bootstrap")); }
+        };
         step("bootstrap_end");
         booting.store(false, Relaxed);
         let boot = match boot { Ok(b) => b, Err(e) => { progress.abort(); return Err(e); } };
@@ -750,6 +816,11 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             "bootstrap_ms":boot.as_millis() as u64,"utc_ms":lock(&tc).now_ms(Instant::now()),
             "connects":counters.connects.load(Relaxed),"observe":warm::observe(),"res":sink.resources()}));
         board::stacks(11);
+        // #103: the ceiling is for the start only; what the start alone needed goes.
+        let (ceil, _) = crate::alloc::ceiling();
+        sink.emit(json!({"event":"start_peak","heap_peak":crate::alloc::heap().peak,"ceiling":ceil}));
+        crate::alloc::set_ceiling(0);
+        sgtor_release_start_memory();
 
         // 4. Snapshot thread: every newer consensus is saved (the bootstrap's too).
         let snap_stop = Arc::new(AtomicBool::new(false));

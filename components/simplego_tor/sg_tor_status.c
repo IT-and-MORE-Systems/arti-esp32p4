@@ -47,7 +47,7 @@ _Static_assert(offsetof(sg_tor_status_unlocked_t, reconnects) == 20 &&
                offsetof(sg_tor_status_unlocked_t, uptime_min) == 24, "UNLOCKED layout");
 _Static_assert(SG_TOR_BLOCKED_CLOCK_UNTRUSTED == 1 && SG_TOR_BLOCKED_DIR_EXPIRED == 2 &&
                SG_TOR_BLOCKED_GUARD_UNREACHABLE == 3 && SG_TOR_BLOCKED_NO_NETWORK == 4 &&
-               SG_TOR_BLOCKED_FAILED == 5, "reason numbers as in rust/status.rs");
+               SG_TOR_BLOCKED_FAILED == 5 && SG_TOR_BLOCKED_MEMORY == 6, "reason numbers as in rust/status.rs");
 _Static_assert(SG_TOR_EXIT_OFF_BUILD == 1 && SG_TOR_EXIT_OFF_STALL == 2 && SG_TOR_EXIT_OFF_ASKED == 3,
                "exit numbers as in rust/arti.rs exit_path_state");
 _Static_assert(SG_TOR_PHASE_COUNT == 17, "a name per phase");
@@ -102,7 +102,11 @@ static bool fetching(uint8_t stage)
 static sg_tor_phase_t derive(const sgtor_raw_t *r, uint8_t *blocked)
 {
     *blocked = SG_TOR_BLOCKED_NONE;
-    if (r->svc == SVC_FAILED) { *blocked = SG_TOR_BLOCKED_FAILED; return SG_TOR_PHASE_BLOCKED; }
+    if (r->svc == SVC_FAILED) {
+        /* #103: a start stopped by its memory ceiling says so. */
+        *blocked = r->arti_blocked == SG_TOR_BLOCKED_MEMORY ? SG_TOR_BLOCKED_MEMORY : SG_TOR_BLOCKED_FAILED;
+        return SG_TOR_PHASE_BLOCKED;
+    }
     /* The network first: a device without it shows that, whatever Tor does. */
     bool ip = atomic_load(&s_ip_up);
     bool link = atomic_load(&s_link_up) || ip;

@@ -81,6 +81,7 @@ typedef enum {
     SG_TOR_BLOCKED_GUARD_UNREACHABLE, /* Arti cannot reach the Tor network */
     SG_TOR_BLOCKED_NO_NETWORK,        /* Arti sees no network although the address is up */
     SG_TOR_BLOCKED_FAILED,            /* the Tor service stopped with an error */
+    SG_TOR_BLOCKED_MEMORY,            /* #103: the start exceeded its memory ceiling (sgtor_set_start_ceiling) */
 } sg_tor_blocked_t;
 
 typedef enum {
