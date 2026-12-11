@@ -5,4 +5,6 @@ pub mod arti;
 pub mod status;
 #[cfg(feature = "board")]
 pub mod board_smp;
+#[cfg(feature = "board")]
+pub mod hw;
 // Conformance tests: tests.rs, built as the integration test p4-tor/tests/sgtor.rs.

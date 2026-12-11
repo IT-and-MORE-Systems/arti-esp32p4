@@ -120,6 +120,11 @@ int simplego_tor_start_cold(void) { return start_with(sgtor_service_start_cold);
 
 int simplego_tor_stop(uint32_t timeout_ms) { return sgtor_service_stop(timeout_ms); }
 
+/* #097 lab (not part of the transport API): load and parse the stored
+ * directory ahead, at boot, on PSRAM-stack threads (rust/board_smp.rs). */
+extern int sgtor_service_preload(void);
+int sgtor_lab_preload(void) { return start_with(sgtor_service_preload); }
+
 extern void sgtor_status_ip(bool up); /* sg_tor_status.c */
 void simplego_tor_network_changed(bool up) { sgtor_status_ip(up); sgtor_service_link(up); }
 
