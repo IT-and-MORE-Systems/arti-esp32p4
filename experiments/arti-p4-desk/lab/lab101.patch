@@ -1,0 +1,28 @@
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index 3738dfb..2a871f3 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -102,6 +102,23 @@ fn main() -> anyhow::Result<()> {
+         }
+         let boot = client::bootstrap(&client, &sink, true).await?;
+         sink.emit(json!({"event":"ready","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
++        // #101: P4TOR_RELAY_ADDRS=FILE writes the addresses of every relay in the
++        // verified consensus and of the built-in fallbacks (ip and ip:port, one
++        // per line, tagged), for the private analysis of an outside capture.
++        if let Some(path) = std::env::var_os("P4TOR_RELAY_ADDRS") {
++            use tor_linkspec::HasAddrs as _;
++            let mut out = String::new();
++            if let Some(nd) = client.lab_netdir() {
++                for r in nd.relays() {
++                    for a in r.addrs() { out += &format!("consensus {a}\n"); }
++                }
++            }
++            for f in p4_tor::timesync::fallbacks().unwrap_or_default() {
++                for a in f.addrs() { out += &format!("fallback {a}\n"); }
++            }
++            std::fs::write(&path, out)?;
++            sink.emit(json!({"event":"relay_addrs_written","lines":std::fs::read_to_string(&path)?.lines().count()}));
++        }
+         // #099: requests and events, counts and times only.
+         let reqs: Vec<Value> = arti_client::lab_observe::prof::reqs().into_iter().map(|(r, _)| json!([r.kind, r.enc, r.status, r.headers_ms, r.body_ms, r.decode_ms, r.wire, r.out])).collect();
+         let ev: Vec<Value> = arti_client::lab_observe::prof::events().into_iter().map(|(n, age, a, b)| json!([n, age.as_millis() as u64, a, b])).collect();
