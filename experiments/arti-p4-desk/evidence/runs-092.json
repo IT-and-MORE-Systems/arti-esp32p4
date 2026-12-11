@@ -1,5 +1,5 @@
 {
- "assignment": "092 and 094",
+ "assignment": "092, 094 and 095",
  "core": "SimpleGo 5232f3f (images d1 to d3) and b329744 (d4 on), read only",
  "arti": "2.9.0 lab (lab092.patch)",
  "images": {
@@ -27,6 +27,11 @@
    "app_bytes": 5260464,
    "app_sha256": "c6aad285b9f9770b76e804fc8e52133ef88b7e778718055402ad5e8ef9a12589",
    "elf_sha256": "b44690836cc9fe63ee6ab68ffe11f4d4bb196f6efc593104704d6c10c48429b1"
+  },
+  "d6h": {
+   "app_bytes": 5260464,
+   "app_sha256": "fc9ebfca849328b573b576e281dd92aed4f2463dfa378b8acb201b728a66e94d",
+   "elf_sha256": "73984fa505bdcaa6771b25a4600ec5a5ab852e0b759562badb790c850f04d1a4"
   }
  },
  "board_attempts": [
@@ -45,7 +50,10 @@
   "c2b1",
   "install-d5o-boot",
   "c2o1",
-  "soako1"
+  "soako1",
+  "install-d6h-boot",
+  "c2h1",
+  "soakh1"
  ],
  "runs": [
   {
@@ -204,6 +212,8 @@
    "onion_only": null,
    "contact_f": null,
    "contact_g": null,
+   "onion_contacts": null,
+   "opts": null,
    "tt": null,
    "exit": null,
    "panic": false,
@@ -394,6 +404,8 @@
    "onion_only": null,
    "contact_f": null,
    "contact_g": null,
+   "onion_contacts": null,
+   "opts": null,
    "tt": null,
    "exit": null,
    "panic": false,
@@ -618,6 +630,8 @@
    "onion_only": null,
    "contact_f": null,
    "contact_g": null,
+   "onion_contacts": null,
+   "opts": null,
    "tt": null,
    "exit": null,
    "panic": false,
@@ -802,6 +816,8 @@
    "onion_only": null,
    "contact_f": null,
    "contact_g": null,
+   "onion_contacts": null,
+   "opts": null,
    "tt": null,
    "exit": null,
    "panic": false,
@@ -1103,6 +1119,8 @@
    "onion_only": null,
    "contact_f": null,
    "contact_g": null,
+   "onion_contacts": null,
+   "opts": null,
    "tt": null,
    "exit": null,
    "panic": false,
@@ -1362,6 +1380,25 @@
     ],
     "path": "board invites"
    },
+   "onion_contacts": {
+    "F": {
+     "cli_connected": true,
+     "connect_s": 45.0,
+     "device_slot": 3,
+     "path": "board joins",
+     "preview": "link_preview"
+    },
+    "G": {
+     "cli_connected": true,
+     "connect_s": 26.3,
+     "device_slot": 4,
+     "join_resp": [
+      "sentConfirmation"
+     ],
+     "path": "board invites"
+    }
+   },
+   "opts": null,
    "tt": [
     {
      "count": [
@@ -1737,6 +1774,8 @@
    "onion_only": true,
    "contact_f": null,
    "contact_g": null,
+   "onion_contacts": null,
+   "opts": null,
    "tt": [
     {
      "count": [
@@ -1798,6 +1837,889 @@
    "seconds": 14477.7,
    "error": null,
    "uart_sha256": "e1a12926920483af6074d009a17f72c21b3b510d21b88cee61771583bb0ce6d8"
+  },
+  {
+   "run": "c2h1",
+   "scenario": "c2o",
+   "image": "d6h",
+   "attempt": 18,
+   "tor_ready_s": 42.2,
+   "tor_ready": {
+    "bootstrap_ms": 27945,
+    "connects": 3,
+    "since_start_ms": 35961,
+    "warm": true
+   },
+   "clock_set": {
+    "agree": 3,
+    "connects": 3,
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 1013,
+    "s": 12.8,
+    "since_start_ms": 6494,
+    "spread_ms": 126,
+    "start": "floor",
+    "warm": true
+   },
+   "clock_ready": {
+    "floor_raised": false,
+    "waited_ms": 0
+   },
+   "clock_start": {
+    "floor_above_snapshot_s": 0,
+    "floor_behind_s": 8251
+   },
+   "probe_rounds": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "mode": "guards",
+     "ok": 3,
+     "round": 1,
+     "tried": 3
+    }
+   ],
+   "clock_err_ms": {
+    "at_set": 118,
+    "min": -147,
+    "max": 120,
+    "rows": 11
+   },
+   "c1": null,
+   "messages": {
+    "exchanges": 4,
+    "both_ok": 4,
+    "d2c_ms_median": 2933.5,
+    "d2c_ms_max": 5635,
+    "c2d_ms_median": 3135.0,
+    "c2d_ms_max": 3358,
+    "d2c_marked_failed_by_core": 0,
+    "by_contact": [
+     "labH",
+     "labI"
+    ]
+   },
+   "once": {
+    "c2d_sent": 4,
+    "c2d_once": 4,
+    "c2d_dup": 0,
+    "d2c_sent": 8,
+    "d2c_once": 8,
+    "d2c_dup": 0,
+    "missing": []
+   },
+   "contact_d": null,
+   "streams": {
+    "blocked": 0,
+    "fail_by_rc": {
+     "-6": 12
+    },
+    "failed": 12,
+    "ok": 12,
+    "onion": 12,
+    "opens": 24
+   },
+   "start_connects": {
+    "warm": true,
+    "at_clock_set": 3,
+    "at_ready": 3,
+    "ready_plus_120s": 3
+   },
+   "lwip": {
+    "tcp_connects": 8,
+    "udp_other": 0,
+    "dhcp": 5,
+    "dns": 0,
+    "resolver_refused": 0,
+    "distinct_targets": 5,
+    "in_consensus": 5,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "tor_targets": {
+    "distinct": 6,
+    "in_consensus": 6,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "updates": [
+    {
+     "alloc_failed": 0,
+     "blocking_diff_ms": 12827,
+     "bytes": 41937,
+     "dur_ms": 58469,
+     "heap_after": 7342677,
+     "heap_before": 10947639,
+     "kind": "diff",
+     "largest_after": 14942208,
+     "lowest_sampled": 11409444,
+     "parse_ms": null,
+     "psram_free_before": 15287156,
+     "s": 254.927,
+     "watcher_late_max_diff_ms": 648,
+     "watcher_late_max_ms": 1942,
+     "window_peak": 14920486
+    }
+   ],
+   "dir_saved": [],
+   "reestimates": null,
+   "cable_pull": null,
+   "eth": [
+    {
+     "event": "eth_link",
+     "s": 0.797,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 1.818,
+     "up": true
+    },
+    {
+     "event": "eth_link",
+     "s": 8.175,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 9.197,
+     "up": true
+    },
+    {
+     "event": "eth_link",
+     "s": 234.179,
+     "up": false
+    },
+    {
+     "event": "eth_link",
+     "s": 266.181,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 267.199,
+     "up": true
+    }
+   ],
+   "tor_link": [
+    {
+     "s": 1.846,
+     "up": true
+    },
+    {
+     "s": 9.224,
+     "up": true
+    },
+    {
+     "s": 234.231,
+     "up": false
+    },
+    {
+     "s": 267.243,
+     "up": true
+    }
+   ],
+   "exit_timeouts": 0,
+   "stream_blocked": 0,
+   "memory": {
+    "psram_free_lowest": 10677244,
+    "psram_largest_block_lowest": 5767168,
+    "tor_heap_peak": 14920486,
+    "tor_heap_last": 8504607,
+    "core_and_rest_last": 2353713,
+    "core_and_rest_max": 2515947,
+    "internal_above_idle_max": 87488,
+    "internal_min_free": 214580,
+    "alloc_fail": 0
+   },
+   "receipts": {
+    "labH": {
+     "slot": 5,
+     "board_to_cli_sent": 2,
+     "board_got_receipt": 2,
+     "cli_to_board_sent": 2,
+     "cli_got_receipt": 2,
+     "core_receipt_lines": 4
+    },
+    "labI": {
+     "slot": 6,
+     "board_to_cli_sent": 2,
+     "board_got_receipt": 2,
+     "cli_to_board_sent": 2,
+     "cli_got_receipt": 2,
+     "core_receipt_lines": 4
+    },
+    "_unknown_receipt_lines": 0,
+    "_board_messages_by_seq": {
+     "sent": 8,
+     "delivered": 8,
+     "failed": 0
+    }
+   },
+   "rx_watch": {
+    "main_dead": [],
+    "rotation_dead": [],
+    "connection_lost": 1
+   },
+   "tt_count": [
+    {
+     "direct": 0,
+     "direct_onion": 0,
+     "tor": 1,
+     "tor_onion": 1
+    },
+    {
+     "direct": 0,
+     "direct_onion": 0,
+     "tor": 24,
+     "tor_onion": 12
+    }
+   ],
+   "link_loss": {
+    "at_s": 230.5,
+    "down_seen": true,
+    "ip_back_after_down_s": 33.0,
+    "targets": [
+     {
+      "arrived": 2,
+      "cli": "labH",
+      "in_order": true,
+      "last_arrival_after_ip_s": 32.9,
+      "once": true,
+      "sent": 2
+     },
+     {
+      "arrived": 2,
+      "cli": "labI",
+      "in_order": true,
+      "last_arrival_after_ip_s": 39.5,
+      "once": true,
+      "sent": 2
+     }
+    ]
+   },
+   "contact_e": null,
+   "join_resp": null,
+   "onion_only": true,
+   "contact_f": null,
+   "contact_g": null,
+   "onion_contacts": {
+    "H": {
+     "cli_connected": true,
+     "connect_s": 81.8,
+     "device_slot": 5,
+     "path": "board joins",
+     "preview": "link_preview"
+    },
+    "I": {
+     "cli_connected": true,
+     "connect_s": 22.1,
+     "device_slot": 6,
+     "join_resp": [
+      "sentConfirmation"
+     ],
+     "path": "board invites"
+    }
+   },
+   "opts": {
+    "hours": 4.0,
+    "loss_min": 100.0,
+    "pair": [
+     "H",
+     "I"
+    ]
+   },
+   "tt": [
+    {
+     "count": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "exit_path": {
+      "failed": 0,
+      "on": false,
+      "reason": "build",
+      "refused_budget": 0,
+      "refused_off": 0,
+      "tries": 0
+     },
+     "s": 67.6,
+     "tag": "start"
+    },
+    {
+     "count": [
+      0,
+      0,
+      24,
+      12
+     ],
+     "exit_path": {
+      "failed": 0,
+      "on": false,
+      "reason": "build",
+      "refused_budget": 0,
+      "refused_off": 12,
+      "tries": 0
+     },
+     "s": 427.5,
+     "tag": "end"
+    }
+   ],
+   "exit": {
+    "last": {
+     "failed": 0,
+     "on": false,
+     "reason": "build",
+     "refused_budget": 0,
+     "refused_off": 12,
+     "tries": 0
+    },
+    "most_in_10min": 0,
+    "refused_budget": 0,
+    "refused_off": 12,
+    "stall_at": null,
+    "tries": 0
+   },
+   "panic": false,
+   "unexplained_restart": null,
+   "reset_reasons": [
+    1
+   ],
+   "seconds": 435.8,
+   "error": null,
+   "uart_sha256": "6c34b82d60441ce487f596c3712ae8719f0ca0fbfc493486f317374809dbdb48"
+  },
+  {
+   "run": "soakh1",
+   "scenario": "soako",
+   "image": "d6h",
+   "attempt": 19,
+   "tor_ready_s": 42.3,
+   "tor_ready": {
+    "bootstrap_ms": 27990,
+    "connects": 3,
+    "since_start_ms": 36086,
+    "warm": true
+   },
+   "clock_set": {
+    "agree": 3,
+    "connects": 3,
+    "fallback_sources": 0,
+    "guard_sources": 3,
+    "probe_ms": 1015,
+    "s": 12.7,
+    "since_start_ms": 6516,
+    "spread_ms": 125,
+    "start": "floor",
+    "warm": true
+   },
+   "clock_ready": {
+    "floor_raised": false,
+    "waited_ms": 0
+   },
+   "clock_start": {
+    "floor_above_snapshot_s": 0,
+    "floor_behind_s": 1499
+   },
+   "probe_rounds": [
+    {
+     "accepted": true,
+     "kind": "guard",
+     "mode": "guards",
+     "ok": 3,
+     "round": 1,
+     "tried": 3
+    }
+   ],
+   "clock_err_ms": {
+    "at_set": 377,
+    "min": 114,
+    "max": 379,
+    "rows": 65
+   },
+   "c1": null,
+   "messages": {
+    "exchanges": 12,
+    "both_ok": 12,
+    "d2c_ms_median": 4878.0,
+    "d2c_ms_max": 15850,
+    "c2d_ms_median": 3242.5,
+    "c2d_ms_max": 3612,
+    "d2c_marked_failed_by_core": 0,
+    "by_contact": [
+     "labH",
+     "labI"
+    ]
+   },
+   "once": {
+    "c2d_sent": 12,
+    "c2d_once": 12,
+    "c2d_dup": 0,
+    "d2c_sent": 16,
+    "d2c_once": 16,
+    "d2c_dup": 0,
+    "missing": []
+   },
+   "contact_d": null,
+   "streams": {
+    "blocked": 0,
+    "fail_by_rc": {
+     "-6": 68
+    },
+    "failed": 68,
+    "ok": 18,
+    "onion": 18,
+    "opens": 86
+   },
+   "start_connects": {
+    "warm": true,
+    "at_clock_set": 3,
+    "at_ready": 3,
+    "ready_plus_120s": 3
+   },
+   "lwip": {
+    "tcp_connects": 12,
+    "udp_other": 0,
+    "dhcp": 5,
+    "dns": 0,
+    "resolver_refused": 0,
+    "distinct_targets": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "tor_targets": {
+    "distinct": 4,
+    "in_consensus": 4,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "updates": [
+    {
+     "alloc_failed": 0,
+     "blocking_diff_ms": 0,
+     "bytes": 0,
+     "dur_ms": 20446,
+     "heap_after": 7961551,
+     "heap_before": 10947663,
+     "kind": "full",
+     "largest_after": 9437184,
+     "lowest_sampled": 13434220,
+     "parse_ms": null,
+     "psram_free_before": 15280420,
+     "s": 217.4,
+     "watcher_late_max_diff_ms": 0,
+     "watcher_late_max_ms": 2606,
+     "window_peak": 13330967
+    }
+   ],
+   "dir_saved": [],
+   "reestimates": [],
+   "cable_pull": null,
+   "eth": [
+    {
+     "event": "eth_link",
+     "s": 9.112,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 10.134,
+     "up": true
+    },
+    {
+     "event": "eth_link",
+     "s": 1883.15,
+     "up": false
+    },
+    {
+     "event": "eth_link",
+     "s": 1917.152,
+     "up": true
+    },
+    {
+     "event": "eth_ip",
+     "s": 1918.17,
+     "up": true
+    }
+   ],
+   "tor_link": [
+    {
+     "s": 10.162,
+     "up": true
+    },
+    {
+     "s": 1883.202,
+     "up": false
+    },
+    {
+     "s": 1918.214,
+     "up": true
+    }
+   ],
+   "exit_timeouts": 0,
+   "stream_blocked": 0,
+   "memory": {
+    "psram_free_lowest": 11636508,
+    "psram_largest_block_lowest": 9437184,
+    "tor_heap_peak": 13330967,
+    "tor_heap_last": 7926411,
+    "core_and_rest_last": 2113425,
+    "core_and_rest_max": 2154936,
+    "internal_above_idle_max": 85752,
+    "internal_min_free": 228028,
+    "alloc_fail": 0
+   },
+   "receipts": {
+    "labH": {
+     "slot": 5,
+     "board_to_cli_sent": 6,
+     "board_got_receipt": 6,
+     "cli_to_board_sent": 6,
+     "cli_got_receipt": 6,
+     "core_receipt_lines": 8
+    },
+    "labI": {
+     "slot": 6,
+     "board_to_cli_sent": 6,
+     "board_got_receipt": 6,
+     "cli_to_board_sent": 6,
+     "cli_got_receipt": 6,
+     "core_receipt_lines": 8
+    },
+    "_unknown_receipt_lines": 0,
+    "_board_messages_by_seq": {
+     "sent": 16,
+     "delivered": 16,
+     "failed": 0
+    }
+   },
+   "rx_watch": {
+    "main_dead": [],
+    "rotation_dead": [],
+    "connection_lost": 2
+   },
+   "tt_count": [
+    {
+     "direct": 0,
+     "direct_onion": 0,
+     "tor": 1,
+     "tor_onion": 1
+    },
+    {
+     "direct": 0,
+     "direct_onion": 0,
+     "tor": 86,
+     "tor_onion": 18
+    }
+   ],
+   "link_loss": {
+    "at_s": 1878.9,
+    "down_seen": true,
+    "ip_back_after_down_s": 35.0,
+    "targets": [
+     {
+      "arrived": 2,
+      "cli": "labH",
+      "in_order": true,
+      "last_arrival_after_ip_s": 27.1,
+      "once": true,
+      "sent": 2
+     },
+     {
+      "arrived": 2,
+      "cli": "labI",
+      "in_order": true,
+      "last_arrival_after_ip_s": 33.1,
+      "once": true,
+      "sent": 2
+     }
+    ]
+   },
+   "contact_e": null,
+   "join_resp": null,
+   "onion_only": true,
+   "contact_f": null,
+   "contact_g": null,
+   "onion_contacts": null,
+   "opts": {
+    "hours": 1.0,
+    "loss_min": 30.0,
+    "pair": [
+     "H",
+     "I"
+    ]
+   },
+   "tt": [
+    {
+     "count": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "exit_path": {
+      "failed": 0,
+      "on": false,
+      "reason": "build",
+      "refused_budget": 0,
+      "refused_off": 0,
+      "tries": 0
+     },
+     "s": 68.5,
+     "tag": "start"
+    },
+    {
+     "count": [
+      0,
+      0,
+      86,
+      18
+     ],
+     "exit_path": {
+      "failed": 0,
+      "on": false,
+      "reason": "build",
+      "refused_budget": 0,
+      "refused_off": 68,
+      "tries": 0
+     },
+     "s": 3669.6,
+     "tag": "end"
+    }
+   ],
+   "exit": {
+    "last": {
+     "failed": 0,
+     "on": false,
+     "reason": "build",
+     "refused_budget": 0,
+     "refused_off": 68,
+     "tries": 0
+    },
+    "most_in_10min": 0,
+    "refused_budget": 0,
+    "refused_off": 68,
+    "stall_at": null,
+    "tries": 0
+   },
+   "panic": false,
+   "unexplained_restart": null,
+   "reset_reasons": [
+    1
+   ],
+   "seconds": 3677.9,
+   "error": null,
+   "uart_sha256": "a92b64f0db50f23069b16ac8172c882af24dc0e44637a6cc652e91ac8687d2bb"
+  },
+  {
+   "run": "adv1x",
+   "scenario": "attach",
+   "image": "d6h",
+   "attempt": null,
+   "tor_ready_s": null,
+   "tor_ready": null,
+   "clock_set": null,
+   "clock_ready": null,
+   "clock_start": null,
+   "probe_rounds": null,
+   "clock_err_ms": {
+    "at_set": null,
+    "min": 234,
+    "max": 296,
+    "rows": 2
+   },
+   "c1": null,
+   "messages": {
+    "exchanges": 2,
+    "both_ok": 2,
+    "d2c_ms_median": 6845.0,
+    "d2c_ms_max": 9167,
+    "c2d_ms_median": 3113.5,
+    "c2d_ms_max": 3182,
+    "d2c_marked_failed_by_core": 0,
+    "by_contact": [
+     "labH",
+     "labI"
+    ]
+   },
+   "once": {
+    "c2d_sent": 2,
+    "c2d_once": 2,
+    "c2d_dup": 0,
+    "d2c_sent": 2,
+    "d2c_once": 2,
+    "d2c_dup": 0,
+    "missing": []
+   },
+   "contact_d": null,
+   "streams": {
+    "blocked": 0,
+    "fail_by_rc": {
+     "-6": 1
+    },
+    "failed": 1,
+    "ok": 3,
+    "onion": 3,
+    "opens": 4
+   },
+   "start_connects": null,
+   "lwip": {
+    "tcp_connects": 12,
+    "udp_other": 0,
+    "dhcp": 5,
+    "dns": 0,
+    "resolver_refused": 0,
+    "distinct_targets": 3,
+    "in_consensus": 3,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "tor_targets": {
+    "distinct": 4,
+    "in_consensus": 4,
+    "in_fallbacks_only": 0,
+    "other": 0
+   },
+   "updates": [],
+   "dir_saved": [],
+   "reestimates": null,
+   "cable_pull": null,
+   "eth": [],
+   "tor_link": [],
+   "exit_timeouts": 0,
+   "stream_blocked": 0,
+   "memory": {
+    "psram_free_lowest": 11636508,
+    "psram_largest_block_lowest": 9437184,
+    "tor_heap_peak": 13330967,
+    "tor_heap_last": 7909260,
+    "core_and_rest_last": 2116020,
+    "core_and_rest_max": 2152882,
+    "internal_above_idle_max": 63464,
+    "internal_min_free": 228028,
+    "alloc_fail": 0
+   },
+   "receipts": {
+    "labH": {
+     "slot": 5,
+     "board_to_cli_sent": 1,
+     "board_got_receipt": 1,
+     "cli_to_board_sent": 1,
+     "cli_got_receipt": 1,
+     "core_receipt_lines": 1
+    },
+    "labI": {
+     "slot": 6,
+     "board_to_cli_sent": 1,
+     "board_got_receipt": 1,
+     "cli_to_board_sent": 1,
+     "cli_got_receipt": 1,
+     "core_receipt_lines": 1
+    },
+    "_unknown_receipt_lines": 0,
+    "_board_messages_by_seq": {
+     "sent": 2,
+     "delivered": 2,
+     "failed": 0
+    }
+   },
+   "rx_watch": {
+    "main_dead": [],
+    "rotation_dead": [],
+    "connection_lost": 0
+   },
+   "tt_count": [
+    {
+     "direct": 0,
+     "direct_onion": 0,
+     "tor": 98,
+     "tor_onion": 19
+    },
+    {
+     "direct": 0,
+     "direct_onion": 0,
+     "tor": 102,
+     "tor_onion": 22
+    }
+   ],
+   "link_loss": null,
+   "contact_e": null,
+   "join_resp": null,
+   "onion_only": true,
+   "contact_f": null,
+   "contact_g": null,
+   "onion_contacts": null,
+   "opts": {
+    "hours": 4.0,
+    "loss_min": 100.0,
+    "pair": [
+     "H",
+     "I"
+    ]
+   },
+   "tt": [
+    {
+     "count": [
+      0,
+      0,
+      98,
+      19
+     ],
+     "exit_path": {
+      "failed": 0,
+      "on": false,
+      "reason": "build",
+      "refused_budget": 0,
+      "refused_off": 79,
+      "tries": 0
+     },
+     "s": 26.1,
+     "tag": "start"
+    },
+    {
+     "count": [
+      0,
+      0,
+      102,
+      22
+     ],
+     "exit_path": {
+      "failed": 0,
+      "on": false,
+      "reason": "build",
+      "refused_budget": 0,
+      "refused_off": 80,
+      "tries": 0
+     },
+     "s": 60.6,
+     "tag": "end"
+    }
+   ],
+   "exit": {
+    "last": {
+     "failed": 0,
+     "on": false,
+     "reason": "build",
+     "refused_budget": 0,
+     "refused_off": 80,
+     "tries": 0
+    },
+    "most_in_10min": 0,
+    "refused_budget": 0,
+    "refused_off": 1,
+    "stall_at": null,
+    "tries": 0
+   },
+   "panic": false,
+   "unexplained_restart": null,
+   "reset_reasons": [],
+   "seconds": 68.9,
+   "error": null,
+   "uart_sha256": "b6dbe9df68161db77fbb9e19b3c1c1376a45ae3aaa4a86215a5a1f3eae998a99"
   }
  ],
  "stopped_runs": [
@@ -1911,6 +2833,63 @@
    "code": -1,
    "ms": 28040,
    "at": "2026-12-10 21:35:14"
+  }
+ ],
+ "pc_onion_probes_095": [
+  {
+   "at": "2026-12-11 09:07:39",
+   "target": null,
+   "ok": true,
+   "step": "tls",
+   "alpn": "smp/1",
+   "tls": "TLSv1.3",
+   "chain": 2,
+   "ms_tcp": 2039,
+   "ms": 2180
+  },
+  {
+   "at": "2026-12-11 09:08:55",
+   "target": null,
+   "ok": true,
+   "step": "tls",
+   "alpn": "smp/1",
+   "tls": "TLSv1.3",
+   "chain": 2,
+   "ms_tcp": 127,
+   "ms": 296
+  },
+  {
+   "at": "2026-12-11 09:10:10",
+   "target": null,
+   "ok": true,
+   "step": "tls",
+   "alpn": "smp/1",
+   "tls": "TLSv1.3",
+   "chain": 2,
+   "ms_tcp": 166,
+   "ms": 395
+  },
+  {
+   "at": "2026-12-11 10:27:01",
+   "target": "onion",
+   "ok": true,
+   "step": "tls",
+   "alpn": "smp/1",
+   "tls": "TLSv1.3",
+   "chain": 2,
+   "ms_tcp": 1996,
+   "ms": 2269
+  },
+  {
+   "at": "2026-12-11 10:28:32",
+   "target": "dns",
+   "ok": false,
+   "step": "connect_timeout",
+   "alpn": null,
+   "tls": null,
+   "chain": null,
+   "ms_tcp": null,
+   "ms": 28033
   }
  ]
 }
