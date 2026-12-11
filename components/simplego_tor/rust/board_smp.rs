@@ -55,7 +55,37 @@ fn boot_ms() -> i64 { (unsafe { esp_timer_get_time() }) / 1000 }
 
 /// #097: the session's steps (name, ms since boot), for the profile row.
 static STEPS: Mutex<Vec<(&'static str, i64)>> = Mutex::new(Vec::new());
-fn step(name: &'static str) { lock(&STEPS).push((name, boot_ms())); }
+/// #102: the steps large blocks are counted under (index = tag in `mem_tor`).
+const STEP_TAGS: &[&str] = &["boot", "hw_start", "preload_start", "preload_end", "session", "state_open", "dir_load_start",
+    "dir_load_end", "client_built", "clock_accepted", "dir_joined", "bootstrap_start", "bootstrap_end", "tor_ready",
+    "warmup_start", "warmup_end"];
+fn step(name: &'static str) {
+    lock(&STEPS).push((name, boot_ms()));
+    if let Some(i) = STEP_TAGS.iter().position(|n| *n == name) { crate::alloc::set_step(i as u8); }
+}
+
+/// #102 lab: the Tor side's memory as one row: Rust heap (current, peak), the
+/// C heap of the archive (current, peak), large blocks live now, and the 10
+/// largest blocks live at the peak with the step they were made in.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
+    let tag = if tag.is_null() { "" } else { unsafe { std::ffi::CStr::from_ptr(tag) }.to_str().unwrap_or("") };
+    let h = crate::alloc::heap();
+    let c = board::c_heap();
+    let (n, bytes) = crate::alloc::live_large();
+    let (top, level, lost) = crate::alloc::peak_top();
+    let top: Vec<Value> = top.iter().map(|(sz, st)| json!([sz, STEP_TAGS.get(*st as usize).copied().unwrap_or("?")])).collect();
+    svc().sink.emit(json!({"event":"mem_tor","tag":tag,"ms":boot_ms(),"heap":[h.current,h.peak],"blocks":[h.blocks,h.blocks_peak],
+        "c_heap":[c.0,c.1],"live_large":[n,bytes],"peak_top":top,"peak_top_level":level,"large_untracked":lost}));
+}
+
+/// #102 lab: a directory update now: an ordinary one (a diff when possible)
+/// or, with `full`, the whole consensus (tor-dirmgr's lab switches).
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_dir_update(full: bool) {
+    if full { arti_client::lab_observe::dir::force_full_update() } else { arti_client::lab_observe::dir::force_update() }
+    svc().sink.emit(json!({"event":"dir_update_asked","full":full,"ms":boot_ms()}));
+}
 
 /// #097: the profile of the directory work and the session's steps, as one row
 /// (counts and times only).

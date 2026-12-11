@@ -1,6 +1,11 @@
+set(desk_requires simplego_core simplego_tor esp_driver_uart esp_driver_gpio esp_eth esp_netif esp_event
+                  nvs_flash spi_flash esp_psram esp_app_format pthread esp_timer lwip vfs esp_hw_support esp_partition)
+# #102: the core's tracked allocator, for its memory figures (cores from b329744 on).
+if(EXISTS "${SIMPLEGO_DIR}/components/sg_mem")
+    list(APPEND desk_requires sg_mem)
+endif()
 idf_component_register(SRCS "app.c" "lab.c" "netcount.c" "resolver.c" "flash_owner.c" "posix_ids.c"
-    PRIV_REQUIRES simplego_core simplego_tor esp_driver_uart esp_driver_gpio esp_eth esp_netif esp_event
-                  nvs_flash spi_flash esp_psram esp_app_format pthread esp_timer lwip vfs esp_hw_support esp_partition
+    PRIV_REQUIRES ${desk_requires}
     WHOLE_ARCHIVE)
 if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
    OR NOT CONFIG_SPIRAM_XIP_FROM_PSRAM OR NOT CONFIG_SPIRAM_USE_CAPS_ALLOC

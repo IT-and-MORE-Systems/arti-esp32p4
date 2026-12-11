@@ -60,7 +60,8 @@ from board092 import ELF, FILES, layout  # noqa: E402
 # #099: 6 more (ledger at 31 when #099 started).
 # #100: 6 more (ledger at 37 when #100 started).
 # #101: 6 more (ledger at 43 when #101 started).
-LIMIT = 49
+# #102: 4 more (ledger at 48 when #102 started).
+LIMIT = 52
 CLI_EXE = "D:/SimpleGo/tools/simplex-chat-7.1.5/simplex-chat.exe"
 # C2's CLI: Tor Expert Bundle 16.0.4 for Windows (signature checked in #086), client only.
 TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
@@ -147,7 +148,7 @@ def token():
 
 ASK = None
 # #095: the onion pair's contact keys, the soak's hours and the link loss minute.
-OPTS = {"pair": ("F", "G"), "hours": 4.0, "loss_min": 100.0}
+OPTS = {"pair": ("F", "G"), "hours": 4.0, "loss_min": 100.0, "at": []}
 
 
 def say(text):
@@ -713,11 +714,13 @@ async def scenario(root, label, name, run_label, folder, relays):
             if not ok:
                 rec["error"] = "no Tor ready after power on"
                 return rec
-        elif name == "attach":
+        elif name == "attach" or OPTS.get("attach"):
             # #095: the board keeps running (no reset, no bootstrap booked).
+            # #102: --attach does the same for a soak.
             t0 = dev.now()
             dev.expect_boot = False
             rec["attach"] = True
+            rec["scenario_attach"] = name
         else:
             if name == "cold":
                 rec["attempt"] = reserve(root, run_label)
@@ -871,7 +874,13 @@ async def scenario(root, label, name, run_label, folder, relays):
             k = 0
             pulled = False
             asked = None
+            # #102: console lines at given minutes of the soak (e.g. directory updates).
+            at = sorted(OPTS["at"])
             while time.monotonic() - start < OPTS["hours"] * 3600:
+                while at and time.monotonic() - start >= at[0][0] * 60:
+                    _, line = at.pop(0)
+                    dev.write(line)
+                    rec.setdefault("at_sent", []).append({"line": line, "s": round(dev.now() - t0, 1)})
                 cli, c = pairs[k % len(pairs)]
                 for x, _ in pairs:
                     await x.alive()
@@ -899,6 +908,10 @@ async def scenario(root, label, name, run_label, folder, relays):
                         pulled = True
                 while time.monotonic() < nxt:
                     await asyncio.sleep(1)
+                    while at and time.monotonic() - start >= at[0][0] * 60:
+                        _, line = at.pop(0)
+                        dev.write(line)
+                        rec.setdefault("at_sent", []).append({"line": line, "s": round(dev.now() - t0, 1)})
             if onion_only:
                 await tt_count(dev, rec, "end")
             rec["reestimates"] = [{k2: r.get(k2) for k2 in ("channels", "open", "fresh", "skew_nonzero", "accepted", "code",
@@ -922,6 +935,7 @@ async def scenario(root, label, name, run_label, folder, relays):
                        "missing": [{"dir": d, "tag": tag} for d, h, tag in sent
                                    if (recv_dev if d == "c2d" else hashes).count(h) == 0]}
         dev.write("mem")
+        dev.write("stacks")
         dev.write("clock")
         await asyncio.sleep(3)
         return rec
@@ -1006,6 +1020,8 @@ def main():
     s.add_argument("--pair", default="F,G", help="#095: contact keys of the onion pair")
     s.add_argument("--hours", type=float, default=4.0)
     s.add_argument("--loss-min", type=float, default=100.0)
+    s.add_argument("--attach", action="store_true", help="#102: a soak on the running board (no reset, no bootstrap)")
+    s.add_argument("--at", default="", help="#102: console lines at soak minutes, e.g. 4:torupdate,14:torupdatefull")
     a = p.parse_args()
     if a.cmd == "backup":
         # The reset after the read boots the installed headless image: a bootstrap.
@@ -1024,7 +1040,8 @@ def main():
         reserve(a.root, "erase-boot")
         board(a.root, "erase", *flags)
     else:
-        OPTS.update(pair=tuple(a.pair.split(",")), hours=a.hours, loss_min=a.loss_min, relays=a.relays)
+        at = [(float(m), line) for m, _, line in (x.partition(":") for x in a.at.split(",") if x)]
+        OPTS.update(pair=tuple(a.pair.split(",")), hours=a.hours, loss_min=a.loss_min, relays=a.relays, at=at, attach=a.attach)
         rec_opts = {k: (str(v) if isinstance(v, Path) else v) for k, v in OPTS.items() if k != "relays"}
         print(json.dumps({"opts": rec_opts}), flush=True)
         run(a.root, a.label, a.scenario, a.run_label)

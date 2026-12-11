@@ -1,0 +1,131 @@
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index aab6141..a0b05ae 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -25,10 +25,98 @@ static LARGEST: Mutex<[usize; TOP]> = Mutex::new([0; TOP]);
+ /// Requests of at least 64 KiB, by power of two from 64 KiB to 32 MiB.
+ static LARGE_BINS: [AtomicUsize; 10] = [const { AtomicUsize::new(0) }; 10];
+ 
++/// #102: live blocks of at least `BIG` bytes (address, size, the session step
++/// they were made in), and the 10 largest of them at the moment of the peak.
++const BIG: usize = 16 * 1024;
++const LIVE_MAX: usize = 512;
++
++/// A try-lock that never allocates. `std::sync::Mutex` must not be used inside
++/// the allocator on ESP-IDF: its pthread mutex is created (allocated) on first
++/// use, which enters the allocator again (#102: a boot loop by stack overflow).
++struct Spin<T> { busy: std::sync::atomic::AtomicBool, v: std::cell::UnsafeCell<T> }
++// SAFETY: access to `v` only while `busy` is held (`with`).
++unsafe impl<T: Send> Sync for Spin<T> {}
++impl<T> Spin<T> {
++    const fn new(v: T) -> Self { Spin { busy: std::sync::atomic::AtomicBool::new(false), v: std::cell::UnsafeCell::new(v) } }
++    /// Run `f` if the lock is free now; `None` if it is held.
++    fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
++        use std::sync::atomic::Ordering::{Acquire, Release};
++        if self.busy.compare_exchange(false, true, Acquire, Relaxed).is_err() { return None; }
++        // SAFETY: the flag is ours until the store below.
++        let r = f(unsafe { &mut *self.v.get() });
++        self.busy.store(false, Release);
++        Some(r)
++    }
++    /// Run `f`, spinning while the lock is held (not from inside the allocator).
++    fn with_wait<R>(&self, mut f: impl FnMut(&mut T) -> R) -> R {
++        loop {
++            if let Some(r) = self.with(&mut f) { return r; }
++            std::hint::spin_loop();
++        }
++    }
++}
++
++static LIVE: Spin<[(usize, usize, u8); LIVE_MAX]> = Spin::new([(0, 0, 0); LIVE_MAX]);
++static LIVE_LOST: AtomicUsize = AtomicUsize::new(0);
++static PEAK_TOP: Spin<([(usize, u8); 10], usize)> = Spin::new(([(0, 0); 10], 0));
++static PEAK_TOP_LEVEL: AtomicUsize = AtomicUsize::new(0);
++static STEP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++
++/// #102: the session step new blocks are counted under.
++pub fn set_step(s: u8) { STEP.store(s, Relaxed); }
++
++fn live_add(p: usize, size: usize) {
++    if size < BIG { return; }
++    let stored = LIVE.with(|t| match t.iter_mut().find(|e| e.0 == 0) {
++        Some(e) => { *e = (p, size, STEP.load(Relaxed)); true }
++        None => false,
++    });
++    if stored != Some(true) { LIVE_LOST.fetch_add(1, Relaxed); }
++}
++
++fn live_remove(p: usize, size: usize) {
++    if size < BIG { return; }
++    // A block the table missed is simply not there; a busy table drops the
++    // removal, and that entry would stay: count it as lost.
++    if LIVE.with(|t| { if let Some(e) = t.iter_mut().find(|e| e.0 == p) { *e = (0, 0, 0); } }).is_none() {
++        LIVE_LOST.fetch_add(1, Relaxed);
++    }
++}
++
++/// At a new peak: keep the 10 largest live blocks.
++fn peak_snapshot(level: usize) {
++    let mut best = [(0usize, 0u8); 10];
++    if LIVE.with(|t| {
++        for e in t.iter().filter(|e| e.0 != 0) {
++            if let Some((i, _)) = best.iter().enumerate().min_by_key(|(_, b)| b.0) {
++                if e.1 > best[i].0 { best[i] = (e.1, e.2); }
++            }
++        }
++    }).is_none() { return; }
++    best.sort_unstable_by(|a, b| b.0.cmp(&a.0));
++    if PEAK_TOP.with(|top| *top = (best, level)).is_some() { PEAK_TOP_LEVEL.store(level, Relaxed); }
++}
++
++/// #102: the 10 largest live blocks at the peak (size, step), the peak level,
++/// and how many large blocks the table could not follow.
++pub fn peak_top() -> (Vec<(usize, u8)>, usize, usize) {
++    let (top, level) = PEAK_TOP.with_wait(|t| *t);
++    (top.iter().copied().filter(|b| b.0 != 0).collect(), level, LIVE_LOST.load(Relaxed))
++}
++
++/// #102: large blocks live now: count and bytes.
++pub fn live_large() -> (usize, usize) {
++    LIVE.with_wait(|t| t.iter().filter(|e| e.0 != 0).fold((0, 0), |a, e| (a.0 + 1, a.1 + e.1)))
++}
++
+ fn note(size: usize, delta_in: usize, delta_out: usize) {
+     let now = CURRENT.fetch_add(delta_in, Relaxed) + delta_in - delta_out;
+     if delta_out != 0 { CURRENT.fetch_sub(delta_out, Relaxed); }
+-    PEAK.fetch_max(now, Relaxed);
++    // #102: a new peak of at least 64 KiB above the last snapshot takes one.
++    let old = PEAK.fetch_max(now, Relaxed);
++    if now > old && now >= PEAK_TOP_LEVEL.load(Relaxed).saturating_add(64 * 1024) {
++        peak_snapshot(now);
++    }
+     PHASE_PEAK.fetch_max(now, Relaxed);
+     WINDOW_PEAK.fetch_max(now, Relaxed);
+     STAGE_PEAK.fetch_max(now, Relaxed);
+@@ -48,22 +136,23 @@ fn note(size: usize, delta_in: usize, delta_out: usize) {
+ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+         let p = unsafe { self.0.alloc(l) };
+-        if !p.is_null() { note(l.size(), l.size(), 0); block_in(); }
++        if !p.is_null() { live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in(); }
+         p
+     }
+     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+         let p = unsafe { self.0.alloc_zeroed(l) };
+-        if !p.is_null() { note(l.size(), l.size(), 0); block_in(); }
++        if !p.is_null() { live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in(); }
+         p
+     }
+     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
++        live_remove(p as usize, l.size());
+         unsafe { self.0.dealloc(p, l) };
+         CURRENT.fetch_sub(l.size(), Relaxed);
+         BLOCKS.fetch_sub(1, Relaxed);
+     }
+     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+         let q = unsafe { self.0.realloc(p, l, new) };
+-        if !q.is_null() { note(new, new, l.size()); }
++        if !q.is_null() { live_remove(p as usize, l.size()); live_add(q as usize, new); note(new, new, l.size()); }
+         q
+     }
+ }

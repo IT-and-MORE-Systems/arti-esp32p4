@@ -187,3 +187,13 @@ wolfssl submodule initialised) and `-Core 2b814e1`. The desk app shows the core'
 `leak101.py CAPTURE HOSTS RELAYS` classifies an outside capture of the board (pcap or pcapng,
 Ethernet) and prints counts only; the capture, the hosts file and the relay list (host-warm
 `P4TOR_RELAY_ADDRS`) stay private.
+
+## #102: the memory budget
+
+The `mem` row is followed by `SG102 mem2` (PSRAM and internal heap totals, the core's tracked heap
+when its `CONFIG_SG_MEM_TRACK` is on) and `SG82 mem_tor` (Rust heap, the archive's C heap, large
+blocks live now, the 10 largest blocks live at the peak with the session step they were made in;
+`lab102.patch`, `alloc.rs`). `SG102 stacks` lists every task's lowest free stack, PSRAM or
+internal, and priority (every 60 s and on the console `stacks`). Console `torupdate` and
+`torupdatefull` start a directory update now. Runner: `run092.py run LABEL soako RUN --attach`
+(no reset) and `--at "5:torupdate,15:torupdatefull"`. `mem102.py PRIVATE/runs/RUN` sums a run.
