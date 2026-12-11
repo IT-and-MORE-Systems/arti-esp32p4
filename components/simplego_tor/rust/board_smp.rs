@@ -29,6 +29,7 @@
 //! Stop ends every stream (`CLOSED`), cancels opens, saves nothing new,
 //! flushes the Guard state and drops the client and its runtime.
 use super::arti::ArtiConnector;
+use super::status as st;
 use super::transport as t;
 use crate::board::{self, Board};
 use crate::{alloc, client, clock, dirflash, live, timesync, warm, wire};
@@ -94,6 +95,11 @@ static REEST_NOW: AtomicBool = AtomicBool::new(false);
 /// #092: connects of Tor (relays only) at the moments of a start.
 static CONNECTS_AT_SET: AtomicUsize = AtomicUsize::new(0);
 static CONNECTS_AT_READY: AtomicUsize = AtomicUsize::new(0);
+/// #096 lab: the next session starts without the stored directory (it is read
+/// and kept in flash, but not given to Arti). Set by the device before the start.
+static IGNORE_DIR: AtomicBool = AtomicBool::new(false);
+/// #096: how often the status refresher reads the directory's relay count.
+const RELAYS_EVERY: Duration = Duration::from_secs(30);
 
 /// #092: keeps a compact copy of the start rows, so a capture that missed the
 /// first seconds (COM8 re-enumerates on a reset) still gets them again with
@@ -145,12 +151,14 @@ fn start(provision: bool) -> i32 {
     }
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
+    st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
     let thread = std::thread::Builder::new().name("tor".into()).stack_size(48 * 1024).spawn(move || {
         let sink = svc().sink.clone();
         let rc = match session(stop2, provision) {
-            Ok(()) => { t::set_status(t::STATE_OFF, 0, "Tor off"); 0 }
+            Ok(()) => { st::set_svc(st::SVC_OFF); t::set_status(t::STATE_OFF, 0, "Tor off"); 0 }
             Err(e) => {
+                st::set_svc(st::SVC_FAILED);
                 let text = format!("{e:#}");
                 sink.emit(json!({"event":"tor_failed","error":text,"res":sink.resources()}));
                 t::uninstall();
@@ -162,7 +170,7 @@ fn start(provision: bool) -> i32 {
     });
     match thread {
         Ok(thread) => { *r = Some(Running { stop, thread }); 0 }
-        Err(_) => { t::set_status(t::STATE_FAILED, 0, "cannot start the Tor thread"); -1 }
+        Err(_) => { st::set_svc(st::SVC_FAILED); t::set_status(t::STATE_FAILED, 0, "cannot start the Tor thread"); -1 }
     }
 }
 
@@ -189,6 +197,7 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
     while !run.thread.is_finished() && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
     if run.thread.is_finished() {
         let _ = run.thread.join();
+        st::set_svc(st::SVC_OFF);
         t::set_status(t::STATE_OFF, 0, "Tor off");
         0
     } else {
@@ -281,6 +290,46 @@ pub extern "C" fn sgtor_service_reestimate_now() { REEST_NOW.store(true, Relaxed
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_exit_path(cmd: i32) { super::arti::exit_path_cmd(cmd); }
 
+/// #096 lab: the next start ignores the stored directory (true) or uses it.
+/// The flash keeps it either way.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_ignore_dir(on: bool) { IGNORE_DIR.store(on, Relaxed); }
+
+/// #096: whether Tor itself connected (or tried to connect) to this IPv4
+/// address (network order) and port. For the device's leak counter: a TCP
+/// connect of the IP stack to any other target was not made by Tor.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_is_tor_target(ip_be: u32, port: u16) -> bool {
+    let a = std::net::SocketAddr::from((std::net::Ipv4Addr::from(u32::from_be(ip_be)), port));
+    lock(&svc().wire.targets).contains(&a)
+}
+
+/// #096: the raw status for simplego_tor_status.h (`size` must be
+/// `status::RAW_SIZE`). Cheap: two short locks and a few atomics.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_status_raw(out: *mut st::Raw, size: usize) -> bool {
+    if out.is_null() || size != st::RAW_SIZE { return false; }
+    let mut r = st::get();
+    if let Some(tc) = lock(&svc().clock).clone() {
+        let c = lock(&tc);
+        let (g, f) = c.kinds();
+        r.clock_heard = u16::try_from(g + f).unwrap_or(u16::MAX);
+        if let Some(e) = c.accepted() {
+            r.clock_agree = u16::try_from(e.agree).unwrap_or(u16::MAX);
+            r.clock_spread_ms = i32::try_from(e.spread_ms).unwrap_or(i32::MAX);
+        }
+    }
+    let circ = &arti_client::lab_observe::circ::OPEN;
+    r.circ_open = circ.load(Relaxed);
+    r.circ_built = st::built_since(arti_client::lab_observe::circ::BUILT.load(Relaxed));
+    r.onion_streams = u32::try_from(t::counters().live_onion.load(Relaxed)).unwrap_or(u32::MAX);
+    r.exit = super::arti::exit_path_state();
+    r.heap = crate::alloc::heap().current as u64;
+    // SAFETY: the caller passes room for one Raw (size checked above).
+    unsafe { out.write(r) };
+    true
+}
+
 /// Set the platform clock, libc and the core to the trusted clock.
 fn publish_clock(platform: &PlatformTime, tc: &Mutex<clock::TrustedClock>) -> anyhow::Result<i64> {
     let ms = lock(tc).now_ms(Instant::now());
@@ -318,8 +367,14 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let (loaded, dirs) = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
         .spawn(|| { unsafe { board::tor_lower_priority() }; dirflash::load(Arc::new(dirflash::Board)) })?
         .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
-    sink.emit(json!({"event":"dir_loaded","ms":tl.elapsed().as_millis() as u64,"loaded":loaded,"res":sink.resources()}));
-    let legacy = loaded.slot.is_some() && loaded.format < 3;
+    // #096 lab: the stored directory stays in flash, Arti starts without it.
+    let ignore_dir = IGNORE_DIR.load(Relaxed);
+    let discarded = ignore_dir && arti_client::lab_observe::dir_snapshot::discard_preload();
+    sink.emit(json!({"event":"dir_loaded","ms":tl.elapsed().as_millis() as u64,"loaded":loaded,"ignored":ignore_dir,
+                     "discarded":discarded,"res":sink.resources()}));
+    let dir_stored = loaded.slot.is_some() && !ignore_dir;
+    st::update(|r| r.dir_stored = u8::from(dir_stored));
+    let legacy = dir_stored && loaded.format < 3;
     let snap_va = if loaded.slot.is_some() { loaded.newest_va } else { 0 };
     let tc = Arc::new(Mutex::new(clock::TrustedClock::new(origin, floor.max(snap_va),
         (rtc_ms > 0).then_some(rtc_ms), (lab_ms > 0).then_some(lab_ms))));
@@ -347,6 +402,40 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let rt = live::provisional_runtime(platform.clone(), floor_t, origin, SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
         let client = warm::build(rt, Some(MEMORY_MAX))?;
         let owner = client.lab_statemgr();
+        // #096: counts for the status, once a second (relays less often).
+        {
+            let (client, tc, stop) = (client.clone(), tc.clone(), stop_task.clone());
+            let stored_va = if dir_stored { snap_va } else { 0 };
+            tokio::spawn(async move {
+                let mut relays_at: Option<(Instant, std::time::SystemTime)> = None;
+                while !stop.load(Relaxed) {
+                    let now = Instant::now();
+                    let trusted = { let c = lock(&tc); c.accepted().map(|_| c.now_ms(now)) };
+                    let life = client.lab_consensus_lifetime();
+                    let va_s = life.and_then(|(va, _)| va.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs())
+                        .or((stored_va > 0).then_some(stored_va));
+                    let age = match (trusted, va_s) { (Some(ms), Some(va)) => ms.div_euclid(1000) - va as i64, _ => st::UNKNOWN_AGE };
+                    let guards = client.lab_usable_guards().map_or(st::UNKNOWN_U32, |n| n as u32);
+                    let va_now = life.map(|(va, _)| va);
+                    let recount = match (relays_at, va_now) {
+                        (_, None) => false,
+                        (None, Some(_)) => true,
+                        (Some((at, va)), Some(v)) => v != va || now.duration_since(at) >= RELAYS_EVERY,
+                    };
+                    let relays = if recount {
+                        relays_at = va_now.map(|v| (now, v));
+                        Some(client.lab_netdir().map_or(0, |nd| nd.relays().count() as u32))
+                    } else { None };
+                    st::update(|r| {
+                        r.dir_age_s = age;
+                        r.guards_usable = guards;
+                        if let Some(n) = relays { r.dir_relays = n; }
+                    });
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            });
+        }
+        st::set_svc(st::SVC_CLOCK);
         let t_probe = Instant::now();
         let mut attempt = 0u32;
         let now_ms = loop {
@@ -362,6 +451,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             match r {
                 Ok(ms) => break ms,
                 Err(r) => {
+                    st::update(|x| x.clock_blocked = st::clock_blocked(r.code()));
                     // Fail closed: no Tor, no stream; try again later.
                     t::set_status(t::STATE_WAITING_TIME, 0, &format!("clock: {r}"));
                     sink.emit(json!({"event":"clock_not_set","attempt":attempt,"reason":r.to_string(),"code":r.code(),
@@ -371,6 +461,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             }
         };
         let _ = now_ms;
+        st::update(|x| x.clock_blocked = st::BLOCKED_NONE);
         publish_clock(&platform, &tc)?;
         CONNECTS_AT_SET.store(counters.connects.load(Relaxed), Relaxed);
         let (g, f) = lock(&tc).kinds();
@@ -384,26 +475,36 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             }).await?;
             sink.emit(json!({"event":"dir_migrated","row":row}));
         }
-        // Bootstrap, with progress for status().
+        // Bootstrap, with progress for status(). #096: the watcher stays for
+        // the whole session (directory updates for simplego_tor_status.h); the
+        // transport's status follows it only until the bootstrap returns.
         starting(0, "loading the directory");
+        st::set_svc(st::SVC_ARTI);
         let mut events = client.bootstrap_events();
+        let booting = Arc::new(AtomicBool::new(true));
+        let booting2 = booting.clone();
         let progress = tokio::spawn(async move {
             use futures::StreamExt;
-            while let Some(st) = events.next().await {
-                let pct = (st.as_frac() * 100.0).round().clamp(0.0, 99.0) as u8;
-                if t::status().state != t::STATE_READY { starting(pct, client::phase_of(&st.to_string())); }
+            while let Some(s) = events.next().await {
+                st::note_bootstrap(&s);
+                if !booting2.load(Relaxed) { continue; }
+                let pct = (s.as_frac() * 100.0).round().clamp(0.0, 99.0) as u8;
+                if t::status().state != t::STATE_READY { starting(pct, client::phase_of(&s.to_string())); }
             }
         });
         let boot = client::bootstrap(&client, &sink, false).await;
-        progress.abort();
-        let boot = boot?;
+        booting.store(false, Relaxed);
+        let boot = match boot { Ok(b) => b, Err(e) => { progress.abort(); return Err(e); } };
         sink.emit(json!({"event":"bootstrapped_tor","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64}));
         // 3. Ready only inside a verified consensus window (no floor is stored here).
         loop {
             if stop_task.load(Relaxed) { return Ok(()); }
             match timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)).await {
-                Ok(_) => break,
-                Err(r) => t::set_status(t::STATE_STARTING, 99, &format!("clock: {r}")),
+                Ok(_) => { st::update(|x| x.clock_blocked = st::BLOCKED_NONE); break }
+                Err(r) => {
+                    st::update(|x| x.clock_blocked = st::clock_blocked(r.code()));
+                    t::set_status(t::STATE_STARTING, 99, &format!("clock: {r}"))
+                }
             }
         }
         *lock(&svc().client) = Some(client.clone());
@@ -412,6 +513,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let gate: Arc<dyn Fn() -> Result<(), String> + Send + Sync> =
             Arc::new(move || timesync::gate(&gate_client, &gate_tc).map_err(|r| r.to_string()));
         t::install(tokio::runtime::Handle::current(), ArtiConnector::with_gate(client.clone(), gate));
+        st::set_svc(st::SVC_READY);
         if svc().link.is_up() { t::set_status(t::STATE_READY, 100, "ready") }
         else { t::set_status(t::STATE_WAITING_NETWORK, 0, "waiting for the network") }
         CONNECTS_AT_READY.store(counters.connects.load(Relaxed), Relaxed);
@@ -484,6 +586,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     gate_ok = g.is_ok();
                     sink.emit(json!({"event":"clock_gate","ok":gate_ok,"reason":g.as_ref().err().map(|r| r.to_string()),
                                      "clock":timesync::status(&tc)}));
+                    st::update(|x| x.clock_blocked = g.as_ref().err().map_or(st::BLOCKED_NONE, |r| st::clock_blocked(r.code())));
                     if !gate_ok { t::set_status(t::STATE_STARTING, 99, &format!("clock: {}", g.err().map(|r| r.to_string()).unwrap_or_default())); }
                     else if svc().link.is_up() { t::set_status(t::STATE_READY, 100, "ready") }
                 }
@@ -499,6 +602,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             }
         }
         // Stop: streams end, nothing new is saved, the Guard state is flushed.
+        progress.abort();
         t::uninstall();
         *lock(&svc().client) = None;
         snap_stop.store(true, Relaxed);

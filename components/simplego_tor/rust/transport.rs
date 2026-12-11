@@ -135,6 +135,8 @@ pub struct Counters {
     pub open_cancelled: AtomicUsize,
     pub not_ready: AtomicUsize,
     pub live: AtomicUsize,
+    /// #096: of `live`, streams to onion services.
+    pub live_onion: AtomicUsize,
     pub ended_by_transport: AtomicUsize,
     pub rx: AtomicUsize,
     pub tx: AtomicUsize,
@@ -210,7 +212,7 @@ pub fn counters_json() -> Value {
     let c = counters();
     json!({"opens":c.opens.load(Relaxed),"opened":c.opened.load(Relaxed),"open_failed":c.open_failed.load(Relaxed),
            "open_timeout":c.open_timeout.load(Relaxed),"open_cancelled":c.open_cancelled.load(Relaxed),
-           "not_ready":c.not_ready.load(Relaxed),"live":c.live.load(Relaxed),
+           "not_ready":c.not_ready.load(Relaxed),"live":c.live.load(Relaxed),"live_onion":c.live_onion.load(Relaxed),
            "ended_by_transport":c.ended_by_transport.load(Relaxed),"rx":c.rx.load(Relaxed),"tx":c.tx.load(Relaxed),
            "groups":lock(&g().groups).0.len(),"streams":streams_json()})
 }
@@ -344,12 +346,15 @@ pub struct Stream {
     tasks: Vec<tokio::task::AbortHandle>,
     /// Held by shutdown() while it runs; close() takes it first (C2).
     gate: Mutex<()>,
+    /// #096: the target is an onion service.
+    onion: bool,
 }
 
 impl Drop for Stream {
     fn drop(&mut self) {
         for t in &self.tasks { t.abort(); }
         counters().live.fetch_sub(1, Relaxed);
+        if self.onion { counters().live_onion.fetch_sub(1, Relaxed); }
     }
 }
 
@@ -505,9 +510,10 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
             }
             c.opened.fetch_add(1, Relaxed);
             c.live.fetch_add(1, Relaxed);
+            if onion { c.live_onion.fetch_add(1, Relaxed); }
             emit(json!({"event":"stream_open","rc":OK,"iso":label(iso),"relay":relay_label(iso),"purpose":iso.purpose,"peer_slot":iso.peer_slot,
                         "group":group,"onion":onion,"circ":conn.circuit,"ms":ms}));
-            Ok(Box::new(Stream { shared, tasks, gate: Mutex::new(()) }))
+            Ok(Box::new(Stream { shared, tasks, gate: Mutex::new(()), onion }))
         }
         Err(code) => {
             match code {

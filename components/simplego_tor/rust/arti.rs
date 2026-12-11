@@ -129,6 +129,12 @@ pub fn exit_path_cmd(cmd: i32) {
     t::emit(row);
 }
 
+/// #096: the exit path's state for simplego_tor_status.h (sg_tor_exit_t):
+/// 0 on, 1 off by the image, 2 off after a stall, 3 off on request.
+pub fn exit_path_state() -> u8 {
+    exit_path(|e| match e.off { None => 0, Some("build") => 1, Some("stall") => 2, Some(_) => 3 })
+}
+
 /// A check before every open; `Err` holds the reason (no identities).
 pub type Gate = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 
