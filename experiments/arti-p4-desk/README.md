@@ -22,9 +22,11 @@ transport), #088 (Ethernet) and #090 (clock).
 | [`components/simplego_tor`](../../components/simplego_tor) | The Tor transport. `rust/board_smp.rs` is the desk session: clock, bootstrap, readiness, snapshots, re-estimate. `sg_transport_tor.c` hands the clock to libc and the core (`simplego_tor_clock_set`). |
 | `lab/lab092.patch` | The Arti lab (`D:/t82`) against its #090 state (commit "lab090 state (start of #092)", the working tree of `lab090.patch`). Apply with `git apply --ignore-whitespace`. |
 | `lab/lab096.patch` | #096: on top of `lab092.patch` (commit "lab092 state (start of #096)"): counts for the status (multi-hop circuits built, open general circuits, usable primary Guards) and dropping a preloaded directory unused. |
-| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096`). |
+| `lab/lab097.patch` | #097: on top of `lab096.patch` (commit "lab096 state (start of #097)"): timing probes (`lab_prof`), the crypto-engine switch with known-answer vectors (`lab_hw`), the stored directory parsed ahead (`lab_pre`, `dirflash` parse ahead, late preload). |
+| `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096`, `097`). |
 | `device/` | The headless app (ESP-IDF 6.1.1): Ethernet, the core, the serial console, memory rows, lwIP counters (`netcount.c`), the flash owner, the resolver guard. |
-| `run096.py` | #096: phase timing of one start (`install`, `warm`, `cold`) and the table. |
+| `run096.py` | #096: phase timing of one start (`install`, `warm`, `cold`) and the table; #097: `ask` sends console lines to the running board. |
+| `prof097.py` | #097: the warm-start profile, crypto check and the core's relay timing of a run, from its private capture. |
 | `run092.py`, `board092.py` | COM8 runner (scenarios `warm`, `cold`, `power`, `c2`, `soak`; #094 onion only: `c2o`, `soako`) and flash checks. |
 | `probe094.py` | #094: TCP to one of our relays through an exit of the PC's Tor, one exit connection per probe. |
 | `probe095.py` | #095: TLS to the home relay's onion address (or `--target dns`, through one exit) with the CA fingerprint checked. |
@@ -124,4 +126,21 @@ an `SG96 {"event":"phase",...}` row. Timing:
 ```powershell
 python -B run096.py PRIVATE time LABEL RUN install|warm|cold
 python -B run096.py PRIVATE table RUN1 RUN2 RUN3
+```
+
+## #097: a faster warm start
+
+At boot the app starts the flash owner and `sgtor_lab_preload` (sg_transport_tor.c): on an
+idle-priority thread the crypto engines are checked (a short known-answer set) and turned on,
+then the stored directory is loaded, the consensus parsed (Arti's own function) and the
+microdescriptors parsed and hashed on a second thread. The session waits only for the clock's
+floor; Arti's cache path takes the parsed results and still checks certificates, signatures,
+lifetime and every microdescriptor digest. Console: `torprof` (time per part of the directory
+work, `SG82 {"event":"prof"}`), `torhw` (every known-answer vector through the engines and
+their timing). Host tests of the vectors: `cargo test --release -p tor-llcrypto --lib lab_hw`
+in the lab.
+
+```powershell
+python -B run096.py PRIVATE ask LABEL RUN torhw torprof
+python -B prof097.py PRIVATE/runs/RUN
 ```
