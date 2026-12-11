@@ -52,7 +52,7 @@ _Static_assert(SG_TOR_EXIT_OFF_BUILD == 1 && SG_TOR_EXIT_OFF_STALL == 2 && SG_TO
                "exit numbers as in rust/arti.rs exit_path_state");
 _Static_assert(SG_TOR_PHASE_COUNT == 17, "a name per phase");
 
-enum { SVC_OFF = 0, SVC_LOADING, SVC_CLOCK, SVC_ARTI, SVC_READY, SVC_FAILED };
+enum { SVC_OFF = 0, SVC_LOADING, SVC_CLOCK, SVC_ARTI, SVC_READY, SVC_FAILED, SVC_DIR_WAIT };
 enum { STAGE_NONE = 0, STAGE_CONSENSUS, STAGE_CERTS, STAGE_MICRODESCS, STAGE_USABLE };
 
 extern bool sgtor_status_raw(sgtor_raw_t *out, size_t size);
@@ -112,6 +112,8 @@ static sg_tor_phase_t derive(const sgtor_raw_t *r, uint8_t *blocked)
     if (r->svc == SVC_LOADING) return SG_TOR_PHASE_GUARDS_LOAD;
     if (r->clock_blocked) { *blocked = r->clock_blocked; return SG_TOR_PHASE_BLOCKED; }
     if (r->svc == SVC_CLOCK) return SG_TOR_PHASE_CLOCK;
+    /* #098: the clock is set; the stored directory loaded at boot is awaited. */
+    if (r->svc == SVC_DIR_WAIT) return r->dir_stored ? SG_TOR_PHASE_DIR_STORED : SG_TOR_PHASE_GUARDS_LOAD;
     bool online = smp_relay_link() == SG_RELAY_LINK_ONLINE;
     if (r->svc == SVC_READY) {
         if (online) {

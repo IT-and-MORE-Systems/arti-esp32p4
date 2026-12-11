@@ -19,6 +19,9 @@ pub const SVC_ARTI: u8 = 3;
 pub const SVC_READY: u8 = 4;
 /// The session ended with an error.
 pub const SVC_FAILED: u8 = 5;
+/// #098: the clock is set; the stored directory's load (started at boot) is
+/// being waited for.
+pub const SVC_DIR_WAIT: u8 = 6;
 
 /// Arti's directory stage, from its bootstrap status (`Raw::stage`, `Raw::next_stage`).
 pub const STAGE_NONE: u8 = 0;

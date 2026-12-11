@@ -223,6 +223,18 @@ pub fn streams_json() -> Value {
     Value::Array(live.iter().map(|s| { let i = lock(&s.m); i.obs.json(&i) }).collect())
 }
 
+/// #098: the device's clock for the time a stream opened (ms since boot); 0 without one.
+static CLOCK_MS: OnceLock<fn() -> u64> = OnceLock::new();
+
+/// #098: set the device clock (once).
+pub fn set_clock(f: fn() -> u64) {
+    let _ = CLOCK_MS.set(f);
+}
+
+fn now_ms() -> u64 {
+    CLOCK_MS.get().map_or(0, |f| f())
+}
+
 /// Rows for the run log (the board prints them on UART).
 pub fn set_logger(f: Box<dyn Fn(Value) + Send + Sync>) {
     *lock(&g().log) = Some(f);
@@ -511,7 +523,7 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
             c.opened.fetch_add(1, Relaxed);
             c.live.fetch_add(1, Relaxed);
             if onion { c.live_onion.fetch_add(1, Relaxed); }
-            emit(json!({"event":"stream_open","rc":OK,"iso":label(iso),"relay":relay_label(iso),"purpose":iso.purpose,"peer_slot":iso.peer_slot,
+            emit(json!({"event":"stream_open","at":now_ms(),"rc":OK,"iso":label(iso),"relay":relay_label(iso),"purpose":iso.purpose,"peer_slot":iso.peer_slot,
                         "group":group,"onion":onion,"circ":conn.circuit,"ms":ms}));
             Ok(Box::new(Stream { shared, tasks, gate: Mutex::new(()), onion }))
         }
@@ -521,7 +533,7 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
                 CANCELLED => c.open_cancelled.fetch_add(1, Relaxed),
                 _ => c.open_failed.fetch_add(1, Relaxed),
             };
-            emit(json!({"event":"stream_open","rc":code,"iso":label(iso),"relay":relay_label(iso),"purpose":iso.purpose,"group":group,"onion":onion,"ms":ms}));
+            emit(json!({"event":"stream_open","at":now_ms(),"rc":code,"iso":label(iso),"relay":relay_label(iso),"purpose":iso.purpose,"group":group,"onion":onion,"ms":ms}));
             Err(code)
         }
     }
