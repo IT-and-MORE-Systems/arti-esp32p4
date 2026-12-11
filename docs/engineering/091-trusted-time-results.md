@@ -84,3 +84,7 @@ Two earlier C2 attempts missed their case and stay in the evidence: observations
 ## 6. Flash method
 
 `run090.py install` (`board090.py`, esptool 5.7.0 from the ESP-IDF 6.1 Python environment) writes only the partition table (0x8000) and the app (0x10000): a normal app flash, no chip erase. Images `t1` (app SHA-256 `daf0e1117425cd6f…`) and `t2` (`005a177f48bb9cfa…`). Before and after every step the runner checks the chip (ESP32-P4 v1.3), the private base MAC, the 32 MiB flash, and `nvs_keep`, `phy_init` and the core's NVS against private backups (identical to those of #088). All checks passed. `tor_state` and `tor_dir` were erased once, for d2-cold1; the earlier Guard state is backed up privately. No eFuse, Secure Boot or flash encryption change. Ethernet was the only uplink. COM14 was never opened.
+
+## Note (2026-12-10)
+
+The 51 s wait in d1-warm2 is a defect, not the window rule. After d1-warm1 fetched a fresh consensus at bootstrap, the floor rose to its valid-after, but the snapshot in flash kept the old consensus: the snapshot thread counted the loaded slot as a save and missed the consensus of the bootstrap. The next start then found its stored consensus below the floor and waited for a fresh one. Added on review in [#092](092-desk-headless.md); fixed there (the floor rises in flash only with the snapshot that holds the consensus, and every new consensus is saved, the one of the bootstrap too).

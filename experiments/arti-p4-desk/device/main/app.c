@@ -1,0 +1,552 @@
+/* #092 headless desk messenger on the Waveshare ESP32-P4 (COM8, LAB ONLY).
+ *
+ * One image: the SimpleGo core (read only, pinned clone) in TOR_STRICT with
+ * the Arti Tor transport (components/simplego_tor, #086), the board's RMII
+ * Ethernet as the only uplink with Wi-Fi off (#088), and the wall clock
+ * established over Tor without the PC (#090/#092).
+ *
+ * After power on nothing comes from the PC: no run record, no Wi-Fi
+ * credentials (none are built in: neither esp_wifi nor esp_hosted is linked,
+ * and the ESP32-C6 radio is held in reset), no time. Start order:
+ *   radio off; platform and Tor transport registered, simplego_core_init,
+ *   the core's NVS; Ethernet (DHCP without hostname, client id or vendor
+ *   class); the flash owner for tor_state and tor_dir (#082);
+ *   simplego_core_load (the stored mode reaches transport_mode_changed and
+ *   starts Tor; Tor establishes the clock and hands it to the core with
+ *   sg_time_set(SG_TIME_SRC_TOR_VERIFIED)); TOR_STRICT; simplego_core_run.
+ * There is no SNTP, no DNS and no other direct traffic of the device's own;
+ * lwIP counts every connect, DNS lookup and UDP datagram (netcount.c).
+ *
+ * The serial console (CONFIG_SIMPLEGO_TEST_SERIAL_BY_DEVICE) keeps the test
+ * commands of #086 (invite, link, join, msg go to the core) and adds Tor and
+ * clock rows. Rows are "SG92 {json}" (app), "SG82 {json}" (Tor), "SG88"
+ * (lwIP). Invitation links appear only in the private UART capture
+ * ("SG92 LINK"); message texts never appear (length and a 64-bit FNV-1a hash
+ * only). */
+#include <inttypes.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include "driver/gpio.h"
+#include "driver/uart.h"
+#include "esp_app_desc.h"
+#include "esp_chip_info.h"
+#include "esp_eth.h"
+#include "esp_eth_mac_esp.h"
+#include "esp_event.h"
+#include "esp_flash.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_private/esp_clk.h"
+#include "esp_psram.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "nvs_flash.h"
+#include "sg_platform.h"
+#include "sg_time.h"
+#include "sg_transport.h"
+#include "simplego_core.h"
+#include "simplego_tor.h"
+#if __has_include("sg_profile.h")
+/* Core b329744 (fix/phone-18t-core): the profile key store comes before the load. */
+#include "sg_profile.h"
+#define DESK_HAVE_PROFILE 1
+#endif
+
+extern void lab_event(const char *, int64_t);
+extern void lab_phase(unsigned, unsigned);
+extern void lab_alloc_failed(size_t, uint32_t, const char *);
+extern unsigned lab_alloc_failures(void);
+extern int network_resolver_test(void);
+extern int flash_owner_start(bool markers);
+extern void netcount_row(const char *tag);
+extern void sgtor_service_check_targets(void);
+extern void sgtor_service_report(uint32_t tag);
+extern size_t sgtor_service_heap(uint64_t *out, size_t n);
+extern void sgtor_service_clock_row(void);
+extern void sgtor_service_reestimate_now(void);
+extern void sgtor_service_exit_path(int cmd);
+
+#define C6_ENABLE_GPIO 54
+#define PHY_RESET_GPIO 51
+#define PHY_ADDR 1
+/* 2026-12-10 00:00:00 UTC: the image's build floor; an RTC below it is unset. */
+#define BUILD_FLOOR_MS 1796860800000LL
+
+static void clear_private(void *data, size_t n)
+{
+    volatile uint8_t *p = data;
+    while (n--) *p++ = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Ethernet (#088)                                                     */
+/* ------------------------------------------------------------------ */
+static EventGroupHandle_t state;
+static atomic_uint epoch, link_downs, ip_gains;
+static int64_t link_down_us;
+enum { GOT_IP = 1, LINK_UP = 2 };
+unsigned network_epoch(void) { return atomic_load(&epoch); }
+/* The board cannot pull its own cable: a loss comes from Sascha (runner). */
+int network_request_loss(void) { return -1; }
+
+static void event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg;
+    (void)data;
+    int64_t now = esp_timer_get_time();
+    if (base == ETH_EVENT && id == ETHERNET_EVENT_CONNECTED) {
+        xEventGroupSetBits(state, LINK_UP);
+        printf("SG88 {\"event\":\"eth_link\",\"up\":true,\"ms\":%" PRId64 "}\n", now / 1000);
+    } else if (base == ETH_EVENT && id == ETHERNET_EVENT_DISCONNECTED) {
+        bool had_ip = xEventGroupGetBits(state) & GOT_IP;
+        xEventGroupClearBits(state, LINK_UP | GOT_IP);
+        atomic_fetch_add(&link_downs, 1);
+        link_down_us = now;
+        atomic_store(&epoch, (atomic_load(&epoch) + 2u) & ~1u);
+        printf("SG88 {\"event\":\"eth_link\",\"up\":false,\"ms\":%" PRId64 "}\n", now / 1000);
+        if (had_ip) simplego_tor_network_changed(false);
+    } else if (base == IP_EVENT && id == IP_EVENT_ETH_GOT_IP) {
+        atomic_store(&epoch, (atomic_load(&epoch) + 2u) | 1u);
+        atomic_fetch_add(&ip_gains, 1);
+        xEventGroupSetBits(state, GOT_IP);
+        printf("SG88 {\"event\":\"eth_ip\",\"up\":true,\"ms\":%" PRId64 ",\"since_link_down_ms\":%" PRId64 "}\n",
+               now / 1000, link_down_us ? (now - link_down_us) / 1000 : -1);
+        simplego_tor_network_changed(true);
+    } else if (base == IP_EVENT && id == IP_EVENT_ETH_LOST_IP) {
+        bool had_ip = xEventGroupGetBits(state) & GOT_IP;
+        xEventGroupClearBits(state, GOT_IP);
+        atomic_store(&epoch, (atomic_load(&epoch) + 2u) & ~1u);
+        printf("SG88 {\"event\":\"eth_ip\",\"up\":false,\"ms\":%" PRId64 "}\n", now / 1000);
+        if (had_ip) simplego_tor_network_changed(false);
+    }
+}
+
+/* The C6 radio stays in reset: its enable line low, read back. */
+static int radio_off(void)
+{
+    gpio_config_t io = {.pin_bit_mask = 1ULL << C6_ENABLE_GPIO, .mode = GPIO_MODE_INPUT_OUTPUT};
+    if (gpio_config(&io) != ESP_OK) return -1;
+    if (gpio_set_level(C6_ENABLE_GPIO, 0) != ESP_OK) return -1;
+    vTaskDelay(pdMS_TO_TICKS(10));
+    return gpio_get_level(C6_ENABLE_GPIO);
+}
+
+/* #092 addendum 2: the link loss is simulated in software (the board's ports are
+ * PoE): the PHY goes into IEEE power down for N s (link down for the driver,
+ * lwIP and Tor), then back up; it negotiates again and DHCP runs again. */
+static esp_eth_phy_t *s_phy;
+static atomic_bool linkloss_busy;
+static void linkloss_task(void *arg)
+{
+    unsigned secs = (unsigned)(uintptr_t)arg;
+    printf("SG92 {\"event\":\"linkloss\",\"phase\":\"down\",\"secs\":%u,\"ms\":%" PRId64 "}\n", secs, esp_timer_get_time() / 1000);
+    esp_err_t down = s_phy->pwrctl(s_phy, false);
+    vTaskDelay(pdMS_TO_TICKS(secs * 1000));
+    esp_err_t up = s_phy->pwrctl(s_phy, true);
+    printf("SG92 {\"event\":\"linkloss\",\"phase\":\"up\",\"rc_down\":%d,\"rc_up\":%d,\"ms\":%" PRId64 "}\n", (int)down, (int)up,
+           esp_timer_get_time() / 1000);
+    atomic_store(&linkloss_busy, false);
+    vTaskDelete(NULL);
+}
+static int linkloss(unsigned secs)
+{
+    if (!s_phy || secs == 0 || secs > 600 || atomic_exchange(&linkloss_busy, true)) return -1;
+    if (xTaskCreate(linkloss_task, "sg92loss", 4096, (void *)(uintptr_t)secs, 4, NULL) == pdPASS) return 0;
+    atomic_store(&linkloss_busy, false);
+    return -1;
+}
+
+static int ethernet_up(void)
+{
+    state = xEventGroupCreate();
+    if (!state) return 2;
+    if (esp_netif_init() != ESP_OK) return 3;
+    if (esp_event_loop_create_default() != ESP_OK) return 4;
+    if (esp_event_handler_instance_register(ETH_EVENT, ESP_EVENT_ANY_ID, event, NULL, NULL) != ESP_OK ||
+        esp_event_handler_instance_register(IP_EVENT, ESP_EVENT_ANY_ID, event, NULL, NULL) != ESP_OK) return 5;
+    eth_mac_config_t mac_config = ETH_MAC_DEFAULT_CONFIG();
+    eth_esp32_emac_config_t emac = ETH_ESP32_EMAC_DEFAULT_CONFIG();
+    esp_eth_mac_t *mac = esp_eth_mac_new_esp32(&emac, &mac_config);
+    if (!mac) return 30;
+    eth_phy_config_t phy_config = ETH_PHY_DEFAULT_CONFIG();
+    phy_config.phy_addr = PHY_ADDR;
+    phy_config.reset_gpio_num = PHY_RESET_GPIO;
+    esp_eth_phy_t *phy = esp_eth_phy_new_generic(&phy_config);
+    if (!phy) return 31;
+    s_phy = phy;
+    esp_eth_config_t config = ETH_DEFAULT_CONFIG(mac, phy);
+    esp_eth_handle_t handle = NULL;
+    if (esp_eth_driver_install(&config, &handle) != ESP_OK) return 32;
+    esp_netif_config_t netif_config = ESP_NETIF_DEFAULT_ETH();
+    esp_netif_t *netif = esp_netif_new(&netif_config);
+    if (!netif) return 33;
+    /* No hostname in DHCP: an empty name adds no option 12 (lwIP dhcp.c). */
+    if (esp_netif_set_hostname(netif, "") != ESP_OK) return 34;
+    if (esp_netif_attach(netif, esp_eth_new_netif_glue(handle)) != ESP_OK) return 35;
+    if (esp_eth_start(handle) != ESP_OK) return 36;
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Clock readings for Tor (#090) and the Tor-verified clock (#092)     */
+/* ------------------------------------------------------------------ */
+/* The RTC reading at boot, kept only after a soft reset (power stayed on) and
+ * only when it is at least the build floor: after power on the clock restarts
+ * near the epoch. Advanced with the monotonic timer. */
+static int64_t rtc_ms_at_boot, rtc_taken_us;
+static void rtc_capture(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    int64_t ms = (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+    rtc_taken_us = esp_timer_get_time();
+    int reason = (int)esp_reset_reason();
+    bool soft = reason == ESP_RST_SW || reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
+                reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT;
+    rtc_ms_at_boot = soft && ms >= BUILD_FLOOR_MS ? ms : 0;
+    printf("SG92 {\"event\":\"rtc\",\"reset_reason\":%d,\"kept\":%s}\n", reason, rtc_ms_at_boot ? "true" : "false");
+}
+/* For the Tor session: the RTC after a soft reset, no laboratory start time. */
+void desk_start_readings(int64_t *rtc_ms, int64_t *lab_ms)
+{
+    *rtc_ms = rtc_ms_at_boot ? rtc_ms_at_boot + (esp_timer_get_time() - rtc_taken_us) / 1000 : 0;
+    *lab_ms = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Memory rows                                                         */
+/* ------------------------------------------------------------------ */
+static size_t idle_internal, idle_psram;   /* free with Ethernet up, before core load and Tor */
+
+void mem_row(const char *tag)
+{
+    multi_heap_info_t in, ps;
+    heap_caps_get_info(&in, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+    heap_caps_get_info(&ps, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    uint64_t tor[3] = {0};
+    sgtor_service_heap(tor, 3);
+    sg_transport_status_t st = {0};
+    simplego_tor_transport()->status(&st);
+    sg_time_status_t ts = {0};
+    sg_time_status(&ts);
+    printf("SG92 {\"event\":\"mem\",\"tag\":\"%s\",\"s\":%" PRId64 ",\"internal\":[%zu,%zu,%zu],"
+           "\"psram\":[%zu,%zu,%zu],\"idle\":[%zu,%zu],\"tor_heap\":[%" PRIu64 ",%" PRIu64 ",%" PRIu64 "],"
+           "\"dma\":%zu,\"tor_state\":%d,\"contacts\":%d,\"time_validity\":%d,\"time_source\":%d,\"alloc_fail\":%u}\n",
+           tag, esp_timer_get_time() / 1000000, in.total_free_bytes, in.minimum_free_bytes, in.largest_free_block,
+           ps.total_free_bytes, ps.minimum_free_bytes, ps.largest_free_block, idle_internal, idle_psram,
+           tor[0], tor[1], tor[2], heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL),
+           (int)st.state, sg_contact_count(), (int)ts.validity, (int)ts.source, lab_alloc_failures());
+}
+
+static atomic_int fast_samples;     /* 1 s rows while a contact handshake runs */
+static void mem_task(void *arg)
+{
+    (void)arg;
+    int64_t next = 0;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        if (atomic_load(&fast_samples) > 0) {
+            atomic_fetch_sub(&fast_samples, 1);
+            mem_row("handshake");
+        } else if (esp_timer_get_time() >= next) {
+            next = esp_timer_get_time() + 30000000;
+            mem_row("tick");
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Core events (#086)                                                  */
+/* ------------------------------------------------------------------ */
+static QueueHandle_t events;
+
+static uint64_t fnv64(const char *s)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (; *s; ++s) h = (h ^ (uint8_t)*s) * 1099511628211ull;
+    return h;
+}
+
+static void on_core_event(const sg_event_t *evt, void *ctx)
+{
+    (void)ctx;
+    if (evt->type == SG_EVT_ENTROPY_FAILED) {
+        puts("SG92 {\"event\":\"entropy_failed\"}");
+        return;
+    }
+    bool important = evt->type != SG_EVT_BOOT_STATUS && evt->type != SG_EVT_UPDATE_STATUS;
+    if (xQueueSend(events, evt, important ? pdMS_TO_TICKS(200) : 0) != pdTRUE && important)
+        printf("SG92 {\"event\":\"event_dropped\",\"type\":%d}\n", (int)evt->type);
+}
+
+static void event_task(void *arg)
+{
+    (void)arg;
+    static sg_event_t e;
+    static char full[2048];
+    for (;;) {
+        if (xQueueReceive(events, &e, portMAX_DELAY) != pdTRUE) continue;
+        int64_t s = esp_timer_get_time() / 1000;
+        switch (e.type) {
+        case SG_EVT_MESSAGE:
+            printf("SG92 {\"event\":\"msg\",\"ms\":%" PRId64 ",\"c\":%d,\"out\":%s,\"seq\":%" PRIu32 ",\"st\":%d,"
+                   "\"len\":%u,\"h\":\"%016" PRIx64 "\"}\n", s, e.contact_idx, e.is_outgoing ? "true" : "false",
+                   e.msg_seq, (int)e.status, (unsigned)strlen(e.text), fnv64(e.text));
+            break;
+        case SG_EVT_DELIVERY_STATUS:
+            printf("SG92 {\"event\":\"delivery\",\"ms\":%" PRId64 ",\"c\":%d,\"seq\":%" PRIu32 ",\"st\":%d}\n",
+                   s, e.contact_idx, e.msg_seq, (int)e.status);
+            break;
+        case SG_EVT_SHOW_QR:
+            printf("SG92 LINK %s\n", e.text);
+            printf("SG92 {\"event\":\"invite\",\"ms\":%" PRId64 ",\"len\":%u}\n", s, (unsigned)strlen(e.text));
+            break;
+        case SG_EVT_SHOW_QR_FULL:
+            if (smp_get_qr_full(full, sizeof(full)) > 0) printf("SG92 LINKFULL %s\n", full);
+            clear_private(full, sizeof(full));
+            break;
+        case SG_EVT_CONNECT_SCANNED:
+            atomic_store(&fast_samples, 90);
+            mem_row("scanned");
+            printf("SG92 {\"event\":\"connect_scanned\",\"ms\":%" PRId64 ",\"c\":%d}\n", s, e.contact_idx);
+            break;
+        case SG_EVT_CONNECT_NAME:
+            printf("SG92 {\"event\":\"connect_name\",\"ms\":%" PRId64 ",\"c\":%d}\n", s, e.contact_idx);
+            break;
+        case SG_EVT_CONNECT_DONE:
+            mem_row("connected");
+            printf("SG92 {\"event\":\"connect_done\",\"ms\":%" PRId64 ",\"c\":%d,\"pq\":%d}\n", s, e.contact_idx,
+                   (int)sg_contact_pq_status(e.contact_idx));
+            break;
+        case SG_EVT_LINK_PASTE:
+            atomic_store(&fast_samples, 120);
+            printf("SG92 {\"event\":\"link_fetch\",\"ms\":%" PRId64 ",\"rc\":%d}\n", s, smp_request_link_fetch(e.text));
+            break;
+        case SG_EVT_LINK_PREVIEW:
+            printf("SG92 {\"event\":\"link_preview\",\"ms\":%" PRId64 ",\"kind\":%d}\n", s, e.contact_idx);
+            break;
+        case SG_EVT_LINK_CONFIRM:
+            atomic_store(&fast_samples, 120);
+            mem_row("join");
+            smp_request_link_join();
+            printf("SG92 {\"event\":\"link_join\",\"ms\":%" PRId64 "}\n", s);
+            break;
+        case SG_EVT_LINK_DONE:
+            printf("SG92 {\"event\":\"link_done\",\"ms\":%" PRId64 ",\"c\":%d}\n", s, e.contact_idx);
+            break;
+        case SG_EVT_LINK_ERROR:
+            printf("SG92 {\"event\":\"link_error\",\"ms\":%" PRId64 ",\"len\":%u}\n", s, (unsigned)strlen(e.text));
+            break;
+        case SG_EVT_UPDATE_STATUS:
+        case SG_EVT_BOOT_STATUS:
+            /* Status texts of the core (no names or keys). */
+            printf("SG92 {\"event\":\"%s\",\"ms\":%" PRId64 ",\"p\":%d,\"text\":\"", e.type == SG_EVT_BOOT_STATUS ? "boot_status" : "status",
+                   s, e.progress);
+            for (const char *p = e.text; *p; ++p) if (*p != '"' && *p != '\\' && (uint8_t)*p >= 0x20) putchar(*p);
+            puts("\"}");
+            break;
+        default:
+            printf("SG92 {\"event\":\"core_event\",\"ms\":%" PRId64 ",\"type\":%d,\"c\":%d}\n", s, (int)e.type, e.contact_idx);
+            break;
+        }
+        clear_private(&e, sizeof(e));
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Serial console                                                      */
+/* ------------------------------------------------------------------ */
+static void contacts_row(void)
+{
+    printf("SG92 {\"event\":\"contacts\",\"count\":%d,\"slots\":[", sg_contact_count());
+    bool first = true;
+    for (int i = 0; i < SG_MAX_CONTACTS; i++) {
+        if (!sg_contact_is_active(i)) continue;
+        printf("%s{\"c\":%d,\"state\":%d,\"pq\":%d}", first ? "" : ",", i, (int)sg_contact_state(i),
+               (int)sg_contact_pq_status(i));
+        first = false;
+    }
+    printf("],\"mode\":%d}\n", (int)simplego_core_transport_mode());
+}
+
+/* Rust jobs need more stack than the console task has (#086 d1-r1); they run
+ * on this worker, whose 48 KiB stack is in PSRAM (no flash access). */
+static QueueHandle_t tor_jobs;
+static void tor_job_task(void *arg)
+{
+    (void)arg;
+    uint8_t job;
+    for (;;) {
+        if (xQueueReceive(tor_jobs, &job, portMAX_DELAY) != pdTRUE) continue;
+        if (job == 1) { sgtor_service_check_targets(); netcount_row("asked"); }
+        else if (job == 2) sgtor_service_report(0);
+        else if (job == 3) sgtor_service_clock_row();
+        else if (job == 4) printf("SG92 {\"event\":\"tor_cold\",\"rc\":%d}\n", simplego_tor_start_cold());
+        else if (job >= 5 && job <= 7) sgtor_service_exit_path(job - 5);
+    }
+}
+static void tor_job(uint8_t job)
+{
+    if (!tor_jobs || xQueueSend(tor_jobs, &job, 0) != pdTRUE) printf("SG92 {\"event\":\"job_refused\",\"job\":%u}\n", job);
+}
+
+static void console_line(char *line)
+{
+    if (strcmp(line, "torcheck") == 0) tor_job(1);
+    else if (strcmp(line, "report") == 0) tor_job(2);
+    else if (strcmp(line, "clock") == 0) tor_job(3);
+    else if (strcmp(line, "torcold") == 0) tor_job(4);
+    else if (strcmp(line, "reest") == 0) { sgtor_service_reestimate_now(); puts("SG92 {\"event\":\"reest_asked\"}"); }
+    else if (strcmp(line, "exitpath") == 0) tor_job(5);
+    else if (strcmp(line, "exitpath on") == 0) tor_job(6);
+    else if (strcmp(line, "exitpath off") == 0) tor_job(7);
+    else if (strcmp(line, "mem") == 0) mem_row("asked");
+    else if (strcmp(line, "contacts") == 0) contacts_row();
+    else if (strcmp(line, "net") == 0) netcount_row("asked");
+    else if (strncmp(line, "linkloss ", 9) == 0) printf("SG92 {\"event\":\"linkloss_asked\",\"rc\":%d}\n", linkloss((unsigned)atoi(line + 9)));
+    else if (!simplego_core_test_line(line)) printf("SG92 {\"event\":\"unknown_line\",\"len\":%u}\n", (unsigned)strlen(line));
+}
+
+static void console_task(void *arg)
+{
+    (void)arg;
+    static char line[2048];
+    size_t n = 0;
+    uint8_t c;
+    for (;;) {
+        if (uart_read_bytes(UART_NUM_0, &c, 1, pdMS_TO_TICKS(200)) != 1) continue;
+        if (c != '\r' && c != '\n') {
+            if (n < sizeof(line) - 1) line[n++] = (char)c;
+            continue;
+        }
+        if (n == 0) continue;
+        line[n] = '\0';
+        console_line(line);
+        clear_private(line, n);
+        n = 0;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Platform for the core                                               */
+/* ------------------------------------------------------------------ */
+static bool network_up(void) { return state && (xEventGroupGetBits(state) & GOT_IP); }
+
+static void transport_mode_changed(sg_transport_mode_t mode)
+{
+    int rc = mode == SG_TRANSPORT_TOR_STRICT ? simplego_tor_start() : simplego_tor_stop(400);
+    printf("SG92 {\"event\":\"mode_changed\",\"mode\":%d,\"rc\":%d,\"ms\":%" PRId64 "}\n", (int)mode, rc,
+           esp_timer_get_time() / 1000);
+}
+
+static const sg_platform_t platform = {
+    .network_up = network_up,
+    .transport_mode_changed = transport_mode_changed,
+};
+
+static void fail(const char *what, int rc)
+{
+    printf("SG27 {\"event\":\"result\",\"status\":\"FAIL\",\"reason\":\"%s\",\"rc\":%d}\n", what, rc);
+}
+
+void app_main(void)
+{
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+    uint32_t flash_bytes = 0;
+    esp_flash_get_physical_size(NULL, &flash_bytes);
+    const esp_app_desc_t *app = esp_app_get_description();
+    printf("SG27 {\"event\":\"reset_reason\",\"code\":%d}\n", (int)esp_reset_reason());
+    rtc_capture();
+    printf("SG27 {\"event\":\"boot\",\"experiment\":\"092\",\"board\":\"waveshare-p4-poe\",\"uplink\":\"ethernet\",\"elf_sha256\":\"");
+    for (unsigned i = 0; i < sizeof(app->app_elf_sha256); ++i) printf("%02x", app->app_elf_sha256[i]);
+    printf("\",\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%zu,\"cpu_hz\":%d,\"revision\":%u,\"core\":\"%s\"}\n",
+           flash_bytes, esp_psram_get_size(), esp_clk_cpu_freq(), chip.revision, simplego_core_version());
+    /* Logs: the core's own warnings (no secrets by design); IDF's netif logs
+     * (addresses) stay off. */
+    esp_log_level_set("*", ESP_LOG_WARN);
+    esp_log_level_set("esp_netif_handlers", ESP_LOG_NONE);
+    esp_log_level_set("esp_netif_lwip", ESP_LOG_NONE);
+    esp_log_level_set("esp_eth", ESP_LOG_NONE);
+    /* Receipts per contact (#092 addendum 2): the core's "Receipt matched" lines
+     * name the contact by its index only. */
+    esp_log_level_set("RCPT", ESP_LOG_INFO);
+    heap_caps_register_failed_alloc_callback(lab_alloc_failed);
+    if (flash_bytes != 32 * 1024 * 1024 || esp_psram_get_size() != 32 * 1024 * 1024) { fail("board", 1); return; }
+    lab_phase(1, 0);
+
+    int level = radio_off();
+    printf("SG88 {\"event\":\"radio\",\"wifi_linked\":false,\"c6_enable_gpio\":%d,\"c6_enable_level\":%d}\n",
+           C6_ENABLE_GPIO, level);
+    if (level != 0) { fail("radio", 26); return; }
+
+    simplego_core_set_platform(&platform);
+    if (simplego_core_register_tor_transport(simplego_tor_transport()) != 0) { fail("register", 2); return; }
+    simplego_tor_init();
+    int rc = simplego_core_init();
+    if (rc != 0) { fail("core_init", rc); return; }
+    /* A test build of the core registers its fault-injecting test transport as the
+     * Tor transport in simplego_core_init (CONFIG_SIMPLEGO_TEST_TRANSPORT, for its
+     * "tt count"): Arti takes the place again before anything opens. */
+    if (simplego_core_register_tor_transport(simplego_tor_transport()) != 0) { fail("register_again", 2); return; }
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        /* Never erased by this image: the core's contacts live there. */
+        fail("core_nvs", err);
+        return;
+    }
+    if (err != ESP_OK) { fail("nvs", err); return; }
+#if DESK_HAVE_PROFILE
+    /* The key store (sg_profile.h): opens the profile without a calculator, moving
+     * the core's plaintext state of an older version into it. A headless desk
+     * cannot enter a calculation: a locked store stops here. */
+    sg_profile_boot_t pb = sg_profile_boot();
+    printf("SG92 {\"event\":\"profile\",\"boot\":%d}\n", (int)pb);
+    if (pb != SG_PROFILE_OPEN) { fail("profile", (int)pb); return; }
+#endif
+    if (network_resolver_test() != 0) { fail("resolver", 25); return; }
+    if (uart_driver_install(UART_NUM_0, 4096, 0, 0, NULL, 0) != ESP_OK) { fail("uart", 13); return; }
+
+    int64_t t_eth = esp_timer_get_time();
+    rc = ethernet_up();
+    if (rc) { fail("ethernet", rc); return; }
+    /* Headless: without a cable the device still starts; Tor waits for the link. */
+    EventBits_t bits = xEventGroupWaitBits(state, GOT_IP, pdFALSE, pdFALSE, pdMS_TO_TICKS(30000));
+    lab_event("eth_ip_us", bits & GOT_IP ? esp_timer_get_time() - t_eth : -1);
+    netcount_row("ip");
+    idle_internal = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+    idle_psram = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    lab_phase(2, 0);
+    if (flash_owner_start(true) != 0) { fail("flash_owner", 64); return; }
+    /* Tor's threads take their stacks from PSRAM (simplego_tor_start, #086). */
+
+    events = xQueueCreate(24, sizeof(sg_event_t));
+    if (!events || xTaskCreate(event_task, "sg92evt", 6144, NULL, 5, NULL) != pdPASS ||
+        xTaskCreate(mem_task, "sg92mem", 4096, NULL, 3, NULL) != pdPASS) { fail("tasks", 3); return; }
+    tor_jobs = xQueueCreate(4, 1);
+    if (!tor_jobs || xTaskCreatePinnedToCoreWithCaps(tor_job_task, "sg92tor", 48 * 1024, NULL, 3, NULL, tskNO_AFFINITY,
+                                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) { fail("tor_jobs", 8); return; }
+    simplego_core_set_event_handler(on_core_event, NULL);
+    if (simplego_core_load() != 0) { fail("core_load", 4); return; }
+    if (simplego_core_transport_mode() != SG_TRANSPORT_TOR_STRICT) {
+        rc = simplego_core_set_transport_mode(SG_TRANSPORT_TOR_STRICT, 10000);
+        lab_event("set_tor_strict", rc);
+    }
+    if (simplego_core_transport_mode() != SG_TRANSPORT_TOR_STRICT) { fail("tor_strict", 5); return; }
+    simplego_core_mount_storage();
+    if (xTaskCreate(console_task, "sg92con", 6144, NULL, 4, NULL) != pdPASS) { fail("console", 6); return; }
+    mem_row("start");
+    puts("SG92 {\"event\":\"core_run\"}");
+    simplego_core_run();
+    fail("core_run_returned", 7);
+}
