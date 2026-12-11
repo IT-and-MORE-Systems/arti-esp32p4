@@ -605,3 +605,66 @@ fn b3_renew_after_exit_failure() {
     assert_eq!(a2, m.token(1));
     assert_eq!(b, m.token(2));
 }
+
+// #096: the status for simplego_tor_status.h reads Arti's bootstrap text.
+// These pin the forms this Arti writes (arti-client status.rs, tor-dirmgr
+// event.rs, tor-chanmgr event.rs); a change there fails here first.
+mod status_text {
+    use p4_tor::sgtor::status::{self as s, DirStage};
+
+    #[test]
+    fn status_text_fetching_microdescriptors() {
+        let (conn, cur, next) = s::parse("38%: connecting successfully; directory is fetching microdescriptors (1234/7012)").unwrap();
+        assert!(conn);
+        assert_eq!(cur, DirStage { stage: s::STAGE_MICRODESCS, done: 1234, total: 7012 });
+        assert!(next.is_none());
+    }
+
+    #[test]
+    fn status_text_certificates_and_consensus() {
+        let (conn, cur, _) = s::parse("10%: handshaking with Tor relays; directory is fetching authority certificates (3/9)").unwrap();
+        assert!(!conn);
+        assert_eq!(cur, DirStage { stage: s::STAGE_CERTS, done: 3, total: 9 });
+        let (conn, cur, _) = s::parse("0%: connecting to the internet; directory is fetching a consensus").unwrap();
+        assert!(!conn);
+        assert_eq!(cur.stage, s::STAGE_CONSENSUS);
+        let (_, cur, _) = s::parse("0%: connecting to the internet; not downloading").unwrap();
+        assert_eq!(cur.stage, s::STAGE_NONE);
+    }
+
+    #[test]
+    fn status_text_update_in_background() {
+        let text = "100%: connecting successfully; directory is usable, fresh until 2026-12-11 12:00:00 UTC, and valid until \
+                    2026-12-11 14:00:00 UTC; next directory is fetching microdescriptors (350/700)";
+        let (conn, cur, next) = s::parse(text).unwrap();
+        assert!(conn);
+        assert_eq!(cur.stage, s::STAGE_USABLE);
+        let next = next.unwrap();
+        assert_eq!(next, DirStage { stage: s::STAGE_MICRODESCS, done: 350, total: 700 });
+        assert_eq!(s::next_pct(&next), 50);
+    }
+
+    #[test]
+    fn status_text_stuck_names_no_stage() {
+        assert!(s::parse("Stuck at 15%: We seem to be offline").is_none());
+    }
+
+    #[test]
+    fn status_reasons() {
+        use arti_client::status::BlockageKind as K;
+        assert_eq!(s::arti_blocked(None), s::BLOCKED_NONE);
+        assert_eq!(s::arti_blocked(Some(&K::Offline)), s::BLOCKED_NO_NETWORK);
+        assert_eq!(s::arti_blocked(Some(&K::CantReachTor)), s::BLOCKED_GUARD_UNREACHABLE);
+        assert_eq!(s::arti_blocked(Some(&K::ClockSkewed)), s::BLOCKED_CLOCK);
+        assert_eq!(s::clock_blocked("outside_consensus"), s::BLOCKED_DIR_EXPIRED);
+        assert_eq!(s::clock_blocked("inconsistent"), s::BLOCKED_CLOCK);
+    }
+
+    #[test]
+    fn status_raw_has_no_room_for_identities() {
+        // 72 bytes of stages, counts and ages; the field list is checked by
+        // components/simplego_tor/test/test_status_header.py.
+        assert_eq!(std::mem::size_of::<s::Raw>(), s::RAW_SIZE);
+        assert_eq!(s::RAW_SIZE, 72);
+    }
+}

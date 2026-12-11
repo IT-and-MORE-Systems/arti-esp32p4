@@ -33,6 +33,7 @@
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_app_desc.h"
+#include "esp_attr.h"
 #include "esp_chip_info.h"
 #include "esp_eth.h"
 #include "esp_eth_mac_esp.h"
@@ -56,6 +57,7 @@
 #include "sg_transport.h"
 #include "simplego_core.h"
 #include "simplego_tor.h"
+#include "simplego_tor_status.h"
 #if __has_include("sg_profile.h")
 /* Core b329744 (fix/phone-18t-core): the profile key store comes before the load. */
 #include "sg_profile.h"
@@ -75,6 +77,9 @@ extern size_t sgtor_service_heap(uint64_t *out, size_t n);
 extern void sgtor_service_clock_row(void);
 extern void sgtor_service_reestimate_now(void);
 extern void sgtor_service_exit_path(int cmd);
+extern void sgtor_service_ignore_dir(bool on);
+extern void sgtor_status_history_print(void);
+extern void netcount_leaks(uint32_t *tcp_not_tor, uint32_t *dns, uint32_t *udp);
 
 #define C6_ENABLE_GPIO 54
 #define PHY_RESET_GPIO 51
@@ -106,12 +111,14 @@ static void event(void *arg, esp_event_base_t base, int32_t id, void *data)
     int64_t now = esp_timer_get_time();
     if (base == ETH_EVENT && id == ETHERNET_EVENT_CONNECTED) {
         xEventGroupSetBits(state, LINK_UP);
+        simplego_tor_status_link(true, SG_TOR_LINK_ETHERNET);
         printf("SG88 {\"event\":\"eth_link\",\"up\":true,\"ms\":%" PRId64 "}\n", now / 1000);
     } else if (base == ETH_EVENT && id == ETHERNET_EVENT_DISCONNECTED) {
         bool had_ip = xEventGroupGetBits(state) & GOT_IP;
         xEventGroupClearBits(state, LINK_UP | GOT_IP);
         atomic_fetch_add(&link_downs, 1);
         link_down_us = now;
+        simplego_tor_status_link(false, SG_TOR_LINK_ETHERNET);
         atomic_store(&epoch, (atomic_load(&epoch) + 2u) & ~1u);
         printf("SG88 {\"event\":\"eth_link\",\"up\":false,\"ms\":%" PRId64 "}\n", now / 1000);
         if (had_ip) simplego_tor_network_changed(false);
@@ -204,6 +211,12 @@ static int ethernet_up(void)
  * only when it is at least the build floor: after power on the clock restarts
  * near the epoch. Advanced with the monotonic timer. */
 static int64_t rtc_ms_at_boot, rtc_taken_us;
+/* #096 lab ("torcolddir"): one restart in which Tor ignores the stored
+ * directory (it stays in flash). The restart is soft, so the RTC is not kept
+ * either: the start matches one after power on. */
+#define COLD_DIR_MAGIC 0x53473936u
+static RTC_NOINIT_ATTR uint32_t cold_dir_flag;
+static bool cold_dir_boot;
 static void rtc_capture(void)
 {
     struct timeval tv;
@@ -213,8 +226,11 @@ static void rtc_capture(void)
     int reason = (int)esp_reset_reason();
     bool soft = reason == ESP_RST_SW || reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
                 reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT;
-    rtc_ms_at_boot = soft && ms >= BUILD_FLOOR_MS ? ms : 0;
-    printf("SG92 {\"event\":\"rtc\",\"reset_reason\":%d,\"kept\":%s}\n", reason, rtc_ms_at_boot ? "true" : "false");
+    cold_dir_boot = cold_dir_flag == COLD_DIR_MAGIC;
+    cold_dir_flag = 0;
+    rtc_ms_at_boot = soft && !cold_dir_boot && ms >= BUILD_FLOOR_MS ? ms : 0;
+    printf("SG92 {\"event\":\"rtc\",\"reset_reason\":%d,\"kept\":%s,\"cold_dir\":%s}\n", reason,
+           rtc_ms_at_boot ? "true" : "false", cold_dir_boot ? "true" : "false");
 }
 /* For the Tor session: the RTC after a soft reset, no laboratory start time. */
 void desk_start_readings(int64_t *rtc_ms, int64_t *lab_ms)
@@ -379,6 +395,41 @@ static void contacts_row(void)
     printf("],\"mode\":%d}\n", (int)simplego_core_transport_mode());
 }
 
+/* #096: the status for the screens (simplego_tor_status.h), PUBLIC and
+ * UNLOCKED, as one row. Counts, stages and rounded ages only. */
+static void torstatus_row(void)
+{
+    sg_tor_status_public_t p;
+    sg_tor_status_unlocked_t u;
+    simplego_tor_status_public(&p);
+    simplego_tor_status_unlocked(&u);
+    printf("SG96 {\"event\":\"torstatus\",\"ms\":%" PRId64 ",\"public\":{\"phase\":\"%s\",\"progress\":%u,"
+           "\"blocked\":%u,\"tor_ready\":%s,\"tor_only\":%s,\"leak_direct_tcp\":%" PRIu32 ",\"leak_dns\":%" PRIu32
+           ",\"leak_udp\":%" PRIu32 ",\"exit_path\":%u},",
+           esp_timer_get_time() / 1000, simplego_tor_phase_name((sg_tor_phase_t)p.phase), p.progress, p.blocked,
+           p.tor_ready ? "true" : "false", p.tor_only ? "true" : "false", p.leak_direct_tcp, p.leak_dns, p.leak_udp,
+           p.exit_path);
+    printf("\"unlocked\":{\"clock_relays_heard\":%u,\"clock_relays_agree\":%u,\"clock_spread_ds\":%u,"
+           "\"dir_age_min\":%d,\"dir_relays\":%u,\"phase_done\":%u,\"phase_total\":%u,\"dir_update_pct\":%u,"
+           "\"guards_usable\":%u,\"circuits_open\":%u,\"onion_streams\":%u,\"link_type\":%u,\"reconnects\":%u,"
+           "\"uptime_min\":%" PRIu32 ",\"tor_heap_half_mb\":%u}}\n",
+           u.clock_relays_heard, u.clock_relays_agree, u.clock_spread_ds, u.dir_age_min, u.dir_relays, u.phase_done,
+           u.phase_total, u.dir_update_pct, u.guards_usable, u.circuits_open, u.onion_streams, u.link_type,
+           u.reconnects, u.uptime_min, u.tor_heap_half_mb);
+}
+
+/* #096 lab: stop Tor (the Guard state is flushed), then restart once with the
+ * stored directory ignored. */
+static void torcolddir(void)
+{
+    int rc = simplego_tor_stop(8000);
+    cold_dir_flag = COLD_DIR_MAGIC;
+    printf("SG96 {\"event\":\"cold_dir_restart\",\"stop_rc\":%d}\n", rc);
+    fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(200));
+    esp_restart();
+}
+
 /* Rust jobs need more stack than the console task has (#086 d1-r1); they run
  * on this worker, whose 48 KiB stack is in PSRAM (no flash access). */
 static QueueHandle_t tor_jobs;
@@ -393,6 +444,7 @@ static void tor_job_task(void *arg)
         else if (job == 3) sgtor_service_clock_row();
         else if (job == 4) printf("SG92 {\"event\":\"tor_cold\",\"rc\":%d}\n", simplego_tor_start_cold());
         else if (job >= 5 && job <= 7) sgtor_service_exit_path(job - 5);
+        else if (job == 8) torcolddir();
     }
 }
 static void tor_job(uint8_t job)
@@ -410,6 +462,9 @@ static void console_line(char *line)
     else if (strcmp(line, "exitpath") == 0) tor_job(5);
     else if (strcmp(line, "exitpath on") == 0) tor_job(6);
     else if (strcmp(line, "exitpath off") == 0) tor_job(7);
+    else if (strcmp(line, "torstatus") == 0) torstatus_row();
+    else if (strcmp(line, "torcolddir") == 0) tor_job(8);
+    else if (strcmp(line, "torphases") == 0) sgtor_status_history_print();
     else if (strcmp(line, "mem") == 0) mem_row("asked");
     else if (strcmp(line, "contacts") == 0) contacts_row();
     else if (strcmp(line, "net") == 0) netcount_row("asked");
@@ -493,6 +548,9 @@ void app_main(void)
     simplego_core_set_platform(&platform);
     if (simplego_core_register_tor_transport(simplego_tor_transport()) != 0) { fail("register", 2); return; }
     simplego_tor_init();
+    simplego_tor_status_set_net_counts(netcount_leaks);
+    if (simplego_tor_status_init() != 0) { fail("tor_status", 9); return; }
+    if (cold_dir_boot) sgtor_service_ignore_dir(true);
     int rc = simplego_core_init();
     if (rc != 0) { fail("core_init", rc); return; }
     /* A test build of the core registers its fault-injecting test transport as the

@@ -2,6 +2,7 @@
 pub mod transport;
 pub mod tokens;
 pub mod arti;
+pub mod status;
 #[cfg(feature = "board")]
 pub mod board_smp;
 // Conformance tests: tests.rs, built as the integration test p4-tor/tests/sgtor.rs.

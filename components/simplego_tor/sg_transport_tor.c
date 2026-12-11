@@ -120,7 +120,8 @@ int simplego_tor_start_cold(void) { return start_with(sgtor_service_start_cold);
 
 int simplego_tor_stop(uint32_t timeout_ms) { return sgtor_service_stop(timeout_ms); }
 
-void simplego_tor_network_changed(bool up) { sgtor_service_link(up); }
+extern void sgtor_status_ip(bool up); /* sg_tor_status.c */
+void simplego_tor_network_changed(bool up) { sgtor_status_ip(up); sgtor_service_link(up); }
 
 /* ---- for the Rust service ---------------------------------------------- */
 

@@ -243,7 +243,7 @@ class Device:
             if m:
                 with self.lock:
                     self.rows.append({"event": kind, "_t": round(t, 3), "_p": "LOG", "v": [int(x) for x in m.groups()]})
-        for prefix in ("SG92 ", "SG82 ", "SG88 ", "SG27 "):
+        for prefix in ("SG92 ", "SG82 ", "SG88 ", "SG27 ", "SG96 "):
             if line.startswith(prefix + "{"):
                 try:
                     row = json.loads(line[5:])

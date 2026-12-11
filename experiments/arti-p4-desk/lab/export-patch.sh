@@ -1,17 +1,25 @@
 #!/bin/sh
 # #092: write lab092.patch, the Arti lab against its #090 state (commit
 # "lab090 state (start of #092)", the working tree of lab090.patch).
-# components/simplego_tor/rust is copied into p4-tor/src/sgtor by build-desk.ps1
-# and is not part of the patch. Usage: export-patch.sh LAB OUTDIR
+# #096: with WHICH 096, write lab096.patch, the lab against its #092 state
+# (commit "lab092 state (start of #096)", the working tree of lab092.patch).
+# components/simplego_tor/rust is copied into p4-tor/src/sgtor (and tests.rs
+# into p4-tor/tests/sgtor.rs) by hand or build-desk.ps1 and is not part of a
+# patch. Usage: export-patch.sh LAB OUTDIR [092|096]
 set -e
-lab=$1; out=$2
-base=$(git -C "$lab" log --format=%H --grep='^lab090 state (start of #092)' -1)
+lab=$1; out=$2; which=${3:-092}
+case "$which" in
+    092) from='^lab090 state (start of #092)'; new="crates/tor-chanmgr/src/lab.rs p4-tor/tests/clock092.rs" ;;
+    096) from='^lab092 state (start of #096)'; new="" ;;
+    *) echo "WHICH is 092 or 096" >&2; exit 2 ;;
+esac
+base=$(git -C "$lab" log --format=%H --grep="$from" -1)
 test -n "$base"
-new="crates/tor-chanmgr/src/lab.rs p4-tor/tests/clock092.rs"
-git -C "$lab" add -N $new
+if [ -n "$new" ]; then git -C "$lab" add -N $new; fi
 # Cargo rewrites Cargo.lock with LF (the base has CRLF): compare without line ends;
 # apply with git apply --ignore-whitespace.
-git -C "$lab" diff --ignore-cr-at-eol "$base" -- crates p4-tor Cargo.toml Cargo.lock ':!p4-tor/src/sgtor' > "$out/lab092.patch"
-git -C "$lab" reset -q $new
+git -C "$lab" diff --ignore-cr-at-eol "$base" -- crates p4-tor Cargo.toml Cargo.lock ':!p4-tor/src/sgtor' \
+    ':!p4-tor/tests/sgtor.rs' > "$out/lab$which.patch"
+if [ -n "$new" ]; then git -C "$lab" reset -q $new; fi
 echo "base $base"
-wc -l "$out/lab092.patch"
+wc -l "$out/lab$which.patch"

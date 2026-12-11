@@ -5,10 +5,10 @@
 # does not link).
 # SPDX-License-Identifier: AGPL-3.0
 idf_component_register(
-    SRCS "sg_transport_tor.c"
+    SRCS "sg_transport_tor.c" "sg_tor_status.c"
     INCLUDE_DIRS "include"
     REQUIRES simplego_core
-    PRIV_REQUIRES pthread esp_hw_support)
+    PRIV_REQUIRES pthread esp_hw_support esp_timer)
 if(DEFINED SIMPLEGO_TOR_ARCHIVE AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     if(NOT IS_ABSOLUTE "${SIMPLEGO_TOR_ARCHIVE}" OR NOT EXISTS "${SIMPLEGO_TOR_ARCHIVE}")
         message(FATAL_ERROR "SIMPLEGO_TOR_ARCHIVE must name the cross-built Tor archive")

@@ -27,7 +27,7 @@ if (git -C $SimpleGo status --porcelain --untracked-files=no) { throw 'SimpleGo 
 $repo = (Resolve-Path "$PSScriptRoot/../../..").Path.Replace('\','/')
 $torDir = "$repo/components/simplego_tor"
 # The transport's Rust side is built inside the lab's p4-tor crate.
-foreach ($f in 'arti.rs','board_smp.rs','mod.rs','tokens.rs','transport.rs') {
+foreach ($f in 'arti.rs','board_smp.rs','mod.rs','status.rs','tokens.rs','transport.rs') {
     Copy-Item "$torDir/rust/$f" "$Lab/p4-tor/src/sgtor/$f" -Force
 }
 # The device project is built from a copy outside the repository (the component
@@ -36,6 +36,8 @@ $dev = "$Out/dev"
 New-Item -ItemType Directory -Force "$dev/main" | Out-Null
 Copy-Item "$PSScriptRoot/../device/CMakeLists.txt","$PSScriptRoot/../device/partitions.csv","$PSScriptRoot/../device/sdkconfig.defaults" $dev -Force
 Copy-Item "$PSScriptRoot/../device/main/*" "$dev/main" -Force
+# #096: Copy-Item keeps the source's time; a copy older than its object was not rebuilt.
+Get-ChildItem "$dev/main" -File | ForEach-Object { $_.LastWriteTime = Get-Date }
 $buildDir = "$Out/build"
 $archive = "$Out/sgtor-desk.a"
 $fragment = "$Private/$Relay"

@@ -1,0 +1,166 @@
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index bb1bd1e..01c1bf8 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -1101,6 +1101,12 @@ impl<R: Runtime> TorClient<R> {
+     pub fn lab_primary_guard_targets(&self) -> Vec<tor_linkspec::OwnedChanTarget> {
+         self.client.running_inner("lab guards").map(|r| r.guardmgr.lab_primary_targets()).unwrap_or_default()
+     }
++
++    /// #096: how many primary Guards Arti would use now (None before
++    /// `lab_construct`). A count only.
++    pub fn lab_usable_guards(&self) -> Option<usize> {
++        self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_primary_usable())
++    }
+ }
+ 
+ impl<R: Runtime> TorClient<R> {
+diff --git a/crates/arti-client/src/lib.rs b/crates/arti-client/src/lib.rs
+index 40fdb12..4935de6 100644
+--- a/crates/arti-client/src/lib.rs
++++ b/crates/arti-client/src/lib.rs
+@@ -83,6 +83,8 @@ pub mod lab_observe {
+     pub use tor_dirmgr::lab as dir;
+     /// #092: clock skew of every verified client channel.
+     pub use tor_chanmgr::lab as chan;
++    /// #096: multi-hop circuits built and general circuits open (counts).
++    pub use tor_circmgr::lab_circ as circ;
+     /// Flash snapshot of the compact directory store.
+     #[cfg(feature = "lab-live")]
+     pub use tor_dirmgr::lab_snapshot as dir_snapshot;
+diff --git a/crates/tor-circmgr/src/build.rs b/crates/tor-circmgr/src/build.rs
+index a06dc25..7cc3652 100644
+--- a/crates/tor-circmgr/src/build.rs
++++ b/crates/tor-circmgr/src/build.rs
+@@ -301,6 +301,9 @@ impl<R: Runtime, C: Buildable + Sync + Send + 'static> Builder<R, C> {
+                         hop_num == (n_hops - 1),
+                     );
+                 }
++                if n_hops > 1 {
++                    crate::lab_circ::built();
++                }
+                 Ok(circ)
+             }
+         }
+diff --git a/crates/tor-circmgr/src/lib.rs b/crates/tor-circmgr/src/lib.rs
+index f3f5f1b..57d7f0b 100644
+--- a/crates/tor-circmgr/src/lib.rs
++++ b/crates/tor-circmgr/src/lib.rs
+@@ -104,6 +104,22 @@ pub use err::Error;
+ pub use isolation::IsolationToken;
+ /// #082 laboratory observation: onion-service stems by vanguard mode.
+ pub use path::hspath::lab as lab_hs_stems;
++
++/// #096 lab: multi-hop circuits built (every kind) and general circuits open
++/// (the circuit manager's open list: exit and directory). Counts only.
++pub mod lab_circ {
++    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++    /// Multi-hop circuits whose last hop completed.
++    pub static BUILT: AtomicU32 = AtomicU32::new(0);
++    /// Open general circuits held by the circuit manager.
++    pub static OPEN: AtomicU32 = AtomicU32::new(0);
++    pub(crate) fn built() {
++        BUILT.fetch_add(1, Relaxed);
++    }
++    pub(crate) fn open(n: usize) {
++        OPEN.store(u32::try_from(n).unwrap_or(u32::MAX), Relaxed);
++    }
++}
+ pub use tor_guardmgr::{ClockSkewEvents, GuardMgrConfig, SkewEstimate};
+ pub use tunnel::{
+     ClientDataTunnel, ClientDirTunnel, ClientOnionServiceDataTunnel, ClientOnionServiceDirTunnel,
+diff --git a/crates/tor-circmgr/src/mgr.rs b/crates/tor-circmgr/src/mgr.rs
+index 1eedbf2..678a624 100644
+--- a/crates/tor-circmgr/src/mgr.rs
++++ b/crates/tor-circmgr/src/mgr.rs
+@@ -661,6 +661,7 @@ impl<B: AbstractTunnelBuilder<R>, R: Runtime> TunnelList<B, R> {
+     fn add_open(&mut self, e: OpenEntry<B::Tunnel>) {
+         let id = e.tunnel.id();
+         self.open_tunnels.insert(id, e);
++        crate::lab_circ::open(self.open_tunnels.len());
+     }
+ 
+     /// Find all the usable open tunnels that support `usage`.
+@@ -689,7 +690,9 @@ impl<B: AbstractTunnelBuilder<R>, R: Runtime> TunnelList<B, R> {
+         &mut self,
+         id: &<B::Tunnel as AbstractTunnel>::Id,
+     ) -> Option<OpenEntry<B::Tunnel>> {
+-        self.open_tunnels.remove(id)
++        let e = self.open_tunnels.remove(id);
++        crate::lab_circ::open(self.open_tunnels.len());
++        e
+     }
+ 
+     /// Remove tunnels based on expiration times.
+@@ -729,6 +732,7 @@ impl<B: AbstractTunnelBuilder<R>, R: Runtime> TunnelList<B, R> {
+                     true
+                 }
+             });
++        crate::lab_circ::open(self.open_tunnels.len());
+         (earliest_expiration, need_check)
+     }
+ 
+@@ -852,6 +856,7 @@ impl<B: AbstractTunnelBuilder<R>, R: Runtime> TunnelList<B, R> {
+         // go to tell anybody about their results.
+         self.pending_tunnels.clear();
+         self.open_tunnels.clear();
++        crate::lab_circ::open(0);
+     }
+ }
+ 
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index fe5cdcf..0deeb8d 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -400,6 +400,13 @@ pub fn preload(s: Snapshot) -> io::Result<Summary> {
+     Ok(summary)
+ }
+ 
++/// #096 lab: drop a preloaded snapshot unused, so the directory manager starts
++/// without the stored directory (the flash is not touched). Returns whether
++/// one was there.
++pub fn discard_preload() -> bool {
++    take_preloaded().is_some()
++}
++
+ pub(crate) fn take_preloaded() -> Option<RamStore> {
+     PRELOAD.lock().ok().and_then(|mut p| p.take())
+ }
+diff --git a/crates/tor-guardmgr/src/lib.rs b/crates/tor-guardmgr/src/lib.rs
+index f111a35..f4fef6c 100644
+--- a/crates/tor-guardmgr/src/lib.rs
++++ b/crates/tor-guardmgr/src/lib.rs
+@@ -764,6 +764,12 @@ impl<R: Runtime> GuardMgr<R> {
+         inner.guards.active_guards().lab_primary_targets(&inner.params)
+     }
+ 
++    /// #096 LAB: how many primary guards Arti would use now. A count only.
++    pub fn lab_primary_usable(&self) -> usize {
++        let inner = self.inner.lock().expect("Poisoned lock");
++        inner.guards.active_guards().lab_primary_usable()
++    }
++
+     /// Return a stream of events about our estimated clock skew; these events
+     /// are `None` when we don't have enough information to make an estimate,
+     /// and `Some(`[`SkewEstimate`]`)` otherwise.
+diff --git a/crates/tor-guardmgr/src/sample.rs b/crates/tor-guardmgr/src/sample.rs
+index 6a9ce61..9b5f567 100644
+--- a/crates/tor-guardmgr/src/sample.rs
++++ b/crates/tor-guardmgr/src/sample.rs
+@@ -546,6 +546,16 @@ impl GuardSet {
+             .collect()
+     }
+ 
++    /// #096 LAB: how many primary guards Arti would use now (usable, and not
++    /// known to be unreachable). A count only.
++    pub(crate) fn lab_primary_usable(&self) -> usize {
++        self.primary
++            .iter()
++            .filter_map(|id| self.guards.by_all_ids(id))
++            .filter(|g| g.usable() && g.reachable() != crate::guard::Reachable::Unreachable)
++            .count()
++    }
++
+     /// Re-build the list of primary guards.
+     ///
+     /// Primary guards are chosen according to preference order over all
