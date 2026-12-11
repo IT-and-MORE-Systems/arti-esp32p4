@@ -1,0 +1,1363 @@
+diff --git a/crates/arti-client/src/lib.rs b/crates/arti-client/src/lib.rs
+index 4935de6..05000a8 100644
+--- a/crates/arti-client/src/lib.rs
++++ b/crates/arti-client/src/lib.rs
+@@ -85,6 +85,12 @@ pub mod lab_observe {
+     pub use tor_chanmgr::lab as chan;
+     /// #096: multi-hop circuits built and general circuits open (counts).
+     pub use tor_circmgr::lab_circ as circ;
++    /// #097: time per part of the directory work.
++    pub use tor_llcrypto::lab_prof as prof;
++    /// #097: hashes and RSA checks on a hardware backend.
++    pub use tor_llcrypto::lab_hw as hw;
++    /// #097: the stored directory's parsing started ahead.
++    pub use tor_dirmgr::lab_pre as dir_pre;
+     /// Flash snapshot of the compact directory store.
+     #[cfg(feature = "lab-live")]
+     pub use tor_dirmgr::lab_snapshot as dir_snapshot;
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 1f0da0a..908c1c1 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -174,12 +174,42 @@ fn load_and_apply_documents<R: Runtime>(
+     };
+     #[cfg(feature = "lab-compact-cache")]
+     let missing = &sorted[..];
++    // #097: microdescriptors parsed ahead (lab_pre) go in first; the rest
++    // takes the normal path below.
++    let rest: Vec<DocId>;
++    let missing = {
++        let wanted: Vec<_> = missing.iter().filter_map(|d| match d {
++            DocId::Microdesc(m) => Some(*m),
++            _ => None,
++        }).collect();
++        if wanted.is_empty() {
++            missing
++        } else {
++            let pre = crate::lab_pre::microdescs_take(&wanted);
++            if pre.is_empty() {
++                missing
++            } else {
++                let got: std::collections::HashSet<_> = pre.iter().map(|(_, d)| *d).collect();
++                state.lab_add_microdescs(pre, changed);
++                rest = missing.iter().filter(|d| !matches!(d, DocId::Microdesc(m) if got.contains(m))).copied().collect();
++                &rest[..]
++            }
++        }
++    };
+     for chunk in missing.chunks(CHUNK_SIZE) {
++        // #097 lab: the parts are told apart by the kind of the chunk's first document.
++        let kind = match chunk.first() {
++            Some(DocId::LatestConsensus { .. }) => 0,
++            Some(DocId::AuthCert(_)) => 1,
++            _ => 2,
++        };
+         let documents = {
++            let _p = tor_llcrypto::lab_prof::span(10 + kind);
+             let store = dirmgr.store.lock().expect("store lock poisoned");
+             load_documents_from_store(chunk, &**store)?
+         };
+ 
++        let _p = tor_llcrypto::lab_prof::span(16 + kind);
+         state.add_from_cache(documents, changed)?;
+     }
+ 
+@@ -524,6 +554,9 @@ fn load_once<R: Runtime>(
+     attempt_id: AttemptId,
+     changed_out: &mut bool,
+ ) -> Result<()> {
++    // #097: a preload started at boot is waited for here, before the first
++    // read of the cache, not when the store is made.
++    crate::storage::lab_snapshot::wait_preload();
+     let missing = state.missing_docs();
+     let mut changed = false;
+     let outcome: Result<()> = if missing.is_empty() {
+@@ -558,12 +591,17 @@ pub(crate) fn load<R: Runtime>(
+     mut state: Box<dyn DirState>,
+     attempt_id: AttemptId,
+ ) -> Result<Box<dyn DirState>> {
++    tor_llcrypto::lab_prof::mark(0);
++    let _p = tor_llcrypto::lab_prof::span(20);
+     let mut safety_counter = 0_usize;
+     loop {
+         trace!(attempt=%attempt_id, state=%state.describe(), "Loading from cache");
+         let mut changed = false;
+         let outcome = load_once(dirmgr, &mut state, attempt_id, &mut changed);
+-        apply_state(dirmgr, &mut state, attempt_id)?;
++        {
++            let _p = tor_llcrypto::lab_prof::span(19);
++            apply_state(dirmgr, &mut state, attempt_id)?;
++        }
+         trace!(attempt=%attempt_id, ?outcome, "Load operation completed.");
+ 
+         if let Err(e) = outcome {
+@@ -596,6 +634,7 @@ pub(crate) fn load<R: Runtime>(
+         }
+     }
+ 
++    tor_llcrypto::lab_prof::mark(5);
+     Ok(state)
+ }
+ 
+diff --git a/crates/tor-dirmgr/src/docmeta.rs b/crates/tor-dirmgr/src/docmeta.rs
+index 0f4f43f..74cb073 100644
+--- a/crates/tor-dirmgr/src/docmeta.rs
++++ b/crates/tor-dirmgr/src/docmeta.rs
+@@ -116,6 +116,7 @@ impl ConsensusMeta {
+ /// Compute the sha3-256 digests of signed_part on its own, and of
+ /// signed_part concatenated with remainder.
+ fn sha3_dual(signed_part: impl AsRef<[u8]>, remainder: impl AsRef<[u8]>) -> ([u8; 32], [u8; 32]) {
++    let _p = ll::lab_prof::span_bytes(2, signed_part.as_ref().len() + remainder.as_ref().len());
+     let mut d = ll::d::Sha3_256::new();
+     d.update(signed_part.as_ref());
+     let sha3_of_signed = d.clone().finalize().into();
+diff --git a/crates/tor-dirmgr/src/lab_pre.rs b/crates/tor-dirmgr/src/lab_pre.rs
+new file mode 100644
+index 0000000..6773f65
+--- /dev/null
++++ b/crates/tor-dirmgr/src/lab_pre.rs
+@@ -0,0 +1,129 @@
++//! #097 LAB: the stored directory's work started ahead, on other threads.
++//!
++//! A warm start used to do all of it in one place, after the clock: inflate
++//! and parse the stored consensus, check certificates and signatures, then
++//! read, parse and hash every stored microdescriptor. The parts that do not
++//! depend on the clock or on a check's outcome can start as soon as the flash
++//! slot is open:
++//!
++//! * the consensus is parsed by the cache path's own function
++//!   ([`consensus`]); the cache path takes that result for the very same text
++//!   (same buffer) instead of parsing it again. Its signatures, certificates
++//!   and lifetime are checked later, in the same order as before.
++//! * microdescriptors are parsed by the same parser and hashed with SHA-256
++//!   over the exact text that was parsed ([`microdescs`]). The microdescriptor
++//!   state takes only those whose digest the validated consensus lists, which
++//!   is the cache path's own condition (`digest_found == requested`). A text
++//!   that does not parse or whose digest differs from its store key is left
++//!   out and takes the normal path (and its warning).
++//!
++//! Nothing is skipped or remembered across boots: every check runs on every
++//! start, only earlier and on the other core.
++use std::collections::HashMap;
++use std::sync::{Condvar, Mutex};
++
++use digest::Digest;
++use tor_netdoc::doc::microdesc::{MdDigest, Microdesc};
++use tor_netdoc::parse2::{self, ParseInput};
++
++use crate::DocSource;
++
++/// Parse a stored consensus ahead (see the module docs). Call
++/// [`consensus_begin`] first, on the thread that keeps the text, so that the
++/// cache path waits for this parse. Returns the SHA3-256 digests of the
++/// signed part and of the whole text (the store's index is checked with them).
++pub fn consensus(text: &str) -> Option<([u8; 32], [u8; 32])> {
++    crate::state::lab_preparse_stored(text)
++}
++
++/// A parse of `text` will run ahead: the cache path waits for it.
++pub fn consensus_begin(text: &str) {
++    crate::state::lab_preparse_begin(text);
++}
++
++/// The text will not be used after all: nobody waits for its parse.
++pub fn consensus_abandon(text: &str) {
++    crate::state::lab_preparse_abandon(text);
++}
++
++#[derive(Default)]
++struct MdPre {
++    running: bool,
++    map: HashMap<MdDigest, Microdesc>,
++    parsed: u32,
++    left_out: u32,
++}
++
++static MD_PRE: Mutex<Option<MdPre>> = Mutex::new(None);
++static MD_DONE: Condvar = Condvar::new();
++
++fn lock() -> std::sync::MutexGuard<'static, Option<MdPre>> {
++    MD_PRE.lock().unwrap_or_else(|p| p.into_inner())
++}
++
++/// Microdescriptors will be parsed ahead: the cache path waits for them.
++pub fn microdescs_begin() {
++    *lock() = Some(MdPre { running: true, ..MdPre::default() });
++}
++
++/// Parse and hash stored microdescriptors ahead: `(store key, text)`.
++pub fn microdescs<'a>(texts: impl IntoIterator<Item = (MdDigest, &'a str)>) {
++    let filename = DocSource::LocalCache.for_parse_input();
++    let mut done = Vec::new();
++    let mut left_out = 0u32;
++    for (key, text) in texts {
++        let _p = tor_llcrypto::lab_prof::span_bytes(24, text.len());
++        let parsed = parse2::parse_netdoc::<Microdesc>(&ParseInput::new(text, &filename));
++        let Ok(mut md) = parsed else {
++            left_out += 1;
++            continue;
++        };
++        // As the cache path: the legacy (TAP) onion key is dropped (#088).
++        md.onion_key = Default::default();
++        let digest: MdDigest = {
++            let _p = tor_llcrypto::lab_prof::span_bytes(14, text.len());
++            tor_llcrypto::lab_hw::sha256(&[text.as_bytes()])
++        };
++        if digest == key {
++            done.push((digest, md));
++        } else {
++            left_out += 1;
++        }
++    }
++    if let Some(pre) = lock().as_mut() {
++        pre.parsed += done.len() as u32;
++        pre.left_out += left_out;
++        pre.map.extend(done);
++    }
++}
++
++/// No more microdescriptors will be parsed ahead.
++pub fn microdescs_end() {
++    if let Some(pre) = lock().as_mut() {
++        pre.running = false;
++    }
++    MD_DONE.notify_all();
++}
++
++/// Parsed ahead so far: (parsed, left out, still held).
++pub fn microdescs_counts() -> (u32, u32, u32) {
++    lock().as_ref().map_or((0, 0, 0), |p| (p.parsed, p.left_out, p.map.len() as u32))
++}
++
++/// The microdescriptors parsed ahead among `wanted` (waits while the work
++/// runs). Those not wanted stay until [`microdescs_drop`].
++pub(crate) fn microdescs_take(wanted: &[MdDigest]) -> Vec<(Microdesc, MdDigest)> {
++    let mut g = lock();
++    while g.as_ref().is_some_and(|p| p.running) {
++        g = MD_DONE.wait(g).unwrap_or_else(|p| p.into_inner());
++    }
++    let Some(pre) = g.as_mut() else { return Vec::new() };
++    wanted.iter().filter_map(|d| pre.map.remove(d).map(|md| (md, *d))).collect()
++}
++
++/// Drop what was parsed ahead and not taken.
++pub(crate) fn microdescs_drop() {
++    if let Some(pre) = lock().as_mut() {
++        pre.map = HashMap::new();
++    }
++}
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index fb06bf1..2deeff6 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -59,6 +59,7 @@ mod docid;
+ mod docmeta;
+ mod err;
+ mod event;
++pub mod lab_pre;
+ mod shared_ref;
+ mod state;
+ mod storage;
+@@ -159,7 +160,12 @@ impl<R: Runtime> DirMgrStore<R> {
+     #[cfg(feature = "lab-compact-cache")]
+     pub fn compact_memory() -> Self {
+         // #082: start from a preloaded flash snapshot when the board supplied one.
+-        let ram = storage::lab_snapshot::take_preloaded().unwrap_or_default();
++        // #097: a preload still running is handed over before the first read.
++        let ram = if storage::lab_snapshot::preload_pending_for_new_store() {
++            Default::default()
++        } else {
++            storage::lab_snapshot::take_preloaded().unwrap_or_default()
++        };
+         let store: DynStore = Box::new(ram);
+         let store = Arc::new(Mutex::new(store));
+         storage::lab_snapshot::register(&store);
+@@ -1197,6 +1203,9 @@ impl<R: Runtime> DirMgr<R> {
+                     self.events.publish(DirEvent::NewDescriptors);
+                     lab::note_usable();
+                     lab::stage(10);
++                    tor_llcrypto::lab_prof::mark(4);
++                    // #097: what was parsed ahead and not listed is not needed.
++                    crate::lab_pre::microdescs_drop();
+ 
+                     info!("Marked consensus usable.");
+                     if !store.is_readonly() {
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index a8162c6..38e244e 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -99,6 +99,10 @@ pub(crate) enum NetDirChange<'a> {
+ pub(crate) trait DirState: Send {
+     /// Return a human-readable description of this state.
+     fn describe(&self) -> String;
++    /// #097 LAB: microdescriptors parsed ahead from the cache, each with the
++    /// SHA-256 of the exact text that was parsed. Only the microdescriptor
++    /// state takes them (as `add_from_cache` would); others drop them.
++    fn lab_add_microdescs(&mut self, _mds: Vec<(Microdesc, MdDigest)>, _changed: &mut bool) {}
+     /// Return a list of the documents we're missing.
+     ///
+     /// If every document on this list were to be loaded or downloaded, then
+@@ -351,6 +355,7 @@ impl<R: Runtime> DirState for GetConsensusState<R> {
+ /// Parse a consensus text and get its metadata (Arti's code, moved out of
+ /// `set_unverified_consensus_text` unchanged for #092).
+ fn parse_consensus_text(source: &DocSource, text: &str) -> Result<(ConsensusMeta, MdConsensusUnverified)> {
++    let _p = tor_llcrypto::lab_prof::span_bytes(3, text.len());
+     use parse2::NetdocParseableUnverified as _;
+     let filename = source.for_parse_input();
+     let input = ParseInput::new(text, &filename);
+@@ -380,8 +385,64 @@ pub(crate) fn lab_clear_preparsed() {
+     PREPARSED.lock().unwrap_or_else(|p| p.into_inner()).take();
+ }
+ 
++/// #097 LAB: the text whose parse runs ahead now (address, length), so that
++/// its consumer waits for that parse instead of parsing the text again.
++static PREPARSE_PENDING: Mutex<Option<(usize, usize)>> = Mutex::new(None);
++static PREPARSE_DONE: std::sync::Condvar = std::sync::Condvar::new();
++
++/// #097 LAB: a parse of this text is about to run ahead (`lab_preparse_stored`).
++pub(crate) fn lab_preparse_begin(text: &str) {
++    *PREPARSE_PENDING.lock().unwrap_or_else(|p| p.into_inner()) = Some((text.as_ptr() as usize, text.len()));
++}
++
++/// #097 LAB: parse a stored consensus ahead, with the function the cache path
++/// uses, on the caller's thread. The result waits for exactly this text (the
++/// store hands out the same buffer). Returns the SHA3-256 digests of its
++/// signed part and of the whole text, as `ConsensusMeta` computed them.
++pub(crate) fn lab_preparse_stored(text: &str) -> Option<([u8; 32], [u8; 32])> {
++    let r = parse_consensus_text(&DocSource::LocalCache, text);
++    let digests = r.as_ref().ok().map(|(m, _)| (*m.sha3_256_of_signed(), *m.sha3_256_of_whole()));
++    *PREPARSED.lock().unwrap_or_else(|p| p.into_inner()) = Some(((text.as_ptr() as usize, text.len()), r));
++    let mut pending = PREPARSE_PENDING.lock().unwrap_or_else(|p| p.into_inner());
++    *pending = None;
++    PREPARSE_DONE.notify_all();
++    digests
++}
++
++/// #097 LAB: no parse runs ahead any more (the preload ended, also by a panic):
++/// nobody waits for one.
++pub(crate) fn lab_preparse_release() {
++    let mut pending = PREPARSE_PENDING.lock().unwrap_or_else(|p| p.into_inner());
++    *pending = None;
++    PREPARSE_DONE.notify_all();
++}
++
++/// #097 LAB: give up a pending parse (its text was not kept).
++pub(crate) fn lab_preparse_abandon(text: &str) {
++    let key = (text.as_ptr() as usize, text.len());
++    {
++        let mut slot = PREPARSED.lock().unwrap_or_else(|p| p.into_inner());
++        if slot.as_ref().is_some_and(|(k, _)| *k == key) {
++            slot.take();
++        }
++    }
++    let mut pending = PREPARSE_PENDING.lock().unwrap_or_else(|p| p.into_inner());
++    if *pending == Some(key) {
++        *pending = None;
++    }
++    PREPARSE_DONE.notify_all();
++}
++
+ /// The parse of exactly this text, if one is waiting.
+ fn lab_take_preparsed(text: &str) -> Option<Result<(ConsensusMeta, MdConsensusUnverified)>> {
++    // #097: a parse of this very text that is still running is waited for.
++    {
++        let key = Some((text.as_ptr() as usize, text.len()));
++        let mut pending = PREPARSE_PENDING.lock().unwrap_or_else(|p| p.into_inner());
++        while *pending == key {
++            pending = PREPARSE_DONE.wait(pending).unwrap_or_else(|p| p.into_inner());
++        }
++    }
+     let mut slot = PREPARSED.lock().unwrap_or_else(|p| p.into_inner());
+     if slot.as_ref().is_some_and(|(k, _)| *k == (text.as_ptr() as usize, text.len())) {
+         slot.take().map(|(_, r)| r)
+@@ -445,6 +506,7 @@ impl<R: Runtime> GetConsensusState<R> {
+ 
+         // Yes, we've added the consensus.  That's a change.
+         *changed = true;
++        tor_llcrypto::lab_prof::mark(1);
+ 
+         self.next = Some(GetCertsState {
+             cache_usage: self.cache_usage,
+@@ -533,6 +595,7 @@ impl<R: Runtime> GetCertsState<R> {
+         source: &DocSource,
+     ) -> Result<AuthCert> {
+         let parsed = parsed.map_err(|e| Error::from_parse(source.clone(), e))?;
++        let _p = tor_llcrypto::lab_prof::span(6);
+         let recognized_authorities = self.config.authorities().v3idents();
+         let wellsigned =
+             parsed
+@@ -591,12 +654,17 @@ impl<R: Runtime> GetCertsState<R> {
+             }
+         };
+ 
++        let verified = {
++            let _p = tor_llcrypto::lab_prof::span(7);
++            unvalidated.verify(self.config.authorities().v3idents(), &self.certs)
++        };
+         let (new_consensus, outcome) =
+-            match unvalidated.verify(self.config.authorities().v3idents(), &self.certs) {
++            match verified {
+                 Ok(validated) => {
+                     let timely = self.config.tolerance.extend_tolerance(validated);
+                     let consensus = timely.if_valid_at(&self.rt.wallclock())?;
+                     crate::lab::stage(8);
++                    tor_llcrypto::lab_prof::mark(2);
+                     (C::Validated(consensus), Ok(()))
+                 }
+                 Err(cause) => (
+@@ -682,8 +750,10 @@ impl<R: Runtime> DirState for GetCertsState<R> {
+             if let Some(cert) = docs.get(id) {
+                 let text = cert.as_str().map_err(Error::BadUtf8InCache)?;
+                 let filename = source.for_parse_input();
+-                let parsed =
+-                    parse2::parse_netdoc::<AuthCertUnverified>(&ParseInput::new(text, &filename));
++                let parsed = {
++                    let _p = tor_llcrypto::lab_prof::span_bytes(5, text.len());
++                    parse2::parse_netdoc::<AuthCertUnverified>(&ParseInput::new(text, &filename))
++                };
+                 match self.check_parsed_certificate(parsed, &source) {
+                     Ok(cert) => {
+                         self.missing_certs.remove(&cert.key_ids());
+@@ -1074,6 +1144,13 @@ impl<R: Runtime> GetMicrodescsState<R> {
+ }
+ 
+ impl<R: Runtime> DirState for GetMicrodescsState<R> {
++    fn lab_add_microdescs(&mut self, mds: Vec<(Microdesc, MdDigest)>, changed: &mut bool) {
++        let _p = tor_llcrypto::lab_prof::span(15);
++        self.register_microdescs(mds, &DocSource::LocalCache, changed);
++        if self.partial.n_missing() == 0 {
++            tor_llcrypto::lab_prof::mark(3);
++        }
++    }
+     fn describe(&self) -> String {
+         format!(
+             "Downloading microdescriptors (we are missing {}).",
+@@ -1143,11 +1220,19 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+                 let filename = DocSource::LocalCache.for_parse_input();
+                 let input =
+                     ParseInput::new(text.as_str().map_err(Error::BadUtf8InCache)?, &filename);
+-                if let Ok(mut md) = parse2::parse_netdoc::<Microdesc>(&input) {
++                let parsed = {
++                    let _p = tor_llcrypto::lab_prof::span_bytes(13, text.as_str().map_or(0, str::len));
++                    parse2::parse_netdoc::<Microdesc>(&input)
++                };
++                if let Ok(mut md) = parsed {
+                     // #088 lab: drop the legacy (TAP) onion key once it parsed, as
+                     // Arti's other microdescriptor parser does; nothing uses it.
+                     md.onion_key = Default::default();
+-                    let digest_found: MdDigest = tor_llcrypto::d::Sha256::digest(text).into();
++                    let digest_found: MdDigest = {
++                        let t = text.as_str().map_err(Error::BadUtf8InCache)?;
++                        let _p = tor_llcrypto::lab_prof::span_bytes(14, t.len());
++                        tor_llcrypto::lab_hw::sha256(&[t.as_bytes()])
++                    };
+                     if digest == digest_found {
+                         microdescs.push((md, digest));
+                         continue;
+@@ -1157,7 +1242,11 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+             }
+         }
+ 
++        let _p = tor_llcrypto::lab_prof::span(15);
+         self.register_microdescs(microdescs, &DocSource::LocalCache, changed);
++        if self.partial.n_missing() == 0 {
++            tor_llcrypto::lab_prof::mark(3);
++        }
+         Ok(())
+     }
+ 
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 0deeb8d..91c723c 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -404,9 +404,67 @@ pub fn preload(s: Snapshot) -> io::Result<Summary> {
+ /// without the stored directory (the flash is not touched). Returns whether
+ /// one was there.
+ pub fn discard_preload() -> bool {
++    wait_preload_quiet();
++    crate::state::lab_clear_preparsed();
+     take_preloaded().is_some()
+ }
+ 
++/// #097 lab: a preload runs on another thread (started at boot). A store made
++/// meanwhile starts empty and gets the snapshot when the cache is first read
++/// ([`wait_preload`]); nothing is read from it before.
++static PRELOAD_PENDING: Mutex<bool> = Mutex::new(false);
++static PRELOAD_DONE: std::sync::Condvar = std::sync::Condvar::new();
++/// The live store was made while the preload was pending.
++static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// #097 lab: drop a preloaded snapshot now, without waiting for a pending
++/// preload (the preloading thread itself calls this). Returns whether one was there.
++pub fn take_preload_unused() -> bool {
++    crate::state::lab_clear_preparsed();
++    take_preloaded().is_some()
++}
++
++/// #097 lab: a preload is starting on another thread.
++pub fn preload_begin() {
++    *PRELOAD_PENDING.lock().unwrap_or_else(|p| p.into_inner()) = true;
++}
++
++/// #097 lab: the preload has ended ([`preload`] was called, or it failed).
++pub fn preload_end() {
++    crate::state::lab_preparse_release();
++    *PRELOAD_PENDING.lock().unwrap_or_else(|p| p.into_inner()) = false;
++    PRELOAD_DONE.notify_all();
++}
++
++fn wait_preload_quiet() {
++    let mut p = PRELOAD_PENDING.lock().unwrap_or_else(|p| p.into_inner());
++    while *p {
++        p = PRELOAD_DONE.wait(p).unwrap_or_else(|p| p.into_inner());
++    }
++}
++
++/// #097 lab: before the cache is read: wait for a pending preload, and give its
++/// snapshot to a store that was made while it ran.
++pub(crate) fn wait_preload() {
++    wait_preload_quiet();
++    if LATE.swap(false, std::sync::atomic::Ordering::SeqCst) {
++        let Some(ram) = take_preloaded() else { return };
++        let Some(store) = LIVE.lock().ok().and_then(|l| l.as_ref().and_then(|w| w.upgrade())) else { return };
++        if let Ok(mut g) = store.lock() {
++            *g = Box::new(ram);
++        };
++    }
++}
++
++/// #097 lab: whether a preload is still running (the store is then made empty).
++pub(crate) fn preload_pending_for_new_store() -> bool {
++    let pending = *PRELOAD_PENDING.lock().unwrap_or_else(|p| p.into_inner());
++    if pending {
++        LATE.store(true, std::sync::atomic::Ordering::SeqCst);
++    }
++    pending
++}
++
+ pub(crate) fn take_preloaded() -> Option<RamStore> {
+     PRELOAD.lock().ok().and_then(|mut p| p.take())
+ }
+diff --git a/crates/tor-llcrypto/src/lab_hw.rs b/crates/tor-llcrypto/src/lab_hw.rs
+new file mode 100644
+index 0000000..58680b6
+--- /dev/null
++++ b/crates/tor-llcrypto/src/lab_hw.rs
+@@ -0,0 +1,124 @@
++//! #097 LAB: hashes and RSA checks on a hardware backend, behind this crate's
++//! own functions.
++//!
++//! The board installs a [`Backend`] (the ESP32-P4's SHA engine and its big
++//! number accelerator, through ESP-IDF's PSA crypto API). Without one, or
++//! below a size, or when the backend reports an error, the software
++//! implementations this crate always used do the work. The backend's answer
++//! is final (the known-answer vectors show it equals the software's); an
++//! error (`None`, or `false` from `sha`) falls back to software. [`kat`] holds
++//! the vectors; the board runs them through the backend, the host through
++//! software.
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
++use std::sync::OnceLock;
++
++use digest::Digest;
++
++/// What a hardware backend offers.
++pub struct Backend {
++    /// SHA-1 (`alg` 1) or SHA-256 (`alg` 256) over the concatenated parts into
++    /// `out` (20 or 32 bytes). `false`: not done (software takes over).
++    pub sha: fn(alg: u32, parts: &[&[u8]], out: &mut [u8]) -> bool,
++    /// RSA PKCS#1 v1.5 signature without a DigestInfo prefix (Tor's form):
++    /// `Some(valid)`, or `None` when the backend could not check it.
++    pub rsa_verify_raw: fn(key_pkcs1_der: &[u8], hashed: &[u8], sig: &[u8]) -> Option<bool>,
++}
++
++static BACKEND: OnceLock<Backend> = OnceLock::new();
++static SHA_ON: AtomicBool = AtomicBool::new(false);
++static RSA_ON: AtomicBool = AtomicBool::new(false);
++/// Inputs shorter than this are hashed in software (the engine's setup costs more).
++static SHA_MIN: AtomicUsize = AtomicUsize::new(usize::MAX);
++
++/// Install the backend (once). It is off until [`set`] turns it on.
++pub fn install(b: Backend) -> bool {
++    BACKEND.set(b).is_ok()
++}
++
++/// Turn the backend's parts on or off; `sha_min` is the shortest input it hashes.
++pub fn set(sha: bool, rsa: bool, sha_min: usize) {
++    SHA_ON.store(sha, Relaxed);
++    RSA_ON.store(rsa, Relaxed);
++    SHA_MIN.store(sha_min, Relaxed);
++}
++
++/// (SHA on, RSA on, shortest input on the engine).
++pub fn state() -> (bool, bool, usize) {
++    (SHA_ON.load(Relaxed), RSA_ON.load(Relaxed), SHA_MIN.load(Relaxed))
++}
++
++fn hw_sha(alg: u32, parts: &[&[u8]], out: &mut [u8]) -> bool {
++    if !SHA_ON.load(Relaxed) {
++        return false;
++    }
++    let len: usize = parts.iter().map(|p| p.len()).sum();
++    if len < SHA_MIN.load(Relaxed) {
++        return false;
++    }
++    let Some(b) = BACKEND.get() else { return false };
++    let _p = crate::lab_prof::span_bytes(if alg == 1 { 22 } else { 21 }, len);
++    (b.sha)(alg, parts, out)
++}
++
++/// SHA-256 of the concatenated parts.
++pub fn sha256(parts: &[&[u8]]) -> [u8; 32] {
++    let mut out = [0u8; 32];
++    if hw_sha(256, parts, &mut out) {
++        return out;
++    }
++    let mut h = crate::d::Sha256::new();
++    for p in parts {
++        h.update(p);
++    }
++    h.finalize().into()
++}
++
++/// SHA-1 of the concatenated parts.
++pub fn sha1(parts: &[&[u8]]) -> [u8; 20] {
++    let mut out = [0u8; 20];
++    if hw_sha(1, parts, &mut out) {
++        return out;
++    }
++    let mut h = crate::d::Sha1::new();
++    for p in parts {
++        h.update(p);
++    }
++    h.finalize().into()
++}
++
++/// The digest `D` of the concatenated parts: SHA-1 and SHA-256 may use the
++/// backend, every other digest is software.
++pub fn digest_parts<D: Digest + 'static>(parts: &[&[u8]]) -> digest::Output<D> {
++    use std::any::TypeId;
++    let t = TypeId::of::<D>();
++    if t == TypeId::of::<crate::d::Sha256>() {
++        let mut o = digest::Output::<D>::default();
++        o.copy_from_slice(&sha256(parts));
++        return o;
++    }
++    if t == TypeId::of::<crate::d::Sha1>() {
++        let mut o = digest::Output::<D>::default();
++        o.copy_from_slice(&sha1(parts));
++        return o;
++    }
++    let mut h = D::new();
++    for p in parts {
++        h.update(p);
++    }
++    h.finalize()
++}
++
++/// The backend's answer for an RSA check, if it gave one.
++pub(crate) fn rsa_verify_raw(key_der: &[u8], hashed: &[u8], sig: &[u8]) -> Option<bool> {
++    if !RSA_ON.load(Relaxed) {
++        return None;
++    }
++    let b = BACKEND.get()?;
++    let _p = crate::lab_prof::span_bytes(23, sig.len());
++    (b.rsa_verify_raw)(key_der, hashed, sig)
++}
++
++/// Known-answer vectors (see `kat_vectors.rs`).
++pub mod kat {
++    include!("lab_hw_kat.rs");
++}
+diff --git a/crates/tor-llcrypto/src/lab_hw_kat.rs b/crates/tor-llcrypto/src/lab_hw_kat.rs
+new file mode 100644
+index 0000000..e38972d
+--- /dev/null
++++ b/crates/tor-llcrypto/src/lab_hw_kat.rs
+@@ -0,0 +1,223 @@
++// #097 LAB: known-answer vectors for the hardware backend (included by lab_hw.rs).
++//
++// SHA: the NIST FIPS 180 examples, then a counting pattern at lengths around
++// the 64-byte block and padding boundaries, split into parts in three ways.
++// RSA: keys of 1024, 2048 and 3072 bits made on the host (lab_hw_kat_rsa.rs,
++// written by the ignored test `write_rsa_vectors`), each with a valid
++// signature and with a flipped signature bit, a flipped digest bit, a short
++// digest and a signature of the wrong length. The expected answers come from
++// the software implementations; the host tests check them, the board checks
++// its backend against them.
++
++/// Input of a SHA vector.
++#[derive(Clone, Copy, Debug)]
++pub enum Input {
++    /// These bytes.
++    Bytes(&'static [u8]),
++    /// `n` times this byte.
++    Repeat(u8, usize),
++    /// Bytes 0, 1, 2, ... (mod 251) of length `n`.
++    Counter(usize),
++}
++
++impl Input {
++    /// The input bytes.
++    pub fn bytes(&self) -> Vec<u8> {
++        match *self {
++            Input::Bytes(b) => b.to_vec(),
++            Input::Repeat(c, n) => vec![c; n],
++            Input::Counter(n) => (0..n).map(|i| (i % 251) as u8).collect(),
++        }
++    }
++}
++
++/// (algorithm 1 or 256, input, expected digest in hex).
++pub const SHA: &[(u32, Input, &str)] = &[
++    (256, Input::Bytes(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
++    (256, Input::Bytes(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
++    (256, Input::Bytes(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
++        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"),
++    (256, Input::Repeat(b'a', 1_000_000), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"),
++    (1, Input::Bytes(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709"),
++    (1, Input::Bytes(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d"),
++    (1, Input::Bytes(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
++        "84983e441c3bd26ebaae4aa1f95129e5e54670f1"),
++    (1, Input::Repeat(b'a', 1_000_000), "34aa973cd4c4daa4f61eeb2bdbad27316534016f"),
++];
++
++/// Lengths of the counting pattern (both algorithms; expected from software).
++pub const LENGTHS: &[usize] = &[1, 55, 56, 63, 64, 65, 119, 127, 128, 300, 511, 512, 4095, 4096, 65537, 1_048_577];
++
++/// The ways a counting-pattern input is split into parts: whole, at the
++/// middle, and at every 1000 bytes.
++pub fn splits(data: &[u8]) -> Vec<Vec<&[u8]>> {
++    let mid = data.len() / 2;
++    vec![
++        vec![data],
++        vec![&data[..mid], &data[mid..]],
++        data.chunks(1000).collect(),
++    ]
++}
++
++/// One RSA vector: PKCS#1 DER public key, digest, signature, expected answer.
++pub struct Rsa {
++    /// Modulus size.
++    pub bits: usize,
++    /// What the case checks.
++    pub what: &'static str,
++    /// PKCS#1 RSAPublicKey DER, hex.
++    pub key: &'static str,
++    /// The signed digest, hex.
++    pub hashed: &'static str,
++    /// The signature, hex.
++    pub sig: &'static str,
++    /// The answer of the software implementation.
++    pub valid: bool,
++}
++
++impl Rsa {
++    /// Key, digest and signature as bytes.
++    pub fn decoded(&self) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
++        Some((hex::decode(self.key).ok()?, hex::decode(self.hashed).ok()?, hex::decode(self.sig).ok()?))
++    }
++}
++
++include!("lab_hw_kat_rsa.rs");
++
++/// Outcome of a run: (passed, failed, names of the failures).
++pub type Outcome = (u32, u32, Vec<String>);
++
++/// Run every vector: `sha(alg, parts)` and `rsa(key, hashed, sig)` are the
++/// implementation under test, `soft_sha` the reference for the pattern lengths.
++pub fn run(
++    sha: &dyn Fn(u32, &[&[u8]]) -> Vec<u8>,
++    soft_sha: &dyn Fn(u32, &[&[u8]]) -> Vec<u8>,
++    rsa: &dyn Fn(&[u8], &[u8], &[u8]) -> bool,
++) -> Outcome {
++    run_upto(usize::MAX, sha, soft_sha, rsa)
++}
++
++/// As [`run`], with SHA inputs longer than `max_len` left out.
++pub fn run_upto(
++    max_len: usize,
++    sha: &dyn Fn(u32, &[&[u8]]) -> Vec<u8>,
++    soft_sha: &dyn Fn(u32, &[&[u8]]) -> Vec<u8>,
++    rsa: &dyn Fn(&[u8], &[u8], &[u8]) -> bool,
++) -> Outcome {
++    let (mut pass, mut fail, mut names) = (0u32, 0u32, Vec::new());
++    let mut check = |ok: bool, name: String| {
++        if ok { pass += 1 } else { fail += 1; names.push(name) }
++    };
++    for (i, (alg, input, want)) in SHA.iter().enumerate() {
++        if matches!(input, Input::Repeat(_, n) if *n > max_len) { continue }
++        let data = input.bytes();
++        for (j, parts) in splits(&data).iter().enumerate() {
++            check(hex::encode(sha(*alg, parts)) == *want, format!("sha{alg} nist {i} split {j}"));
++        }
++    }
++    for alg in [1u32, 256] {
++        for &n in LENGTHS.iter().filter(|&&n| n <= max_len) {
++            let data = Input::Counter(n).bytes();
++            let want = soft_sha(alg, &[&data]);
++            for (j, parts) in splits(&data).iter().enumerate() {
++                check(sha(alg, parts) == want, format!("sha{alg} len {n} split {j}"));
++            }
++        }
++    }
++    for v in RSA {
++        let (k, h, s) = (hex::decode(v.key), hex::decode(v.hashed), hex::decode(v.sig));
++        let ok = match (k, h, s) {
++            (Ok(k), Ok(h), Ok(s)) => rsa(&k, &h, &s) == v.valid,
++            _ => false,
++        };
++        check(ok, format!("rsa{} {}", v.bits, v.what));
++    }
++    (pass, fail, names)
++}
++
++/// The software reference: this crate's own implementations.
++pub fn soft_sha(alg: u32, parts: &[&[u8]]) -> Vec<u8> {
++    use digest::Digest;
++    if alg == 1 {
++        let mut h = crate::d::Sha1::new();
++        for p in parts { h.update(p) }
++        h.finalize().to_vec()
++    } else {
++        let mut h = crate::d::Sha256::new();
++        for p in parts { h.update(p) }
++        h.finalize().to_vec()
++    }
++}
++
++/// The software reference for RSA (the `rsa` crate, as `PublicKey::verify` uses it).
++pub fn soft_rsa(key: &[u8], hashed: &[u8], sig: &[u8]) -> bool {
++    use rsa::pkcs1::DecodeRsaPublicKey;
++    let Ok(k) = rsa::RsaPublicKey::from_pkcs1_der(key) else { return false };
++    k.verify(rsa::Pkcs1v15Sign::new_unprefixed(), hashed, sig).is_ok()
++}
++
++#[cfg(test)]
++mod test {
++    use super::*;
++
++    /// Host: the software implementations give every known answer.
++    #[test]
++    fn software_gives_the_known_answers() {
++        let (pass, fail, names) = run(&soft_sha, &soft_sha, &soft_rsa);
++        assert_eq!(fail, 0, "{names:?}");
++        assert!(pass > 100);
++        assert!(RSA.len() >= 15);
++    }
++
++    /// Host: the dispatch functions without a backend are the software ones.
++    #[test]
++    fn dispatch_without_backend_is_software() {
++        let sha = |alg: u32, parts: &[&[u8]]| if alg == 1 { super::super::sha1(parts).to_vec() } else { super::super::sha256(parts).to_vec() };
++        let rsa = |k: &[u8], h: &[u8], s: &[u8]| {
++            crate::pk::rsa::PublicKey::from_der(k).is_some_and(|k| k.verify(h, s).is_ok())
++        };
++        let (_, fail, names) = run(&sha, &soft_sha, &rsa);
++        assert_eq!(fail, 0, "{names:?}");
++    }
++
++    /// Writes lab_hw_kat_rsa.rs (run once with --ignored; the keys are made fresh).
++    #[test]
++    #[ignore]
++    fn write_rsa_vectors() {
++        use rsa::pkcs1::EncodeRsaPublicKey;
++        use rsa::traits::PublicKeyParts;
++        use rand::SeedableRng;
++        let mut rng = rand_chacha::ChaCha20Rng::seed_from_u64(97);
++        let mut out = String::from("// #097: written by `write_rsa_vectors` (tor-llcrypto, lab_hw_kat.rs).\n/// RSA vectors.\npub const RSA: &[Rsa] = &[\n");
++        for bits in [1024usize, 2048, 3072] {
++            let key = rsa::RsaPrivateKey::new(&mut crate::util::rng::RngCompat::new(&mut rng), bits).expect("key");
++            let pubkey = key.to_public_key();
++            let der = hex::encode(pubkey.to_pkcs1_der().expect("der").as_bytes());
++            for (n, hlen) in [(0u8, 32usize), (1, 20)] {
++                let hashed: Vec<u8> = (0..hlen).map(|i| (i as u8).wrapping_mul(7).wrapping_add(bits as u8 + n)).collect();
++                let sig = key.sign(rsa::Pkcs1v15Sign::new_unprefixed(), &hashed).expect("sign");
++                assert_eq!(sig.len(), pubkey.size());
++                let mut bad_sig = sig.clone();
++                bad_sig[sig.len() / 2] ^= 0x10;
++                let mut bad_hash = hashed.clone();
++                bad_hash[0] ^= 0x01;
++                let short_hash = &hashed[..hlen - 1];
++                let long_sig = [&[0u8][..], &sig[..]].concat();
++                let cases: [(&str, &[u8], &[u8]); 5] = [
++                    ("valid", &hashed, &sig),
++                    ("bit flipped in the signature", &hashed, &bad_sig),
++                    ("bit flipped in the digest", &bad_hash, &sig),
++                    ("digest one byte short", short_hash, &sig),
++                    ("signature one byte long", &hashed, &long_sig),
++                ];
++                for (what, h, s) in cases {
++                    let valid = soft_rsa(&hex::decode(&der).expect("der"), h, s);
++                    out += &format!("    Rsa {{ bits: {bits}, what: \"{what} ({hlen}-byte digest)\", key: \"{der}\",\n        hashed: \"{}\",\n        sig: \"{}\", valid: {valid} }},\n",
++                        hex::encode(h), hex::encode(s));
++                }
++            }
++        }
++        out += "];\n";
++        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lab_hw_kat_rsa.rs"), out).expect("write");
++    }
++}
+diff --git a/crates/tor-llcrypto/src/lab_hw_kat_rsa.rs b/crates/tor-llcrypto/src/lab_hw_kat_rsa.rs
+new file mode 100644
+index 0000000..5cf5ab6
+--- /dev/null
++++ b/crates/tor-llcrypto/src/lab_hw_kat_rsa.rs
+@@ -0,0 +1,94 @@
++// #097: written by `write_rsa_vectors` (tor-llcrypto, lab_hw_kat.rs).
++/// RSA vectors.
++pub const RSA: &[Rsa] = &[
++    Rsa { bits: 1024, what: "valid (32-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "4d0a49a98ca66f217e675a09d3e59a1795c336ffcf64aef94ad2e8882ff353a67d7e0f1c23c3754ca7da8ca76c7fc06183b84100f6402965500e87dbe85282b5e85fd6553c8ef445010cffd8ac7b870d944f3acfdf7ae9ff15147964e613af093a9e8a98742ea08e6e85832291ea1206e4847fa558953b178a238916522d6768", valid: true },
++    Rsa { bits: 1024, what: "bit flipped in the signature (32-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "4d0a49a98ca66f217e675a09d3e59a1795c336ffcf64aef94ad2e8882ff353a67d7e0f1c23c3754ca7da8ca76c7fc06183b84100f6402965500e87dbe85282b5f85fd6553c8ef445010cffd8ac7b870d944f3acfdf7ae9ff15147964e613af093a9e8a98742ea08e6e85832291ea1206e4847fa558953b178a238916522d6768", valid: false },
++    Rsa { bits: 1024, what: "bit flipped in the digest (32-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "01070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "4d0a49a98ca66f217e675a09d3e59a1795c336ffcf64aef94ad2e8882ff353a67d7e0f1c23c3754ca7da8ca76c7fc06183b84100f6402965500e87dbe85282b5e85fd6553c8ef445010cffd8ac7b870d944f3acfdf7ae9ff15147964e613af093a9e8a98742ea08e6e85832291ea1206e4847fa558953b178a238916522d6768", valid: false },
++    Rsa { bits: 1024, what: "digest one byte short (32-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2",
++        sig: "4d0a49a98ca66f217e675a09d3e59a1795c336ffcf64aef94ad2e8882ff353a67d7e0f1c23c3754ca7da8ca76c7fc06183b84100f6402965500e87dbe85282b5e85fd6553c8ef445010cffd8ac7b870d944f3acfdf7ae9ff15147964e613af093a9e8a98742ea08e6e85832291ea1206e4847fa558953b178a238916522d6768", valid: false },
++    Rsa { bits: 1024, what: "signature one byte long (32-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "004d0a49a98ca66f217e675a09d3e59a1795c336ffcf64aef94ad2e8882ff353a67d7e0f1c23c3754ca7da8ca76c7fc06183b84100f6402965500e87dbe85282b5e85fd6553c8ef445010cffd8ac7b870d944f3acfdf7ae9ff15147964e613af093a9e8a98742ea08e6e85832291ea1206e4847fa558953b178a238916522d6768", valid: false },
++    Rsa { bits: 1024, what: "valid (20-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f86",
++        sig: "4da5773741aab6ca91f28c7d33c1ff7dc5784219b4fe96d1339327f6d16d03697ab52e4f7ae0d88f13d610a6dee3d5a95eef146a9aa2f2f4f4e9dbd247af1b2192644dc606c0cc8b19523a53a6c3b285cd84d0ff5e328ed8bc6ef1212724425801972fe07d36443ca125b175075a73ebe33121a7cecfa5ae253ae12cb8e9de88", valid: true },
++    Rsa { bits: 1024, what: "bit flipped in the signature (20-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f86",
++        sig: "4da5773741aab6ca91f28c7d33c1ff7dc5784219b4fe96d1339327f6d16d03697ab52e4f7ae0d88f13d610a6dee3d5a95eef146a9aa2f2f4f4e9dbd247af1b2182644dc606c0cc8b19523a53a6c3b285cd84d0ff5e328ed8bc6ef1212724425801972fe07d36443ca125b175075a73ebe33121a7cecfa5ae253ae12cb8e9de88", valid: false },
++    Rsa { bits: 1024, what: "bit flipped in the digest (20-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "00080f161d242b323940474e555c636a71787f86",
++        sig: "4da5773741aab6ca91f28c7d33c1ff7dc5784219b4fe96d1339327f6d16d03697ab52e4f7ae0d88f13d610a6dee3d5a95eef146a9aa2f2f4f4e9dbd247af1b2192644dc606c0cc8b19523a53a6c3b285cd84d0ff5e328ed8bc6ef1212724425801972fe07d36443ca125b175075a73ebe33121a7cecfa5ae253ae12cb8e9de88", valid: false },
++    Rsa { bits: 1024, what: "digest one byte short (20-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f",
++        sig: "4da5773741aab6ca91f28c7d33c1ff7dc5784219b4fe96d1339327f6d16d03697ab52e4f7ae0d88f13d610a6dee3d5a95eef146a9aa2f2f4f4e9dbd247af1b2192644dc606c0cc8b19523a53a6c3b285cd84d0ff5e328ed8bc6ef1212724425801972fe07d36443ca125b175075a73ebe33121a7cecfa5ae253ae12cb8e9de88", valid: false },
++    Rsa { bits: 1024, what: "signature one byte long (20-byte digest)", key: "308189028181009f80f15aa5b00be1615d141b5ead408075afac835eb408aa06922af837cb133f9391f724e069f6f1bdd9f0b2b7d52cfd66bdc2a403527596cc4732e141e010b62c1d98abc729fd2af87c86d604451798d505a08b471e5229e30d6cec9c02d3da777eeed689a29ec71a903d38937c19ed5c98f2084c7ae4d3a9b968c4644bd7570203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f86",
++        sig: "004da5773741aab6ca91f28c7d33c1ff7dc5784219b4fe96d1339327f6d16d03697ab52e4f7ae0d88f13d610a6dee3d5a95eef146a9aa2f2f4f4e9dbd247af1b2192644dc606c0cc8b19523a53a6c3b285cd84d0ff5e328ed8bc6ef1212724425801972fe07d36443ca125b175075a73ebe33121a7cecfa5ae253ae12cb8e9de88", valid: false },
++    Rsa { bits: 2048, what: "valid (32-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "a68742a9ee8353471a200e699bca218dd3513e9f0026f5a0d2108827ef312240f2d46c68cb70704e1ff3fb39867ecffba429b2f5f84474344e83e660852afcc1dd08200f0949a1b66d4dfdf93174de7a8b8ac9ebd37df06e35ba24c1196b0dd4296fa20bfec63ff979b9e7e3cd9ba82235c919772d9d3b2bb0723f4dc43aa36c4ecefd66ca4a4f0c9948afba0b288bcdf6b618cdc28413365d1682c2a3fbfd0daed8a448e4c918108fa1b9b03e9baf41a82c78f0087183ca9a0d4f4ad2e55b6cd26258721dd890d27732d06cebb439013172df6d11131e6772bddf79c53d22624d1e9f742663fb55a93d00d073fff651cbb95f007b7923fe5d1c6e9634ba6c9b", valid: true },
++    Rsa { bits: 2048, what: "bit flipped in the signature (32-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "a68742a9ee8353471a200e699bca218dd3513e9f0026f5a0d2108827ef312240f2d46c68cb70704e1ff3fb39867ecffba429b2f5f84474344e83e660852afcc1dd08200f0949a1b66d4dfdf93174de7a8b8ac9ebd37df06e35ba24c1196b0dd4296fa20bfec63ff979b9e7e3cd9ba82235c919772d9d3b2bb0723f4dc43aa36c5ecefd66ca4a4f0c9948afba0b288bcdf6b618cdc28413365d1682c2a3fbfd0daed8a448e4c918108fa1b9b03e9baf41a82c78f0087183ca9a0d4f4ad2e55b6cd26258721dd890d27732d06cebb439013172df6d11131e6772bddf79c53d22624d1e9f742663fb55a93d00d073fff651cbb95f007b7923fe5d1c6e9634ba6c9b", valid: false },
++    Rsa { bits: 2048, what: "bit flipped in the digest (32-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "01070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "a68742a9ee8353471a200e699bca218dd3513e9f0026f5a0d2108827ef312240f2d46c68cb70704e1ff3fb39867ecffba429b2f5f84474344e83e660852afcc1dd08200f0949a1b66d4dfdf93174de7a8b8ac9ebd37df06e35ba24c1196b0dd4296fa20bfec63ff979b9e7e3cd9ba82235c919772d9d3b2bb0723f4dc43aa36c4ecefd66ca4a4f0c9948afba0b288bcdf6b618cdc28413365d1682c2a3fbfd0daed8a448e4c918108fa1b9b03e9baf41a82c78f0087183ca9a0d4f4ad2e55b6cd26258721dd890d27732d06cebb439013172df6d11131e6772bddf79c53d22624d1e9f742663fb55a93d00d073fff651cbb95f007b7923fe5d1c6e9634ba6c9b", valid: false },
++    Rsa { bits: 2048, what: "digest one byte short (32-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2",
++        sig: "a68742a9ee8353471a200e699bca218dd3513e9f0026f5a0d2108827ef312240f2d46c68cb70704e1ff3fb39867ecffba429b2f5f84474344e83e660852afcc1dd08200f0949a1b66d4dfdf93174de7a8b8ac9ebd37df06e35ba24c1196b0dd4296fa20bfec63ff979b9e7e3cd9ba82235c919772d9d3b2bb0723f4dc43aa36c4ecefd66ca4a4f0c9948afba0b288bcdf6b618cdc28413365d1682c2a3fbfd0daed8a448e4c918108fa1b9b03e9baf41a82c78f0087183ca9a0d4f4ad2e55b6cd26258721dd890d27732d06cebb439013172df6d11131e6772bddf79c53d22624d1e9f742663fb55a93d00d073fff651cbb95f007b7923fe5d1c6e9634ba6c9b", valid: false },
++    Rsa { bits: 2048, what: "signature one byte long (32-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "00a68742a9ee8353471a200e699bca218dd3513e9f0026f5a0d2108827ef312240f2d46c68cb70704e1ff3fb39867ecffba429b2f5f84474344e83e660852afcc1dd08200f0949a1b66d4dfdf93174de7a8b8ac9ebd37df06e35ba24c1196b0dd4296fa20bfec63ff979b9e7e3cd9ba82235c919772d9d3b2bb0723f4dc43aa36c4ecefd66ca4a4f0c9948afba0b288bcdf6b618cdc28413365d1682c2a3fbfd0daed8a448e4c918108fa1b9b03e9baf41a82c78f0087183ca9a0d4f4ad2e55b6cd26258721dd890d27732d06cebb439013172df6d11131e6772bddf79c53d22624d1e9f742663fb55a93d00d073fff651cbb95f007b7923fe5d1c6e9634ba6c9b", valid: false },
++    Rsa { bits: 2048, what: "valid (20-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f86",
++        sig: "164ecafc59f1a4e20bca5930fd921079b90ffe536a5c4532d10682076b166aef537c507bb536c3b5aeac9ee0c72ff7cc4c08a2c7e433836ad3f3d35c0bdc57c532028d9e5b3b8c3f83cd5993add03c601913dd4b16a49d11a3701b9e56558eb1f283b4096b62d8ef07c3ea7625dce6af8a02cf5e44d2e22e92de250f1d19413db05ea2c10c4f579e8db4bb29526aa7eb57fe2e4f25e63d5901022b3faf3dcb4650a6bf29b12ae4e99ec215c72130134c3e6694197afa20570b27f933e7410c9a59a53243eec6cb06328a6837e11ae93ab316f74e059f7b97781543d3b734c2da7d74caafbfebb37d0fa83bf1c0033c2138d4079bab6fef557cdafdd933fddbe6", valid: true },
++    Rsa { bits: 2048, what: "bit flipped in the signature (20-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f86",
++        sig: "164ecafc59f1a4e20bca5930fd921079b90ffe536a5c4532d10682076b166aef537c507bb536c3b5aeac9ee0c72ff7cc4c08a2c7e433836ad3f3d35c0bdc57c532028d9e5b3b8c3f83cd5993add03c601913dd4b16a49d11a3701b9e56558eb1f283b4096b62d8ef07c3ea7625dce6af8a02cf5e44d2e22e92de250f1d19413da05ea2c10c4f579e8db4bb29526aa7eb57fe2e4f25e63d5901022b3faf3dcb4650a6bf29b12ae4e99ec215c72130134c3e6694197afa20570b27f933e7410c9a59a53243eec6cb06328a6837e11ae93ab316f74e059f7b97781543d3b734c2da7d74caafbfebb37d0fa83bf1c0033c2138d4079bab6fef557cdafdd933fddbe6", valid: false },
++    Rsa { bits: 2048, what: "bit flipped in the digest (20-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "00080f161d242b323940474e555c636a71787f86",
++        sig: "164ecafc59f1a4e20bca5930fd921079b90ffe536a5c4532d10682076b166aef537c507bb536c3b5aeac9ee0c72ff7cc4c08a2c7e433836ad3f3d35c0bdc57c532028d9e5b3b8c3f83cd5993add03c601913dd4b16a49d11a3701b9e56558eb1f283b4096b62d8ef07c3ea7625dce6af8a02cf5e44d2e22e92de250f1d19413db05ea2c10c4f579e8db4bb29526aa7eb57fe2e4f25e63d5901022b3faf3dcb4650a6bf29b12ae4e99ec215c72130134c3e6694197afa20570b27f933e7410c9a59a53243eec6cb06328a6837e11ae93ab316f74e059f7b97781543d3b734c2da7d74caafbfebb37d0fa83bf1c0033c2138d4079bab6fef557cdafdd933fddbe6", valid: false },
++    Rsa { bits: 2048, what: "digest one byte short (20-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f",
++        sig: "164ecafc59f1a4e20bca5930fd921079b90ffe536a5c4532d10682076b166aef537c507bb536c3b5aeac9ee0c72ff7cc4c08a2c7e433836ad3f3d35c0bdc57c532028d9e5b3b8c3f83cd5993add03c601913dd4b16a49d11a3701b9e56558eb1f283b4096b62d8ef07c3ea7625dce6af8a02cf5e44d2e22e92de250f1d19413db05ea2c10c4f579e8db4bb29526aa7eb57fe2e4f25e63d5901022b3faf3dcb4650a6bf29b12ae4e99ec215c72130134c3e6694197afa20570b27f933e7410c9a59a53243eec6cb06328a6837e11ae93ab316f74e059f7b97781543d3b734c2da7d74caafbfebb37d0fa83bf1c0033c2138d4079bab6fef557cdafdd933fddbe6", valid: false },
++    Rsa { bits: 2048, what: "signature one byte long (20-byte digest)", key: "3082010a0282010100b91029e4ec95dd2d17c623211e711feb19fc1ec4cfd87285606127d79ec6a5c216b9cd9e5b6c484f803efb20838a44dd99abd3afbc30dcd97c4e81fc9dcfc89c1d668ae66c3244d468d0baafb557a89f33dead069557b8af80e0e92f0b9189e7a18fa0276fb33dbdf17cefeee13106648f084165f2a030895ae8421c075c7b09c3e8d116ce159cfd53475a8063ba73e092c6a8ac9bbb6c6e3023f968b5700c36c252dd1f78f8b856ed6b6c26dbfd3847f0dba4f24f900b2deec5fa79029b2fbcf842e4e5803d210a9751d60fd3071fe7340c4e6bdf170ad5554b2fbb9a6a13187bbcbb4513d48d706bb13c47af7903508c32d8027a33478adf0fd9a95cf91de10203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f86",
++        sig: "00164ecafc59f1a4e20bca5930fd921079b90ffe536a5c4532d10682076b166aef537c507bb536c3b5aeac9ee0c72ff7cc4c08a2c7e433836ad3f3d35c0bdc57c532028d9e5b3b8c3f83cd5993add03c601913dd4b16a49d11a3701b9e56558eb1f283b4096b62d8ef07c3ea7625dce6af8a02cf5e44d2e22e92de250f1d19413db05ea2c10c4f579e8db4bb29526aa7eb57fe2e4f25e63d5901022b3faf3dcb4650a6bf29b12ae4e99ec215c72130134c3e6694197afa20570b27f933e7410c9a59a53243eec6cb06328a6837e11ae93ab316f74e059f7b97781543d3b734c2da7d74caafbfebb37d0fa83bf1c0033c2138d4079bab6fef557cdafdd933fddbe6", valid: false },
++    Rsa { bits: 3072, what: "valid (32-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "276bede67e1ca2f5505ab87888334cbb9a89ffe3865e314f2ac903473e9130abe445188aa62f0bf558cf80029fa225c533ec708e3f296ea48052ce1c51f2385b5a341c9f8eea04630fc3b4faf13fb03180dbb28b09d873eb232df7264e4fc0b64e02277fdcfe0885c5273487fa0a11c5fe7d71f17b7efa01356c167821da610a4aef65dff4145d413f5d2cb68e39e3b16115571e2ce36f28bcc13f83e41ad53f6bc381acf0cce0f0351754971d3f6df45287c1642ea8735caad611e44b88aad95c38cf02761628808eb12c9808097a20bf301b31c3a591c8b55dae940861852c9da81a25bdd79bf0703156cb451b1de6c6185a33608e3725d823f346c17f08f272edb87e477eba429d1fac9e3b55304b78176dec0450d9c4d42ab428237dbe3b81c14cd3e3eccd9c769c4311a8743df5255d80b75babc6de9f0f4de29df0554209882cc5887b5877d43888619bf61e18e41ca1f558636ff4dde6c8e8e53066192cf558e4302ba7790a9b20dcd8196c3a40eb5b9a358c36f876bb7518bee1b2c1", valid: true },
++    Rsa { bits: 3072, what: "bit flipped in the signature (32-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "276bede67e1ca2f5505ab87888334cbb9a89ffe3865e314f2ac903473e9130abe445188aa62f0bf558cf80029fa225c533ec708e3f296ea48052ce1c51f2385b5a341c9f8eea04630fc3b4faf13fb03180dbb28b09d873eb232df7264e4fc0b64e02277fdcfe0885c5273487fa0a11c5fe7d71f17b7efa01356c167821da610a4aef65dff4145d413f5d2cb68e39e3b16115571e2ce36f28bcc13f83e41ad53f6bc381acf0cce0f0351754971d3f6df45287c1642ea8735caad611e44b88aad94c38cf02761628808eb12c9808097a20bf301b31c3a591c8b55dae940861852c9da81a25bdd79bf0703156cb451b1de6c6185a33608e3725d823f346c17f08f272edb87e477eba429d1fac9e3b55304b78176dec0450d9c4d42ab428237dbe3b81c14cd3e3eccd9c769c4311a8743df5255d80b75babc6de9f0f4de29df0554209882cc5887b5877d43888619bf61e18e41ca1f558636ff4dde6c8e8e53066192cf558e4302ba7790a9b20dcd8196c3a40eb5b9a358c36f876bb7518bee1b2c1", valid: false },
++    Rsa { bits: 3072, what: "bit flipped in the digest (32-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "01070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "276bede67e1ca2f5505ab87888334cbb9a89ffe3865e314f2ac903473e9130abe445188aa62f0bf558cf80029fa225c533ec708e3f296ea48052ce1c51f2385b5a341c9f8eea04630fc3b4faf13fb03180dbb28b09d873eb232df7264e4fc0b64e02277fdcfe0885c5273487fa0a11c5fe7d71f17b7efa01356c167821da610a4aef65dff4145d413f5d2cb68e39e3b16115571e2ce36f28bcc13f83e41ad53f6bc381acf0cce0f0351754971d3f6df45287c1642ea8735caad611e44b88aad95c38cf02761628808eb12c9808097a20bf301b31c3a591c8b55dae940861852c9da81a25bdd79bf0703156cb451b1de6c6185a33608e3725d823f346c17f08f272edb87e477eba429d1fac9e3b55304b78176dec0450d9c4d42ab428237dbe3b81c14cd3e3eccd9c769c4311a8743df5255d80b75babc6de9f0f4de29df0554209882cc5887b5877d43888619bf61e18e41ca1f558636ff4dde6c8e8e53066192cf558e4302ba7790a9b20dcd8196c3a40eb5b9a358c36f876bb7518bee1b2c1", valid: false },
++    Rsa { bits: 3072, what: "digest one byte short (32-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2",
++        sig: "276bede67e1ca2f5505ab87888334cbb9a89ffe3865e314f2ac903473e9130abe445188aa62f0bf558cf80029fa225c533ec708e3f296ea48052ce1c51f2385b5a341c9f8eea04630fc3b4faf13fb03180dbb28b09d873eb232df7264e4fc0b64e02277fdcfe0885c5273487fa0a11c5fe7d71f17b7efa01356c167821da610a4aef65dff4145d413f5d2cb68e39e3b16115571e2ce36f28bcc13f83e41ad53f6bc381acf0cce0f0351754971d3f6df45287c1642ea8735caad611e44b88aad95c38cf02761628808eb12c9808097a20bf301b31c3a591c8b55dae940861852c9da81a25bdd79bf0703156cb451b1de6c6185a33608e3725d823f346c17f08f272edb87e477eba429d1fac9e3b55304b78176dec0450d9c4d42ab428237dbe3b81c14cd3e3eccd9c769c4311a8743df5255d80b75babc6de9f0f4de29df0554209882cc5887b5877d43888619bf61e18e41ca1f558636ff4dde6c8e8e53066192cf558e4302ba7790a9b20dcd8196c3a40eb5b9a358c36f876bb7518bee1b2c1", valid: false },
++    Rsa { bits: 3072, what: "signature one byte long (32-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
++        sig: "00276bede67e1ca2f5505ab87888334cbb9a89ffe3865e314f2ac903473e9130abe445188aa62f0bf558cf80029fa225c533ec708e3f296ea48052ce1c51f2385b5a341c9f8eea04630fc3b4faf13fb03180dbb28b09d873eb232df7264e4fc0b64e02277fdcfe0885c5273487fa0a11c5fe7d71f17b7efa01356c167821da610a4aef65dff4145d413f5d2cb68e39e3b16115571e2ce36f28bcc13f83e41ad53f6bc381acf0cce0f0351754971d3f6df45287c1642ea8735caad611e44b88aad95c38cf02761628808eb12c9808097a20bf301b31c3a591c8b55dae940861852c9da81a25bdd79bf0703156cb451b1de6c6185a33608e3725d823f346c17f08f272edb87e477eba429d1fac9e3b55304b78176dec0450d9c4d42ab428237dbe3b81c14cd3e3eccd9c769c4311a8743df5255d80b75babc6de9f0f4de29df0554209882cc5887b5877d43888619bf61e18e41ca1f558636ff4dde6c8e8e53066192cf558e4302ba7790a9b20dcd8196c3a40eb5b9a358c36f876bb7518bee1b2c1", valid: false },
++    Rsa { bits: 3072, what: "valid (20-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f86",
++        sig: "ac6fc6c9a26e2e91774b13c873da162786f72f1ba49f9d3918e64dfd98e37a496e6a45507253767281c366b290b798d6f9c1b2eb663713fb5763991599b685e3c904d756a18488636d4fbbcf63f7e7b1a94ab436d95509392b02a194179833be12cb575bb7e744d1adb00d8ef5e50f402308adc542334c999a683cb01184e394f16cbb384086719a3f5eb574d8590902b149550121d77e6039749bfda8cd7ea3154703c14dfd9783cba3e5a72f1bd479709c94fcd431a8a73e0c96013f67b9161b1706bc8185cec3038a74552389e6559c8eb032909bfee037914d6fc66d43c2adc1acc7d27136bca95741f40c1365c14813f109b2e449a11559230795919e9ed4ed38a0249d6c33865c4758ec89bcca55d2d51e6dc196e3837a5a1770bebd8b8c6aed173bb83756711cf8711e00deccdb44e37333471b0b78c9aa74a34396229b801bad24e56852a8f355dd9eca71c3dae525e53ed052aeee03b25b0e782f680a6ed029a02cd2252a82400fae5164956ccfb7a4279d112166b0d42965945037", valid: true },
++    Rsa { bits: 3072, what: "bit flipped in the signature (20-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f86",
++        sig: "ac6fc6c9a26e2e91774b13c873da162786f72f1ba49f9d3918e64dfd98e37a496e6a45507253767281c366b290b798d6f9c1b2eb663713fb5763991599b685e3c904d756a18488636d4fbbcf63f7e7b1a94ab436d95509392b02a194179833be12cb575bb7e744d1adb00d8ef5e50f402308adc542334c999a683cb01184e394f16cbb384086719a3f5eb574d8590902b149550121d77e6039749bfda8cd7ea3154703c14dfd9783cba3e5a72f1bd479709c94fcd431a8a73e0c96013f67b9160b1706bc8185cec3038a74552389e6559c8eb032909bfee037914d6fc66d43c2adc1acc7d27136bca95741f40c1365c14813f109b2e449a11559230795919e9ed4ed38a0249d6c33865c4758ec89bcca55d2d51e6dc196e3837a5a1770bebd8b8c6aed173bb83756711cf8711e00deccdb44e37333471b0b78c9aa74a34396229b801bad24e56852a8f355dd9eca71c3dae525e53ed052aeee03b25b0e782f680a6ed029a02cd2252a82400fae5164956ccfb7a4279d112166b0d42965945037", valid: false },
++    Rsa { bits: 3072, what: "bit flipped in the digest (20-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "00080f161d242b323940474e555c636a71787f86",
++        sig: "ac6fc6c9a26e2e91774b13c873da162786f72f1ba49f9d3918e64dfd98e37a496e6a45507253767281c366b290b798d6f9c1b2eb663713fb5763991599b685e3c904d756a18488636d4fbbcf63f7e7b1a94ab436d95509392b02a194179833be12cb575bb7e744d1adb00d8ef5e50f402308adc542334c999a683cb01184e394f16cbb384086719a3f5eb574d8590902b149550121d77e6039749bfda8cd7ea3154703c14dfd9783cba3e5a72f1bd479709c94fcd431a8a73e0c96013f67b9161b1706bc8185cec3038a74552389e6559c8eb032909bfee037914d6fc66d43c2adc1acc7d27136bca95741f40c1365c14813f109b2e449a11559230795919e9ed4ed38a0249d6c33865c4758ec89bcca55d2d51e6dc196e3837a5a1770bebd8b8c6aed173bb83756711cf8711e00deccdb44e37333471b0b78c9aa74a34396229b801bad24e56852a8f355dd9eca71c3dae525e53ed052aeee03b25b0e782f680a6ed029a02cd2252a82400fae5164956ccfb7a4279d112166b0d42965945037", valid: false },
++    Rsa { bits: 3072, what: "digest one byte short (20-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f",
++        sig: "ac6fc6c9a26e2e91774b13c873da162786f72f1ba49f9d3918e64dfd98e37a496e6a45507253767281c366b290b798d6f9c1b2eb663713fb5763991599b685e3c904d756a18488636d4fbbcf63f7e7b1a94ab436d95509392b02a194179833be12cb575bb7e744d1adb00d8ef5e50f402308adc542334c999a683cb01184e394f16cbb384086719a3f5eb574d8590902b149550121d77e6039749bfda8cd7ea3154703c14dfd9783cba3e5a72f1bd479709c94fcd431a8a73e0c96013f67b9161b1706bc8185cec3038a74552389e6559c8eb032909bfee037914d6fc66d43c2adc1acc7d27136bca95741f40c1365c14813f109b2e449a11559230795919e9ed4ed38a0249d6c33865c4758ec89bcca55d2d51e6dc196e3837a5a1770bebd8b8c6aed173bb83756711cf8711e00deccdb44e37333471b0b78c9aa74a34396229b801bad24e56852a8f355dd9eca71c3dae525e53ed052aeee03b25b0e782f680a6ed029a02cd2252a82400fae5164956ccfb7a4279d112166b0d42965945037", valid: false },
++    Rsa { bits: 3072, what: "signature one byte long (20-byte digest)", key: "3082018a0282018100ca54dffb0f4e86bca4e4cec04463184d19bf909b6748da8138f5c79d7396d8542e513ed93a7eadbe7eaf87acb54d71c8fbf74f95ab632e918e704ccce2e098fa33cc583af442d046c68e45d13cc75b4cb88c534d391f2d613c93d445087c321137b63ef1b2267e012af07c58f5e0792ab544375311db7ef42cb52c07d16b5ccae36734f413ba8ae3ca3de45fc8d95483e8fd5585331af0b9a78685aadd21a73a1e089238ca5e0df1a790bfa4446c18fa1a06cf77a15bf731ef6debbba0fb612c9e20642040a0217ed96433d4c71cf2138474b582f7408a2d6d685883c1895fa130255a60da9b7ff7e886d937f7da67f84e8d54f62f24f6f8d58ee9368672657e8dba922a9414d591874b8da9a2a0664cd6465812525e0fddfb9d1c4921a543ba7dd91f1b89c06fbef68c733b6ea424ed32b15b3623aa79b9e84a8ab31081a299832d00a13f299cf04fec4c67d31ae293040604ce530a1670c0ec259197900eaa766751db3d459ff0b77f7bb8124baba89aecdb54fb6791c58d9c3391c4b853a70203010001",
++        hashed: "01080f161d242b323940474e555c636a71787f86",
++        sig: "00ac6fc6c9a26e2e91774b13c873da162786f72f1ba49f9d3918e64dfd98e37a496e6a45507253767281c366b290b798d6f9c1b2eb663713fb5763991599b685e3c904d756a18488636d4fbbcf63f7e7b1a94ab436d95509392b02a194179833be12cb575bb7e744d1adb00d8ef5e50f402308adc542334c999a683cb01184e394f16cbb384086719a3f5eb574d8590902b149550121d77e6039749bfda8cd7ea3154703c14dfd9783cba3e5a72f1bd479709c94fcd431a8a73e0c96013f67b9161b1706bc8185cec3038a74552389e6559c8eb032909bfee037914d6fc66d43c2adc1acc7d27136bca95741f40c1365c14813f109b2e449a11559230795919e9ed4ed38a0249d6c33865c4758ec89bcca55d2d51e6dc196e3837a5a1770bebd8b8c6aed173bb83756711cf8711e00deccdb44e37333471b0b78c9aa74a34396229b801bad24e56852a8f355dd9eca71c3dae525e53ed052aeee03b25b0e782f680a6ed029a02cd2252a82400fae5164956ccfb7a4279d112166b0d42965945037", valid: false },
++];
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+new file mode 100644
+index 0000000..f18723b
+--- /dev/null
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -0,0 +1,119 @@
++//! #097 LAB: where the time of the directory work goes (counts only).
++//!
++//! A `Span` adds its elapsed time, one call and a byte count to its part
++//! when dropped. Parts nest (a signature check inside a certificate check):
++//! `snapshot` reports each part's own total, the reader subtracts. A `mark`
++//! keeps the first time a point was reached. Nothing here holds document
++//! contents, identities or keys.
++use std::sync::Mutex;
++use std::time::Instant;
++
++/// The parts, in the order of a warm start.
++pub const NAMES: &[&str] = &[
++    "flash_index",       // 0  dirflash: read and check the slot index
++    "flash_inflate",     // 1  dirflash: inflate the stored consensus
++    "cons_sha3",         // 2  SHA3-256 over consensus text (signed part, whole)
++    "cons_parse",        // 3  parse the consensus (includes 4 and the meta's 2)
++    "cons_sig_digest",   // 4  SHA-1/SHA-256 of the consensus signed part
++    "cert_parse",        // 5  parse authority certificates
++    "cert_verify",       // 6  check authority certificates (includes 8)
++    "cons_verify",       // 7  check the consensus signatures (includes 8)
++    "rsa_verify",        // 8  every RSA signature check
++    "ed25519_verify",    // 9  every ed25519 signature check (single and batch)
++    "store_cons",        // 10 store: consensus text handed out
++    "store_certs",       // 11 store: certificate texts
++    "store_mds",         // 12 store: microdescriptor texts (flash reads)
++    "md_parse",          // 13 parse one microdescriptor
++    "md_digest",         // 14 SHA-256 of one microdescriptor
++    "md_register",       // 15 add parsed microdescriptors to the directory
++    "cache_cons",        // 16 GetConsensusState::add_from_cache
++    "cache_certs",       // 17 GetCertsState::add_from_cache (includes 6, 7)
++    "cache_mds",         // 18 GetMicrodescsState::add_from_cache (includes 13-15)
++    "netdir_apply",      // 19 apply a directory change (new NetDir)
++    "load_total",        // 20 bootstrap::load from the cache, all states
++    "sha256_hw",         // 21 SHA-256 done by the hardware backend
++    "sha1_hw",           // 22 SHA-1 done by the hardware backend
++    "rsa_hw",            // 23 RSA checks done by the hardware backend
++    "md_preparse",       // 24 microdescriptors parsed ahead (other core)
++];
++/// Number of parts.
++pub const N: usize = 25;
++const _: () = assert!(NAMES.len() == N);
++
++/// Points reached, first time only.
++pub const MARKS: &[&str] = &[
++    "load_start",        // 0
++    "cons_parsed",       // 1
++    "cons_validated",    // 2
++    "mds_done",          // 3
++    "netdir_usable",     // 4
++    "load_end",          // 5
++];
++/// Number of marks.
++pub const M: usize = 6;
++const _: () = assert!(MARKS.len() == M);
++
++struct Acc {
++    ns: [u64; N],
++    calls: [u64; N],
++    bytes: [u64; N],
++    marks: [Option<Instant>; M],
++}
++
++static ACC: Mutex<Acc> = Mutex::new(Acc { ns: [0; N], calls: [0; N], bytes: [0; N], marks: [None; M] });
++
++/// One timed piece of work.
++#[must_use]
++pub struct Span {
++    part: usize,
++    t0: Instant,
++    bytes: u64,
++}
++
++/// Start timing `part`.
++pub fn span(part: usize) -> Span {
++    Span { part, t0: Instant::now(), bytes: 0 }
++}
++
++/// Start timing `part` over `bytes` of input.
++pub fn span_bytes(part: usize, bytes: usize) -> Span {
++    Span { part, t0: Instant::now(), bytes: bytes as u64 }
++}
++
++impl Drop for Span {
++    fn drop(&mut self) {
++        let ns = self.t0.elapsed().as_nanos() as u64;
++        if let Ok(mut a) = ACC.lock() {
++            if self.part < N {
++                a.ns[self.part] += ns;
++                a.calls[self.part] += 1;
++                a.bytes[self.part] += self.bytes;
++            }
++        }
++    }
++}
++
++/// Record that point `m` was reached (the first time only).
++pub fn mark(m: usize) {
++    if let Ok(mut a) = ACC.lock() {
++        if m < M && a.marks[m].is_none() {
++            a.marks[m] = Some(Instant::now());
++        }
++    }
++}
++
++/// One part: name, nanoseconds, calls, bytes.
++pub type Row = (&'static str, u64, u64, u64);
++
++/// Every part with any call.
++pub fn snapshot() -> Vec<Row> {
++    let Ok(a) = ACC.lock() else { return Vec::new() };
++    (0..N).filter(|&i| a.calls[i] > 0).map(|i| (NAMES[i], a.ns[i], a.calls[i], a.bytes[i])).collect()
++}
++
++/// Every mark reached, as its age now (the caller converts to time since boot).
++pub fn marks() -> Vec<(&'static str, std::time::Duration)> {
++    let Ok(a) = ACC.lock() else { return Vec::new() };
++    let now = Instant::now();
++    (0..M).filter_map(|i| a.marks[i].map(|t| (MARKS[i], now.duration_since(t)))).collect()
++}
+diff --git a/crates/tor-llcrypto/src/lib.rs b/crates/tor-llcrypto/src/lib.rs
+index 32dac31..315f841 100644
+--- a/crates/tor-llcrypto/src/lib.rs
++++ b/crates/tor-llcrypto/src/lib.rs
+@@ -53,6 +53,8 @@
+ 
+ pub mod cipher;
+ pub mod d;
++pub mod lab_hw;
++pub mod lab_prof;
+ pub mod pk;
+ pub mod rng;
+ pub mod traits;
+diff --git a/crates/tor-llcrypto/src/pk/ed25519.rs b/crates/tor-llcrypto/src/pk/ed25519.rs
+index 1656a6d..3060326 100644
+--- a/crates/tor-llcrypto/src/pk/ed25519.rs
++++ b/crates/tor-llcrypto/src/pk/ed25519.rs
+@@ -78,6 +78,7 @@ impl PublicKey {
+     ///
+     /// See [`ed25519_dalek::VerifyingKey::verify`] for more information.
+     pub fn verify(&self, message: &[u8], signature: &Signature) -> Result<(), signature::Error> {
++        let _p = crate::lab_prof::span_bytes(9, message.len());
+         self.0.verify(message, &signature.0)
+     }
+ }
+@@ -521,6 +522,7 @@ pub fn validate_batch(sigs: &[&ValidatableEd25519Signature]) -> bool {
+             ed_pks.push(pk.0);
+             ed_msgs.push(msg);
+         }
++        let _p = crate::lab_prof::span_bytes(9, ed_msgs.iter().map(|m| m.len()).sum());
+         ed25519_dalek::verify_batch(&ed_msgs[..], &ed_sigs[..], &ed_pks[..]).is_ok()
+     }
+ }
+diff --git a/crates/tor-llcrypto/src/pk/rsa.rs b/crates/tor-llcrypto/src/pk/rsa.rs
+index a8a8254..5e4d0f9 100644
+--- a/crates/tor-llcrypto/src/pk/rsa.rs
++++ b/crates/tor-llcrypto/src/pk/rsa.rs
+@@ -280,6 +280,11 @@ impl PublicKey {
+     /// Tor uses RSA-PKCSv1 signatures, with hash algorithm OIDs
+     /// omitted.
+     pub fn verify(&self, hashed: &[u8], sig: &[u8]) -> Result<(), signature::Error> {
++        let _p = crate::lab_prof::span_bytes(8, self.bits() / 8);
++        // #097 LAB: the hardware backend, if one is on; its errors fall back.
++        if let Some(valid) = crate::lab_hw::rsa_verify_raw(&self.to_der(), hashed, sig) {
++            return if valid { Ok(()) } else { Err(signature::Error::new()) };
++        }
+         let padding = rsa::pkcs1v15::Pkcs1v15Sign::new_unprefixed();
+         self.0
+             .verify(padding, hashed, sig)
+diff --git a/crates/tor-netdoc/src/doc/netstatus.rs b/crates/tor-netdoc/src/doc/netstatus.rs
+index 6d42a5d..3e6c13c 100644
+--- a/crates/tor-netdoc/src/doc/netstatus.rs
++++ b/crates/tor-netdoc/src/doc/netstatus.rs
+@@ -868,10 +868,11 @@ define_derive_deftly! {
+             ${define HASH {
+                 // Avoid recalculating if we don't need to
+                 self.$UPDATE.get_or_insert_with(|| {
+-                    let mut h = tor_llcrypto::d::$ALGO::new();
+-                    h.update(body.body().body());
+-                    h.update(body.signature_item_kw_spc);
+-                    h.finalize().into()
++                    let _p = tor_llcrypto::lab_prof::span_bytes(4, body.body().body().len());
++                    // #097 LAB: SHA-1 and SHA-256 may run on the hardware backend.
++                    tor_llcrypto::lab_hw::digest_parts::<tor_llcrypto::d::$ALGO>(
++                        &[body.body().body().as_bytes(), body.signature_item_kw_spc.as_bytes()],
++                    ).into()
+                 });
+             }}
+ 
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 1ee1d87..a31d847 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -392,9 +392,45 @@ fn parse_index(h: &Header3, gn: u32, idx: &[u8]) -> io::Result<Snapshot> {
+     Ok(s)
+ }
+ 
++/// #097: what a load knows as soon as a slot's index is checked: whether a slot
++/// is used, its format and the newest valid-after it holds (the clock's floor).
++#[derive(Clone, Copy, Debug, Default)]
++pub struct Early { pub slot: bool, pub format: u8, pub newest_va: u64 }
++static EARLY: Mutex<Option<Early>> = Mutex::new(None);
++static EARLY_SET: std::sync::Condvar = std::sync::Condvar::new();
++
++fn early(e: Early) {
++    let mut g = EARLY.lock().unwrap_or_else(|p| p.into_inner());
++    if g.is_none() {
++        *g = Some(e);
++        EARLY_SET.notify_all();
++    }
++}
++
++/// #097: forget the last load's early answer (before a new load).
++pub fn early_reset() {
++    *EARLY.lock().unwrap_or_else(|p| p.into_inner()) = None;
++}
++
++/// #097: wait for the running load's early answer.
++pub fn early_wait() -> Early {
++    let mut g = EARLY.lock().unwrap_or_else(|p| p.into_inner());
++    loop {
++        if let Some(e) = *g { return e; }
++        g = EARLY_SET.wait(g).unwrap_or_else(|p| p.into_inner());
++    }
++}
++
+ /// Load the newest valid snapshot into `dir_snapshot::preload` and install the
+ /// store's flash backing. Returns the slots' state for the next save.
+ pub fn load(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
++    let r = load_inner(flash);
++    // A load that found no slot (or only a legacy one) answers at its end.
++    early(Early { slot: r.0.slot.is_some(), format: r.0.format, newest_va: if r.0.slot.is_some() { r.0.newest_va } else { 0 } });
++    r
++}
++
++fn load_inner(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
+     let dir = Dir::new(flash.clone());
+     let mut out = Loaded::default();
+     let mut slots: Vec<(u32, Header)> = (0..2).filter_map(|s| header(&*flash, s).map(|h| (s, h))).collect();
+@@ -409,7 +445,7 @@ pub fn load(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
+         let gn = h.generation();
+         let t = Instant::now();
+         let loaded = match h {
+-            Header::V3(h3) => load_v3(&*flash, base, gn, &h3, &mut out, t),
++            Header::V3(h3) => load_v3(&flash, base, gn, &h3, &mut out, t),
+             Header::V2(h2) => load_v2(&*flash, base, &h2, &mut out, t),
+         };
+         match loaded {
+@@ -447,7 +483,52 @@ fn load_v2(flash: &dyn Flash, base: u32, h: &Header2, out: &mut Loaded, t: Insta
+     Ok(summary)
+ }
+ 
+-fn load_v3(flash: &dyn Flash, base: u32, gn: u32, h: &Header3, out: &mut Loaded, t: Instant) -> Result<Summary, &'static str> {
++/// #097: parse the stored directory ahead while it loads (the consensus on the
++/// loading thread, the microdescriptors on another). Off: as before #097.
++pub static PARSE_AHEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// #097: read the microdescriptors of slot `base` in flash order (neighbours in
++/// one read, as the store does) and parse and hash them ahead (`dir_pre`).
++fn md_parse_ahead(flash: Arc<dyn Flash>, base: u32, mut list: Vec<([u8; 32], u32, u32)>) {
++    use arti_client::lab_observe::dir_pre;
++    /// Ends the work for the waiting cache path, even after a panic.
++    struct End;
++    impl Drop for End { fn drop(&mut self) { dir_pre::microdescs_end(); } }
++    let _end = End;
++    const GAP: u32 = 2048;
++    const MAX: u32 = 64 * 1024;
++    list.sort_unstable_by_key(|&(_, off, _)| off);
++    let mut buf: Vec<u8> = Vec::new();
++    let mut i = 0;
++    while i < list.len() {
++        let start = list[i].1;
++        let mut end = start + list[i].2;
++        let mut j = i + 1;
++        while j < list.len() && list[j].1 <= end.saturating_add(GAP) && list[j].1 + list[j].2 - start <= MAX {
++            end = end.max(list[j].1 + list[j].2);
++            j += 1;
++        }
++        buf.clear();
++        buf.resize((end - start) as usize, 0);
++        let read = {
++            let _p = arti_client::lab_observe::prof::span_bytes(12, buf.len());
++            flash.read(base + start, &mut buf).is_ok()
++        };
++        if read {
++            let texts = list[i..j].iter().filter_map(|&(digest, off, len)| {
++                let lo = (off - start) as usize;
++                buf.get(lo..lo + len as usize).and_then(|x| std::str::from_utf8(x).ok()).map(|t| (digest, t))
++            });
++            dir_pre::microdescs(texts);
++        }
++        i = j;
++    }
++}
++
++fn load_v3(flash: &Arc<dyn Flash>, base: u32, gn: u32, h: &Header3, out: &mut Loaded, t: Instant) -> Result<Summary, &'static str> {
++    use arti_client::lab_observe::dir_pre;
++    let ahead = PARSE_AHEAD.load(std::sync::atomic::Ordering::Relaxed);
++    let prof = arti_client::lab_observe::prof::span_bytes(0, h.index_len as usize);
+     let mut idx = Vec::new();
+     idx.try_reserve_exact(h.index_len as usize).map_err(|_| "out of memory")?;
+     idx.resize(h.index_len as usize, 0);
+@@ -458,6 +539,28 @@ fn load_v3(flash: &dyn Flash, base: u32, gn: u32, h: &Header3, out: &mut Loaded,
+     }
+     let mut snap = parse_index(h, gn, &idx).map_err(|_| "index format")?;
+     drop(idx);
++    drop(prof);
++    // #097: the index is checked: its slot is the one used (as before #097, a
++    // slot whose index checks out is loaded), so the floor is known now.
++    early(Early { slot: true, format: 3, newest_va: h.newest_va });
++    if ahead {
++        let list: Vec<([u8; 32], u32, u32)> = snap.microdescs.iter().filter_map(|m| match m.text {
++            DocText::Flash { gn: g, off, len } if g == gn => Some((m.digest, off, len)),
++            _ => None,
++        }).collect();
++        dir_pre::microdescs_begin();
++        let f = flash.clone();
++        let spawned = std::thread::Builder::new().name("mdahead".into()).stack_size(48 * 1024)
++            .spawn(move || {
++                // #097: below the device's own start-up work (as the loader).
++                #[cfg(feature = "board")]
++                unsafe { crate::board::tor_lower_priority() };
++                md_parse_ahead(f, base, list)
++            });
++        if spawned.is_err() {
++            dir_pre::microdescs_end();
++        }
++    }
+     out.read_ms = t.elapsed().as_millis() as u64;
+     // Consensus text: inflated once here, both digests recomputed from it, and
+     // kept for the first reader (Arti loads it right away).
+@@ -465,9 +568,25 @@ fn load_v3(flash: &dyn Flash, base: u32, gn: u32, h: &Header3, out: &mut Loaded,
+     let mut kept = Vec::new();
+     for mut c in std::mem::take(&mut snap.consensuses) {
+         let ConsText::Flash { off, len, raw, .. } = c.text.clone() else { continue };
+-        let Ok(text) = inflate_exact(flash, base + off, len, raw) else { continue };
+-        let Some((signed, whole)) = dir_snapshot::consensus_digests(&text) else { continue };
++        let inflated = {
++            let _p = arti_client::lab_observe::prof::span_bytes(1, raw as usize);
++            inflate_exact(&**flash, base + off, len, raw)
++        };
++        let Ok(text) = inflated else { continue };
++        // #097: the parse ahead computes both digests (once, as Arti's cache path
++        // would); the index is checked with them. Without it, as before.
++        let digests = if ahead {
++            dir_pre::consensus_begin(&text);
++            dir_pre::consensus(&text).or_else(|| dir_snapshot::consensus_digests(&text))
++        } else {
++            dir_snapshot::consensus_digests(&text)
++        };
++        let Some((signed, whole)) = digests else {
++            if ahead { dir_pre::consensus_abandon(&text) }
++            continue;
++        };
+         if whole != c.whole {
++            if ahead { dir_pre::consensus_abandon(&text) }
+             continue;
+         }
+         c.signed = signed;

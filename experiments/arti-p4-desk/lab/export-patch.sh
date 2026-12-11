@@ -3,15 +3,19 @@
 # "lab090 state (start of #092)", the working tree of lab090.patch).
 # #096: with WHICH 096, write lab096.patch, the lab against its #092 state
 # (commit "lab092 state (start of #096)", the working tree of lab092.patch).
+# #097: with WHICH 097, write lab097.patch, the lab against its #096 state
+# (commit "lab096 state (start of #097)", lab092.patch and lab096.patch applied).
 # components/simplego_tor/rust is copied into p4-tor/src/sgtor (and tests.rs
 # into p4-tor/tests/sgtor.rs) by hand or build-desk.ps1 and is not part of a
-# patch. Usage: export-patch.sh LAB OUTDIR [092|096]
+# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097]
 set -e
 lab=$1; out=$2; which=${3:-092}
 case "$which" in
     092) from='^lab090 state (start of #092)'; new="crates/tor-chanmgr/src/lab.rs p4-tor/tests/clock092.rs" ;;
     096) from='^lab092 state (start of #096)'; new="" ;;
-    *) echo "WHICH is 092 or 096" >&2; exit 2 ;;
+    097) from='^lab096 state (start of #097)'
+         new="crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
+    *) echo "WHICH is 092, 096 or 097" >&2; exit 2 ;;
 esac
 base=$(git -C "$lab" log --format=%H --grep="$from" -1)
 test -n "$base"
