@@ -229,4 +229,4 @@ simulates SimpleGo Phone's block lending (9,437,184 bytes in PSRAM, zeroed on re
 `torreclaimat MS` restarts with the block lent and asks for it back MS ms after boot, then lends it
 again 5 s after it came back; `lendreclaim`, `lendagain` on the running board. Rows: `SG105`. Runner:
 `run096.py time LABEL RUN reclaim --mb MS`. The Phone build of the package is
-`experiments/phone-package` (archive build and link check).
+`experiments/phone-package` (archive build and link check). Console `tornewcirc` calls `sgtor_new_circuits()` (its board run is open).

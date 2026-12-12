@@ -1,3 +1,79 @@
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index 01c1bf8..5939d89 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -1107,6 +1107,31 @@ impl<R: Runtime> TorClient<R> {
+     pub fn lab_usable_guards(&self) -> Option<usize> {
+         self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_primary_usable())
+     }
++
++    /// #105: how many primary Guards Arti keeps (None before `lab_construct`).
++    pub fn lab_primary_guards(&self) -> Option<usize> {
++        self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_primary_total())
++    }
++
++    /// #105: the vanguard mode in use: 0 disabled, 1 lite, 2 full (None
++    /// before `lab_construct`).
++    pub fn lab_vanguard_mode(&self) -> Option<u8> {
++        self.client.running_inner("lab vanguards").ok().map(|r| r.circmgr.lab_vanguard_mode())
++    }
++
++    /// #105: new circuits for every later stream, as Tor Browser's "New
++    /// identity": no current circuit (general or onion service) is given out
++    /// again, onion service connections and descriptors are forgotten. The
++    /// Guards stay. False if the client is not running.
++    pub fn lab_new_circuits(&self) -> bool {
++        let Ok(r) = self.client.running_inner("lab new circuits") else { return false };
++        r.circmgr.lab_retire_all_circuits();
++        #[cfg(any(feature = "onion-service-client", feature = "onion-service-service"))]
++        let _ = r.hs_circ_pool.retire_all_circuits();
++        #[cfg(feature = "onion-service-client")]
++        r.hsclient.lab_forget_connections();
++        true
++    }
+ }
+ 
+ impl<R: Runtime> TorClient<R> {
+diff --git a/crates/tor-circmgr/src/lib.rs b/crates/tor-circmgr/src/lib.rs
+index 5e00787..427444b 100644
+--- a/crates/tor-circmgr/src/lib.rs
++++ b/crates/tor-circmgr/src/lib.rs
+@@ -341,6 +341,17 @@ impl<R: Runtime> CircMgr<R> {
+         self.0.retire_circ(circ_id);
+     }
+ 
++    /// #105 LAB: give out none of the current circuits for any future request
++    /// (the device's "new circuits"; Guards are kept).
++    pub fn lab_retire_all_circuits(&self) {
++        self.0.retire_all_circuits();
++    }
++
++    /// #105 LAB: the vanguard mode in use (0 disabled, 1 lite, 2 full).
++    pub fn lab_vanguard_mode(&self) -> u8 {
++        self.0.lab_vanguard_mode()
++    }
++
+     /// Record that a failure occurred on a circuit with a given guard, in a way
+     /// that makes us unwilling to use that guard for future circuits.
+     ///
+@@ -1148,6 +1159,17 @@ impl<B: AbstractTunnelBuilder<R> + 'static, R: Runtime> CircMgrInner<B, R> {
+         self.mgr.retire_all_tunnels();
+     }
+ 
++    /// #105 LAB: the vanguard mode in use (0 disabled, 1 lite, 2 full; 0
++    /// without vanguard support), as Arti's vanguard manager has it.
++    pub(crate) fn lab_vanguard_mode(&self) -> u8 {
++        #[cfg(all(feature = "vanguards", feature = "hs-common"))]
++        {
++            return self.mgr.peek_builder().vanguardmgr().mode() as u8;
++        }
++        #[allow(unreachable_code)]
++        0
++    }
++
+     /// If `circ_id` is the unique identifier for a circuit that we're
+     /// keeping track of, don't give it out for any future requests.
+     pub(crate) fn retire_circ(&self, circ_id: &<B::Tunnel as AbstractTunnel>::Id) {
 diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
 index 1ddefe9..ea7cf3f 100644
 --- a/crates/tor-dirclient/src/lib.rs
@@ -53,6 +129,87 @@ index 1ddefe9..ea7cf3f 100644
                  out.try_reserve_exact(room).map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
                  match d.decompress_to_buffer(src, out) {
                      Ok(_) => return Ok(()),
+diff --git a/crates/tor-guardmgr/src/lib.rs b/crates/tor-guardmgr/src/lib.rs
+index f4fef6c..f7844e6 100644
+--- a/crates/tor-guardmgr/src/lib.rs
++++ b/crates/tor-guardmgr/src/lib.rs
+@@ -764,6 +764,13 @@ impl<R: Runtime> GuardMgr<R> {
+         inner.guards.active_guards().lab_primary_targets(&inner.params)
+     }
+ 
++    /// #105 LAB: how many primary guards Arti keeps (the consensus parameter
++    /// guard-n-primary-guards as Arti applies it; 3 by default). A count only.
++    pub fn lab_primary_total(&self) -> usize {
++        let inner = self.inner.lock().expect("Poisoned lock");
++        inner.params.n_primary
++    }
++
+     /// #096 LAB: how many primary guards Arti would use now. A count only.
+     pub fn lab_primary_usable(&self) -> usize {
+         let inner = self.inner.lock().expect("Poisoned lock");
+diff --git a/crates/tor-hsclient/src/lib.rs b/crates/tor-hsclient/src/lib.rs
+index 5766cfd..d5b557e 100644
+--- a/crates/tor-hsclient/src/lib.rs
++++ b/crates/tor-hsclient/src/lib.rs
+@@ -183,6 +183,14 @@ impl<R: Runtime> HsClientConnector<R, connect::Data> {
+ }
+ 
+ impl<R: Runtime, D: MockableConnectorData> HsClientConnector<R, D> {
++    /// #105 LAB: forget every open onion service connection and cached
++    /// descriptor (see `Services::lab_forget`).
++    pub fn lab_forget_connections(&self) {
++        if let Ok(mut s) = self.services() {
++            s.lab_forget();
++        }
++    }
++
+     /// Lock the `Services` table and return the guard
+     ///
+     /// Convenience method
+diff --git a/crates/tor-hsclient/src/state.rs b/crates/tor-hsclient/src/state.rs
+index c35de5c..6574c39 100644
+--- a/crates/tor-hsclient/src/state.rs
++++ b/crates/tor-hsclient/src/state.rs
+@@ -583,6 +583,13 @@ impl<D: MockableConnectorData> Services<D> {
+         }
+     }
+ 
++    /// #105 LAB: forget every open connection and every cached descriptor and
++    /// introduction state, so the next stream to any onion service builds new
++    /// circuits. Connections being made now are left to finish.
++    pub(crate) fn lab_forget(&mut self) {
++        self.records.retain(|_hsid, record, _table_index| matches!(&**record, ServiceState::Working { .. }));
++    }
++
+     /// Perform housekeeping - delete data we aren't interested in any more
+     pub(crate) fn run_housekeeping(&mut self, now: Instant) {
+         self.expire_old_data(now);
+@@ -1010,6 +1017,25 @@ pub(crate) mod test {
+         });
+     }
+ 
++    /// #105: after `lab_forget_connections` (the device's "new circuits") the
++    /// next connection to the same service is a new one, with fresh data.
++    #[test]
++    #[traced_test]
++    fn lab_forget_gives_new_circuit() {
++        test_with_one_runtime!(|runtime| async {
++            let (hsconn, keys, _give_send) = mk_hsconn(runtime);
++            let c1 = launch_one(&hsconn, 0, &keys, None).await.unwrap();
++            let c1b = launch_one(&hsconn, 0, &keys, None).await.unwrap();
++            assert_eq!(c1, c1b, "reused before");
++            hsconn.lab_forget_connections();
++            let c2 = launch_one(&hsconn, 0, &keys, None).await.unwrap();
++            assert_ne!(c1, c2, "a new circuit after");
++            assert_eq!(c2.connect_called, 1, "fresh data (descriptor state forgotten)");
++            let c2b = launch_one(&hsconn, 0, &keys, None).await.unwrap();
++            assert_eq!(c2, c2b, "and that one is reused again");
++        });
++    }
++
+     #[test]
+     #[traced_test]
+     fn coalesce() {
 diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
 index 55bd81c..462c313 100644
 --- a/p4-tor/Cargo.toml

@@ -91,6 +91,8 @@ extern bool lendsim_init(void);
 extern bool lendsim_reclaim(uint32_t wait_ms);
 extern void lendsim_release_hold(void);
 extern void lendsim_reclaim_at(uint32_t at_ms);
+/* #105: new circuits (simplego_tor_start.h). */
+extern int sgtor_new_circuits(void);
 extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t *relay_id);
 extern void sgtor_lab_probe_fail_first(void);
 extern void sgtor_lab_stale_test(void);
@@ -573,6 +575,8 @@ static void tor_job_task(void *arg)
         else if (job == 20) sd_slots();
         else if (job == 21) torreclaimat();
         else if (job == 22) { lendsim_reclaim(3000); }
+        else if (job == 24) printf("SG105 {\"event\":\"tornewcirc\",\"rc\":%d,\"ms\":%lld}\n", sgtor_new_circuits(),
+                                    (long long)(esp_timer_get_time() / 1000));
         else if (job == 23) { lendsim_release_hold(); printf("SG105 {\"event\":\"lendagain\",\"rc\":%d}\n", simplego_tor_start()); }
         else if (job == 9) sgtor_service_prof_row();
         else if (job == 10) sgtor_service_hw_row();
@@ -618,6 +622,7 @@ static void console_line(char *line)
     }
     else if (strcmp(line, "lendreclaim") == 0) tor_job(22);
     else if (strcmp(line, "lendagain") == 0) tor_job(23);
+    else if (strcmp(line, "tornewcirc") == 0) tor_job(24);
     else if (strcmp(line, "torphases") == 0) sgtor_status_history_print();
     else if (strcmp(line, "torprof") == 0) tor_job(9);
     else if (strcmp(line, "torhw") == 0) tor_job(10);
