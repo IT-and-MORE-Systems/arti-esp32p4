@@ -197,3 +197,26 @@ blocks live now, the 10 largest blocks live at the peak with the session step th
 internal, and priority (every 60 s and on the console `stacks`). Console `torupdate` and
 `torupdatefull` start a directory update now. Runner: `run092.py run LABEL soako RUN --attach`
 (no reset) and `--at "5:torupdate,15:torupdatefull"`. `mem102.py PRIVATE/runs/RUN` sums a run.
+
+## #103: a smaller start, a start ceiling, pluggable directory slots
+
+`lab103.patch` (against "lab102 state (start of #103)"): directory slot format v4 (microdescriptors
+deflated in blocks of 64 KiB raw, inflated per block on access; v3 still read), the file store
+(`FileSlots`: `slot0.bin` and `slot1.bin` in a folder, header written last and synced) and the
+empty store (`NoSlots`: memory only), the microdescriptors parsed ahead in one exact vector, and
+the start ceiling in the allocator. Component: `sgtor_set_start_ceiling(bytes)` (a crossing stops
+the start with BLOCKED reason 6, memory), `sgtor_release_start_memory()` (also run at Tor ready;
+row `start_memory_released`), `sgtor_lab_dir_store(0 flash | 1 /sdcard/tor | 2 memory)`. The desk
+app probes the microSD slot on every boot (`sdcard.c`, row `SG103 sd`). Console: `torstoresd`
+(restart with the slots on the card, memory only if no card), `torceil warm|cold MB` (restart
+with a start ceiling), `torrelease`. Runner: `run096.py time LABEL RUN storesd|ceilwarm|ceilcold
+--mb N`. Host test: `cargo test --release -p p4-tor --features host,durable --test store_103`.
+
+## #104: the microSD card
+
+`sdcard.c` mounts SDMMC slot 0 (the #103 image used the IDF default, slot 1) and adds console
+commands: `sdinfo`, `sdformat` (FAT32, one partition), `sdspeed` (4 MiB in 32 KiB blocks),
+`sdseed` (copies the two flash directory slots into `/sdcard/tor`), `sdls`. A card without a file
+system, or without the marker `/sdcard/tor104.go`, holds the start before Tor for up to 15 min;
+`torgo` or `torgo sd` goes on (the latter with the slots on the card). Runner:
+`run096.py card LABEL RUN sdinfo|sdformat|sdspeed|sdseed|sdls`, `run096.py time LABEL RUN sdgo`.

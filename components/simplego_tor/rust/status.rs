@@ -37,6 +37,8 @@ pub const BLOCKED_DIR_EXPIRED: u8 = 2;
 pub const BLOCKED_GUARD_UNREACHABLE: u8 = 3;
 pub const BLOCKED_NO_NETWORK: u8 = 4;
 pub const BLOCKED_FAILED: u8 = 5;
+/// #103: the start exceeded its memory ceiling.
+pub const BLOCKED_MEMORY: u8 = 6;
 
 pub const UNKNOWN_U16: u16 = u16::MAX;
 pub const UNKNOWN_U32: u32 = u32::MAX;

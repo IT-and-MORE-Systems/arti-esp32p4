@@ -1,0 +1,350 @@
+{
+ "assignment": "104",
+ "card": {
+  "r104a sdinfo0": [
+   {
+    "bus_width": 4,
+    "bytes": 125829120,
+    "card": true,
+    "card_error": "ESP_OK",
+    "card_rc": 0,
+    "event": "sdinfo",
+    "khz": 20000,
+    "max_khz": 20000,
+    "mfg_id": 200,
+    "mount_error": "ESP_FAIL",
+    "mount_rc": -1,
+    "mounted": false,
+    "name": "APPSD",
+    "type": "SDSC",
+    "want_khz": 20000,
+    "want_width": 4
+   },
+   {
+    "bus_width": 1,
+    "bytes": 125829120,
+    "card": true,
+    "card_error": "ESP_OK",
+    "card_rc": 0,
+    "event": "sdinfo_1bit",
+    "khz": 400,
+    "max_khz": 400,
+    "mfg_id": 200,
+    "mount_error": "ESP_FAIL",
+    "mount_rc": -1,
+    "mounted": false,
+    "name": "APPSD",
+    "type": "SDSC",
+    "want_khz": 400,
+    "want_width": 1
+   }
+  ],
+  "r104b sdformat0": [
+   {
+    "au_asked": 0,
+    "card_rc": 0,
+    "event": "sdformat",
+    "fatfs_rc": 0,
+    "ms": 406
+   },
+   {
+    "bus_width": 4,
+    "bytes": 125829120,
+    "cluster_bytes": 1024,
+    "event": "sdformat_mount",
+    "free_bytes": 125287424,
+    "fs": "FAT32",
+    "fs_bytes": 125288448,
+    "khz": 20000,
+    "max_khz": 20000,
+    "mfg_id": 200,
+    "mounted": true,
+    "name": "APPSD",
+    "type": "SDSC"
+   }
+  ],
+  "r104b sdinfo0": [
+   {
+    "event": "hold",
+    "seconds": 900
+   },
+   {
+    "bus_width": 4,
+    "bytes": 125829120,
+    "card": true,
+    "card_error": "ESP_OK",
+    "card_rc": 0,
+    "event": "sdinfo",
+    "khz": 20000,
+    "max_khz": 20000,
+    "mfg_id": 200,
+    "mount_error": "ESP_FAIL",
+    "mount_rc": -1,
+    "mounted": false,
+    "name": "APPSD",
+    "type": "SDSC",
+    "want_khz": 20000,
+    "want_width": 4
+   },
+   {
+    "bus_width": 1,
+    "bytes": 125829120,
+    "card": true,
+    "card_error": "ESP_OK",
+    "card_rc": 0,
+    "event": "sdinfo_1bit",
+    "khz": 400,
+    "max_khz": 400,
+    "mfg_id": 200,
+    "mount_error": "ESP_FAIL",
+    "mount_rc": -1,
+    "mounted": false,
+    "name": "APPSD",
+    "type": "SDSC",
+    "want_khz": 400,
+    "want_width": 1
+   }
+  ],
+  "r104b sdseed0": [
+   {
+    "copied": 6389760,
+    "event": "sdseed",
+    "ms": 16519,
+    "ok": true,
+    "slot": 0
+   },
+   {
+    "copied": 6389760,
+    "event": "sdseed",
+    "ms": 16618,
+    "ok": true,
+    "slot": 1
+   },
+   {
+    "event": "sdslot",
+    "magic": "SGTDIR04",
+    "size": 6389760,
+    "slot": 0
+   },
+   {
+    "event": "sdslot",
+    "magic": "SGTDIR04",
+    "size": 6389760,
+    "slot": 1
+   }
+  ],
+  "r104b sdspeed0": [
+   {
+    "bad_words": 0,
+    "block": 32768,
+    "bytes": 4194304,
+    "deleted": true,
+    "event": "sdspeed",
+    "ok": true,
+    "read_ms": 1384,
+    "write_ms": 9573
+   }
+  ]
+ },
+ "core": "2b814e1",
+ "runs": [
+  {
+   "app_sha256": "aadcef0cb097a9ecf03ca5497857f7165a379cbfe48549ed61fb540293bb0c17",
+   "boot_mount": {
+    "mounted": false,
+    "rc": -1,
+    "size_mb": 0
+   },
+   "dir_loaded": {
+    "decode_ms": 3007,
+    "format": 4,
+    "generation": 33,
+    "newest_va": 1797030000,
+    "raw": 4713479,
+    "read_ms": 220,
+    "store": 0,
+    "stored": 2274189
+   },
+   "elf_sha256": "eb45dccf1a0b5dbc9050c9c9e9fdc464a5abb5ad51feee499081df8b66773798",
+   "image": "r104a",
+   "kind": "install, warm, flash store, stored consensus 9 h old",
+   "panic": false,
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     3.3
+    ],
+    [
+     "off",
+     4.3
+    ],
+    [
+     "guards_load",
+     4.5
+    ],
+    [
+     "clock",
+     4.9
+    ],
+    [
+     "dir_stored",
+     6.2
+    ],
+    [
+     "dir_certs",
+     11.1
+    ],
+    [
+     "dir_microdescs",
+     14.0
+    ],
+    [
+     "first_circuit",
+     15.4
+    ],
+    [
+     "dir_certs",
+     33.8
+    ],
+    [
+     "first_circuit",
+     35.2
+    ],
+    [
+     "relay_connect",
+     54.0
+    ],
+    [
+     "ready",
+     63.3
+    ]
+   ],
+   "run": "t104w1",
+   "start_peak_heap": 14690148,
+   "tor_ready": {
+    "bootstrap_ms": 7663,
+    "since_start_ms": 49640,
+    "warm": true
+   }
+  },
+  {
+   "app_sha256": "401811903c3d9ce923c18f7837a3d24c5be2c1ac156b06335cf7ac41fcb0cc97",
+   "dir_loaded": {
+    "decode_ms": 3574,
+    "format": 4,
+    "generation": 34,
+    "newest_va": 1797062400,
+    "raw": 4850916,
+    "read_ms": 332,
+    "store": 1,
+    "stored": 2331818
+   },
+   "elf_sha256": "108ccb570ed11ad831c8b8fc0fb0e300899390b59d27679df92ca84afd029032",
+   "image": "r104b",
+   "kind": "install, held start, then torgo sd: warm with the SD store",
+   "panic": false,
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     69.9
+    ],
+    [
+     "off",
+     70.9
+    ],
+    [
+     "guards_load",
+     71.2
+    ],
+    [
+     "clock",
+     71.8
+    ],
+    [
+     "dir_stored",
+     73.2
+    ],
+    [
+     "dir_certs",
+     74.9
+    ],
+    [
+     "dir_microdescs",
+     80.5
+    ],
+    [
+     "first_circuit",
+     81.6
+    ],
+    [
+     "relay_connect",
+     83.2
+    ],
+    [
+     "ready",
+     102.0
+    ]
+   ],
+   "run": "t104sdw",
+   "start_peak_heap": 12080872,
+   "tor_ready": {
+    "bootstrap_ms": 7171,
+    "since_start_ms": 10661,
+    "warm": true
+   },
+   "torgo_ms": 67137,
+   "torstatus_public": {
+    "blocked": 0,
+    "exit_path": 1,
+    "leak_direct_tcp": 0,
+    "leak_dns": 0,
+    "leak_udp": 0,
+    "phase": "ready",
+    "progress": 100,
+    "tor_only": true,
+    "tor_ready": true
+   }
+  }
+ ],
+ "sd_save": {
+  "flash_dir_write_bytes": 0,
+  "save_heap": {
+   "after": 7867779,
+   "before": 12143416,
+   "peak": 12935686
+  },
+  "saved": {
+   "chunks": 36,
+   "consensus_bytes": 891070,
+   "copied_bytes": 4855259,
+   "format": 4,
+   "freed_bytes": 3609434,
+   "generation": 36,
+   "index_bytes": 516240,
+   "md_bytes": 921410,
+   "md_raw": 4866881,
+   "ms": 28273,
+   "newest_va": 1797069600,
+   "ram_bytes": 3609434,
+   "readback_ms": 7803,
+   "slot": 1,
+   "summary": {
+    "certs": 9,
+    "consensuses": 1,
+    "microdescs": 10300,
+    "newest_usable_valid_after": 1797069600,
+    "ram_bytes": 3630221,
+    "text_bytes": 8485480
+   },
+   "written": 2329324
+  }
+ }
+}

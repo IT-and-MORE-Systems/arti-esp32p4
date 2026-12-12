@@ -61,7 +61,9 @@ from board092 import ELF, FILES, layout  # noqa: E402
 # #100: 6 more (ledger at 37 when #100 started).
 # #101: 6 more (ledger at 43 when #101 started).
 # #102: 4 more (ledger at 48 when #102 started).
-LIMIT = 52
+# #103: 6 more (ledger at 52 when #103 started).
+# #104: 2 more (ledger at 58 when #104 started).
+LIMIT = 60
 CLI_EXE = "D:/SimpleGo/tools/simplex-chat-7.1.5/simplex-chat.exe"
 # C2's CLI: Tor Expert Bundle 16.0.4 for Windows (signature checked in #086), client only.
 TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
@@ -248,14 +250,14 @@ class Device:
             if m:
                 with self.lock:
                     self.rows.append({"event": kind, "_t": round(t, 3), "_p": "LOG", "v": [int(x) for x in m.groups()]})
-        for prefix in ("SG92 ", "SG82 ", "SG88 ", "SG27 ", "SG96 "):
+        for prefix in ("SG92 ", "SG82 ", "SG88 ", "SG27 ", "SG96 ", "SG103 ", "SG104 "):
             if line.startswith(prefix + "{"):
                 try:
-                    row = json.loads(line[5:])
+                    row = json.loads(line[len(prefix):])
                 except ValueError:
                     return
                 row["_t"] = round(t, 3)
-                row["_p"] = prefix[:4]
+                row["_p"] = prefix.strip()
                 if row.get("event") in CLOCK_EVENTS or row.get("event") in STAMPED:
                     # The PC's clock as the reference only: stamped here, never sent.
                     row["_ref_ms"] = ref_ms

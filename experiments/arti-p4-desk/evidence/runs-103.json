@@ -1,0 +1,1292 @@
+{
+ "assignment": "103",
+ "core": "2b814e1",
+ "note": "Bytes; times in s since the app started. MiB ceilings: 12 MiB = 12,582,912, 17 MiB = 17,825,792, 11 MiB = 11,534,336. start_peak is Tor's heap peak at Tor ready; tor_heap_peak_run includes the update and save after ready.",
+ "runs": [
+  {
+   "app_sha256": "a214c591c939c69bc36fc4a0ae70b27dc91c18c6bd07698890a2de15e70ee9f6",
+   "at_rest": [
+    {
+     "internal_free": 245004,
+     "phase": "ready",
+     "psram_free": 12653884,
+     "psram_largest": 9961472,
+     "s": 35,
+     "tor_heap": 12865330
+    },
+    {
+     "internal_free": 245612,
+     "phase": "ready",
+     "psram_free": 17859528,
+     "psram_largest": 13631488,
+     "s": 65,
+     "tor_heap": 7741334
+    },
+    {
+     "internal_free": 245612,
+     "phase": "ready",
+     "psram_free": 17859400,
+     "psram_largest": 13631488,
+     "s": 95,
+     "tor_heap": 7741360
+    }
+   ],
+   "attempt": "booked by install",
+   "dir_loaded": {
+    "decode_ms": 3007,
+    "format": 3,
+    "ignored": false,
+    "raw": 4741391,
+    "read_ms": 221,
+    "store": 0,
+    "stored": 6126204
+   },
+   "dir_saved": null,
+   "elf_sha256": "0c285ae07eddaa959ee7c12d94de8817ec65b06095aa853b348eeffc21fc55f6",
+   "ended_in": "ready",
+   "image": "r103a",
+   "kind": "warm (install), v3 slot loaded",
+   "lowest_free": {
+    "internal": 215192,
+    "psram": 10936784
+   },
+   "peak_top": {
+    "level": 13746820,
+    "top": [
+     [
+      3566922,
+      "bootstrap_start"
+     ],
+     [
+      1191840,
+      "preload_start"
+     ],
+     [
+      1191840,
+      "warmup_end"
+     ],
+     [
+      1064964,
+      "preload_start"
+     ],
+     [
+      639872,
+      "warmup_end"
+     ],
+     [
+      606212,
+      "bootstrap_start"
+     ],
+     [
+      409604,
+      "bootstrap_start"
+     ],
+     [
+      319936,
+      "warmup_end"
+     ],
+     [
+      294912,
+      "bootstrap_start"
+     ],
+     [
+      39728,
+      "bootstrap_start"
+     ]
+    ],
+    "untracked": 0
+   },
+   "per_phase": {
+    "clock": {
+     "internal_free_min": 264680,
+     "psram_free_min": 16972180,
+     "psram_largest_min": 16777216,
+     "rows": 1,
+     "tor_heap_max": 9290844
+    },
+    "ready": {
+     "internal_free_min": 245004,
+     "psram_free_min": 12653884,
+     "psram_largest_min": 9961472,
+     "rows": 3,
+     "tor_heap_max": 12865330
+    }
+   },
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 3.1
+    },
+    {
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.4
+    },
+    {
+     "phase": "clock",
+     "s": 4.7
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.3
+    },
+    {
+     "phase": "dir_certs",
+     "s": 11.1
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 13.9
+    },
+    {
+     "phase": "first_circuit",
+     "s": 15.3
+    },
+    {
+     "phase": "relay_connect",
+     "s": 18.2
+    },
+    {
+     "phase": "ready",
+     "s": 34.3
+    }
+   ],
+   "run": "t103w1",
+   "sd": {
+    "event": "sd",
+    "mounted": false,
+    "rc": 263,
+    "size_mb": 0
+   },
+   "start_ceiling_exceeded": null,
+   "start_memory_released": {
+    "event": "start_memory_released",
+    "freed": 0,
+    "heap_after": 10958511,
+    "preload_dropped": false
+   },
+   "start_peak": {
+    "ceiling": 0,
+    "event": "start_peak",
+    "heap_peak": 11950948
+   },
+   "tor_heap_peak_run": 13748647,
+   "tor_ready": {
+    "since_start_ms": 11382
+   },
+   "torstatus_end": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 90,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   }
+  },
+  {
+   "app_sha256": "a214c591c939c69bc36fc4a0ae70b27dc91c18c6bd07698890a2de15e70ee9f6",
+   "at_rest": [
+    {
+     "internal_free": 245916,
+     "phase": "relay_connect",
+     "psram_free": 12778432,
+     "psram_largest": 9961472,
+     "s": 35,
+     "tor_heap": 12716372
+    },
+    {
+     "internal_free": 247184,
+     "phase": "ready",
+     "psram_free": 17905012,
+     "psram_largest": 13631488,
+     "s": 65,
+     "tor_heap": 7695839
+    },
+    {
+     "internal_free": 245932,
+     "phase": "ready",
+     "psram_free": 17858992,
+     "psram_largest": 13631488,
+     "s": 95,
+     "tor_heap": 7741514
+    }
+   ],
+   "attempt": 54,
+   "dir_loaded": {
+    "decode_ms": 3014,
+    "format": 3,
+    "ignored": false,
+    "raw": 4741391,
+    "read_ms": 221,
+    "store": 0,
+    "stored": 6126204
+   },
+   "dir_saved": null,
+   "elf_sha256": "0c285ae07eddaa959ee7c12d94de8817ec65b06095aa853b348eeffc21fc55f6",
+   "ended_in": "ready",
+   "image": "r103a",
+   "kind": "warm, v3 slot loaded",
+   "lowest_free": {
+    "internal": 229852,
+    "psram": 11054660
+   },
+   "peak_top": {
+    "level": 13711616,
+    "top": [
+     [
+      3566922,
+      "bootstrap_start"
+     ],
+     [
+      1191840,
+      "preload_start"
+     ],
+     [
+      1191840,
+      "warmup_start"
+     ],
+     [
+      1064964,
+      "preload_start"
+     ],
+     [
+      639872,
+      "warmup_end"
+     ],
+     [
+      606212,
+      "bootstrap_start"
+     ],
+     [
+      409604,
+      "bootstrap_start"
+     ],
+     [
+      319936,
+      "warmup_end"
+     ],
+     [
+      294912,
+      "bootstrap_start"
+     ],
+     [
+      39728,
+      "bootstrap_start"
+     ]
+    ],
+    "untracked": 0
+   },
+   "per_phase": {
+    "clock": {
+     "internal_free_min": 259556,
+     "psram_free_min": 16841844,
+     "psram_largest_min": 16777216,
+     "rows": 1,
+     "tor_heap_max": 9383554
+    },
+    "ready": {
+     "internal_free_min": 245932,
+     "psram_free_min": 17858992,
+     "psram_largest_min": 13631488,
+     "rows": 2,
+     "tor_heap_max": 7741514
+    },
+    "relay_connect": {
+     "internal_free_min": 245916,
+     "psram_free_min": 12778432,
+     "psram_largest_min": 9961472,
+     "rows": 1,
+     "tor_heap_max": 12716372
+    }
+   },
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 3.1
+    },
+    {
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.4
+    },
+    {
+     "phase": "clock",
+     "s": 4.7
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.2
+    },
+    {
+     "phase": "dir_certs",
+     "s": 11.1
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 13.9
+    },
+    {
+     "phase": "first_circuit",
+     "s": 15.4
+    },
+    {
+     "phase": "relay_connect",
+     "s": 18.1
+    },
+    {
+     "phase": "ready",
+     "s": 37.1
+    }
+   ],
+   "run": "t103w2",
+   "sd": {
+    "event": "sd",
+    "mounted": false,
+    "rc": 263,
+    "size_mb": 0
+   },
+   "start_ceiling_exceeded": null,
+   "start_memory_released": {
+    "event": "start_memory_released",
+    "freed": 0,
+    "heap_after": 10954484,
+    "preload_dropped": false
+   },
+   "start_peak": {
+    "ceiling": 0,
+    "event": "start_peak",
+    "heap_peak": 11947081
+   },
+   "tor_heap_peak_run": 13723140,
+   "tor_ready": {
+    "since_start_ms": 11500
+   },
+   "torstatus_end": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 90,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   }
+  },
+  {
+   "app_sha256": "a214c591c939c69bc36fc4a0ae70b27dc91c18c6bd07698890a2de15e70ee9f6",
+   "at_rest": [
+    {
+     "internal_free": 248924,
+     "phase": "dir_microdescs",
+     "psram_free": 12448864,
+     "psram_largest": 11272192,
+     "s": 35,
+     "tor_heap": 13160698
+    },
+    {
+     "internal_free": 238824,
+     "phase": "ready",
+     "psram_free": 8833428,
+     "psram_largest": 7733248,
+     "s": 65,
+     "tor_heap": 16629358
+    },
+    {
+     "internal_free": 238348,
+     "phase": "ready",
+     "psram_free": 17286660,
+     "psram_largest": 7733248,
+     "s": 95,
+     "tor_heap": 8268423
+    }
+   ],
+   "attempt": 55,
+   "dir_loaded": {
+    "decode_ms": 2887,
+    "format": 3,
+    "ignored": true,
+    "raw": 4741391,
+    "read_ms": 206,
+    "store": 0,
+    "stored": 6126204
+   },
+   "dir_saved": {
+    "consensus_bytes": 883455,
+    "format": 4,
+    "freed_bytes": 8281418,
+    "index_bytes": 498672,
+    "md_bytes": 891482,
+    "md_raw": 4713479,
+    "ms": 22870,
+    "written": 2274189
+   },
+   "elf_sha256": "0c285ae07eddaa959ee7c12d94de8817ec65b06095aa853b348eeffc21fc55f6",
+   "ended_in": "ready",
+   "image": "r103a",
+   "kind": "cold (torcolddir); saves the first v4 slot",
+   "lowest_free": {
+    "internal": 143204,
+    "psram": 7389688
+   },
+   "peak_top": {
+    "level": 18006350,
+    "top": [
+     [
+      3567939,
+      "bootstrap_start"
+     ],
+     [
+      1192080,
+      "bootstrap_start"
+     ],
+     [
+      1064964,
+      "bootstrap_start"
+     ],
+     [
+      635776,
+      "warmup_end"
+     ],
+     [
+      606212,
+      "bootstrap_start"
+     ],
+     [
+      542368,
+      "warmup_end"
+     ],
+     [
+      409604,
+      "bootstrap_start"
+     ],
+     [
+      294912,
+      "bootstrap_start"
+     ],
+     [
+      131072,
+      "warmup_end"
+     ],
+     [
+      67588,
+      "bootstrap_start"
+     ]
+    ],
+    "untracked": 0
+   },
+   "per_phase": {
+    "clock": {
+     "internal_free_min": 260136,
+     "psram_free_min": 26132112,
+     "psram_largest_min": 25690112,
+     "rows": 1,
+     "tor_heap_max": 253502
+    },
+    "dir_microdescs": {
+     "internal_free_min": 248924,
+     "psram_free_min": 12448864,
+     "psram_largest_min": 11272192,
+     "rows": 1,
+     "tor_heap_max": 13160698
+    },
+    "ready": {
+     "internal_free_min": 238348,
+     "psram_free_min": 8833428,
+     "psram_largest_min": 7733248,
+     "rows": 2,
+     "tor_heap_max": 16629358
+    }
+   },
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 3.1
+    },
+    {
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.4
+    },
+    {
+     "phase": "clock",
+     "s": 4.7
+    },
+    {
+     "phase": "dir_consensus",
+     "s": 5.6
+    },
+    {
+     "phase": "dir_certs",
+     "s": 19.7
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 23.8
+    },
+    {
+     "phase": "first_circuit",
+     "s": 45.4
+    },
+    {
+     "phase": "relay_connect",
+     "s": 46.2
+    },
+    {
+     "phase": "ready",
+     "s": 54.1
+    }
+   ],
+   "run": "t103c",
+   "sd": {
+    "event": "sd",
+    "mounted": false,
+    "rc": 263,
+    "size_mb": 0
+   },
+   "start_ceiling_exceeded": null,
+   "start_memory_released": {
+    "event": "start_memory_released",
+    "freed": 0,
+    "heap_after": 16275755,
+    "preload_dropped": false
+   },
+   "start_peak": {
+    "ceiling": 0,
+    "event": "start_peak",
+    "heap_peak": 17106872
+   },
+   "tor_heap_peak_run": 18047399,
+   "tor_ready": {
+    "since_start_ms": 41812
+   },
+   "torstatus_end": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 5,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 1,
+     "dir_age_min": 35,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 16,
+     "uptime_min": 1
+    }
+   }
+  },
+  {
+   "app_sha256": "a214c591c939c69bc36fc4a0ae70b27dc91c18c6bd07698890a2de15e70ee9f6",
+   "at_rest": [
+    {
+     "internal_free": 245972,
+     "phase": "ready",
+     "psram_free": 12606188,
+     "psram_largest": 9961472,
+     "s": 35,
+     "tor_heap": 12914003
+    },
+    {
+     "internal_free": 245928,
+     "phase": "ready",
+     "psram_free": 17762740,
+     "psram_largest": 13631488,
+     "s": 65,
+     "tor_heap": 7837144
+    },
+    {
+     "internal_free": 245916,
+     "phase": "ready",
+     "psram_free": 17762588,
+     "psram_largest": 13631488,
+     "s": 95,
+     "tor_heap": 7837161
+    }
+   ],
+   "attempt": 56,
+   "dir_loaded": {
+    "decode_ms": 3021,
+    "format": 4,
+    "ignored": false,
+    "raw": 4713479,
+    "read_ms": 219,
+    "store": 0,
+    "stored": 2274189
+   },
+   "dir_saved": null,
+   "elf_sha256": "0c285ae07eddaa959ee7c12d94de8817ec65b06095aa853b348eeffc21fc55f6",
+   "ended_in": "ready",
+   "image": "r103a",
+   "kind": "warm, v4 slot, start ceiling 12 MiB: passes",
+   "lowest_free": {
+    "internal": 225096,
+    "psram": 10900104
+   },
+   "peak_top": {
+    "level": 13734891,
+    "top": [
+     [
+      3567939,
+      "bootstrap_start"
+     ],
+     [
+      1192080,
+      "warmup_end"
+     ],
+     [
+      1192080,
+      "preload_start"
+     ],
+     [
+      1064964,
+      "preload_start"
+     ],
+     [
+      635776,
+      "warmup_end"
+     ],
+     [
+      606212,
+      "bootstrap_start"
+     ],
+     [
+      409604,
+      "bootstrap_start"
+     ],
+     [
+      317888,
+      "warmup_end"
+     ],
+     [
+      294912,
+      "bootstrap_start"
+     ],
+     [
+      95152,
+      "bootstrap_start"
+     ]
+    ],
+    "untracked": 0
+   },
+   "per_phase": {
+    "clock": {
+     "internal_free_min": 260116,
+     "psram_free_min": 16800264,
+     "psram_largest_min": 16515072,
+     "rows": 1,
+     "tor_heap_max": 9439894
+    },
+    "ready": {
+     "internal_free_min": 245916,
+     "psram_free_min": 12606188,
+     "psram_largest_min": 9961472,
+     "rows": 3,
+     "tor_heap_max": 12914003
+    }
+   },
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 3.0
+    },
+    {
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.3
+    },
+    {
+     "phase": "clock",
+     "s": 4.6
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.1
+    },
+    {
+     "phase": "dir_certs",
+     "s": 11.0
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 13.9
+    },
+    {
+     "phase": "first_circuit",
+     "s": 15.4
+    },
+    {
+     "phase": "relay_connect",
+     "s": 16.8
+    },
+    {
+     "phase": "ready",
+     "s": 34.9
+    }
+   ],
+   "run": "t103cw12",
+   "sd": {
+    "event": "sd",
+    "mounted": false,
+    "rc": 263,
+    "size_mb": 0
+   },
+   "start_ceiling_exceeded": null,
+   "start_memory_released": {
+    "event": "start_memory_released",
+    "freed": 0,
+    "heap_after": 11058327,
+    "preload_dropped": false
+   },
+   "start_peak": {
+    "ceiling": 12582912,
+    "event": "start_peak",
+    "heap_peak": 12049240
+   },
+   "tor_heap_peak_run": 13734891,
+   "tor_ready": {
+    "since_start_ms": 11735
+   },
+   "torstatus_end": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 2,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 2,
+     "dir_age_min": 35,
+     "dir_relays": 9900,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 15,
+     "uptime_min": 1
+    }
+   }
+  },
+  {
+   "app_sha256": "a214c591c939c69bc36fc4a0ae70b27dc91c18c6bd07698890a2de15e70ee9f6",
+   "at_rest": [
+    {
+     "internal_free": 218208,
+     "phase": "dir_microdescs",
+     "psram_free": 11680332,
+     "psram_largest": 10747904,
+     "s": 35,
+     "tor_heap": 13918872
+    },
+    {
+     "internal_free": 238652,
+     "phase": "ready",
+     "psram_free": 8554328,
+     "psram_largest": 6946816,
+     "s": 65,
+     "tor_heap": 16909760
+    },
+    {
+     "internal_free": 238424,
+     "phase": "ready",
+     "psram_free": 8585244,
+     "psram_largest": 6946816,
+     "s": 95,
+     "tor_heap": 16879076
+    }
+   ],
+   "attempt": 57,
+   "dir_loaded": {
+    "decode_ms": 2886,
+    "format": 4,
+    "ignored": true,
+    "raw": 4713479,
+    "read_ms": 204,
+    "store": 0,
+    "stored": 2274189
+   },
+   "dir_saved": null,
+   "elf_sha256": "0c285ae07eddaa959ee7c12d94de8817ec65b06095aa853b348eeffc21fc55f6",
+   "ended_in": "ready",
+   "image": "r103a",
+   "kind": "cold, start ceiling 17 MiB: passes",
+   "lowest_free": {
+    "internal": 106052,
+    "psram": 7616792
+   },
+   "peak_top": {
+    "level": 17632557,
+    "top": [
+     [
+      3567939,
+      "bootstrap_start"
+     ],
+     [
+      1192080,
+      "bootstrap_start"
+     ],
+     [
+      1064964,
+      "bootstrap_start"
+     ],
+     [
+      635776,
+      "warmup_start"
+     ],
+     [
+      606212,
+      "bootstrap_start"
+     ],
+     [
+      442368,
+      "warmup_start"
+     ],
+     [
+      409604,
+      "bootstrap_start"
+     ],
+     [
+      317888,
+      "warmup_start"
+     ],
+     [
+      294912,
+      "bootstrap_start"
+     ],
+     [
+      151556,
+      "bootstrap_start"
+     ]
+    ],
+    "untracked": 0
+   },
+   "per_phase": {
+    "clock": {
+     "internal_free_min": 258736,
+     "psram_free_min": 26137048,
+     "psram_largest_min": 25690112,
+     "rows": 1,
+     "tor_heap_max": 245378
+    },
+    "dir_microdescs": {
+     "internal_free_min": 218208,
+     "psram_free_min": 11680332,
+     "psram_largest_min": 10747904,
+     "rows": 1,
+     "tor_heap_max": 13918872
+    },
+    "ready": {
+     "internal_free_min": 238424,
+     "psram_free_min": 8554328,
+     "psram_largest_min": 6946816,
+     "rows": 2,
+     "tor_heap_max": 16909760
+    }
+   },
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 3.0
+    },
+    {
+     "phase": "off",
+     "s": 4.0
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.3
+    },
+    {
+     "phase": "clock",
+     "s": 4.6
+    },
+    {
+     "phase": "dir_consensus",
+     "s": 6.0
+    },
+    {
+     "phase": "dir_certs",
+     "s": 18.9
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 22.8
+    },
+    {
+     "phase": "first_circuit",
+     "s": 43.0
+    },
+    {
+     "phase": "relay_connect",
+     "s": 44.0
+    },
+    {
+     "phase": "ready",
+     "s": 51.8
+    }
+   ],
+   "run": "t103cc17",
+   "sd": {
+    "event": "sd",
+    "mounted": false,
+    "rc": 263,
+    "size_mb": 0
+   },
+   "start_ceiling_exceeded": null,
+   "start_memory_released": {
+    "event": "start_memory_released",
+    "freed": 0,
+    "heap_after": 16715188,
+    "preload_dropped": false
+   },
+   "start_peak": {
+    "ceiling": 17825792,
+    "event": "start_peak",
+    "heap_peak": 17025160
+   },
+   "tor_heap_peak_run": 17632557,
+   "tor_ready": {
+    "since_start_ms": 39219
+   },
+   "torstatus_end": {
+    "public": {
+     "blocked": 0,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "ready",
+     "progress": 100,
+     "tor_only": true,
+     "tor_ready": true
+    },
+    "unlocked": {
+     "circuits_open": 5,
+     "clock_relays_agree": 3,
+     "clock_relays_heard": 3,
+     "clock_spread_ds": 1,
+     "dir_age_min": 40,
+     "dir_relays": 8500,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 1,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 32,
+     "uptime_min": 1
+    }
+   }
+  },
+  {
+   "app_sha256": "a214c591c939c69bc36fc4a0ae70b27dc91c18c6bd07698890a2de15e70ee9f6",
+   "at_rest": [
+    {
+     "internal_free": 259068,
+     "phase": "clock",
+     "psram_free": 16800304,
+     "psram_largest": 16515072,
+     "s": 5,
+     "tor_heap": 9425337
+    },
+    {
+     "internal_free": 269824,
+     "phase": "blocked",
+     "psram_free": 26432000,
+     "psram_largest": 15990784,
+     "s": 35,
+     "tor_heap": 110255
+    },
+    {
+     "internal_free": 269824,
+     "phase": "blocked",
+     "psram_free": 26432000,
+     "psram_largest": 15990784,
+     "s": 65,
+     "tor_heap": 110255
+    }
+   ],
+   "attempt": 58,
+   "dir_loaded": {
+    "decode_ms": 3015,
+    "format": 4,
+    "ignored": false,
+    "raw": 4713479,
+    "read_ms": 219,
+    "store": 0,
+    "stored": 2274189
+   },
+   "dir_saved": null,
+   "elf_sha256": "0c285ae07eddaa959ee7c12d94de8817ec65b06095aa853b348eeffc21fc55f6",
+   "ended_in": "blocked",
+   "image": "r103a",
+   "kind": "warm, v4 slot, start ceiling 11 MiB: BLOCKED (memory)",
+   "lowest_free": {
+    "internal": 249088,
+    "psram": 11810204
+   },
+   "peak_top": {
+    "level": 12996467,
+    "top": [
+     [
+      3567939,
+      "bootstrap_start"
+     ],
+     [
+      1966080,
+      "bootstrap_start"
+     ],
+     [
+      1192080,
+      "preload_start"
+     ],
+     [
+      1064964,
+      "preload_start"
+     ],
+     [
+      606212,
+      "bootstrap_start"
+     ],
+     [
+      409604,
+      "bootstrap_start"
+     ],
+     [
+      294912,
+      "bootstrap_start"
+     ],
+     [
+      95152,
+      "bootstrap_start"
+     ],
+     [
+      39736,
+      "bootstrap_start"
+     ],
+     [
+      25600,
+      "client_built"
+     ]
+    ],
+    "untracked": 0
+   },
+   "per_phase": {
+    "blocked": {
+     "internal_free_min": 269824,
+     "psram_free_min": 26432000,
+     "psram_largest_min": 15990784,
+     "rows": 2,
+     "tor_heap_max": 110255
+    },
+    "clock": {
+     "internal_free_min": 259068,
+     "psram_free_min": 16800304,
+     "psram_largest_min": 16515072,
+     "rows": 1,
+     "tor_heap_max": 9425337
+    }
+   },
+   "phases": [
+    {
+     "phase": "net_link",
+     "s": 0.1
+    },
+    {
+     "phase": "net_dhcp",
+     "s": 3.1
+    },
+    {
+     "phase": "off",
+     "s": 4.1
+    },
+    {
+     "phase": "guards_load",
+     "s": 4.4
+    },
+    {
+     "phase": "clock",
+     "s": 4.7
+    },
+    {
+     "phase": "dir_stored",
+     "s": 6.1
+    },
+    {
+     "phase": "dir_certs",
+     "s": 11.2
+    },
+    {
+     "phase": "dir_microdescs",
+     "s": 14.0
+    },
+    {
+     "phase": "blocked",
+     "s": 15.5
+    }
+   ],
+   "run": "t103cw11",
+   "sd": {
+    "event": "sd",
+    "mounted": false,
+    "rc": 263,
+    "size_mb": 0
+   },
+   "start_ceiling_exceeded": {
+    "at": "bootstrap",
+    "ceiling": 11534336,
+    "event": "start_ceiling_exceeded",
+    "heap_now": 11045584,
+    "heap_seen": 12045192
+   },
+   "start_memory_released": {
+    "event": "start_memory_released",
+    "freed": 0,
+    "heap_after": 11045122,
+    "preload_dropped": false
+   },
+   "start_peak": null,
+   "tor_heap_peak_run": 13029264,
+   "tor_ready": null,
+   "torstatus_end": {
+    "public": {
+     "blocked": 6,
+     "exit_path": 1,
+     "leak_direct_tcp": 0,
+     "leak_dns": 0,
+     "leak_udp": 0,
+     "phase": "blocked",
+     "progress": 0,
+     "tor_only": true,
+     "tor_ready": false
+    },
+    "unlocked": {
+     "circuits_open": 0,
+     "clock_relays_agree": 255,
+     "clock_relays_heard": 0,
+     "clock_spread_ds": 65535,
+     "dir_age_min": 40,
+     "dir_relays": 0,
+     "dir_update_pct": 0,
+     "guards_usable": 3,
+     "link_type": 1,
+     "onion_streams": 0,
+     "phase_done": 0,
+     "phase_total": 0,
+     "reconnects": 0,
+     "tor_heap_half_mb": 0,
+     "uptime_min": 1
+    }
+   }
+  }
+ ],
+ "static": {
+  "image_total": 5700796,
+  "sd_components": {
+   "libesp_driver_sdmmc.a": 19322,
+   "libfatfs.a": 27996,
+   "libsdmmc.a": 21006
+  },
+  "tor_archive": 4314277
+ }
+}
