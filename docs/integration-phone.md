@@ -105,7 +105,17 @@ The block helps the start little: only start buffers may go there, and Tor's hea
 long-lived data. With the block kept reserved, the desk board's warm start ran out of PSRAM after
 ready (#105, FAIL 2). The Phone's start needs more PSRAM than the block gives; see the results.
 
-## 7. Failure modes
+## 7. New circuits
+
+`sgtor_new_circuits()` (simplego_tor_start.h), from any task, is the "New identity" of Tor Browser:
+no current circuit, general or onion service, is given out again; onion service connections and
+cached descriptors are forgotten; every open stream ends with `SG_STREAM_CLOSED`, so the core
+reconnects its relay on a new circuit and keeps outgoing messages in its outbox until then (core
+unchanged). The Guards stay. The PUBLIC phase goes READY, RECONNECTING, READY, never back to the
+start phases, and this RECONNECTING does not count in `reconnects`. Returns 0, or -1 if Tor is not
+running (then leave the button inactive).
+
+## 8. Failure modes
 
 | Situation | What Tor does | Status (PUBLIC) |
 | --- | --- | --- |
@@ -118,10 +128,13 @@ ready (#105, FAIL 2). The Phone's start needs more PSRAM than the block gives; s
 | Directory expired | no stream opens | BLOCKED, DIR_EXPIRED |
 | Tor network unreachable | retries | BLOCKED, GUARD_UNREACHABLE or NO_NETWORK |
 
-## 8. Status interface
+## 9. Status interface
 
 `simplego_tor_status.h` v1 is unchanged (the Phone's verbatim copy at `4c8c3c3` keeps working;
 `SG_TOR_BLOCKED_MEMORY` = 6 was appended in #103). v2 (`simplego_tor_status_public_v2`) is v1 plus
 `eta_s` (seconds to READY, `SG_TOR_ETA_UNKNOWN` without an estimate) and `eta_basis` (warm or cold
-measurements). The estimate comes from measured phase times of desk board starts (the medians are in
+measurements). `simplego_tor_status_unlocked_v2` is UNLOCKED v1 plus `vanguards_mode` (0 off, 1
+lite, 2 full) and `guards_primary` (the primary Guards Arti keeps, from its guard parameters; with
+`guards_usable` the page shows "2 of 3" honestly), both read from the running client; 0xFF until it
+exists. The estimate comes from measured phase times of desk board starts (the medians are in
 `sg_tor_status.c`); on the Phone, Wi-Fi association and the relay's distance will make it differ.

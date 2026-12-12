@@ -21,3 +21,12 @@ Report #105 (two pages at most) and the guide. FAIL and INCONCLUSIVE kept as the
 Privacy as before; privacy check before every push. Git: new branch feat/phone-package from the new main, Conventional Commits split by module, push allowed, draft PR. main is touched only by the merge in step 0. Do not touch the SimpleGo repository; the Phone chat links the package.
 
 Standing rules: COM8 only, COM14 never. No eFuse, Secure Boot or flash encryption changes. Core read only. Frozen transport API v1 unchanged. Write in English.
+
+## Addition (received 2026-12-12, archived as received)
+
+Addition to the running task, from the Phone chat's questions (claude/phone-tor-comm-019.md, copy in the briefings folder):
+
+a) Vanguards: add a field to the UNLOCKED class of status v2: vanguards mode (0 off, 1 lite, 2 full), filled from Arti's actual configuration.
+b) Guards: keep guards_usable and add the total of primary guards as a second field, read from Arti's configuration, so the page can show "2 of 3" honestly.
+c) New circuits: add sgtor_new_circuits(), callable from any task. It retires all existing circuits and makes later streams use fresh circuits; the guards stay the same (as in Tor Browser's "New identity"). While it runs the PUBLIC phase shows RECONNECTING, never the start phases, so the Phone's locked start screen does not come back. Messages wait in the core's outbox until the relay is reconnected (core unchanged). This user action does not count in the reconnects counter.
+d) Extend the NEVER test and the integration guide for a) to c). Test c) once on COM8 within the existing budget if possible; otherwise host test and say the board run is open.

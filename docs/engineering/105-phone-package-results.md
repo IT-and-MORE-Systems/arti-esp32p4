@@ -119,3 +119,24 @@ The numbers suggest three ways forward, each a decision for the Phone and Native
 - the block stays with Tor until about 30 s after ready (t105w1 behaviour);
 - the 32 MB board;
 - a smaller Tor at rest, for example dropping Arti's second consensus read (3.6 MB, identified here).
+
+## Addition (Phone chat questions, comm-019)
+
+- **a) Vanguards, b) Guards (PASS, host).** UNLOCKED v2 (`sg_tor_status_unlocked_v2_t`, 32 bytes)
+  is v1 in place plus `vanguards_mode` and `guards_primary`, read from the running client: Arti's
+  vanguard manager's mode and its guard parameters (`guard-n-primary-guards`, 3 by default). Two
+  spare raw fields carry them (`pad0`, `pad1` renamed), so the raw copy keeps its 72 bytes.
+- **c) New circuits (PASS, host; board run OPEN).** `sgtor_new_circuits()` retires every general
+  and onion-service circuit (Arti's own retire), forgets onion service connections and descriptors
+  (new hook in tor-hsclient), and ends every stream so the core reconnects. Guards are untouched.
+  The status task does not count the following RECONNECTING in `reconnects` (a 120 s window, closed
+  by the next READY). Host test `lab_forget_gives_new_circuit` (tor-hsclient, mock connector) shows
+  a new connection with fresh data after the call and reuse before it. The bootstrap budget of #105
+  was used up, so **the COM8 run of c) is open**: the phase sequence READY, RECONNECTING, READY and
+  the relay reconnect on the board are not measured.
+- **d)** The NEVER test now also covers UNLOCKED v2, the renamed raw fields, the exact function list
+  of simplego_tor_start.h (controls only) and its lend counters (12 tests, PASS). It caught one name:
+  the lend counter `last_return_ms` was renamed to `return_ms`.
+- The archive was rebuilt with these changes and pinned as **0.105.1** (63,329,740 bytes, SHA-256
+  `29748471…2d7c`); the Phone link check passes with it. The desk image builds with the console
+  command `tornewcirc` for the open board run.
