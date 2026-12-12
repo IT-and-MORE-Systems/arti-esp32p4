@@ -78,3 +78,10 @@ Shrink options of #102 now done: option 2 was a wrong attribution (see the #103 
 saving came from option 8's neighbour, the microdescriptor table (-4.6 MB at the warm peak);
 option 4 (compressed slots) is built and measured; option 6 (SD card) is built, its board run is
 open (no card answered on the desk board).
+
+## After #104 (added 2026-12-12)
+
+| Item | Result | Source |
+| --- | --- | --- |
+| Directory slots on the SD card | ran on the desk board: warm start as fast as from flash; a save 28 s (flash 23 s) | M ([#104](104-sd-card-results.md), one run) |
+| Card tested | 120 MB SDSC, FAT32 1 KiB clusters: write 0.44 MB/s, read 3.0 MB/s | M |

@@ -57,3 +57,9 @@ A real slot from #101 on the host: written as v4 in 2.15 MB, loaded and bootstra
 Image 5.70 MB (+0.10 MB: FAT, SDMMC 68 KB and the new code). Leak counters 0 in every run.
 INCONCLUSIVE: the cold start's times vary with the network (43 to 45 s here, 41.5 to 45.2 s in #101); only one warm start loaded a v4 slot without a ceiling difference (the ceiling run t103cw12;
 the ceiling does not change what the start does unless it is crossed).
+
+## Added after #104 (2026-12-12; the text above stays as reported)
+
+The SD probe of this report used the IDF default host slot (slot 1), not slot 0 as written above.
+With slot 0 the card in the desk board answers, and the SD store ran on the board: see
+[#104 results](104-sd-card-results.md).
