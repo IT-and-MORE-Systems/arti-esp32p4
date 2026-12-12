@@ -4,7 +4,7 @@
 # The relay of the core's queues comes from a private sdkconfig fragment, by path only.
 param([string]$Lab = 'D:/t82', [string]$Out = 'D:/t92/desk', [string]$SimpleGo = 'D:/t86/simplego',
       [string]$Core = '5232f3f', [string]$Private = 'C:/Projects/SimpleGo-private/092', [switch]$SkipRust,
-      [string]$Relay = 'relay-dns.defaults', [switch]$ExitOff)
+      [string]$Relay = 'relay-dns.defaults', [switch]$ExitOff, [switch]$NoXip)
 # #094: -Relay names the private fragment (relay-onion.defaults: the core's queues on
 # our onion relay by its onion address); -ExitOff builds the Tor side with the exit
 # path off from the start (SGTOR_EXIT_OFF). Use a new -Out for another fragment: an
@@ -42,7 +42,13 @@ $buildDir = "$Out/build"
 $archive = "$Out/sgtor-desk.a"
 $fragment = "$Private/$Relay"
 if (-not (Test-Path $fragment)) { throw 'Private relay fragment missing' }
-$idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$dev/sdkconfig.defaults;$fragment",
+# #106: -NoXip: code and read-only data run from flash, not copied to PSRAM.
+$defaults = "$dev/sdkconfig.defaults;$fragment"
+if ($NoXip) {
+    Copy-Item "$PSScriptRoot/../device/sdkconfig.noxip" $dev -Force
+    $defaults += ";$dev/sdkconfig.noxip"
+}
+$idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$defaults", '-D', "DESK_XIP_OFF=$([int][bool]$NoXip)",
              '-D', 'IDF_TARGET=esp32p4', '-D', "SIMPLEGO_DIR=$SimpleGo", '-D', "SIMPLEGO_TOR_DIR=$torDir")
 if (-not $SkipRust) {
     # 1. Configure without the archive: the Rust build needs the toolchain flags and config.

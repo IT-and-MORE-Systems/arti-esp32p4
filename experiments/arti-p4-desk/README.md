@@ -230,3 +230,14 @@ simulates SimpleGo Phone's block lending (9,437,184 bytes in PSRAM, zeroed on re
 again 5 s after it came back; `lendreclaim`, `lendagain` on the running board. Rows: `SG105`. Runner:
 `run096.py time LABEL RUN reclaim --mb MS`. The Phone build of the package is
 `experiments/phone-package` (archive build and link check). Console `tornewcirc` calls `sgtor_new_circuits()` (its board run is open).
+
+## #106: the PSRAM gap
+
+`lab106.patch`: Arti's download loop goes on from the state its cache load ended in (no second load
+of the stored consensus; `set_continue_after_load(false)` restores it), the router list is reserved
+once, and `client::until_stopped` ends the start at once on a stop. `build-desk.ps1 -NoXip` builds the
+image with code executed from flash (`device/sdkconfig.noxip`). Console `torfit warm|cold KB`
+restarts with PSRAM cut to KB plus 1.5 MB for the rest of the device and the start ceiling at KB.
+Runner: `run096.py time LABEL RUN fitwarm|fitcold --mb KB`. Host twin: `P4TOR_SECOND_LOAD=1`,
+`P4TOR_STOP_MS=N`.
+
