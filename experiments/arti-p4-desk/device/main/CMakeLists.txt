@@ -5,7 +5,7 @@ if(EXISTS "${SIMPLEGO_DIR}/components/sg_mem")
     list(APPEND desk_requires sg_mem)
 endif()
 list(APPEND desk_requires fatfs sdmmc esp_driver_sdmmc esp_driver_gpio)  # #103: the SD card for the directory slots
-idf_component_register(SRCS "app.c" "lab.c" "netcount.c" "resolver.c" "flash_owner.c" "posix_ids.c" "sdcard.c"
+idf_component_register(SRCS "app.c" "lab.c" "netcount.c" "resolver.c" "flash_owner.c" "posix_ids.c" "sdcard.c" "lendsim.c"
     PRIV_REQUIRES ${desk_requires}
     WHOLE_ARCHIVE)
 if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB

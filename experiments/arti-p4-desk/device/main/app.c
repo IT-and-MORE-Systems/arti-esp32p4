@@ -86,6 +86,11 @@ extern void sgtor_service_prof_row(void);
 extern void sgtor_service_mem_row(const char *tag);
 extern void sgtor_service_dir_update(bool full);
 extern int sgtor_lab_preload(void);
+/* #105 lab: the Phone's block lending, simulated (lendsim.c). */
+extern bool lendsim_init(void);
+extern bool lendsim_reclaim(uint32_t wait_ms);
+extern void lendsim_release_hold(void);
+extern void lendsim_reclaim_at(uint32_t at_ms);
 extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t *relay_id);
 extern void sgtor_lab_probe_fail_first(void);
 extern void sgtor_lab_stale_test(void);
@@ -256,6 +261,11 @@ static int64_t rtc_ms_at_boot, rtc_taken_us;
 #define CEIL_WARM_MAGIC 0x53473133u
 #define CEIL_COLD_MAGIC 0x53473134u
 static RTC_NOINIT_ATTR uint32_t ceil_mb_flag;
+/* #105 lab: "torreclaimat MS" restarts, and the simulated Phone asks for its
+ * lent block MS after boot (then lends it again 5 s after it came back). */
+#define RECLAIM_MAGIC 0x53473135u
+static RTC_NOINIT_ATTR uint32_t reclaim_ms_flag;
+static uint32_t reclaim_ms_boot;
 static RTC_NOINIT_ATTR uint32_t cold_dir_flag;
 static bool cold_dir_boot, probe_fail_boot, stale_test_boot, store_sd_boot;
 static uint32_t ceil_mb_boot;
@@ -272,9 +282,10 @@ static void rtc_capture(void)
     store_sd_boot = cold_dir_flag == STORE_SD_MAGIC;
     ceil_mb_boot = (cold_dir_flag == CEIL_WARM_MAGIC || cold_dir_flag == CEIL_COLD_MAGIC) && ceil_mb_flag <= 30 ? ceil_mb_flag : 0;
     cold_dir_boot = cold_dir_flag == COLD_DIR_MAGIC || stale_test_boot || cold_dir_flag == CEIL_COLD_MAGIC;
+    reclaim_ms_boot = cold_dir_flag == RECLAIM_MAGIC && reclaim_ms_flag >= 1000 && reclaim_ms_flag <= 600000 ? reclaim_ms_flag : 0;
     probe_fail_boot = cold_dir_flag == PROBE_FAIL_MAGIC;
     cold_dir_flag = 0;
-    rtc_ms_at_boot = soft && !cold_dir_boot && !probe_fail_boot && !store_sd_boot && !ceil_mb_boot && ms >= BUILD_FLOOR_MS ? ms : 0;
+    rtc_ms_at_boot = soft && !cold_dir_boot && !probe_fail_boot && !store_sd_boot && !ceil_mb_boot && !reclaim_ms_boot && ms >= BUILD_FLOOR_MS ? ms : 0;
     printf("SG92 {\"event\":\"rtc\",\"reset_reason\":%d,\"kept\":%s,\"cold_dir\":%s,\"probe_fail\":%s}\n", reason,
            rtc_ms_at_boot ? "true" : "false", cold_dir_boot ? "true" : "false", probe_fail_boot ? "true" : "false");
 }
@@ -531,6 +542,8 @@ static void torstaletest(void) { tor_restart_with(STALE_TEST_MAGIC); }
 static void torstoresd(void) { tor_restart_with(STORE_SD_MAGIC); }
 static unsigned ceil_pending_mb; static bool ceil_pending_cold;
 static void torceil(void) { ceil_mb_flag = ceil_pending_mb; tor_restart_with(ceil_pending_cold ? CEIL_COLD_MAGIC : CEIL_WARM_MAGIC); }
+static uint32_t reclaim_pending_ms;
+static void torreclaimat(void) { reclaim_ms_flag = reclaim_pending_ms; tor_restart_with(RECLAIM_MAGIC); }
 
 /* Rust jobs need more stack than the console task has (#086 d1-r1); they run
  * on this worker, whose 48 KiB stack is in PSRAM (no flash access). */
@@ -558,6 +571,9 @@ static void tor_job_task(void *arg)
         else if (job == 18) sd_speed();
         else if (job == 19 && !store_sd_boot) sd_seed();
         else if (job == 20) sd_slots();
+        else if (job == 21) torreclaimat();
+        else if (job == 22) { lendsim_reclaim(3000); }
+        else if (job == 23) { lendsim_release_hold(); printf("SG105 {\"event\":\"lendagain\",\"rc\":%d}\n", simplego_tor_start()); }
         else if (job == 9) sgtor_service_prof_row();
         else if (job == 10) sgtor_service_hw_row();
     }
@@ -595,6 +611,13 @@ static void console_line(char *line)
     else if (strcmp(line, "sdspeed") == 0) tor_job(18);
     else if (strcmp(line, "sdseed") == 0) tor_job(19);
     else if (strcmp(line, "sdls") == 0) tor_job(20);
+    else if (strncmp(line, "torreclaimat ", 13) == 0) {
+        reclaim_pending_ms = (uint32_t)atoi(line + 13);
+        if (reclaim_pending_ms >= 1000 && reclaim_pending_ms <= 600000) tor_job(21);
+        else puts("SG105 {\"event\":\"torreclaimat_refused\"}");
+    }
+    else if (strcmp(line, "lendreclaim") == 0) tor_job(22);
+    else if (strcmp(line, "lendagain") == 0) tor_job(23);
     else if (strcmp(line, "torphases") == 0) sgtor_status_history_print();
     else if (strcmp(line, "torprof") == 0) tor_job(9);
     else if (strcmp(line, "torhw") == 0) tor_job(10);
@@ -741,6 +764,12 @@ void app_main(void)
     }
     /* #097: the flash owner first, then the stored directory is loaded and
      * parsed ahead on other threads while the network and the core come up. */
+    /* #105: the Phone lends its 9 MB block before Tor's start (simulated). r105c:
+     * only in a reclaim run ("torreclaimat"); a normal boot runs without it. */
+    if (reclaim_ms_boot && lendsim_init()) {
+        lendsim_reclaim_at(reclaim_ms_boot);
+        printf("SG105 {\"event\":\"reclaim_planned\",\"at_ms\":%u}\n", (unsigned)reclaim_ms_boot);
+    }
     lab_event("tor_preload", sgtor_lab_preload());
     int rc = simplego_core_init();
     if (rc != 0) { fail("core_init", rc); return; }
