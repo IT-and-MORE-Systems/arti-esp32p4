@@ -1,0 +1,591 @@
+{
+ "assignment": "106",
+ "board_runs": [
+  {
+   "abort_reason": null,
+   "aborts": 0,
+   "app_sha256": "cbc99594b3aa0d093469db73da6c3397389209c463d51f2ddd78f4c09eeed8e0",
+   "at_rest": [
+    {
+     "phase": "ready",
+     "psram_free": 22884276,
+     "s": 35,
+     "tor_heap": 8306622
+    },
+    {
+     "phase": "ready",
+     "psram_free": 22884276,
+     "s": 65,
+     "tor_heap": 8306630
+    }
+   ],
+   "attempt": "booked by install",
+   "boots": 1,
+   "dir_loaded": {
+    "decode_ms": 3300,
+    "format": 4,
+    "read_ms": 339
+   },
+   "image": "r106x",
+   "kind": "warm, XIP off (code from flash)",
+   "lowest_free": {
+    "internal": 238880,
+    "psram": 19466608
+   },
+   "peak_top": {
+    "level": 11759131,
+    "top": [
+     [
+      2230416,
+      "preload_start"
+     ],
+     [
+      1192320,
+      "preload_start"
+     ],
+     [
+      1064964,
+      "preload_start"
+     ],
+     [
+      606212,
+      "bootstrap_start"
+     ],
+     [
+      540676,
+      "bootstrap_start"
+     ],
+     [
+      524288,
+      "bootstrap_start"
+     ],
+     [
+      524288,
+      "bootstrap_start"
+     ],
+     [
+      409604,
+      "bootstrap_start"
+     ],
+     [
+      407376,
+      "bootstrap_start"
+     ],
+     [
+      407376,
+      "bootstrap_start"
+     ]
+    ],
+    "untracked": 0
+   },
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     3.2
+    ],
+    [
+     "off",
+     4.2
+    ],
+    [
+     "guards_load",
+     4.5
+    ],
+    [
+     "clock",
+     5.0
+    ],
+    [
+     "dir_stored",
+     6.8
+    ],
+    [
+     "dir_certs",
+     10.0
+    ],
+    [
+     "dir_microdescs",
+     14.2
+    ],
+    [
+     "first_circuit",
+     14.9
+    ],
+    [
+     "relay_connect",
+     15.9
+    ],
+    [
+     "ready",
+     28.3
+    ]
+   ],
+   "psram_heap_total": 33554432,
+   "run": "t106x",
+   "start_peak": 11759131,
+   "tor_heap_peak_run": 11759131,
+   "upd": [
+    0,
+    1,
+    false,
+    0,
+    0
+   ]
+  },
+  {
+   "abort_reason": null,
+   "aborts": 0,
+   "app_sha256": "87eb613b96f2cad148d5bc41373f278473cd9f49bcf01a8ea5c76b89429cb53d",
+   "at_rest": [
+    {
+     "phase": "ready",
+     "psram_free": 17223056,
+     "s": 35,
+     "tor_heap": 8355351
+    },
+    {
+     "phase": "ready",
+     "psram_free": 17223060,
+     "s": 65,
+     "tor_heap": 8355351
+    }
+   ],
+   "attempt": "booked by install",
+   "boots": 1,
+   "dir_loaded": {
+    "decode_ms": 3530,
+    "format": 4,
+    "read_ms": 335
+   },
+   "image": "r106a",
+   "kind": "warm, XIP on",
+   "lowest_free": {
+    "internal": 223816,
+    "psram": 13855188
+   },
+   "peak_top": {
+    "level": 11758983,
+    "top": [
+     [
+      2230416,
+      "preload_start"
+     ],
+     [
+      1192320,
+      "preload_start"
+     ],
+     [
+      1064964,
+      "dir_load_end"
+     ],
+     [
+      606212,
+      "bootstrap_start"
+     ],
+     [
+      540676,
+      "bootstrap_start"
+     ],
+     [
+      524288,
+      "bootstrap_start"
+     ],
+     [
+      524288,
+      "bootstrap_start"
+     ],
+     [
+      409604,
+      "bootstrap_start"
+     ],
+     [
+      407376,
+      "bootstrap_start"
+     ],
+     [
+      407376,
+      "bootstrap_start"
+     ]
+    ],
+    "untracked": 0
+   },
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     2.9
+    ],
+    [
+     "off",
+     3.9
+    ],
+    [
+     "guards_load",
+     4.3
+    ],
+    [
+     "clock",
+     4.8
+    ],
+    [
+     "dir_stored",
+     6.4
+    ],
+    [
+     "dir_certs",
+     8.2
+    ],
+    [
+     "dir_microdescs",
+     13.6
+    ],
+    [
+     "first_circuit",
+     14.4
+    ],
+    [
+     "relay_connect",
+     15.2
+    ],
+    [
+     "ready",
+     22.6
+    ]
+   ],
+   "psram_heap_total": 27943808,
+   "run": "t106w",
+   "start_peak": 11758983,
+   "tor_heap_peak_run": 11758983,
+   "upd": [
+    0,
+    1,
+    false,
+    0,
+    0
+   ]
+  },
+  {
+   "abort_reason": null,
+   "aborts": 0,
+   "app_sha256": "87eb613b96f2cad148d5bc41373f278473cd9f49bcf01a8ea5c76b89429cb53d",
+   "at_rest": [
+    {
+     "phase": "ready",
+     "psram_free": 7752492,
+     "s": 65,
+     "tor_heap": 17685192
+    },
+    {
+     "phase": "ready",
+     "psram_free": 17297836,
+     "s": 95,
+     "tor_heap": 8235040
+    }
+   ],
+   "attempt": 67,
+   "boots": 1,
+   "dir_loaded": {
+    "decode_ms": 3082,
+    "format": 4,
+    "read_ms": 316
+   },
+   "image": "r106a",
+   "kind": "cold (torcolddir)",
+   "lowest_free": {
+    "internal": 97560,
+    "psram": 7387284
+   },
+   "peak_top": {
+    "level": 18007810,
+    "top": [
+     [
+      3568870,
+      "bootstrap_start"
+     ],
+     [
+      1192440,
+      "bootstrap_start"
+     ],
+     [
+      1064964,
+      "bootstrap_start"
+     ],
+     [
+      635968,
+      "warmup_end"
+     ],
+     [
+      606212,
+      "bootstrap_start"
+     ],
+     [
+      542512,
+      "warmup_end"
+     ],
+     [
+      409604,
+      "bootstrap_start"
+     ],
+     [
+      294912,
+      "bootstrap_start"
+     ],
+     [
+      131072,
+      "warmup_end"
+     ],
+     [
+      110592,
+      "bootstrap_start"
+     ]
+    ],
+    "untracked": 0
+   },
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     3.0
+    ],
+    [
+     "off",
+     4.0
+    ],
+    [
+     "guards_load",
+     4.3
+    ],
+    [
+     "clock",
+     4.6
+    ],
+    [
+     "dir_consensus",
+     5.6
+    ],
+    [
+     "dir_certs",
+     19.0
+    ],
+    [
+     "dir_microdescs",
+     23.0
+    ],
+    [
+     "first_circuit",
+     43.2
+    ],
+    [
+     "relay_connect",
+     44.6
+    ],
+    [
+     "ready",
+     52.5
+    ]
+   ],
+   "psram_heap_total": 27943808,
+   "run": "t106c",
+   "start_peak": 17006453,
+   "tor_heap_peak_run": 18028978,
+   "upd": [
+    1,
+    1,
+    false,
+    3568870,
+    0
+   ]
+  },
+  {
+   "abort_reason": "OS can't spawn worker thread: Not enough space (os error 12)",
+   "aborts": 1,
+   "app_sha256": "87eb613b96f2cad148d5bc41373f278473cd9f49bcf01a8ea5c76b89429cb53d",
+   "attempt": 68,
+   "boots": 2,
+   "dir_loaded": {
+    "decode_ms": 3528,
+    "format": 4,
+    "read_ms": 320
+   },
+   "fit": {
+    "cold": false,
+    "event": "fit",
+    "kb": 8154,
+    "margin_kb": 1536,
+    "psram_free_after": 10109932,
+    "psram_free_before": 27935792,
+    "reserved": 17825792
+   },
+   "image": "r106a",
+   "kind": "fit test, warm: 8154 KB for Tor's heap, ceiling 8154 KB, margin 1536 KB",
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     2.9
+    ],
+    [
+     "off",
+     3.9
+    ],
+    [
+     "guards_load",
+     4.3
+    ]
+   ],
+   "psram_heap_total": 27943808,
+   "run": "t106fw"
+  }
+ ],
+ "core": "2b814e1",
+ "host_twin": {
+  "c_hint": {
+   "heap_peak": 18338842,
+   "lines": [
+    "PEAKTOP level 18338842 [(3568870, 0), (1510424, 0), (1196048, 0), (671760, 0), (540688, 0), (407417, 0), (386064, 0), (327680, 0), (236539, 0), (167952, 0)]",
+    "HEAP_AT_READY 18061416",
+    "HEAP_REST 19032656"
+   ],
+   "upd": [
+    1,
+    1,
+    false,
+    3568870,
+    0
+   ]
+  },
+  "c_new": {
+   "heap_peak": 18331237,
+   "lines": [
+    "PEAKTOP level 18331237 [(3568870, 0), (1510424, 0), (1196048, 0), (671760, 0), (540688, 0), (407417, 0), (386064, 0), (327680, 0), (236539, 0), (167952, 0)]",
+    "HEAP_AT_READY 18011325",
+    "HEAP_REST 18949496"
+   ],
+   "upd": [
+    1,
+    1,
+    false,
+    3568870,
+    0
+   ]
+  },
+  "c_stop": {
+   "lines": [
+    "STOP at_ms 1500 stopped true bootstrap_pct 15 ended_ms Some(4) client_dropped_ms Some(4) lent_live 0"
+   ]
+  },
+  "w_hint": {
+   "heap_peak": 12908598,
+   "lines": [
+    "PEAKTOP level 12907606 [(2088000, 0), (1509056, 0), (1196048, 0), (671760, 0), (540688, 0), (540688, 0), (524288, 0), (524288, 0), (407048, 0), (407048, 0)]",
+    "HEAP_AT_READY 10060981",
+    "HEAP_REST 15004765"
+   ],
+   "upd": [
+    1,
+    1,
+    false,
+    0,
+    0
+   ]
+  },
+  "w_new": {
+   "heap_peak": 12908724,
+   "lines": [
+    "PEAKTOP level 12907236 [(2088000, 0), (1509056, 0), (1196048, 0), (671760, 0), (540688, 0), (540688, 0), (524288, 0), (524288, 0), (407048, 0), (407048, 0)]",
+    "HEAP_AT_READY 9797485",
+    "HEAP_REST 15114320"
+   ],
+   "upd": [
+    1,
+    1,
+    false,
+    0,
+    0
+   ]
+  },
+  "w_second": {
+   "heap_peak": 15955260,
+   "lines": [
+    "PEAKTOP level 15910634 [(3565020, 0), (2490368, 0), (1509056, 0), (1196048, 0), (671760, 0), (671760, 0), (540688, 0), (386064, 0), (327680, 0), (167952, 0)]",
+    "HEAP_AT_READY 12495615",
+    "HEAP_REST 14480404"
+   ],
+   "upd": [
+    1,
+    2,
+    false,
+    0,
+    0
+   ]
+  },
+  "w_stop": {
+   "lines": [
+    "STOP at_ms 5 stopped true bootstrap_pct 72 ended_ms Some(48) client_dropped_ms Some(48) lent_live 0"
+   ]
+  }
+ },
+ "ledger": {
+  "granted": 6,
+  "note": "69 is the restart after the abort of t106fw; 70 unused",
+  "used": [
+   65,
+   66,
+   67,
+   68,
+   69
+  ]
+ },
+ "new_circuits": {
+  "back_to_ready": true,
+  "rows": [
+   {
+    "circuits_open": 5,
+    "event": "torstatus",
+    "ms": 131424,
+    "phase_public": "ready",
+    "reconnects": 0
+   },
+   {
+    "event": "new_circuits",
+    "ms": 133436
+   },
+   {
+    "event": "tornewcirc",
+    "ms": 133439,
+    "rc": 0
+   },
+   {
+    "event": "phase",
+    "ms": 133797,
+    "phase": "reconnecting"
+   },
+   {
+    "event": "phase",
+    "ms": 145197,
+    "phase": "ready"
+   },
+   {
+    "circuits_open": 1,
+    "event": "torstatus",
+    "ms": 148424,
+    "phase_public": "ready",
+    "reconnects": 0
+   }
+  ],
+  "run": "t106c (running board, no restart)"
+ }
+}
