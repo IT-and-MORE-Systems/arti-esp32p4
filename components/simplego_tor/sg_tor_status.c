@@ -12,6 +12,7 @@
  * Copyright (C) 2026 Sascha Dämgen, IT & MORE Systems
  * SPDX-License-Identifier: AGPL-3.0
  */
+#include "sdkconfig.h"
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -42,6 +43,10 @@ _Static_assert(offsetof(sgtor_raw_t, clock_heard) == 12 && offsetof(sgtor_raw_t,
 /* The public structs (test/test_status_header.py checks the same). */
 _Static_assert(sizeof(sg_tor_status_public_t) == 20, "PUBLIC: no field without the allow list");
 _Static_assert(offsetof(sg_tor_status_public_t, leak_direct_tcp) == 8, "PUBLIC layout");
+_Static_assert(sizeof(sg_tor_status_public_v2_t) == 24 && offsetof(sg_tor_status_public_v2_t, eta_s) == 20,
+               "PUBLIC v2: v1 in place, then the estimate");
+_Static_assert(offsetof(sg_tor_status_public_v2_t, leak_udp) == offsetof(sg_tor_status_public_t, leak_udp),
+               "PUBLIC v2 starts with v1");
 _Static_assert(sizeof(sg_tor_status_unlocked_t) == 28, "UNLOCKED: no field without the allow list");
 _Static_assert(offsetof(sg_tor_status_unlocked_t, reconnects) == 20 &&
                offsetof(sg_tor_status_unlocked_t, uptime_min) == 24, "UNLOCKED layout");
@@ -76,6 +81,9 @@ static TaskHandle_t s_task;
 #define HISTORY 48
 static struct { uint8_t phase, pct, blocked; uint32_t ms; } s_hist[HISTORY];
 static unsigned s_hist_n;
+/* #105: when the current phase began (ms since boot), for the estimate. */
+static atomic_uint s_phase_since_ms;
+static atomic_bool s_dir_stored;
 
 static const char *const s_names[SG_TOR_PHASE_COUNT] = {
     "off", "net_link", "net_dhcp", "guards_load", "clock", "guards_connect", "dir_stored",
@@ -152,6 +160,7 @@ static void phase_task(void *arg)
         uint8_t blocked;
         sg_tor_phase_t prev = (sg_tor_phase_t)atomic_load(&s_phase);
         sg_tor_phase_t p = derive(&r, &blocked);
+        atomic_store(&s_dir_stored, r.dir_stored != 0);
         if (p == SG_TOR_PHASE_OFF) s_ready_once = false;
         unsigned prev_blocked = atomic_exchange(&s_blocked, blocked);
         if (p != prev || blocked != prev_blocked) {
@@ -160,6 +169,7 @@ static void phase_task(void *arg)
                 atomic_fetch_add(&s_reconnects, 1);
             atomic_store(&s_phase, p);
             uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
+            if (p != prev) atomic_store(&s_phase_since_ms, ms);
             portENTER_CRITICAL(&s_mux);
             if (s_hist_n < HISTORY) {
                 s_hist[s_hist_n].phase = (uint8_t)p;
@@ -170,11 +180,13 @@ static void phase_task(void *arg)
             }
             portEXIT_CRITICAL(&s_mux);
             /* Lab timing (#096): time since boot, Arti's progress, counts only. */
+#if CONFIG_SIMPLEGO_TOR_PHASE_ROWS
             printf("SG96 {\"event\":\"phase\",\"phase\":\"%s\",\"ms\":%lld,\"pct\":%u,\"blocked\":%u,"
                    "\"done\":%lu,\"total\":%lu,\"stored\":%u}\n",
                    simplego_tor_phase_name(p), (long long)(esp_timer_get_time() / 1000), (unsigned)r.pct,
                    (unsigned)blocked, (unsigned long)r.stage_done, (unsigned long)r.stage_total,
                    (unsigned)r.dir_stored);
+#endif
             sg_tor_phase_cb_t cb;
             void *ctx;
             portENTER_CRITICAL(&s_mux);
@@ -253,6 +265,60 @@ void simplego_tor_status_public(sg_tor_status_public_t *out)
 }
 
 static uint16_t sat16(uint32_t v) { return v > 0xFFFE ? 0xFFFE : (uint16_t)v; }
+
+/* #105: measured time from entering a phase to READY, in 0.1 s: the medians
+ * of desk board starts (ESP32-P4, Ethernet, the home relay by its onion
+ * address; experiments/arti-p4-desk/evidence): warm t103w1, t103w2, t103cw12,
+ * t104sdw (n = 4), cold t103c, t103cc17 (n = 2). 0: not measured for that
+ * kind of start. GUARDS_CONNECT was never seen as its own phase there: the
+ * next phase's value stands for it. RECONNECTING uses RELAY_CONNECT's. */
+static const uint16_t s_eta_warm_ds[SG_TOR_PHASE_COUNT] = {
+    [SG_TOR_PHASE_GUARDS_LOAD] = 307, [SG_TOR_PHASE_CLOCK] = 302, [SG_TOR_PHASE_GUARDS_CONNECT] = 288,
+    [SG_TOR_PHASE_DIR_STORED] = 288, [SG_TOR_PHASE_DIR_CERTS] = 249, [SG_TOR_PHASE_DIR_MICRODESCS] = 212,
+    [SG_TOR_PHASE_FIRST_CIRCUIT] = 200, [SG_TOR_PHASE_RELAY_CONNECT] = 184, [SG_TOR_PHASE_RECONNECTING] = 184,
+};
+static const uint16_t s_eta_cold_ds[SG_TOR_PHASE_COUNT] = {
+    [SG_TOR_PHASE_GUARDS_LOAD] = 486, [SG_TOR_PHASE_CLOCK] = 483, [SG_TOR_PHASE_GUARDS_CONNECT] = 471,
+    [SG_TOR_PHASE_DIR_CONSENSUS] = 471, [SG_TOR_PHASE_DIR_CERTS] = 337, [SG_TOR_PHASE_DIR_MICRODESCS] = 296,
+    [SG_TOR_PHASE_FIRST_CIRCUIT] = 88, [SG_TOR_PHASE_RELAY_CONNECT] = 78, [SG_TOR_PHASE_RECONNECTING] = 78,
+};
+
+/* Seconds to READY for `phase`, entered `in_ms` ago; a warm start (stored
+ * directory) uses the warm table, and the cold one for a phase it has no
+ * value for (a warm start that has to download a consensus). */
+static uint16_t eta(uint8_t phase, bool warm, uint32_t in_ms, uint8_t *basis)
+{
+    if (phase == SG_TOR_PHASE_READY || phase == SG_TOR_PHASE_DIR_UPDATE) {
+        *basis = warm ? SG_TOR_ETA_WARM : SG_TOR_ETA_COLD;
+        return 0;
+    }
+    if (phase >= SG_TOR_PHASE_COUNT) { *basis = SG_TOR_ETA_NONE; return SG_TOR_ETA_UNKNOWN; }
+    const uint16_t *t = warm ? s_eta_warm_ds : s_eta_cold_ds;
+    *basis = warm ? SG_TOR_ETA_WARM : SG_TOR_ETA_COLD;
+    if (!t[phase] && warm) { t = s_eta_cold_ds; *basis = SG_TOR_ETA_COLD; }
+    uint16_t ds = t[phase];
+    if (!ds) { *basis = SG_TOR_ETA_NONE; return SG_TOR_ETA_UNKNOWN; }
+    /* Never below what the next measured boot phase still takes. */
+    uint16_t next = 0;
+    for (unsigned p = phase + 1u; p <= SG_TOR_PHASE_RELAY_CONNECT; p++)
+        if (t[p] && t[p] < ds) { next = t[p]; break; }
+    int32_t left = (int32_t)ds - (int32_t)(in_ms / 100u);
+    if (left < (int32_t)next) left = next;
+    return (uint16_t)((left + 9) / 10);
+}
+
+void simplego_tor_status_public_v2(sg_tor_status_public_v2_t *out)
+{
+    if (!out) return;
+    sg_tor_status_public_t v1;
+    simplego_tor_status_public(&v1);
+    memset(out, 0, sizeof(*out));
+    memcpy(out, &v1, sizeof(v1));
+    out->version = SG_TOR_STATUS_PUBLIC_V2_VERSION;
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    uint32_t in_ms = now - atomic_load(&s_phase_since_ms);
+    out->eta_s = eta(v1.phase, atomic_load(&s_dir_stored), in_ms, &out->eta_basis);
+}
 
 void simplego_tor_status_unlocked(sg_tor_status_unlocked_t *out)
 {

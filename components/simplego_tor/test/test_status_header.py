@@ -32,11 +32,13 @@ UNLOCKED = [
     ("uint16_t", "onion_streams"), ("uint8_t", "link_type"), ("uint8_t", "reserved"), ("uint16_t", "reconnects"),
     ("uint16_t", "tor_heap_half_mb"), ("uint32_t", "uptime_min"),
 ]
-SIZES = {"sg_tor_status_public_t": 20, "sg_tor_status_unlocked_t": 28}
+# #105: v2 is v1 in place plus the estimate (no other field).
+PUBLIC_V2 = PUBLIC + [("uint16_t", "eta_s"), ("uint8_t", "eta_basis"), ("uint8_t", "reserved")]
+SIZES = {"sg_tor_status_public_t": 20, "sg_tor_status_unlocked_t": 28, "sg_tor_status_public_v2_t": 24}
 FUNCTIONS = {
     "simplego_tor_status_init", "simplego_tor_status_public", "simplego_tor_status_unlocked",
     "simplego_tor_status_set_callback", "simplego_tor_status_link", "simplego_tor_status_set_net_counts",
-    "simplego_tor_phase_name",
+    "simplego_tor_phase_name", "simplego_tor_status_public_v2",
 }
 RAW = [
     "svc", "stage", "conn_ok", "pct", "next_stage", "next_pct", "dir_stored", "exit", "arti_blocked",
@@ -88,6 +90,15 @@ class StatusHeader(unittest.TestCase):
     def test_public_fields_exact(self):
         self.assertEqual(c_struct(self.h, "sg_tor_status_public_t"), PUBLIC)
 
+    def test_public_v2_fields_exact(self):
+        self.assertEqual(c_struct(self.h, "sg_tor_status_public_v2_t"), PUBLIC_V2)
+        self.assertIn("sizeof(sg_tor_status_public_v2_t) == 24", C_MIRROR.read_text(encoding="utf-8"))
+
+    def test_v1_unchanged(self):
+        # The Phone keeps a verbatim copy of v1 (4c8c3c3): its struct and version stay.
+        self.assertIn("#define SG_TOR_STATUS_VERSION 1\n", self.h)
+        self.assertEqual(c_struct(self.h, "sg_tor_status_public_t"), PUBLIC)
+
     def test_unlocked_fields_exact(self):
         self.assertEqual(c_struct(self.h, "sg_tor_status_unlocked_t"), UNLOCKED)
 
@@ -98,7 +109,7 @@ class StatusHeader(unittest.TestCase):
         self.assertIn("sizeof(sg_tor_status_unlocked_t) == 28", C_MIRROR.read_text(encoding="utf-8"))
 
     def test_no_identifying_names(self):
-        for typ, name in PUBLIC + UNLOCKED + [("", n) for n in RAW]:
+        for typ, name in PUBLIC_V2 + UNLOCKED + [("", n) for n in RAW]:
             self.assertEqual(forbidden(name), [], name)
 
     def test_functions_exact(self):

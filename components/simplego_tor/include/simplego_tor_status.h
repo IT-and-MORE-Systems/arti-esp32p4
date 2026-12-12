@@ -23,11 +23,16 @@
  * rounded): 0 until the clock is accepted (Arti does not start before),
  * 100 only when Arti is ready for traffic.
  *
+ * Versions (#105): v1 (SG_TOR_STATUS_VERSION 1, simplego_tor_status_public)
+ * is unchanged, field for field. v2 (sg_tor_status_public_v2_t, getter
+ * simplego_tor_status_public_v2) is v1 with an estimated time to READY
+ * appended; its version field is 2. A device built against v1 keeps working.
+ *
  * Cost: both getters copy a few counters under a short lock; polling at
  * 10 Hz is fine. Phase changes are detected by a small task every 100 ms;
  * the callback runs on that task and must return quickly.
  *
- * LAB ONLY (#096): built with the lab Tor client of experiments/arti-p4-desk.
+ * Built with the Tor client of the Arti laboratory (#096; the #105 package).
  *
  * Copyright (C) 2026 Sascha Dämgen, IT & MORE Systems
  * SPDX-License-Identifier: AGPL-3.0
@@ -111,6 +116,40 @@ typedef struct {
     uint32_t leak_udp;         /* UDP datagrams other than DHCP */
 } sg_tor_status_public_t;
 
+/** #105: how an estimate was made. */
+typedef enum {
+    SG_TOR_ETA_NONE = 0,       /* no estimate (eta_s is SG_TOR_ETA_UNKNOWN) */
+    SG_TOR_ETA_WARM,           /* from the measured phase times of warm starts */
+    SG_TOR_ETA_COLD,           /* from the measured phase times of cold starts */
+} sg_tor_eta_basis_t;
+
+/** #105: eta_s when there is no estimate: Tor off, waiting for the network
+ *  or the link, blocked, or a phase without measured times. */
+#define SG_TOR_ETA_UNKNOWN 0xFFFF
+#define SG_TOR_STATUS_PUBLIC_V2_VERSION 2
+
+/** PUBLIC, v2 (#105): the v1 fields in the same places, then the estimate.
+ *  May be shown on a locked device. The estimate comes from the medians of
+ *  measured starts on the desk board (seconds from entering each phase to
+ *  READY, warm and cold; sg_tor_status.c names the runs), minus the time
+ *  already spent in the current phase, and never below the next phase's
+ *  measured remainder. 0 at READY. */
+typedef struct {
+    uint16_t version;          /* SG_TOR_STATUS_PUBLIC_V2_VERSION */
+    uint8_t  phase;            /* sg_tor_phase_t */
+    uint8_t  progress;         /* 0..100, Arti's bootstrap status */
+    uint8_t  blocked;          /* sg_tor_blocked_t, NONE unless phase is BLOCKED */
+    uint8_t  exit_path;        /* sg_tor_exit_t */
+    bool     tor_ready;        /* streams can open */
+    bool     tor_only;         /* the core is in TOR_STRICT */
+    uint32_t leak_direct_tcp;  /* TCP connects of the IP stack not made by Tor */
+    uint32_t leak_dns;         /* DNS lookups tried (all are refused) */
+    uint32_t leak_udp;         /* UDP datagrams other than DHCP */
+    uint16_t eta_s;            /* estimated seconds to READY, or SG_TOR_ETA_UNKNOWN */
+    uint8_t  eta_basis;        /* sg_tor_eta_basis_t */
+    uint8_t  reserved;         /* 0 */
+} sg_tor_status_public_v2_t;
+
 /** UNLOCKED: an unlocked device only. Not known yet: 0xFF (8 bit),
  *  0xFFFF (16 bit), -1 (dir_age_min). */
 typedef struct {
@@ -144,6 +183,9 @@ int simplego_tor_status_init(void);
 
 /** Fill the PUBLIC snapshot. Any task; cheap. */
 void simplego_tor_status_public(sg_tor_status_public_t *out);
+
+/** #105: fill the PUBLIC snapshot, v2 (with the estimate). Any task; cheap. */
+void simplego_tor_status_public_v2(sg_tor_status_public_v2_t *out);
 
 /** Fill the UNLOCKED snapshot. Any task; cheap. The caller decides that
  *  the device is unlocked. */
