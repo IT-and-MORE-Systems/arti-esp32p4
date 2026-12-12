@@ -121,6 +121,10 @@ pub extern "C" fn sgtor_service_hw_row() { svc().sink.emit(super::hw::report());
 pub extern "C" fn sgtor_service_prof_row() { svc().sink.emit(prof_row("asked")); }
 
 const SOCKET_SLOTS: usize = 8;
+/// #106: the stack of each of the runtime's threads (PSRAM), and the PSRAM the
+/// runtime needs free to start: two workers, two blocking threads, a margin.
+const RUNTIME_STACK: usize = 200 * 1024;
+const RUNTIME_ROOM: i64 = (4 * RUNTIME_STACK + 512 * 1024) as i64;
 const MEMORY_MAX: usize = 8 * 1024 * 1024;
 /// Shortest time between two snapshot saves of one session (#084: flash wear).
 /// A new consensus comes about once an hour.
@@ -717,8 +721,19 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let policy = Arc::new(Mutex::new(warm::DirPolicy {
         interval: DIR_INTERVAL, last_va: snap_va, last_save: None, saves: 0, failures: 0 }));
 
+    // #106: with a start ceiling, the start never ends in an abort where it can
+    // see it coming: if the ceiling is crossed already (the load at boot) or
+    // PSRAM cannot hold the runtime's thread stacks (PSRAM, not Tor's heap:
+    // t106fw aborted here, "OS can't spawn worker thread"), BLOCKED (memory).
+    if crate::alloc::ceiling().0 != 0 {
+        let (free, _, largest, _) = board::psram();
+        if crate::alloc::ceiling().1 != 0 || free < RUNTIME_ROOM || largest < RUNTIME_STACK as i64 {
+            sink.emit(json!({"event":"start_room","psram_free":free,"psram_largest":largest,"needed":RUNTIME_ROOM}));
+            return Err(ceiling_stop(&sink, "runtime"));
+        }
+    }
     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2).max_blocking_threads(2).thread_stack_size(200 * 1024)
+        .worker_threads(2).max_blocking_threads(2).thread_stack_size(RUNTIME_STACK)
         .on_thread_start(|| unsafe { board::tor_lower_priority() })
         .enable_time().build()?;
     let run_sink = sink.clone();
@@ -779,14 +794,16 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let now_ms = loop {
             if stop_task.load(Relaxed) { return Ok(()); }
             attempt += 1;
+            // #106: a stop (also the cancel of a reclaim) ends the probe at once.
             let r = if warm_start {
                 client.lab_construct()?;
                 let cfg = timesync::Probe { lab_fail_first_guard: PROBE_FAIL_FIRST.swap(false, Relaxed), ..Default::default() };
-                timesync::probe_guards(&client, &tc, &sink, &cfg).await
+                client::until_stopped(timesync::probe_guards(&client, &tc, &sink, &cfg), &stop_task).await
             } else {
                 let prt = live::probe_runtime(platform.clone(), floor_t, origin, SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
-                timesync::probe(prt, &tc, &sink, &timesync::Probe::default()).await
+                client::until_stopped(timesync::probe(prt, &tc, &sink, &timesync::Probe::default()), &stop_task).await
             };
+            let Some(r) = r else { return Ok(()) };
             match r {
                 Ok(ms) => break ms,
                 Err(r) => {
@@ -810,8 +827,11 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let preloaded = dir_load.is_err();
         let (loaded, dirs) = match dir_load {
             Ok(r) => r,
-            Err(h) => tokio::task::spawn_blocking(move || h.join()).await?
-                .map_err(|_| anyhow::anyhow!("directory preload thread panicked"))?,
+            Err(h) => match client::until_stopped(tokio::task::spawn_blocking(move || h.join()), &stop_task).await {
+                Some(j) => j?.map_err(|_| anyhow::anyhow!("directory preload thread panicked"))?,
+                // #106: stopped while the load runs (it stops at its next check).
+                None => return Ok(()),
+            },
         };
         step("dir_joined");
         sink.emit(json!({"event":"dir_loaded","ms":tl.elapsed().as_millis() as u64,"loaded":loaded,"ignored":ignore_dir,
@@ -874,8 +894,18 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 if crate::alloc::ceiling().1 != 0 { return; }
             }
         };
+        // #106: and at once on a stop (the cancel of a reclaim): Arti's bootstrap
+        // is dropped, the Guard state flushed.
         let boot = tokio::select! {
-            b = client::bootstrap(&client, &sink, false) => b,
+            b = client::until_stopped(client::bootstrap(&client, &sink, false), &stop_task) => match b {
+                Some(b) => b,
+                None => {
+                    progress.abort();
+                    let _ = owner.flush();
+                    sink.emit(json!({"event":"start_stopped","at":"bootstrap","ms":boot_ms()}));
+                    return Ok(());
+                }
+            },
             () = ceiling_watch => { progress.abort(); return Err(ceiling_stop(&sink, "bootstrap")); }
         };
         step("bootstrap_end");
@@ -1020,7 +1050,9 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         Ok::<_, anyhow::Error>(())
     });
     let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("Tor task: {e}")));
-    tokio_rt.shutdown_timeout(Duration::from_secs(3));
+    // #106: on a stop, blocking work still running (a parse) is not waited for
+    // long; it ends on its own, and the lent block is returned only when empty.
+    tokio_rt.shutdown_timeout(if stop.load(Relaxed) { Duration::from_millis(200) } else { Duration::from_secs(3) });
     *lock(&s.clock) = None;
     drop(state);
     board::stacks(13);

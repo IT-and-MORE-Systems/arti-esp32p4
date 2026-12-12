@@ -85,3 +85,21 @@ open (no card answered on the desk board).
 | --- | --- | --- |
 | Directory slots on the SD card | ran on the desk board: warm start as fast as from flash; a save 28 s (flash 23 s) | M ([#104](104-sd-card-results.md), one run) |
 | Card tested | 120 MB SDSC, FAT32 1 KiB clusters: write 0.44 MB/s, read 3.0 MB/s | M |
+
+## After #106 (added 2026-12-12)
+
+Source: [#106 results](106-psram-gap-results.md). M = measured on the desk board.
+
+| Item | Before | After #106 | Source |
+| --- | --- | --- | --- |
+| Consensus loads per warm start | 2 (the download loop parsed it again) | 1 | M |
+| Tor heap at Tor ready, warm | 11.19 MB (#105) | 7.99 MB | M |
+| Warm start peak | 12.04 to 12.05 MB | 11.76 MB | M |
+| Warm at rest | 7.81 MB (#105) | 8.36 MB (one run each) | M |
+| Cold start peak (with the first save) | 17.0 (18.0) MB | 17.0 (18.0) MB | M |
+| Cold at rest | 8.3 MB | 8.24 MB | M |
+| PSRAM freed by XIP off | | 5.61 MB (PSRAM heap 27.94 to 33.55 MB) | M |
+| Phone (19f) for Tor's heap, start / rest | | 8.35 / 6.2 MB; with XIP off 13.96 / 11.8 MB | E |
+| Warm start against it | | short 3.4 / 2.2 MB; with XIP off fits (2.2 MB spare, about 1 MB after thread stacks) | E |
+| Cold start against it | | short 8.7 (9.7 with the save) / 2.0 MB; with XIP off short 3.0 (4.1) MB / fits | E |
+

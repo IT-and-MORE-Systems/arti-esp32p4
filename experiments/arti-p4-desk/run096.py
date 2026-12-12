@@ -85,6 +85,10 @@ async def one_start(root, label, run_label, kind, folder):
         elif kind == "cold":
             dev.expect_boot = True
             dev.write("torcolddir")
+        elif kind in ("fitwarm", "fitcold"):
+            # #106: a restart with the Phone's PSRAM for Tor (MB[0] KB) and that ceiling.
+            dev.expect_boot = True
+            dev.write(f"torfit {'cold' if kind == 'fitcold' else 'warm'} {MB[0]}")
         elif kind == "reclaim":
             # #105: a restart; the simulated Phone asks for its lent block back MS[0] ms after boot.
             dev.expect_boot = True
@@ -110,7 +114,7 @@ async def one_start(root, label, run_label, kind, folder):
             dev.expect_boot = True
             dev.write("torprobefail")
         # #103: a start under a ceiling may end BLOCKED instead (the ceiling crossed).
-        ends = ("ready", "blocked") if kind.startswith("ceil") else ("ready",)
+        ends = ("ready", "blocked") if kind.startswith("ceil") or kind.startswith("fit") else ("ready",)
         ready = await dev.wait(lambda r: r.get("_p") == "SG96" and r.get("event") == "phase" and r.get("phase") in ends, 15 * 60, t0)
         rec["ended_in"] = ready.get("phase") if ready else None
         rec["ready_seen"] = ready is not None
@@ -278,7 +282,7 @@ def main():
     s = sub.add_parser("time")
     s.add_argument("label")
     s.add_argument("run_label")
-    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest", "storesd", "ceilwarm", "ceilcold", "sdgo", "reclaim"])
+    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest", "storesd", "ceilwarm", "ceilcold", "sdgo", "reclaim", "fitwarm", "fitcold"])
     s.add_argument("--mb", type=int, default=0, help="#103: the start ceiling for ceilwarm and ceilcold (MB); #105: the reclaim time (ms after boot)")
     s = sub.add_parser("fetch", help="the history of the running board (no reset) into RUN's receipt")
     s.add_argument("label")

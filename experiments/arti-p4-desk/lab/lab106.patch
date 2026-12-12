@@ -1,0 +1,301 @@
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 1583e31..871d588 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -360,6 +360,10 @@ pub struct DirMgr<R: Runtime> {
+     /// (In offline mode, this does nothing.)
+     bootstrap_started: AtomicBool,
+ 
++    /// #106 LAB: the state a successful load from the cache ended in, for the
++    /// download loop to go on from (`lab::continue_after_load`).
++    lab_after_load: Mutex<Option<Box<dyn DirState>>>,
++
+     /// A filter that gets applied to directory objects before we use them.
+     #[cfg(feature = "dirfilter")]
+     filter: crate::filter::FilterConfig,
+@@ -711,6 +715,13 @@ impl<R: Runtime> DirMgr<R> {
+     ) -> Result<()> {
+         let mut state: Box<dyn DirState> = {
+             let dirmgr = upgrade_weak_ref(&weak)?;
++            // #106: go on from the state the cache load ended in (checked, usable).
++            let kept = dirmgr.lab_after_load.lock().expect("poisoned lock").take();
++            if let Some(mut kept) = kept {
++                kept.lab_allow_download();
++                lab::CONTINUED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                kept
++            } else {
+             Box::new(state::GetConsensusState::new(
+                 dirmgr.runtime.clone(),
+                 dirmgr.config.get(),
+@@ -722,6 +733,7 @@ impl<R: Runtime> DirMgr<R> {
+                     .clone()
+                     .unwrap_or_else(|| Arc::new(crate::filter::NilFilter)),
+             ))
++            }
+         };
+ 
+         trace!("Entering download loop.");
+@@ -999,6 +1011,7 @@ impl<R: Runtime> DirMgr<R> {
+             runtime,
+             offline,
+             bootstrap_started: AtomicBool::new(false),
++            lab_after_load: Mutex::new(None),
+             #[cfg(feature = "dirfilter")]
+             filter,
+             task_schedule,
+@@ -1021,7 +1034,11 @@ impl<R: Runtime> DirMgr<R> {
+                 .clone()
+                 .unwrap_or_else(|| Arc::new(crate::filter::NilFilter)),
+         );
+-        let _ = bootstrap::load(self, Box::new(state), attempt_id)?;
++        let loaded = bootstrap::load(self, Box::new(state), attempt_id)?;
++        // #106: keep the loaded state for the download loop (see lab).
++        if lab::continue_after_load() && self.netdir.get().is_some() && loaded.is_ready(Readiness::Usable) {
++            *self.lab_after_load.lock().expect("poisoned lock") = Some(loaded);
++        }
+ 
+         Ok(self.netdir.get().is_some())
+     }
+@@ -1911,6 +1928,21 @@ pub mod lab {
+     }
+ 
+     /// #099: turn the streamed apply on or off.
++    /// #106: after the directory was loaded from the cache, the download loop
++    /// goes on from the state that load ended in (every check of that load is
++    /// done), instead of loading and parsing the same consensus a second time.
++    /// On by default; off: as Arti does (the second load).
++    static CONTINUE_AFTER_LOAD: AtomicBool = AtomicBool::new(true);
++    /// #106: how often the download loop went on from the loaded state.
++    pub static CONTINUED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++    /// #106: see `CONTINUE_AFTER_LOAD`.
++    pub fn set_continue_after_load(on: bool) {
++        CONTINUE_AFTER_LOAD.store(on, Relaxed);
++    }
++    pub(crate) fn continue_after_load() -> bool {
++        CONTINUE_AFTER_LOAD.load(Relaxed)
++    }
++
+     pub fn set_stream_apply(on: bool) {
+         STREAM_APPLY.store(on, Relaxed);
+     }
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 3d470cc..e6847ca 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -99,6 +99,9 @@ pub(crate) enum NetDirChange<'a> {
+ pub(crate) trait DirState: Send {
+     /// Return a human-readable description of this state.
+     fn describe(&self) -> String;
++    /// #106 LAB: a state loaded with `CacheOnly` may download from now on (the
++    /// download loop goes on from it). Others: nothing.
++    fn lab_allow_download(&mut self) {}
+     /// #097 LAB: microdescriptors parsed ahead from the cache, each with the
+     /// SHA-256 of the exact text that was parsed. Only the microdescriptor
+     /// state takes them (as `add_from_cache` would); others drop them.
+@@ -366,6 +369,11 @@ impl<R: Runtime> DirState for GetConsensusState<R> {
+     }
+ }
+ 
++/// #106 LAB: how many router entries a consensus text has ("r " lines).
++fn lab_router_lines(text: &str) -> usize {
++    text.as_bytes().windows(3).filter(|w| w == b"\nr ").count()
++}
++
+ /// Parse a consensus text and get its metadata (Arti's code, moved out of
+ /// `set_unverified_consensus_text` unchanged for #092).
+ fn parse_consensus_text(source: &DocSource, text: &str) -> Result<(ConsensusMeta, MdConsensusUnverified)> {
+@@ -373,6 +381,9 @@ fn parse_consensus_text(source: &DocSource, text: &str) -> Result<(ConsensusMeta
+     use parse2::NetdocParseableUnverified as _;
+     let filename = source.for_parse_input();
+     let input = ParseInput::new(text, &filename);
++    // #106 lab: the router list's size from the text ("r " lines), so the
++    // parser reserves it once instead of doubling (no check changes).
++    parse2::multiplicity::lab_set_list_hint(lab_router_lines(text));
+     let parsed = parse2::parse_netdoc::<MdConsensusUnverified>(&input)
+         .map_err(|e| Error::from_parse(source.clone(), e))?;
+     let lifetime = &parsed.inspect_unverified().0.preamble.lifetime;
+@@ -456,6 +467,9 @@ fn lab_parse_with_sha3_alongside(source: &DocSource, text: &str) -> Result<(Cons
+         let _p = tor_llcrypto::lab_prof::span_bytes(3, text.len());
+         let filename = source.for_parse_input();
+         let input = ParseInput::new(text, &filename);
++        // #106 lab: the router list's size from the text ("r " lines), so the
++        // parser reserves it once instead of doubling (no check changes).
++        parse2::multiplicity::lab_set_list_hint(lab_router_lines(text));
+         let parsed = parse2::parse_netdoc::<MdConsensusUnverified>(&input);
+         let ahead = helper.and_then(|h| h.join().ok());
+         let parsed = parsed.map_err(|e| Error::from_parse(source.clone(), e))?;
+@@ -784,6 +798,11 @@ impl<R: Runtime> GetCertsState<R> {
+ }
+ 
+ impl<R: Runtime> DirState for GetCertsState<R> {
++    fn lab_allow_download(&mut self) {
++        if self.cache_usage == CacheUsage::CacheOnly {
++            self.cache_usage = CacheUsage::CacheOkay;
++        }
++    }
+     fn describe(&self) -> String {
+         use GetCertsConsensus as C;
+         match &self.consensus {
+@@ -1317,6 +1336,11 @@ impl<R: Runtime> GetMicrodescsState<R> {
+ }
+ 
+ impl<R: Runtime> DirState for GetMicrodescsState<R> {
++    fn lab_allow_download(&mut self) {
++        if self.cache_usage == CacheUsage::CacheOnly {
++            self.cache_usage = CacheUsage::CacheOkay;
++        }
++    }
+     fn lab_add_microdescs(&mut self, mds: Vec<(Microdesc, MdDigest)>, changed: &mut bool) {
+         let _p = tor_llcrypto::lab_prof::span(15);
+         self.register_microdescs(mds, &DocSource::LocalCache, changed);
+diff --git a/crates/tor-netdoc/src/parse2/multiplicity.rs b/crates/tor-netdoc/src/parse2/multiplicity.rs
+index 6ef6df9..ddc97b6 100644
+--- a/crates/tor-netdoc/src/parse2/multiplicity.rs
++++ b/crates/tor-netdoc/src/parse2/multiplicity.rs
+@@ -201,6 +201,19 @@ pub trait ItemSetMethods: Copy + Sized {
+     {
+     }
+ }
++std::thread_local! {
++    /// #106 LAB: items expected in the long list of the next document parsed
++    /// on this thread (see `lab_set_list_hint`); 0: none.
++    static LAB_LIST_HINT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++}
++
++/// #106 LAB: the next list on this thread that reaches 1024 items reserves
++/// room for `n` at once instead of doubling (a consensus: its router list).
++/// Only the allocation changes; every item is parsed and checked as before.
++pub fn lab_set_list_hint(n: usize) {
++    LAB_LIST_HINT.with(|h| h.set(n));
++}
++
+ impl<T> ItemSetMethods for MultiplicitySelector<Vec<T>> {
+     type Each = T;
+     type Field = Vec<T>;
+@@ -209,7 +222,15 @@ impl<T> ItemSetMethods for MultiplicitySelector<Vec<T>> {
+         Ok(())
+     }
+     fn accumulate(self, acc: &mut Option<Vec<T>>, item: T) -> Result<(), EP> {
+-        acc.get_or_insert_default().push(item);
++        let v = acc.get_or_insert_default();
++        // #106 lab: the expected size, once, instead of doubling (see lab_set_list_hint).
++        if v.len() == 1024 {
++            let hint = LAB_LIST_HINT.with(|h| h.replace(0));
++            if hint > v.len() {
++                let _ = v.try_reserve_exact(hint - v.len());
++            }
++        }
++        v.push(item);
+         Ok(())
+     }
+     fn finish(self, acc: Option<Vec<T>>, _keyword: &'static str) -> Result<Vec<T>, EP> {
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index 8689e41..c49e424 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -47,6 +47,9 @@ fn main() -> anyhow::Result<()> {
+     // #103: P4TOR_BIG_SITES=1 records where blocks of at least 1 MiB are made.
+     if std::env::var_os("P4TOR_BIG_SITES").is_some() { alloc::sites::on(); }
+     // #099: P4TOR_STREAM=1 turns on the streamed apply and the streamed LZMA decoding.
++    // #106: P4TOR_SECOND_LOAD=1: as Arti did before #106 (the consensus loaded
++    // and parsed a second time by the download loop).
++    if std::env::var_os("P4TOR_SECOND_LOAD").is_some() { arti_client::lab_observe::dir::set_continue_after_load(false); }
+     if std::env::var_os("P4TOR_STREAM").is_some() {
+         dirflash::PARSE_AHEAD.store(true, std::sync::atomic::Ordering::Relaxed);
+         arti_client::lab_observe::dir::set_stream_apply(true);
+@@ -145,6 +148,30 @@ fn main() -> anyhow::Result<()> {
+             }
+             println!("LEND_RECLAIM_TOO_LATE ready before {ms} ms");
+         }
++        // #106: P4TOR_STOP_MS=N stops the start N ms into the bootstrap, as the
++        // board's cancel does (client::until_stopped), and measures how long the
++        // start takes to end: the bootstrap dropped, the client dropped.
++        if let Some(ms) = std::env::var("P4TOR_STOP_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
++            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
++            let s2 = stop.clone();
++            let asked = Arc::new(Mutex::new(None::<Instant>));
++            let a2 = asked.clone();
++            tokio::spawn(async move {
++                tokio::time::sleep(Duration::from_millis(ms)).await;
++                *a2.lock().unwrap() = Some(Instant::now());
++                s2.store(true, Relaxed);
++            });
++            let r = client::until_stopped(client::bootstrap(&client, &sink, true), &stop).await;
++            let at = *asked.lock().unwrap();
++            let ended_ms = at.map(|t| t.elapsed().as_millis());
++            let pct = (client.bootstrap_status().as_frac() * 100.0).round();
++            drop(owner);
++            drop(client);
++            let dropped_ms = at.map(|t| t.elapsed().as_millis());
++            println!("STOP at_ms {ms} stopped {} bootstrap_pct {pct} ended_ms {ended_ms:?} client_dropped_ms {dropped_ms:?} lent_live {}",
++                     r.is_none(), alloc::lent::live());
++            return Ok::<_, anyhow::Error>(());
++        }
+         let boot = client::bootstrap(&client, &sink, true).await?;
+         // #105: ready: the start memory is released and the block closed; it may
+         // go back when nothing is left in it.
+diff --git a/p4-tor/src/client.rs b/p4-tor/src/client.rs
+index 60805c6..a66fd58 100644
+--- a/p4-tor/src/client.rs
++++ b/p4-tor/src/client.rs
+@@ -188,3 +188,18 @@ pub async fn onion_stream<R: Runtime>(client: &Arc<TorClient<R>>, sink: &Arc<dyn
+     if !(200..400).contains(&code) { bail!("onion HTTP {code}"); }
+     Ok(())
+ }
++
++/// #106: `fut`, unless `stop` becomes true first (looked at every 50 ms):
++/// `None` then, and `fut` is dropped (an Arti bootstrap is cancelled with it).
++pub async fn until_stopped<F: std::future::Future>(fut: F, stop: &std::sync::atomic::AtomicBool) -> Option<F::Output> {
++    let watch = async {
++        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
++            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
++        }
++    };
++    tokio::select! {
++        r = fut => Some(r),
++        () = watch => None,
++    }
++}
++
+diff --git a/p4-tor/tests/stop_106.rs b/p4-tor/tests/stop_106.rs
+new file mode 100644
+index 0000000..fc13a59
+--- /dev/null
++++ b/p4-tor/tests/stop_106.rs
+@@ -0,0 +1,36 @@
++//! #106: a stop ends the start at once (FAIL 3 of #105): `client::until_stopped`
++//! drops the future it guards as soon as the stop flag is set, and returns it
++//! untouched otherwise. The host twin (`host-warm` with P4TOR_STOP_MS) stops a
++//! real Arti bootstrap this way.
++use p4_tor::client::until_stopped;
++use std::sync::Arc;
++use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
++use std::time::{Duration, Instant};
++
++#[test]
++fn stop_ends_a_pending_start_at_once_and_leaves_a_finished_one() {
++    let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
++    rt.block_on(async {
++        // A start that never ends by itself: the stop ends it within one look (50 ms).
++        let stop = Arc::new(AtomicBool::new(false));
++        let s2 = stop.clone();
++        tokio::spawn(async move { tokio::time::sleep(Duration::from_millis(100)).await; s2.store(true, Relaxed); });
++        let dropped = Arc::new(AtomicBool::new(false));
++        struct Guard(Arc<AtomicBool>);
++        impl Drop for Guard { fn drop(&mut self) { self.0.store(true, Relaxed); } }
++        let g = Guard(dropped.clone());
++        let t = Instant::now();
++        let r = until_stopped(async move { let _g = g; std::future::pending::<u32>().await }, &stop).await;
++        assert!(r.is_none());
++        assert!(dropped.load(Relaxed), "the start's future is dropped");
++        let ms = t.elapsed().as_millis();
++        assert!((100..400).contains(&ms), "stopped after {ms} ms");
++
++        // Without a stop: the result passes through.
++        let no = AtomicBool::new(false);
++        assert_eq!(until_stopped(async { 7u32 }, &no).await, Some(7));
++        // A stop set before: nothing runs to its end.
++        let set = AtomicBool::new(true);
++        assert_eq!(until_stopped(std::future::pending::<u32>(), &set).await, None);
++    });
++}
