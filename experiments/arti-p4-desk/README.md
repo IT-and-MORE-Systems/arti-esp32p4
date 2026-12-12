@@ -211,3 +211,12 @@ app probes the microSD slot on every boot (`sdcard.c`, row `SG103 sd`). Console:
 (restart with the slots on the card, memory only if no card), `torceil warm|cold MB` (restart
 with a start ceiling), `torrelease`. Runner: `run096.py time LABEL RUN storesd|ceilwarm|ceilcold
 --mb N`. Host test: `cargo test --release -p p4-tor --features host,durable --test store_103`.
+
+## #104: the microSD card
+
+`sdcard.c` mounts SDMMC slot 0 (the #103 image used the IDF default, slot 1) and adds console
+commands: `sdinfo`, `sdformat` (FAT32, one partition), `sdspeed` (4 MiB in 32 KiB blocks),
+`sdseed` (copies the two flash directory slots into `/sdcard/tor`), `sdls`. A card without a file
+system, or without the marker `/sdcard/tor104.go`, holds the start before Tor for up to 15 min;
+`torgo` or `torgo sd` goes on (the latter with the slots on the card). Runner:
+`run096.py card LABEL RUN sdinfo|sdformat|sdspeed|sdseed|sdls`, `run096.py time LABEL RUN sdgo`.

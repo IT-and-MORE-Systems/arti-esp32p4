@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <unistd.h>
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_app_desc.h"
@@ -89,6 +90,13 @@ extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t 
 extern void sgtor_lab_probe_fail_first(void);
 extern void sgtor_lab_stale_test(void);
 extern int sd_mount(void);
+extern bool sd_mounted(void);
+/* #104 lab: the card commands (sdcard.c); each prints its own row. */
+extern void sd_info(void), sd_format(void), sd_speed(void), sd_seed(void), sd_slots(void);
+/* #104: a card this image has not started Tor with yet (no file system, or no
+ * marker) holds the start, for the card commands; "torgo" or "torgo sd" goes on. */
+#define SD_MARKER "/sdcard/tor104.go"
+#define SD_HOLD_S 900
 extern void sgtor_lab_dir_store(uint8_t kind);
 extern void sgtor_set_start_ceiling(uint32_t bytes);
 extern uint32_t sgtor_release_start_memory(void);
@@ -544,6 +552,12 @@ static void tor_job_task(void *arg)
         else if (job == 13) torstoresd();
         else if (job == 14) torceil();
         else if (job == 15) sgtor_release_start_memory();
+        else if (job == 16) sd_info();
+        /* Not while Tor's slots are files on the card. */
+        else if (job == 17 && !store_sd_boot) sd_format();
+        else if (job == 18) sd_speed();
+        else if (job == 19 && !store_sd_boot) sd_seed();
+        else if (job == 20) sd_slots();
         else if (job == 9) sgtor_service_prof_row();
         else if (job == 10) sgtor_service_hw_row();
     }
@@ -576,6 +590,11 @@ static void console_line(char *line)
         else puts("SG103 {\"event\":\"torceil_refused\"}");
     }
     else if (strcmp(line, "torrelease") == 0) tor_job(15);
+    else if (strcmp(line, "sdinfo") == 0) tor_job(16);
+    else if (strcmp(line, "sdformat") == 0) tor_job(17);
+    else if (strcmp(line, "sdspeed") == 0) tor_job(18);
+    else if (strcmp(line, "sdseed") == 0) tor_job(19);
+    else if (strcmp(line, "sdls") == 0) tor_job(20);
     else if (strcmp(line, "torphases") == 0) sgtor_status_history_print();
     else if (strcmp(line, "torprof") == 0) tor_job(9);
     else if (strcmp(line, "torhw") == 0) tor_job(10);
@@ -631,6 +650,38 @@ static void fail(const char *what, int rc)
     printf("SG27 {\"event\":\"result\",\"status\":\"FAIL\",\"reason\":\"%s\",\"rc\":%d}\n", what, rc);
 }
 
+/* #104: card commands before Tor starts, on the main task. True: "torgo sd". */
+static bool sd_hold(void)
+{
+    if (uart_driver_install(UART_NUM_0, 4096, 0, 0, NULL, 0) != ESP_OK) return false;
+    printf("SG104 {\"event\":\"hold\",\"seconds\":%d}\n", SD_HOLD_S);
+    static char line[64];
+    size_t n = 0;
+    uint8_t c;
+    bool to_sd = false;
+    for (int64_t end = esp_timer_get_time() + SD_HOLD_S * 1000000LL; esp_timer_get_time() < end;) {
+        if (uart_read_bytes(UART_NUM_0, &c, 1, pdMS_TO_TICKS(200)) != 1) continue;
+        if (c != '\r' && c != '\n') {
+            if (n + 1 < sizeof(line)) line[n++] = (char)c;
+            continue;
+        }
+        line[n] = 0;
+        n = 0;
+        if (strcmp(line, "sdinfo") == 0) sd_info();
+        else if (strcmp(line, "sdformat") == 0) sd_format();
+        else if (strcmp(line, "sdspeed") == 0) sd_speed();
+        else if (strcmp(line, "sdseed") == 0) sd_seed();
+        else if (strcmp(line, "sdls") == 0) sd_slots();
+        else if (strcmp(line, "torgo") == 0) break;
+        else if (strcmp(line, "torgo sd") == 0) { to_sd = true; break; }
+    }
+    FILE *m = fopen(SD_MARKER, "w");
+    if (m) fclose(m);
+    printf("SG104 {\"event\":\"torgo\",\"sd\":%s,\"marker\":%s,\"ms\":%lld}\n", to_sd ? "true" : "false",
+           m ? "true" : "false", (long long)(esp_timer_get_time() / 1000));
+    return to_sd;
+}
+
 void app_main(void)
 {
     esp_chip_info_t chip;
@@ -681,14 +732,15 @@ void app_main(void)
     /* #103: the SD card is probed on every boot (one row); its slots are used
      * only after "torstoresd" (a missing card then means memory only). */
     int sd = sd_mount();
-    if (store_sd_boot) sgtor_lab_dir_store(sd == 0 ? 1 : 2);
+    if (flash_owner_start(true) != 0) { fail("flash_owner", 64); return; }
+    if (sd == -1 || (sd == 0 && access(SD_MARKER, F_OK) != 0)) store_sd_boot = sd_hold() || store_sd_boot;
+    if (store_sd_boot) sgtor_lab_dir_store(sd_mounted() ? 1 : 2);
     if (ceil_mb_boot) {
         sgtor_set_start_ceiling(ceil_mb_boot * 1024u * 1024u);
         printf("SG103 {\"event\":\"start_ceiling\",\"mb\":%u}\n", (unsigned)ceil_mb_boot);
     }
     /* #097: the flash owner first, then the stored directory is loaded and
      * parsed ahead on other threads while the network and the core come up. */
-    if (flash_owner_start(true) != 0) { fail("flash_owner", 64); return; }
     lab_event("tor_preload", sgtor_lab_preload());
     int rc = simplego_core_init();
     if (rc != 0) { fail("core_init", rc); return; }
@@ -712,7 +764,7 @@ void app_main(void)
     if (pb != SG_PROFILE_OPEN) { fail("profile", (int)pb); return; }
 #endif
     if (network_resolver_test() != 0) { fail("resolver", 25); return; }
-    if (uart_driver_install(UART_NUM_0, 4096, 0, 0, NULL, 0) != ESP_OK) { fail("uart", 13); return; }
+    if (!uart_is_driver_installed(UART_NUM_0) && uart_driver_install(UART_NUM_0, 4096, 0, 0, NULL, 0) != ESP_OK) { fail("uart", 13); return; }
 
     int64_t t_eth = esp_timer_get_time();
     rc = ethernet_up();
