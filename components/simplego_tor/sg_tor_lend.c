@@ -74,7 +74,7 @@ static bool give_back_when_empty(const char *why, int64_t since_us, int64_t dead
             uint32_t ms = (uint32_t)((esp_timer_get_time() - since_us) / 1000);
             portENTER_CRITICAL(&s_mux);
             s_stats.returns++;
-            s_stats.last_return_ms = ms;
+            s_stats.return_ms = ms;
             if (deadline_us && esp_timer_get_time() > deadline_us) s_stats.returns_late++;
             portEXIT_CRITICAL(&s_mux);
             atomic_store(&s_lent, false);

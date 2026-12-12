@@ -598,6 +598,21 @@ pub extern "C" fn sgtor_service_exit_path(cmd: i32) { super::arti::exit_path_cmd
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_ignore_dir(on: bool) { IGNORE_DIR.store(on, Relaxed); }
 
+/// #105: new circuits (sgtor_new_circuits in sg_tor_status.c, which calls
+/// this): no current circuit is given out again, onion service connections are
+/// forgotten, every stream ends (CLOSED) so its owner reconnects on a new
+/// circuit. The Guards stay. 0, or -1 if Tor is not running.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_new_circuits() -> i32 {
+    let s = svc();
+    let Some(c) = lock(&s.client).clone() else { return -1 };
+    if !c.lab_new_circuits() { return -1; }
+    t::cancel_opens();
+    t::end_all(t::CLOSED);
+    s.sink.emit(json!({"event":"new_circuits","ms":boot_ms()}));
+    0
+}
+
 /// #096: whether Tor itself connected (or tried to connect) to this IPv4
 /// address (network order) and port. For the device's leak counter: a TCP
 /// connect of the IP stack to any other target was not made by Tor.
@@ -735,6 +750,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         .or((stored_va > 0).then_some(stored_va));
                     let age = match (trusted, va_s) { (Some(ms), Some(va)) => ms.div_euclid(1000) - va as i64, _ => st::UNKNOWN_AGE };
                     let guards = client.lab_usable_guards().map_or(st::UNKNOWN_U32, |n| n as u32);
+                    let primary = client.lab_primary_guards().map_or(st::UNKNOWN_U32, |n| n as u32);
+                    let vanguards = client.lab_vanguard_mode().unwrap_or(st::UNKNOWN_U8);
                     let va_now = life.map(|(va, _)| va);
                     let recount = match (relays_at, va_now) {
                         (_, None) => false,
@@ -748,6 +765,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     st::update(|r| {
                         r.dir_age_s = age;
                         r.guards_usable = guards;
+                        r.guards_primary = primary;
+                        r.vanguards = vanguards;
                         if let Some(n) = relays { r.dir_relays = n; }
                     });
                     tokio::time::sleep(Duration::from_secs(1)).await;

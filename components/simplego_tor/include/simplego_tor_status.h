@@ -166,10 +166,38 @@ typedef struct {
     uint16_t onion_streams;        /* open streams to onion services */
     uint8_t  link_type;            /* sg_tor_link_t */
     uint8_t  reserved;             /* 0 */
-    uint16_t reconnects;           /* READY left for RECONNECTING or LINK_LOST, since boot */
+    uint16_t reconnects;           /* READY left for RECONNECTING or LINK_LOST, since boot; #105: not
+                                    * the RECONNECTING after the user's own new circuits */
     uint16_t tor_heap_half_mb;     /* Tor's heap, in 0.5 MB, rounded */
     uint32_t uptime_min;           /* since boot, whole minutes */
 } sg_tor_status_unlocked_t;
+
+#define SG_TOR_STATUS_UNLOCKED_V2_VERSION 2
+
+/** UNLOCKED, v2 (#105): the v1 fields in the same places, then two fields
+ *  from Arti's configuration as it runs. An unlocked device only. Not known
+ *  yet: 0xFF. */
+typedef struct {
+    uint8_t  clock_relays_heard;   /* as v1 */
+    uint8_t  clock_relays_agree;
+    uint16_t clock_spread_ds;
+    int16_t  dir_age_min;
+    uint16_t dir_relays;
+    uint16_t phase_done;
+    uint16_t phase_total;
+    uint8_t  dir_update_pct;
+    uint8_t  guards_usable;        /* primary Guards Arti would use now ("2 of 3": the 2) */
+    uint16_t circuits_open;
+    uint16_t onion_streams;
+    uint8_t  link_type;
+    uint8_t  reserved;
+    uint16_t reconnects;           /* not counting the user's own new circuits (sgtor_new_circuits) */
+    uint16_t tor_heap_half_mb;
+    uint32_t uptime_min;
+    uint8_t  vanguards_mode;       /* 0 off, 1 lite, 2 full */
+    uint8_t  guards_primary;       /* primary Guards Arti keeps ("2 of 3": the 3) */
+    uint16_t version;              /* SG_TOR_STATUS_UNLOCKED_V2_VERSION */
+} sg_tor_status_unlocked_v2_t;
 
 typedef void (*sg_tor_phase_cb_t)(sg_tor_phase_t phase, void *ctx);
 
@@ -190,6 +218,10 @@ void simplego_tor_status_public_v2(sg_tor_status_public_v2_t *out);
 /** Fill the UNLOCKED snapshot. Any task; cheap. The caller decides that
  *  the device is unlocked. */
 void simplego_tor_status_unlocked(sg_tor_status_unlocked_t *out);
+
+/** #105: fill the UNLOCKED snapshot, v2. Any task; cheap. The caller decides
+ *  that the device is unlocked. */
+void simplego_tor_status_unlocked_v2(sg_tor_status_unlocked_v2_t *out);
 
 /** One callback for phase changes (NULL removes it). */
 void simplego_tor_status_set_callback(sg_tor_phase_cb_t cb, void *ctx);

@@ -62,7 +62,7 @@ typedef struct {
     uint32_t returns;        /* lend_return calls */
     uint32_t reclaims;       /* reclaim calls while lent */
     uint32_t returns_late;   /* returns more than 3 s after their reclaim */
-    uint32_t last_return_ms; /* reclaim (or ready) to lend_return, last time */
+    uint32_t return_ms;      /* reclaim (or ready) to lend_return, the most recent return */
     uint32_t peak_bytes;     /* most bytes Tor had in the block at once */
     uint32_t placed_bytes;   /* bytes Tor placed in it, all starts */
 } simplego_tor_lend_stats_t;
@@ -83,6 +83,16 @@ uint32_t sgtor_release_start_memory(void);
  *  the Kconfig choice SIMPLEGO_TOR_DIR_STORE. With 1, a missing or unreadable
  *  card means memory only: a cold start from the network, never a wait. */
 void sgtor_set_dir_store(uint8_t kind);
+
+/** #105: new circuits, as Tor Browser's "New identity", from any task: no
+ *  current circuit (general or onion service) is given out again, onion
+ *  service connections and descriptors are forgotten, and every open stream
+ *  ends (SG_STREAM_CLOSED), so the core reconnects its relay on a new circuit;
+ *  messages wait in the core's outbox meanwhile. The Guards stay. The PUBLIC
+ *  phase goes READY -> RECONNECTING -> READY (never back to the start phases),
+ *  and this RECONNECTING is not counted in `reconnects`. 0, or -1 if Tor is
+ *  not running. */
+int sgtor_new_circuits(void);
 
 #ifdef __cplusplus
 }

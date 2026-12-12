@@ -27,11 +27,11 @@
 /* rust/status.rs, Raw: same fields, same order (both sides check the size). */
 typedef struct {
     uint8_t  svc, stage, conn_ok, pct, next_stage, next_pct, dir_stored, exit;
-    uint8_t  arti_blocked, clock_blocked, arti_ready, pad0;
+    uint8_t  arti_blocked, clock_blocked, arti_ready, vanguards;
     uint16_t clock_heard, clock_agree;
     uint32_t stage_done, stage_total;
     int32_t  clock_spread_ms;
-    uint32_t dir_relays, guards_usable, circ_open, circ_built, onion_streams, pad1, pad2;
+    uint32_t dir_relays, guards_usable, circ_open, circ_built, onion_streams, guards_primary, pad2;
     int64_t  dir_age_s;
     uint64_t heap;
 } sgtor_raw_t;
@@ -47,6 +47,8 @@ _Static_assert(sizeof(sg_tor_status_public_v2_t) == 24 && offsetof(sg_tor_status
                "PUBLIC v2: v1 in place, then the estimate");
 _Static_assert(offsetof(sg_tor_status_public_v2_t, leak_udp) == offsetof(sg_tor_status_public_t, leak_udp),
                "PUBLIC v2 starts with v1");
+_Static_assert(sizeof(sg_tor_status_unlocked_v2_t) == 32 && offsetof(sg_tor_status_unlocked_v2_t, vanguards_mode) == 28,
+               "UNLOCKED v2: v1 in place, then the vanguard mode and the primary Guards");
 _Static_assert(sizeof(sg_tor_status_unlocked_t) == 28, "UNLOCKED: no field without the allow list");
 _Static_assert(offsetof(sg_tor_status_unlocked_t, reconnects) == 20 &&
                offsetof(sg_tor_status_unlocked_t, uptime_min) == 24, "UNLOCKED layout");
@@ -84,6 +86,10 @@ static unsigned s_hist_n;
 /* #105: when the current phase began (ms since boot), for the estimate. */
 static atomic_uint s_phase_since_ms;
 static atomic_bool s_dir_stored;
+/* #105: the user asked for new circuits at this time (ms since boot, 0: no):
+ * the RECONNECTING that follows is not counted in reconnects. */
+static atomic_uint s_renew_ms;
+#define RENEW_WINDOW_MS 120000u
 
 static const char *const s_names[SG_TOR_PHASE_COUNT] = {
     "off", "net_link", "net_dhcp", "guards_load", "clock", "guards_connect", "dir_stored",
@@ -164,9 +170,14 @@ static void phase_task(void *arg)
         if (p == SG_TOR_PHASE_OFF) s_ready_once = false;
         unsigned prev_blocked = atomic_exchange(&s_blocked, blocked);
         if (p != prev || blocked != prev_blocked) {
+            uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+            uint32_t renew = atomic_load(&s_renew_ms);
+            bool user_renew = renew && now_ms - renew < RENEW_WINDOW_MS;
             if ((prev == SG_TOR_PHASE_READY || prev == SG_TOR_PHASE_DIR_UPDATE) &&
-                (p == SG_TOR_PHASE_RECONNECTING || p == SG_TOR_PHASE_LINK_LOST))
+                (p == SG_TOR_PHASE_LINK_LOST || (p == SG_TOR_PHASE_RECONNECTING && !user_renew)))
                 atomic_fetch_add(&s_reconnects, 1);
+            /* The renewal is over when READY comes back (or its window ends). */
+            if (p == SG_TOR_PHASE_READY || !user_renew) atomic_store(&s_renew_ms, 0);
             atomic_store(&s_phase, p);
             uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
             if (p != prev) atomic_store(&s_phase_since_ms, ms);
@@ -320,6 +331,17 @@ void simplego_tor_status_public_v2(sg_tor_status_public_v2_t *out)
     out->eta_s = eta(v1.phase, atomic_load(&s_dir_stored), in_ms, &out->eta_basis);
 }
 
+/* #105: new circuits (simplego_tor_start.h). */
+extern int sgtor_service_new_circuits(void);
+int sgtor_new_circuits(void)
+{
+    uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
+    atomic_store(&s_renew_ms, ms ? ms : 1);
+    int rc = sgtor_service_new_circuits();
+    if (rc != 0) atomic_store(&s_renew_ms, 0);
+    return rc;
+}
+
 void simplego_tor_status_unlocked(sg_tor_status_unlocked_t *out)
 {
     if (!out) return;
@@ -352,4 +374,20 @@ void simplego_tor_status_unlocked(sg_tor_status_unlocked_t *out)
     out->reconnects = sat16(atomic_load(&s_reconnects));
     out->uptime_min = (uint32_t)(esp_timer_get_time() / 60000000LL);
     out->tor_heap_half_mb = sat16((uint32_t)((r.heap + 262144) / 524288));
+}
+
+/* #105: the UNLOCKED snapshot, v2: v1 in place, then the vanguard mode and the
+ * total of primary Guards (both from Arti's configuration as it runs). */
+void simplego_tor_status_unlocked_v2(sg_tor_status_unlocked_v2_t *out)
+{
+    if (!out) return;
+    sg_tor_status_unlocked_t v1;
+    simplego_tor_status_unlocked(&v1);
+    memset(out, 0, sizeof(*out));
+    memcpy(out, &v1, sizeof(v1));
+    sgtor_raw_t r;
+    raw_now(&r);
+    out->version = SG_TOR_STATUS_UNLOCKED_V2_VERSION;
+    out->vanguards_mode = r.vanguards <= 2 ? r.vanguards : 0xFF;
+    out->guards_primary = r.guards_primary == UINT32_MAX ? 0xFF : r.guards_primary > 254 ? 254 : (uint8_t)r.guards_primary;
 }
