@@ -3,6 +3,6 @@
 # file itself is not in git (prebuilt/*.a): docs/integration-phone.md says
 # where it comes from. Built for ESP-IDF v6.1.1 (051e4c4), esp32p4 (rev 3),
 # picolibc, Rust nightly-2026-10-19, p4-tor feature board (no lab).
-set(SIMPLEGO_TOR_PREBUILT_VERSION "0.107.0")
-set(SIMPLEGO_TOR_PREBUILT_FILE "libsimplego_tor-0.107.0-esp32p4-idf6.1.1.a")
-set(SIMPLEGO_TOR_PREBUILT_SHA256 "44edf65232e2074f684b96cb8ceb020882f696b0bb97f52ff32b62918c94b538")
+set(SIMPLEGO_TOR_PREBUILT_VERSION "0.107.1")
+set(SIMPLEGO_TOR_PREBUILT_FILE "libsimplego_tor-0.107.1-esp32p4-idf6.1.1.a")
+set(SIMPLEGO_TOR_PREBUILT_SHA256 "0aedfc5b6f2fb91588df4dc57c6b2f193ac626fb445a5a68f396bc7fffabbea8")
