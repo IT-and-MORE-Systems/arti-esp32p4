@@ -138,3 +138,21 @@ lite, 2 full) and `guards_primary` (the primary Guards Arti keeps, from its guar
 `guards_usable` the page shows "2 of 3" honestly), both read from the running client; 0xFF until it
 exists. The estimate comes from measured phase times of desk board starts (the medians are in
 `sg_tor_status.c`); on the Phone, Wi-Fi association and the relay's distance will make it differ.
+
+## 10. After #106
+
+- **Memory.** Arti no longer loads the stored consensus twice. Tor's heap at ready is about 8.0 MB
+  (warm), and the warm start peak is 11.8 MB. The Phone's 8.35 MB during the start and 6.2 MB at rest
+  (19f) are still short: about 3.4 MB and 2.2 MB warm. The cold start is far over (17 to 18 MB).
+- **XIP.** `CONFIG_SPIRAM_XIP_FROM_PSRAM=n` frees the image's copy in PSRAM (5.6 MB on the desk
+  board) at the cost of code running from flash. It is one switch for the whole image; the Phone
+  decides. With it the warm start would fit the Phone's 19f budget (estimate); the cold start would not
+  (3.0 MB short).
+- **Start ceiling.** With a ceiling set, a start that cannot fit stops with BLOCKED (MEMORY) before
+  Tor's runtime threads are made. Before #106 it could abort there (t106fw). Tor's thread stacks (about 1.2 MB of PSRAM)
+  are not part of the heap that the ceiling counts; plan for them.
+- **Reclaim.** The cancel now stops Arti's bootstrap at once (host: within 4 to 48 ms), so the block
+  is returned without waiting for the start.
+- **New circuits.** Measured on the board: RECONNECTING after 0.36 s, READY again after 11.4 s,
+  `reconnects` unchanged.
+
