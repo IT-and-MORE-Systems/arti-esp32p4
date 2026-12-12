@@ -75,7 +75,7 @@ async def one_start(root, label, run_label, kind, folder):
     threading.Thread(target=dev.reader, daemon=True).start()
     rec = {"label": label, "run": run_label, "kind": kind, "started": time.strftime("%Y-%m-%d %H:%M")}
     try:
-        if kind == "install":
+        if kind in ("install", "sdgo"):  # sdgo: the held start of the installed image
             rec["attempt"] = "booked by install"
         else:
             rec["attempt"] = r92.reserve(root, run_label)
@@ -85,6 +85,10 @@ async def one_start(root, label, run_label, kind, folder):
         elif kind == "cold":
             dev.expect_boot = True
             dev.write("torcolddir")
+        elif kind == "sdgo":
+            # #104: the held start goes on with the directory slots on the card.
+            dev.expect_boot = False
+            dev.write("torgo sd")
         elif kind == "storesd":
             # #103: a restart with the directory slots on the SD card.
             dev.expect_boot = True
@@ -174,6 +178,43 @@ async def ask(root, label, folder, lines, events, wait_s):
         dev.out.close()
 
 
+async def card(root, label, folder, line, last, wait_s):
+    """#104: one console line to the running board; its SG104 rows, until the
+    row `last` accepts (no reset, no bootstrap)."""
+    ids = r92.read(root / "matched" / label / "identity.json")
+    dev = r92.Device(folder, ids)
+    dev.expect_boot = False
+    threading.Thread(target=dev.reader, daemon=True).start()
+    try:
+        t1 = dev.now()
+        dev.write("")
+        await asyncio.sleep(0.5)
+        dev.write(line)
+        await dev.wait(lambda r: r.get("_p") == "SG104" and last(r), wait_s, t1)
+        await asyncio.sleep(3)
+        return [{k: v for k, v in r.items() if not k.startswith("_")} for r in dev.find(lambda r: r.get("_p") == "SG104", t1)]
+    finally:
+        dev.stop = True
+        await asyncio.sleep(0.3)
+        if dev.port:
+            dev.port.close()
+        dev.out.close()
+
+
+def card_cmd(root, label, run_label, line):
+    folder = root / "runs" / run_label
+    folder.mkdir(parents=True, exist_ok=True)
+    sub = folder / f"{line}{len(list(folder.glob(line + '*')))}"
+    sub.mkdir()
+    last = {"sdinfo": lambda r: r.get("event") == "sdinfo_1bit" or r.get("mounted") is True,
+            "sdformat": lambda r: r.get("event") == "sdformat_mount" or (r.get("event") == "sdformat" and (r.get("card_rc") or r.get("fatfs_rc"))),
+            "sdspeed": lambda r: r.get("event") == "sdspeed",
+            "sdseed": lambda r: r.get("event") == "sdslot" and r.get("slot") == 1,
+            "sdls": lambda r: r.get("event") == "sdslot" and r.get("slot") == 1}[line]
+    rows = asyncio.run(card(root, label, sub, line, last, 900))
+    print(json.dumps(rows))
+
+
 def ask_cmd(root, label, run_label, lines):
     folder = root / "runs" / run_label
     n = len(list(folder.glob("ask*")))
@@ -233,11 +274,15 @@ def main():
     s = sub.add_parser("time")
     s.add_argument("label")
     s.add_argument("run_label")
-    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest", "storesd", "ceilwarm", "ceilcold"])
+    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest", "storesd", "ceilwarm", "ceilcold", "sdgo"])
     s.add_argument("--mb", type=int, default=0, help="#103: the start ceiling for ceilwarm and ceilcold (MB)")
     s = sub.add_parser("fetch", help="the history of the running board (no reset) into RUN's receipt")
     s.add_argument("label")
     s.add_argument("run_label")
+    s = sub.add_parser("card", help="#104: sdinfo, sdformat, sdspeed, sdseed or sdls on the running board")
+    s.add_argument("label")
+    s.add_argument("run_label")
+    s.add_argument("line", choices=["sdinfo", "sdformat", "sdspeed", "sdseed", "sdls"])
     s = sub.add_parser("ask", help="#097: console lines to the running board (no reset); hw and prof rows into RUN's receipt")
     s.add_argument("label")
     s.add_argument("run_label")
@@ -250,6 +295,8 @@ def main():
         time_cmd(a.root, a.label, a.run_label, a.kind)
     elif a.cmd == "fetch":
         fetch_cmd(a.root, a.label, a.run_label)
+    elif a.cmd == "card":
+        card_cmd(a.root, a.label, a.run_label, a.line)
     elif a.cmd == "ask":
         ask_cmd(a.root, a.label, a.run_label, a.lines)
     else:
