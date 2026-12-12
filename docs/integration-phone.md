@@ -166,3 +166,8 @@ exists. The estimate comes from measured phase times of desk board starts (the m
   allocate after the release and abort the device. From archive 0.107.0 BLOCKED and the cancel stop
   and wait for them first (not yet run on a board).
 
+- **Measured after the fix (desk board).** A warm start under an 8.35 MB budget ends in BLOCKED (memory)
+  at 4.8 s without an abort, with the memory back. Under 16.8 MB (the XIP-off estimate) a warm start
+  fits with about 3.9 MB to spare after Tor's stacks; a cold start is stopped at 43 s, about 1.4 MB
+  short. Plan the ceiling about 1.2 MB below the PSRAM Tor may use.
+

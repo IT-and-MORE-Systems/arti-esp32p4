@@ -17,3 +17,9 @@ Report #107 (one page if possible), update docs/engineering/102-phone-budget.md 
 Privacy as before; privacy check before every push. Git: new branch feat/fit-test from the new main, Conventional Commits split by module, push allowed, draft PR. main is touched only by the merge in step 0.
 
 Standing rules: COM8 only, COM14 never. No eFuse, Secure Boot or flash encryption changes. Core read only. Frozen transport API v1 unchanged. Write in English.
+
+## Addition (2026-12-12, after the first grant was used up)
+
+Asked for 5 more boots (the fixed image's install counts two, then the 8.35 MB run and the two XIP-off
+runs). Answer, as received: "Ja, 5 Boots frei".
+

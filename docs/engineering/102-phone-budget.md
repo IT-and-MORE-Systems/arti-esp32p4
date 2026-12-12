@@ -113,3 +113,11 @@ Source: [#107 results](107-fit-test-results.md). M = measured on the desk board,
 | Fit tests, XIP-off estimate 16.8 / 14.7 MB | not run (boot budget); by #106's peaks warm fits (about 3.9 MB spare), cold misses by 1.3 to 2.3 MB | E |
 | Cancel of a warm start (board) | Arti stopped 2.9 s after the request, heap back after 4.4 s | M |
 
+### After #107, second grant (board, M; the Phone numbers are estimates)
+
+| Fit test | Result |
+| --- | --- |
+| Warm, 8.35 MB | BLOCKED (memory) at 4.8 s, no abort, Tor's heap back to 23 KB |
+| Warm, 16.8 MB (XIP-off estimate) | fits: peak 11.70 MB, at rest 8.34 MB (14.7 MB available) |
+| Cold, 16.8 MB (XIP-off estimate) | BLOCKED at 16.94 MB, no abort; short 0.2 MB of heap, about 1.4 MB with Tor's stacks (2.4 MB at the first save) |
+
