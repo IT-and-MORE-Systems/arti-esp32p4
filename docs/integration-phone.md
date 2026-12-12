@@ -1,0 +1,127 @@
+# Integrating Tor into SimpleGo Phone
+
+The Tor transport is `components/simplego_tor`: the C side (transport, status, lending, platform
+layer) and a static Rust archive with Arti. This guide is for the Phone build (ESP32-P4 v3, Wi-Fi
+through the ESP32-C6). The measured numbers come from the desk board (ESP32-P4 v1.3, Ethernet, the
+same Tor code): [#105 results](engineering/105-phone-package-results.md).
+
+## 1. What to link
+
+Add `components/simplego_tor` to `EXTRA_COMPONENT_DIRS`. It needs `simplego_core` (the SimpleGo
+core), and the Phone already has esp_hosted. There are two ways to provide the archive:
+
+| Way | How | Rust toolchain |
+| --- | --- | --- |
+| prebuilt (default) | Put the archive into `components/simplego_tor/prebuilt/` (or point `SIMPLEGO_TOR_PREBUILT_DIR` at its folder). `prebuilt/archive.cmake` pins its version and SHA-256; the build refuses any other file. | not needed |
+| source | `experiments/phone-package/build-archive.ps1` builds it from the Arti laboratory tree and writes the pin; or pass `-D SIMPLEGO_TOR_ARCHIVE=/abs/path/archive.a`. | nightly-2026-10-19, ESP-IDF v6.1.1 |
+
+The archive is built for ESP-IDF v6.1.1 (`051e4c4`), esp32p4 rev 3, picolibc, with the production
+profile: no laboratory hooks (`sgtor_lab_*` and the lab console rows are not in it; the build checks
+this), source paths remapped, debug sections stripped. The archive file is not in git (about
+40 MB); it is handed over next to the pin.
+
+## 2. Kconfig
+
+Append `components/simplego_tor/profiles/phone.defaults` to `SDKCONFIG_DEFAULTS` after the Phone's
+own files. It sets:
+
+- the component: its platform layer (`SIMPLEGO_TOR_PLATFORM=y`), the Guard state partition
+  `tor_state`, the directory store on the SD card (`SIMPLEGO_TOR_DIR_STORE_SDCARD`), no start
+  ceiling by default (`SIMPLEGO_TOR_START_CEILING_KB`);
+- what the archive needs: picolibc, PSRAM with caps allocation and task stacks in PSRAM (Tor's
+  threads), the NVS cache in PSRAM;
+- the TCP settings Tor was measured with (no IPv6, MSS 1440, 64 KB window, mailbox 64, out-of-order
+  queue). Tor does not use IPv6; drop that line if the Phone needs IPv6 for something else.
+- esp_hosted for the C6 (the Phone has these already).
+
+## 3. Partitions
+
+`partitions_dev_tor.csv` of Phone 19d fits as it is: one app slot of 10.25 MB (Phone plus Tor;
+Tor's image share is about 4.3 MB), `tor_state` 256 KB (data, subtype 0x43). Tor keeps its Guard and
+circuit timeout state there as NVS (initialised by partition pointer, so the subtype does not
+matter), never on the card. No `tor_dir` partition is needed: the directory goes to `/sdcard/tor`.
+
+## 4. The start sequence
+
+```c
+/* once, before simplego_core_init() */
+simplego_tor_init();                       /* applies the Kconfig store and ceiling */
+simplego_core_register_tor_transport(simplego_tor_transport());
+simplego_tor_status_init();
+static const simplego_tor_lender_t lender = { sg_mem_lend, sg_mem_lend_return };
+simplego_tor_set_lender(&lender);           /* same signatures as sg_mem.h */
+/* the Phone mounts /sdcard itself (SDMMC slot 0; slot 1 is the C6) */
+
+/* network events */
+simplego_tor_status_link(true, SG_TOR_LINK_WIFI);   /* associated */
+simplego_tor_network_changed(true);                 /* IP got (false: lost) */
+
+/* after the unlock, with the block idle (p4_tor_begin) */
+simplego_tor_start();          /* lends the block, loads the stored directory, starts */
+/* the locked start screen polls simplego_tor_status_public_v2() (phase, progress, eta_s) */
+/* Tor ready: Tor calls sgtor_release_start_memory() itself; the block goes back
+   (sg_mem_lend_return) as soon as it is empty; build the UI at phase READY */
+```
+
+The first start of a device has no Guard state: call `simplego_tor_start_cold()` once at setup. Tor
+never creates a Guard state on its own (a lost state stays visible as BLOCKED, FAILED).
+
+`simplego_tor_start.h` has the rest: `simplego_tor_set_lender`, `simplego_tor_lend_stats`,
+`sgtor_set_start_ceiling`, `sgtor_release_start_memory`, `sgtor_set_dir_store`.
+
+## 5. The lend contract
+
+- Tor takes the block in `simplego_tor_start()` and places only buffers in it that are dropped before
+  Tor is ready: the consensus text and index read from the stored directory, the bodies of directory
+  downloads, and the microdescriptor text of a download. Everything that lives on is on the normal
+  heap; after ready nothing new goes into the block.
+- At ready the block is closed and returned with `lend_return` as soon as nothing is left in it
+  (desk board, warm: 65 ms after Tor ready).
+- A start that ends before ready (error, stop, ceiling) returns it the same way.
+- `reclaim` (a lock, a calculation check): Tor's callback returns at once; Tor cancels the start on
+  its own task (the load stops at its next check, the client is dropped) and calls `lend_return`
+  once the block is empty. Tor is then off (phase OFF). When the block is idle again, call
+  `simplego_tor_start()`; it lends it again. Measured: the block was back 2.50 s after the reclaim;
+  the start itself was not stopped in that time (#105, FAIL 3), so a quick `simplego_tor_start()`
+  may find the old start still running.
+- `lend_return` is never called while Tor has a byte in the block. If emptying takes longer than
+  3 s, the return is late (counted in `simplego_tor_lend_stats().returns_late`), never early.
+
+## 6. Memory
+
+Measured on the desk board (#105). Phone 19d's own figures: 8.65 MB PSRAM free during the start
+without Tor's code, plus the 9.44 MB block.
+
+| | Warm start | Cold start |
+| --- | --- | --- |
+| Normal heap peak, block lent | 11.8 to 12.0 MB (board) | 18.7 MB on the host; not run on the board |
+| Normal heap peak, no block | 12.05 MB (board) | 17.0 to 18.0 MB (#103 board) |
+| Most bytes in the block | 3.6 MB (the stored consensus text) | 2.6 MB (download buffers, host) |
+| Block back after Tor ready | 65 ms (empty at ready) | about 30 ms (host) |
+| Normal heap at rest after ready | about 7.8 MB | about 8.3 MB (after the first save) |
+| Tor's image share (code and data, PSRAM with XIP) | about 4.3 MB | |
+
+The block helps the start little: only start buffers may go there, and Tor's heap peaks with
+long-lived data. With the block kept reserved, the desk board's warm start ran out of PSRAM after
+ready (#105, FAIL 2). The Phone's start needs more PSRAM than the block gives; see the results.
+
+## 7. Failure modes
+
+| Situation | What Tor does | Status (PUBLIC) |
+| --- | --- | --- |
+| No card or unreadable card | directory in memory only: a cold start from the network every time (about 30 s more to ready), no save; never waits for a card | phases of a cold start |
+| Start ceiling crossed | stops the start, frees what it held, returns the block | BLOCKED, MEMORY (6) |
+| Reclaim during the start | cancels, returns the block when empty, stays off | OFF until `simplego_tor_start()` |
+| No Guard state | does not start | BLOCKED, FAILED |
+| No address / no link | waits for the network | NET_LINK, NET_DHCP, LINK_LOST |
+| Clock not established | no stream opens | CLOCK, or BLOCKED CLOCK_UNTRUSTED |
+| Directory expired | no stream opens | BLOCKED, DIR_EXPIRED |
+| Tor network unreachable | retries | BLOCKED, GUARD_UNREACHABLE or NO_NETWORK |
+
+## 8. Status interface
+
+`simplego_tor_status.h` v1 is unchanged (the Phone's verbatim copy at `4c8c3c3` keeps working;
+`SG_TOR_BLOCKED_MEMORY` = 6 was appended in #103). v2 (`simplego_tor_status_public_v2`) is v1 plus
+`eta_s` (seconds to READY, `SG_TOR_ETA_UNKNOWN` without an estimate) and `eta_basis` (warm or cold
+measurements). The estimate comes from measured phase times of desk board starts (the medians are in
+`sg_tor_status.c`); on the Phone, Wi-Fi association and the relay's distance will make it differ.
