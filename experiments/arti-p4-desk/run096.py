@@ -85,6 +85,10 @@ async def one_start(root, label, run_label, kind, folder):
         elif kind == "cold":
             dev.expect_boot = True
             dev.write("torcolddir")
+        elif kind == "reclaim":
+            # #105: a restart; the simulated Phone asks for its lent block back MS[0] ms after boot.
+            dev.expect_boot = True
+            dev.write(f"torreclaimat {MB[0]}")
         elif kind == "sdgo":
             # #104: the held start goes on with the directory slots on the card.
             dev.expect_boot = False
@@ -274,8 +278,8 @@ def main():
     s = sub.add_parser("time")
     s.add_argument("label")
     s.add_argument("run_label")
-    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest", "storesd", "ceilwarm", "ceilcold", "sdgo"])
-    s.add_argument("--mb", type=int, default=0, help="#103: the start ceiling for ceilwarm and ceilcold (MB)")
+    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest", "storesd", "ceilwarm", "ceilcold", "sdgo", "reclaim"])
+    s.add_argument("--mb", type=int, default=0, help="#103: the start ceiling for ceilwarm and ceilcold (MB); #105: the reclaim time (ms after boot)")
     s = sub.add_parser("fetch", help="the history of the running board (no reset) into RUN's receipt")
     s.add_argument("label")
     s.add_argument("run_label")

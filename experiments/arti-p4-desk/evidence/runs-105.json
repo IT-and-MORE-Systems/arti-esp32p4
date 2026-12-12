@@ -1,0 +1,687 @@
+{
+ "assignment": "105",
+ "board_runs": [
+  {
+   "aborts": [],
+   "app_sha256": "5062012c6a3ffb6e8739b00b048e81cdb3bc8a261ff2495f3461aa4ba19159b1",
+   "attempt": "booked by install",
+   "boots": 1,
+   "elf_sha256": "fbed836c3b26a12d228a72c770f6218df0ae942c47d8e110b6855b4ddf973677",
+   "events": [
+    {
+     "_p": "SG105",
+     "bytes": 9437184,
+     "event": "sim_block",
+     "ok": true
+    },
+    {
+     "_p": "SG105",
+     "event": "lend",
+     "got": true,
+     "ms": 195,
+     "size": 9437184
+    },
+    {
+     "_p": "SG82",
+     "decode_ms": 3463,
+     "event": "dir_loaded",
+     "format": 4,
+     "store": 1
+    },
+    {
+     "_p": "SG82",
+     "bootstrap_ms": 7088,
+     "event": "tor_ready",
+     "since_start_ms": 10520
+    },
+    {
+     "_p": "SG82",
+     "ceiling": 0,
+     "event": "start_peak",
+     "heap_peak": 11778479
+    },
+    {
+     "_p": "SG82",
+     "event": "start_memory_released",
+     "freed": 0,
+     "heap_after": 7596646,
+     "lent": {
+      "blocks": 1,
+      "live": 3597812,
+      "missed": 0,
+      "open": true,
+      "peak": 3597812,
+      "placed": 3,
+      "placed_bytes": 7711864,
+      "size": 9437184
+     },
+     "preload_dropped": false
+    },
+    {
+     "_p": "SG82",
+     "event": "lend",
+     "heap": 7597539,
+     "heap_peak": 11778479,
+     "lent": {
+      "blocks": 1,
+      "live": 3597812,
+      "missed": 0,
+      "open": false,
+      "peak": 3597812,
+      "placed": 3,
+      "placed_bytes": 7711864,
+      "size": 9437184
+     },
+     "ms": 14954,
+     "tag": "give_back"
+    },
+    {
+     "_p": "SG105",
+     "event": "sim_returned",
+     "lent_ms": 38667,
+     "ms": 38914,
+     "zero_us": 51924
+    },
+    {
+     "_p": "SG105",
+     "after_ms": 23960,
+     "event": "lend_returned",
+     "ms": 38914,
+     "why": "start_over",
+     "zero_us": 51924
+    }
+   ],
+   "image": "r105a",
+   "kind": "warm, 9 MB block lent (desk simulation), SD store; Arti's second consensus read placed in the block",
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     2.9
+    ],
+    [
+     "off",
+     4.0
+    ],
+    [
+     "guards_load",
+     4.3
+    ],
+    [
+     "clock",
+     4.7
+    ],
+    [
+     "dir_stored",
+     6.1
+    ],
+    [
+     "dir_certs",
+     8.0
+    ],
+    [
+     "dir_microdescs",
+     13.3
+    ],
+    [
+     "first_circuit",
+     14.4
+    ],
+    [
+     "relay_connect",
+     16.7
+    ],
+    [
+     "ready",
+     27.8
+    ]
+   ],
+   "run": "t105w1"
+  },
+  {
+   "aborts": [
+    1966080,
+    1966080
+   ],
+   "app_sha256": "4060d81e9374c78e6cd70c51e720cacd9816eb0d1bba8c3cca102fede3922a81",
+   "attempt": "booked by install",
+   "boots": 3,
+   "elf_sha256": "782c332677d697db1f4d691fb848251b7355c5bee59f9065a787f11f72e07b5c",
+   "events": [
+    {
+     "_p": "SG105",
+     "bytes": 9437184,
+     "event": "sim_block",
+     "ok": true
+    },
+    {
+     "_p": "SG105",
+     "event": "lend",
+     "got": true,
+     "ms": 195,
+     "size": 9437184
+    },
+    {
+     "_p": "SG82",
+     "decode_ms": 3306,
+     "event": "dir_loaded",
+     "format": 4,
+     "store": 1
+    },
+    {
+     "_p": "SG82",
+     "bootstrap_ms": 7191,
+     "event": "tor_ready",
+     "since_start_ms": 10626
+    },
+    {
+     "_p": "SG82",
+     "ceiling": 0,
+     "event": "start_peak",
+     "heap_peak": 12041268
+    },
+    {
+     "_p": "SG82",
+     "event": "start_memory_released",
+     "freed": 0,
+     "heap_after": 11187995,
+     "lent": {
+      "blocks": 0,
+      "live": 0,
+      "missed": 0,
+      "open": true,
+      "peak": 3597812,
+      "placed": 2,
+      "placed_bytes": 4114052,
+      "size": 9437184
+     },
+     "preload_dropped": false
+    },
+    {
+     "_p": "SG82",
+     "event": "lend",
+     "heap": 11188888,
+     "heap_peak": 12041268,
+     "lent": {
+      "blocks": 0,
+      "live": 0,
+      "missed": 0,
+      "open": false,
+      "peak": 3597812,
+      "placed": 2,
+      "placed_bytes": 4114052,
+      "size": 9437184
+     },
+     "ms": 15257,
+     "tag": "give_back"
+    },
+    {
+     "_p": "SG105",
+     "event": "sim_returned",
+     "lent_ms": 15078,
+     "ms": 15321,
+     "zero_us": 47182
+    },
+    {
+     "_p": "SG105",
+     "after_ms": 64,
+     "event": "lend_returned",
+     "ms": 15321,
+     "why": "start_over",
+     "zero_us": 47182
+    },
+    {
+     "_p": "SG105",
+     "bytes": 9437184,
+     "event": "sim_block",
+     "ok": true
+    },
+    {
+     "_p": "SG105",
+     "event": "lend",
+     "got": true,
+     "ms": 195,
+     "size": 9437184
+    },
+    {
+     "_p": "SG82",
+     "decode_ms": 3472,
+     "event": "dir_loaded",
+     "format": 4,
+     "store": 1
+    },
+    {
+     "_p": "SG82",
+     "bootstrap_ms": 7112,
+     "event": "tor_ready",
+     "since_start_ms": 10626
+    },
+    {
+     "_p": "SG82",
+     "ceiling": 0,
+     "event": "start_peak",
+     "heap_peak": 12045093
+    },
+    {
+     "_p": "SG82",
+     "event": "start_memory_released",
+     "freed": 0,
+     "heap_after": 11194022,
+     "lent": {
+      "blocks": 0,
+      "live": 0,
+      "missed": 0,
+      "open": true,
+      "peak": 3597812,
+      "placed": 2,
+      "placed_bytes": 4114052,
+      "size": 9437184
+     },
+     "preload_dropped": false
+    },
+    {
+     "_p": "SG82",
+     "event": "lend",
+     "heap": 11194915,
+     "heap_peak": 12045093,
+     "lent": {
+      "blocks": 0,
+      "live": 0,
+      "missed": 0,
+      "open": false,
+      "peak": 3597812,
+      "placed": 2,
+      "placed_bytes": 4114052,
+      "size": 9437184
+     },
+     "ms": 15058,
+     "tag": "give_back"
+    },
+    {
+     "_p": "SG105",
+     "event": "sim_returned",
+     "lent_ms": 14880,
+     "ms": 15123,
+     "zero_us": 47156
+    },
+    {
+     "_p": "SG105",
+     "after_ms": 65,
+     "event": "lend_returned",
+     "ms": 15123,
+     "why": "start_over",
+     "zero_us": 47156
+    },
+    {
+     "_p": "SG105",
+     "bytes": 9437184,
+     "event": "sim_block",
+     "ok": true
+    },
+    {
+     "_p": "SG105",
+     "event": "lend",
+     "got": true,
+     "ms": 195,
+     "size": 9437184
+    },
+    {
+     "_p": "SG82",
+     "decode_ms": 3444,
+     "event": "dir_loaded",
+     "format": 4,
+     "store": 1
+    },
+    {
+     "_p": "SG82",
+     "bootstrap_ms": 7048,
+     "event": "tor_ready",
+     "since_start_ms": 10589
+    },
+    {
+     "_p": "SG82",
+     "ceiling": 0,
+     "event": "start_peak",
+     "heap_peak": 12041510
+    },
+    {
+     "_p": "SG82",
+     "event": "start_memory_released",
+     "freed": 0,
+     "heap_after": 11190363,
+     "lent": {
+      "blocks": 0,
+      "live": 0,
+      "missed": 0,
+      "open": true,
+      "peak": 3597812,
+      "placed": 2,
+      "placed_bytes": 4114052,
+      "size": 9437184
+     },
+     "preload_dropped": false
+    },
+    {
+     "_p": "SG82",
+     "event": "lend",
+     "heap": 11191256,
+     "heap_peak": 12041510,
+     "lent": {
+      "blocks": 0,
+      "live": 0,
+      "missed": 0,
+      "open": false,
+      "peak": 3597812,
+      "placed": 2,
+      "placed_bytes": 4114052,
+      "size": 9437184
+     },
+     "ms": 15010,
+     "tag": "give_back"
+    },
+    {
+     "_p": "SG105",
+     "event": "sim_returned",
+     "lent_ms": 14832,
+     "ms": 15075,
+     "zero_us": 47161
+    },
+    {
+     "_p": "SG105",
+     "after_ms": 65,
+     "event": "lend_returned",
+     "ms": 15075,
+     "why": "start_over",
+     "zero_us": 47161
+    }
+   ],
+   "image": "r105b",
+   "kind": "warm, block lent and kept reserved as on the Phone; second consensus read on the normal heap",
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     2.9
+    ],
+    [
+     "off",
+     3.9
+    ],
+    [
+     "guards_load",
+     4.3
+    ],
+    [
+     "clock",
+     4.7
+    ],
+    [
+     "dir_stored",
+     6.1
+    ],
+    [
+     "dir_certs",
+     8.1
+    ],
+    [
+     "dir_microdescs",
+     13.3
+    ],
+    [
+     "first_circuit",
+     14.5
+    ],
+    [
+     "relay_connect",
+     16.0
+    ]
+   ],
+   "run": "t105w2"
+  },
+  {
+   "aborts": [],
+   "app_sha256": "fd4faa9ba36aaaf02dec957197e30e598ef582a7a8bfe0a6919833f542e1ce67",
+   "attempt": "booked by install",
+   "boots": 1,
+   "elf_sha256": "0f736108f4cce1ab1eb8eeb823653513030d31d64d276631579fb7e7978f9628",
+   "events": [
+    {
+     "_p": "SG82",
+     "decode_ms": 3393,
+     "event": "dir_loaded",
+     "format": 4,
+     "store": 1
+    },
+    {
+     "_p": "SG82",
+     "bootstrap_ms": 7006,
+     "event": "tor_ready",
+     "since_start_ms": 10504
+    },
+    {
+     "_p": "SG82",
+     "ceiling": 0,
+     "event": "start_peak",
+     "heap_peak": 12045508
+    },
+    {
+     "_p": "SG82",
+     "event": "start_memory_released",
+     "freed": 0,
+     "heap_after": 11192087,
+     "lent": {
+      "blocks": 0,
+      "live": 0,
+      "missed": 0,
+      "open": false,
+      "peak": 0,
+      "placed": 0,
+      "placed_bytes": 0,
+      "size": 0
+     },
+     "preload_dropped": false
+    }
+   ],
+   "image": "r105c",
+   "kind": "warm, no block (baseline), SD store",
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     3.0
+    ],
+    [
+     "off",
+     4.1
+    ],
+    [
+     "guards_load",
+     4.4
+    ],
+    [
+     "clock",
+     4.8
+    ],
+    [
+     "dir_stored",
+     6.3
+    ],
+    [
+     "dir_certs",
+     8.1
+    ],
+    [
+     "dir_microdescs",
+     13.5
+    ],
+    [
+     "first_circuit",
+     14.6
+    ],
+    [
+     "relay_connect",
+     16.8
+    ],
+    [
+     "ready",
+     33.6
+    ]
+   ],
+   "run": "t105w3"
+  },
+  {
+   "aborts": [
+    1966080
+   ],
+   "app_sha256": "fd4faa9ba36aaaf02dec957197e30e598ef582a7a8bfe0a6919833f542e1ce67",
+   "attempt": 64,
+   "boots": 2,
+   "elf_sha256": "0f736108f4cce1ab1eb8eeb823653513030d31d64d276631579fb7e7978f9628",
+   "events": [
+    {
+     "_p": "SG105",
+     "bytes": 9437184,
+     "event": "sim_block",
+     "ok": true
+    },
+    {
+     "_p": "SG105",
+     "at_ms": 5000,
+     "event": "reclaim_planned"
+    },
+    {
+     "_p": "SG105",
+     "event": "lend",
+     "got": true,
+     "ms": 197,
+     "size": 9437184
+    },
+    {
+     "_p": "SG82",
+     "decode_ms": 3474,
+     "event": "dir_loaded",
+     "format": 4,
+     "store": 1
+    },
+    {
+     "_p": "SG105",
+     "cancel_ms": 2433,
+     "event": "start_cancelled",
+     "live": 0,
+     "ms": 7439,
+     "rc": -1
+    },
+    {
+     "_p": "SG105",
+     "event": "sim_returned",
+     "lent_ms": 7241,
+     "ms": 7503,
+     "zero_us": 64170
+    },
+    {
+     "_p": "SG105",
+     "after_ms": 2497,
+     "event": "lend_returned",
+     "ms": 7503,
+     "why": "reclaim",
+     "zero_us": 64170
+    },
+    {
+     "_p": "SG105",
+     "back": true,
+     "event": "sim_reclaim",
+     "lent": true,
+     "ms": 5005,
+     "waited_ms": 2502
+    },
+    {
+     "_p": "SG105",
+     "event": "lend",
+     "got": true,
+     "ms": 12513,
+     "size": 9437184
+    },
+    {
+     "_p": "SG105",
+     "back_in_time": true,
+     "event": "sim_restart",
+     "ms": 12514,
+     "rc": 0
+    },
+    {
+     "_p": "SG82",
+     "decode_ms": 3324,
+     "event": "dir_loaded",
+     "format": 4,
+     "store": 1
+    }
+   ],
+   "image": "r105c",
+   "kind": "warm, block lent, reclaim at 5 s, block lent again at 12.5 s",
+   "phases_s": [
+    [
+     "net_link",
+     0.1
+    ],
+    [
+     "net_dhcp",
+     3.1
+    ],
+    [
+     "off",
+     4.2
+    ],
+    [
+     "guards_load",
+     4.6
+    ]
+   ],
+   "run": "t105rc"
+  }
+ ],
+ "core": "2b814e1",
+ "host_twin_lend_lines": [
+  "LEND_ATTACHED true heap 9449893",
+  "LEND_READY at_ready Stats { live: 0, blocks: 0, peak: 3565020, placed: 3, placed_bytes: 7583880, missed: 0, open: true, size: 9437184 } live_after 0 empty_ms 0 heap_now 21953591 heap_peak 23011642",
+  "LEND_DETACH true",
+  "LEND_ATTACHED true heap 9449893",
+  "LEND_READY at_ready Stats { live: 524288, blocks: 1, peak: 2550992, placed: 40, placed_bytes: 19311848, missed: 0, open: true, size: 9437184 } live_after 0 empty_ms 26 heap_now 27745311 heap_peak 28136545",
+  "LEND_DETACH true",
+  "LEND_ATTACHED true heap 9449893",
+  "LEND_RECLAIM at_ms 0 live_at_reclaim 0 live_after 0 empty_ms 0 stats Stats { live: 0, blocks: 0, peak: 3565020, placed: 2, placed_bytes: 4018860, missed: 0, open: false, size: 9437184 } heap_peak 22348828",
+  "LEND_DETACH true",
+  "LEND_ATTACHED true heap 9449891",
+  "LEND_RECLAIM at_ms 2500 live_at_reclaim 0 live_after 0 empty_ms 0 stats Stats { live: 0, blocks: 0, peak: 1048576, placed: 1, placed_bytes: 1048576, missed: 0, open: false, size: 9437184 } heap_peak 16785819",
+  "LEND_DETACH true"
+ ],
+ "ledger": {
+  "granted": 4,
+  "uncounted_restarts": "t105w2: 2 aborts in the run, then a restart loop of about 8 to 12 warm starts until the board was held in its bootloader; 3 more resets by opening the port to check the board",
+  "used": [
+   61,
+   62,
+   63,
+   64
+  ]
+ },
+ "package": {
+  "archive_file": "libsimplego_tor-0.105.0-esp32p4-idf6.1.1.a",
+  "bytes": 63291210,
+  "link_check": {
+   "app_slot_bytes": 10747904,
+   "esp_hosted": "3.1.0",
+   "image_bytes": 5020560,
+   "sha_checked": true
+  },
+  "sha256": "112e2f7ff37b164940ba10f6e3dbe0f65838187fec74d410f75ceaf0947e0d9c"
+ }
+}
