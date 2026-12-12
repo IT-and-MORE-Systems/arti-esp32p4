@@ -1,0 +1,835 @@
+{
+ "assignment": "107",
+ "cancel_on_board": {
+  "rows": [
+   {
+    "event": "cancel_asked",
+    "ms": 62640,
+    "psram_free": 26468436,
+    "rc": 0,
+    "took_ms": 0,
+    "tor_heap": 97047
+   },
+   {
+    "event": "cancel_returned",
+    "ms": 62640,
+    "psram_free": 26468436,
+    "rc": 0,
+    "took_ms": 0,
+    "tor_heap": 97047
+   },
+   {
+    "event": "memory_back",
+    "ms": 62647,
+    "psram_free": 26468436,
+    "rc": 0,
+    "took_ms": 6,
+    "tor_heap": 97047
+   },
+   {
+    "event": "after_5s",
+    "ms": 67655,
+    "psram_free": 26468436,
+    "rc": 0,
+    "took_ms": 5014,
+    "tor_heap": 97047
+   },
+   {
+    "event": "lendagain",
+    "rc": 0
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 67820,
+    "pct": 0,
+    "phase": "guards_load"
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 68828,
+    "pct": 0,
+    "phase": "clock"
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 76228,
+    "pct": 0,
+    "phase": "dir_stored"
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 77838,
+    "pct": 45,
+    "phase": "dir_certs"
+   },
+   {
+    "event": "cancel_asked",
+    "ms": 78301,
+    "psram_free": 16346848,
+    "rc": 0,
+    "took_ms": 0,
+    "tor_heap": 9306329
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 80738,
+    "pct": 100,
+    "phase": "dir_microdescs"
+   },
+   {
+    "at": "bootstrap",
+    "event": "start_stopped",
+    "ms": 81207
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 81238,
+    "pct": 100,
+    "phase": "first_circuit"
+   },
+   {
+    "event": "tor_thread_end",
+    "rc": 0
+   },
+   {
+    "event": "cancel_returned",
+    "ms": 81514,
+    "psram_free": 18835092,
+    "rc": 0,
+    "took_ms": 3212,
+    "tor_heap": 7300378
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 81538,
+    "pct": 100,
+    "phase": "off"
+   },
+   {
+    "event": "memory_back",
+    "ms": 82664,
+    "psram_free": 26141980,
+    "rc": 0,
+    "took_ms": 4362,
+    "tor_heap": 214564
+   },
+   {
+    "event": "after_5s",
+    "ms": 87664,
+    "psram_free": 26463684,
+    "rc": 0,
+    "took_ms": 9362,
+    "tor_heap": 101438
+   }
+  ],
+  "run": "t107cx/midcancel (running board, no boot: Tor stopped and started again in process)"
+ },
+ "core": "2b814e1",
+ "fit_8154": {
+  "abort": [
+   "memory allocation of 940032 bytes failed"
+  ],
+  "boots_in_capture": 2,
+  "rows": [
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 145,
+    "pct": 0,
+    "phase": "net_link",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG106",
+    "cold": false,
+    "event": "fit",
+    "kb": 8154,
+    "margin_kb": 1536,
+    "psram_free_after": 10108396,
+    "psram_free_before": 27934256,
+    "reserved": 17825792
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 2945,
+    "pct": 0,
+    "phase": "net_dhcp",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 3957,
+    "pct": 0,
+    "phase": "off",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 4289,
+    "pct": 0,
+    "phase": "guards_load",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG82",
+    "at": "runtime",
+    "ceiling": 8349696,
+    "event": "start_ceiling_exceeded",
+    "heap_now": 8630225,
+    "heap_seen": 8704731
+   },
+   {
+    "_p": "SG82",
+    "event": "start_memory_released",
+    "freed": 2161352,
+    "heap_after": 6469725,
+    "preload_dropped": false
+   },
+   {
+    "_p": "SG96",
+    "blocked": 6,
+    "done": 0,
+    "event": "phase",
+    "ms": 4615,
+    "pct": 0,
+    "phase": "blocked",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "event": "mem",
+    "psram": [
+     1842968,
+     193332,
+     1081344
+    ],
+    "s": 5,
+    "tor_heap": [
+     7044870,
+     8704731,
+     8704731
+    ]
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 145,
+    "pct": 0,
+    "phase": "net_link",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 3045,
+    "pct": 0,
+    "phase": "net_dhcp",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 4045,
+    "pct": 0,
+    "phase": "off",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 4372,
+    "pct": 0,
+    "phase": "guards_load",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 4794,
+    "pct": 0,
+    "phase": "clock",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "event": "mem",
+    "psram": [
+     16933140,
+     16620296,
+     16515072
+    ],
+    "s": 5,
+    "tor_heap": [
+     9314671,
+     9718485,
+     9718485
+    ]
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 6310,
+    "pct": 0,
+    "phase": "dir_stored",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 9,
+    "event": "phase",
+    "ms": 7957,
+    "pct": 45,
+    "phase": "dir_certs",
+    "stored": 1,
+    "total": 9
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 9937,
+    "event": "phase",
+    "ms": 13257,
+    "pct": 100,
+    "phase": "dir_microdescs",
+    "stored": 1,
+    "total": 9937
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 14057,
+    "pct": 100,
+    "phase": "first_circuit",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "_p": "SG82",
+    "event": "start_memory_released",
+    "freed": 0,
+    "heap_after": 8018407,
+    "preload_dropped": false
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 14757,
+    "pct": 100,
+    "phase": "relay_connect",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 24860,
+    "pct": 100,
+    "phase": "ready",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "event": "mem",
+    "psram": [
+     17240324,
+     13909664,
+     13107200
+    ],
+    "s": 35,
+    "tor_heap": [
+     8336799,
+     11702353,
+     9291855
+    ]
+   }
+  ],
+  "run": "t107f8"
+ },
+ "image": {
+  "app_sha256": "386f42ca075e8bc7573b6674cb591b4f63404562fd91ececb7db06877f4f891d",
+  "elf_sha256": "fc99261e1854d33b80f794237557dc521774d4fb4c09cdfcede553ad904eef33",
+  "label": "r107a",
+  "note": "the r106b Tor archive, plus the desk commands torcancelat and a torfit margin"
+ },
+ "ledger": {
+  "70": "install (reset after flashing; cut off about 1 s later, before the network)",
+  "71": "reset by opening the port after the flash; the buffered torcancelat probably cancelled its warm start, unrecorded",
+  "72": "fit run, warm, 8154 KB",
+  "73": "restart after the crash in 72",
+  "granted": 4,
+  "used": [
+   70,
+   71,
+   72,
+   73
+  ]
+ },
+ "second_grant": {
+  "74": "install",
+  "75": "reset by opening the port after the flash",
+  "76": "fit 8154 warm",
+  "77": "fit 16406 warm",
+  "78": "fit 16406 cold",
+  "boots": 5,
+  "image": {
+   "app_sha256": "1b9821f87eea6512e1693ef53f675fe26bf2532a3473e6c3a1f037147edc0c9e",
+   "elf_sha256": "400e11acaa93f5e21eff501dcd69c670f41bbd307e8f55f7875f2e2ed97026fc",
+   "label": "r107b",
+   "note": "with stop_load_and_wait and no second slot after a stop"
+  },
+  "runs": [
+   {
+    "aborts": 0,
+    "boots_in_capture": 1,
+    "kind": "install of r107b, warm",
+    "phases_s": [
+     [
+      "net_link",
+      0.1
+     ],
+     [
+      "net_dhcp",
+      2.9
+     ],
+     [
+      "off",
+      3.9
+     ],
+     [
+      "guards_load",
+      4.3
+     ],
+     [
+      "clock",
+      4.8
+     ],
+     [
+      "dir_stored",
+      6.2
+     ],
+     [
+      "dir_certs",
+      7.9
+     ],
+     [
+      "dir_microdescs",
+      13.2
+     ],
+     [
+      "first_circuit",
+      14.0
+     ],
+     [
+      "relay_connect",
+      14.9
+     ],
+     [
+      "ready",
+      22.0
+     ]
+    ],
+    "rows": [
+     {
+      "event": "mem",
+      "psram_free": 16922324,
+      "s": 5,
+      "tor_heap": [
+       9326080,
+       9715868,
+       9715868
+      ]
+     },
+     {
+      "ceiling": 0,
+      "event": "start_peak",
+      "heap_peak": 11706324
+     },
+     {
+      "event": "start_memory_released",
+      "freed": 0,
+      "heap_after": 7988565,
+      "preload_dropped": false
+     },
+     {
+      "event": "mem",
+      "psram_free": 17138900,
+      "s": 35,
+      "tor_heap": [
+       8371410,
+       11706324,
+       9326482
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 17138840,
+      "s": 65,
+      "tor_heap": [
+       8371426,
+       11706324,
+       9326482
+      ]
+     }
+    ],
+    "run": "t107bw"
+   },
+   {
+    "aborts": 0,
+    "boots_in_capture": 1,
+    "kind": "fit, warm, 8154 KB ceiling, 1536 KB margin",
+    "phases_s": [
+     [
+      "net_link",
+      0.1
+     ],
+     [
+      "net_dhcp",
+      2.9
+     ],
+     [
+      "off",
+      3.9
+     ],
+     [
+      "guards_load",
+      4.3
+     ],
+     [
+      "blocked",
+      4.8
+     ]
+    ],
+    "rows": [
+     {
+      "cold": false,
+      "event": "fit",
+      "kb": 8154,
+      "margin_kb": 1536,
+      "psram_free_after": 10107920,
+      "psram_free_before": 27933780,
+      "reserved": 17825792
+     },
+     {
+      "event": "start_room",
+      "needed": 1343488,
+      "psram_free": 278948,
+      "psram_largest": 180224
+     },
+     {
+      "at": "runtime",
+      "ceiling": 8349696,
+      "event": "start_ceiling_exceeded",
+      "heap_now": 3575401,
+      "heap_seen": 8705397
+     },
+     {
+      "event": "start_memory_released",
+      "freed": 3551910,
+      "heap_after": 23031,
+      "preload_dropped": false
+     },
+     {
+      "event": "mem",
+      "psram_free": 9032532,
+      "s": 5,
+      "tor_heap": [
+       5474,
+       8705397,
+       8705397
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 8687204,
+      "s": 35,
+      "tor_heap": [
+       5474,
+       8705397,
+       8705397
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 8687204,
+      "s": 65,
+      "tor_heap": [
+       5474,
+       8705397,
+       8705397
+      ]
+     }
+    ],
+    "run": "t107f8b"
+   },
+   {
+    "aborts": 0,
+    "boots_in_capture": 1,
+    "kind": "fit, warm, 16406 KB ceiling (XIP-off estimate), 1536 KB margin",
+    "phases_s": [
+     [
+      "net_link",
+      0.1
+     ],
+     [
+      "net_dhcp",
+      3.0
+     ],
+     [
+      "off",
+      4.0
+     ],
+     [
+      "guards_load",
+      4.4
+     ],
+     [
+      "clock",
+      4.8
+     ],
+     [
+      "dir_stored",
+      6.2
+     ],
+     [
+      "dir_certs",
+      8.0
+     ],
+     [
+      "dir_microdescs",
+      13.3
+     ],
+     [
+      "first_circuit",
+      14.0
+     ],
+     [
+      "relay_connect",
+      14.8
+     ],
+     [
+      "ready",
+      26.9
+     ]
+    ],
+    "rows": [
+     {
+      "cold": false,
+      "event": "fit",
+      "kb": 16406,
+      "margin_kb": 1536,
+      "psram_free_after": 18496560,
+      "psram_free_before": 27933780,
+      "reserved": 9437184
+     },
+     {
+      "event": "mem",
+      "psram_free": 7435428,
+      "s": 5,
+      "tor_heap": [
+       9373270,
+       9718120,
+       9718120
+      ]
+     },
+     {
+      "ceiling": 16799744,
+      "event": "start_peak",
+      "heap_peak": 11704845
+     },
+     {
+      "event": "start_memory_released",
+      "freed": 0,
+      "heap_after": 8019828,
+      "preload_dropped": false
+     },
+     {
+      "event": "mem",
+      "psram_free": 7734232,
+      "s": 35,
+      "tor_heap": [
+       8338916,
+       11704845,
+       9340296
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 7734220,
+      "s": 65,
+      "tor_heap": [
+       8338900,
+       11704845,
+       9340296
+      ]
+     }
+    ],
+    "run": "t107fxw"
+   },
+   {
+    "aborts": 0,
+    "boots_in_capture": 1,
+    "kind": "fit, cold, 16406 KB ceiling (XIP-off estimate), 3072 KB margin",
+    "phases_s": [
+     [
+      "net_link",
+      0.1
+     ],
+     [
+      "net_dhcp",
+      2.9
+     ],
+     [
+      "off",
+      3.9
+     ],
+     [
+      "guards_load",
+      4.2
+     ],
+     [
+      "clock",
+      4.5
+     ],
+     [
+      "dir_consensus",
+      5.6
+     ],
+     [
+      "dir_certs",
+      18.9
+     ],
+     [
+      "dir_microdescs",
+      22.9
+     ],
+     [
+      "first_circuit",
+      43.2
+     ],
+     [
+      "blocked",
+      43.3
+     ]
+    ],
+    "rows": [
+     {
+      "cold": true,
+      "event": "fit",
+      "kb": 16406,
+      "margin_kb": 3072,
+      "psram_free_after": 20593720,
+      "psram_free_before": 27933780,
+      "reserved": 7340032
+     },
+     {
+      "event": "mem",
+      "psram_free": 18767032,
+      "s": 4,
+      "tor_heap": [
+       252831,
+       5393357,
+       5393357
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 4333744,
+      "s": 35,
+      "tor_heap": [
+       13904686,
+       13905046,
+       13905046
+      ]
+     },
+     {
+      "at": "bootstrap",
+      "ceiling": 16799744,
+      "event": "start_ceiling_exceeded",
+      "heap_now": 16642563,
+      "heap_seen": 16939835
+     },
+     {
+      "event": "start_memory_released",
+      "freed": 0,
+      "heap_after": 16651313,
+      "preload_dropped": false
+     },
+     {
+      "event": "mem",
+      "psram_free": 19156540,
+      "s": 65,
+      "tor_heap": [
+       20678,
+       16939835,
+       16939835
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 19156540,
+      "s": 95,
+      "tor_heap": [
+       20678,
+       16939835,
+       16939835
+      ]
+     }
+    ],
+    "run": "t107fxc"
+   }
+  ],
+  "used": [
+   74,
+   75,
+   76,
+   77,
+   78
+  ]
+ }
+}

@@ -21,9 +21,11 @@
 # (commit "lab103 state (start of #105)"): the lent block, feature lab.
 # #106: with WHICH 106, write lab106.patch, the lab against its #105 state
 # (commit "lab105 state (start of #106)"): one consensus load, stop, list hint.
+# #107: with WHICH 107, write lab107.patch, the lab against its #106 state
+# (commit "lab106 state (start of #107)"): the start's load threads are ended.
 # components/simplego_tor/rust is copied into p4-tor/src/sgtor (and tests.rs
 # into p4-tor/tests/sgtor.rs) by hand or build-desk.ps1 and is not part of a
-# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100|101|102|103|105|106]
+# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100|101|102|103|105|106|107]
 set -e
 lab=$1; out=$2; which=${3:-092}
 case "$which" in
@@ -48,7 +50,9 @@ case "$which" in
          new="p4-tor/tests/lend_105.rs p4-tor/tests/store_103.rs p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
     106) from='^lab105 state (start of #106)'
          new="p4-tor/tests/stop_106.rs p4-tor/tests/lend_105.rs p4-tor/tests/store_103.rs p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
-    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105 or 106" >&2; exit 2 ;;
+    107) from='^lab106 state (start of #107)'
+         new="p4-tor/tests/stop_106.rs p4-tor/tests/lend_105.rs p4-tor/tests/store_103.rs p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
+    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105, 106 or 107" >&2; exit 2 ;;
 esac
 base=$(git -C "$lab" log --format=%H --grep="$from" -1)
 test -n "$base"

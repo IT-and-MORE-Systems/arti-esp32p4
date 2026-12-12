@@ -241,3 +241,10 @@ restarts with PSRAM cut to KB plus 1.5 MB for the rest of the device and the sta
 Runner: `run096.py time LABEL RUN fitwarm|fitcold --mb KB`. Host twin: `P4TOR_SECOND_LOAD=1`,
 `P4TOR_STOP_MS=N`.
 
+## #107: the fit test again
+
+`lab107.patch`: `dirflash::stop_load_and_wait` ends the boot-time load and the parse-ahead thread
+before BLOCKED or a cancel frees the start's memory. Console `torcancelat MS` cancels the running
+start MS after boot (`SG107` rows: asked, returned, memory back); `torfit warm|cold KB [MARGIN_KB]`.
+Opening COM8 right after a flash resets the board once more: count two boots for an install.
+

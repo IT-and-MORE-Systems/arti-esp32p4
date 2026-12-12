@@ -1,0 +1,67 @@
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index c7cbc05..d025e00 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -423,6 +423,20 @@ impl Read for OwnedSlotReader {
+ /// drops what it read (set by the service; cleared at the next start).
+ pub static STOP_LOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
++/// #107: the thread parsing microdescriptors ahead, if one runs.
++static AHEAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
++
++/// #107: end the start's load: the load stops at its next check, the thread
++/// parsing ahead at its next batch, and that thread is waited for, so nothing
++/// allocates for the start afterwards (before the caller frees what it holds).
++pub fn stop_load_and_wait() {
++    STOP_LOAD.store(true, std::sync::atomic::Ordering::Relaxed);
++    let h = AHEAD.lock().unwrap_or_else(|p| p.into_inner()).take();
++    if let Some(h) = h {
++        let _ = h.join();
++    }
++}
++
+ /// Inflate a deflate stream of `len` bytes at flash offset `off` into a string of exactly `raw` bytes.
+ /// `start`: a buffer of the start (dropped before ready): the lent block may hold it.
+ fn inflate_exact(flash: &dyn Flash, off: u32, len: u32, raw: u32, start: bool) -> io::Result<String> {
+@@ -620,6 +634,9 @@ fn load_inner(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
+         }
+     }
+     for (slot, h) in slots {
++        // #107: a stopped start reads no further slot (the older one would be
++        // loaded in place of the one whose load was cancelled).
++        if STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) { break; }
+         let base = slot * SLOT;
+         let gn = h.generation();
+         let t = Instant::now();
+@@ -701,7 +718,8 @@ fn md_parse_ahead(dir: Arc<Dir>, slot: u32, mut list: Vec<([u8; 32], u32, u32)>)
+     let mut buf: Vec<u8> = Vec::new();
+     let mut i = 0;
+     let mut raised = false;
+-    while i < list.len() {
++    // #107: a stopped start parses nothing more.
++    while i < list.len() && !STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) {
+         if !raised && MD_RAISE.load(std::sync::atomic::Ordering::Relaxed) {
+             raised = true;
+             #[cfg(feature = "board")]
+@@ -796,7 +814,11 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+                 unsafe { crate::board::tor_lower_priority() };
+                 md_parse_ahead(f, slot, list)
+             });
+-        if spawned.is_err() {
++        if let Ok(h) = spawned {
++            // #107: a thread of an earlier slot's load is waited for, not lost.
++            let old = AHEAD.lock().unwrap_or_else(|p| p.into_inner()).replace(h);
++            if let Some(old) = old { let _ = old.join(); }
++        } else {
+             dir_pre::microdescs_end();
+         }
+     }
+@@ -836,6 +858,8 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+     }
+     snap.consensuses = kept;
+     out.decode_ms = t.elapsed().as_millis() as u64;
++    // #107: a stopped start stores nothing for the client.
++    if STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) { return Err("cancelled"); }
+     let summary = dir_snapshot::preload(snap).map_err(|_| "snapshot format")?;
+     out.format = h.format;
+     out.stored = h.stored;

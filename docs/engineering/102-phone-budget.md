@@ -103,3 +103,21 @@ Source: [#106 results](106-psram-gap-results.md). M = measured on the desk board
 | Warm start against it | | short 3.4 / 2.2 MB; with XIP off fits (2.2 MB spare, about 1 MB after thread stacks) | E |
 | Cold start against it | | short 8.7 (9.7 with the save) / 2.0 MB; with XIP off short 3.0 (4.1) MB / fits | E |
 
+## After #107 (added 2026-12-12)
+
+Source: [#107 results](107-fit-test-results.md). M = measured on the desk board, E = estimated.
+
+| Item | Result | Source |
+| --- | --- | --- |
+| Fit test, warm, 8.35 MB | BLOCKED (memory) at 4.6 s, then an abort from load threads left running (fixed in code, not run) | M |
+| Fit tests, XIP-off estimate 16.8 / 14.7 MB | not run (boot budget); by #106's peaks warm fits (about 3.9 MB spare), cold misses by 1.3 to 2.3 MB | E |
+| Cancel of a warm start (board) | Arti stopped 2.9 s after the request, heap back after 4.4 s | M |
+
+### After #107, second grant (board, M; the Phone numbers are estimates)
+
+| Fit test | Result |
+| --- | --- |
+| Warm, 8.35 MB | BLOCKED (memory) at 4.8 s, no abort, Tor's heap back to 23 KB |
+| Warm, 16.8 MB (XIP-off estimate) | fits: peak 11.70 MB, at rest 8.34 MB (14.7 MB available) |
+| Cold, 16.8 MB (XIP-off estimate) | BLOCKED at 16.94 MB, no abort; short 0.2 MB of heap, about 1.4 MB with Tor's stacks (2.4 MB at the first save) |
+

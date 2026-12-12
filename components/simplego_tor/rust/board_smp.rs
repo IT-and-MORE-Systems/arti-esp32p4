@@ -276,6 +276,9 @@ pub extern "C" fn sgtor_start_cancel(timeout_ms: u32) -> i32 {
     crate::alloc::lent::close();
     dirflash::STOP_LOAD.store(true, Relaxed);
     let rc = sgtor_service_stop(timeout_ms);
+    // #107: the thread parsing ahead is waited for, so nothing allocates after
+    // the release below.
+    dirflash::stop_load_and_wait();
     let mut pending = lock(&PRELOAD).take();
     if let Some(h) = pending.take() {
         while !h.is_finished() && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
@@ -288,6 +291,9 @@ pub extern "C" fn sgtor_start_cancel(timeout_ms: u32) -> i32 {
 
 /// #103: the start crossed its ceiling: say so, free what the start holds, stop.
 fn ceiling_stop(sink: &Arc<dyn client::Sink>, at: &str) -> anyhow::Error {
+    // #107: the start's load threads end first (else they allocate into the
+    // memory just given back: t107f8 aborted 4 s after its BLOCKED).
+    dirflash::stop_load_and_wait();
     let (ceil, hit) = crate::alloc::ceiling();
     st::update(|x| x.arti_blocked = st::BLOCKED_MEMORY);
     sink.emit(json!({"event":"start_ceiling_exceeded","at":at,"ceiling":ceil,"heap_seen":hit,"heap_now":crate::alloc::heap().current}));
@@ -729,6 +735,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let (free, _, largest, _) = board::psram();
         if crate::alloc::ceiling().1 != 0 || free < RUNTIME_ROOM || largest < RUNTIME_STACK as i64 {
             sink.emit(json!({"event":"start_room","psram_free":free,"psram_largest":largest,"needed":RUNTIME_ROOM}));
+            // #107: the load at boot may still run: stop it and wait for it, so
+            // what it holds is released with the rest.
+            dirflash::STOP_LOAD.store(true, Relaxed);
+            if let Err(h) = dir_load { let _ = h.join(); }
             return Err(ceiling_stop(&sink, "runtime"));
         }
     }
