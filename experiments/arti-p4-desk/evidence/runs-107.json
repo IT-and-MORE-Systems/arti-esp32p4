@@ -410,8 +410,426 @@
    73
   ]
  },
- "not_run": [
-  "XIP-off estimate fit, warm",
-  "XIP-off estimate fit, cold"
- ]
+ "second_grant": {
+  "74": "install",
+  "75": "reset by opening the port after the flash",
+  "76": "fit 8154 warm",
+  "77": "fit 16406 warm",
+  "78": "fit 16406 cold",
+  "boots": 5,
+  "image": {
+   "app_sha256": "1b9821f87eea6512e1693ef53f675fe26bf2532a3473e6c3a1f037147edc0c9e",
+   "elf_sha256": "400e11acaa93f5e21eff501dcd69c670f41bbd307e8f55f7875f2e2ed97026fc",
+   "label": "r107b",
+   "note": "with stop_load_and_wait and no second slot after a stop"
+  },
+  "runs": [
+   {
+    "aborts": 0,
+    "boots_in_capture": 1,
+    "kind": "install of r107b, warm",
+    "phases_s": [
+     [
+      "net_link",
+      0.1
+     ],
+     [
+      "net_dhcp",
+      2.9
+     ],
+     [
+      "off",
+      3.9
+     ],
+     [
+      "guards_load",
+      4.3
+     ],
+     [
+      "clock",
+      4.8
+     ],
+     [
+      "dir_stored",
+      6.2
+     ],
+     [
+      "dir_certs",
+      7.9
+     ],
+     [
+      "dir_microdescs",
+      13.2
+     ],
+     [
+      "first_circuit",
+      14.0
+     ],
+     [
+      "relay_connect",
+      14.9
+     ],
+     [
+      "ready",
+      22.0
+     ]
+    ],
+    "rows": [
+     {
+      "event": "mem",
+      "psram_free": 16922324,
+      "s": 5,
+      "tor_heap": [
+       9326080,
+       9715868,
+       9715868
+      ]
+     },
+     {
+      "ceiling": 0,
+      "event": "start_peak",
+      "heap_peak": 11706324
+     },
+     {
+      "event": "start_memory_released",
+      "freed": 0,
+      "heap_after": 7988565,
+      "preload_dropped": false
+     },
+     {
+      "event": "mem",
+      "psram_free": 17138900,
+      "s": 35,
+      "tor_heap": [
+       8371410,
+       11706324,
+       9326482
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 17138840,
+      "s": 65,
+      "tor_heap": [
+       8371426,
+       11706324,
+       9326482
+      ]
+     }
+    ],
+    "run": "t107bw"
+   },
+   {
+    "aborts": 0,
+    "boots_in_capture": 1,
+    "kind": "fit, warm, 8154 KB ceiling, 1536 KB margin",
+    "phases_s": [
+     [
+      "net_link",
+      0.1
+     ],
+     [
+      "net_dhcp",
+      2.9
+     ],
+     [
+      "off",
+      3.9
+     ],
+     [
+      "guards_load",
+      4.3
+     ],
+     [
+      "blocked",
+      4.8
+     ]
+    ],
+    "rows": [
+     {
+      "cold": false,
+      "event": "fit",
+      "kb": 8154,
+      "margin_kb": 1536,
+      "psram_free_after": 10107920,
+      "psram_free_before": 27933780,
+      "reserved": 17825792
+     },
+     {
+      "event": "start_room",
+      "needed": 1343488,
+      "psram_free": 278948,
+      "psram_largest": 180224
+     },
+     {
+      "at": "runtime",
+      "ceiling": 8349696,
+      "event": "start_ceiling_exceeded",
+      "heap_now": 3575401,
+      "heap_seen": 8705397
+     },
+     {
+      "event": "start_memory_released",
+      "freed": 3551910,
+      "heap_after": 23031,
+      "preload_dropped": false
+     },
+     {
+      "event": "mem",
+      "psram_free": 9032532,
+      "s": 5,
+      "tor_heap": [
+       5474,
+       8705397,
+       8705397
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 8687204,
+      "s": 35,
+      "tor_heap": [
+       5474,
+       8705397,
+       8705397
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 8687204,
+      "s": 65,
+      "tor_heap": [
+       5474,
+       8705397,
+       8705397
+      ]
+     }
+    ],
+    "run": "t107f8b"
+   },
+   {
+    "aborts": 0,
+    "boots_in_capture": 1,
+    "kind": "fit, warm, 16406 KB ceiling (XIP-off estimate), 1536 KB margin",
+    "phases_s": [
+     [
+      "net_link",
+      0.1
+     ],
+     [
+      "net_dhcp",
+      3.0
+     ],
+     [
+      "off",
+      4.0
+     ],
+     [
+      "guards_load",
+      4.4
+     ],
+     [
+      "clock",
+      4.8
+     ],
+     [
+      "dir_stored",
+      6.2
+     ],
+     [
+      "dir_certs",
+      8.0
+     ],
+     [
+      "dir_microdescs",
+      13.3
+     ],
+     [
+      "first_circuit",
+      14.0
+     ],
+     [
+      "relay_connect",
+      14.8
+     ],
+     [
+      "ready",
+      26.9
+     ]
+    ],
+    "rows": [
+     {
+      "cold": false,
+      "event": "fit",
+      "kb": 16406,
+      "margin_kb": 1536,
+      "psram_free_after": 18496560,
+      "psram_free_before": 27933780,
+      "reserved": 9437184
+     },
+     {
+      "event": "mem",
+      "psram_free": 7435428,
+      "s": 5,
+      "tor_heap": [
+       9373270,
+       9718120,
+       9718120
+      ]
+     },
+     {
+      "ceiling": 16799744,
+      "event": "start_peak",
+      "heap_peak": 11704845
+     },
+     {
+      "event": "start_memory_released",
+      "freed": 0,
+      "heap_after": 8019828,
+      "preload_dropped": false
+     },
+     {
+      "event": "mem",
+      "psram_free": 7734232,
+      "s": 35,
+      "tor_heap": [
+       8338916,
+       11704845,
+       9340296
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 7734220,
+      "s": 65,
+      "tor_heap": [
+       8338900,
+       11704845,
+       9340296
+      ]
+     }
+    ],
+    "run": "t107fxw"
+   },
+   {
+    "aborts": 0,
+    "boots_in_capture": 1,
+    "kind": "fit, cold, 16406 KB ceiling (XIP-off estimate), 3072 KB margin",
+    "phases_s": [
+     [
+      "net_link",
+      0.1
+     ],
+     [
+      "net_dhcp",
+      2.9
+     ],
+     [
+      "off",
+      3.9
+     ],
+     [
+      "guards_load",
+      4.2
+     ],
+     [
+      "clock",
+      4.5
+     ],
+     [
+      "dir_consensus",
+      5.6
+     ],
+     [
+      "dir_certs",
+      18.9
+     ],
+     [
+      "dir_microdescs",
+      22.9
+     ],
+     [
+      "first_circuit",
+      43.2
+     ],
+     [
+      "blocked",
+      43.3
+     ]
+    ],
+    "rows": [
+     {
+      "cold": true,
+      "event": "fit",
+      "kb": 16406,
+      "margin_kb": 3072,
+      "psram_free_after": 20593720,
+      "psram_free_before": 27933780,
+      "reserved": 7340032
+     },
+     {
+      "event": "mem",
+      "psram_free": 18767032,
+      "s": 4,
+      "tor_heap": [
+       252831,
+       5393357,
+       5393357
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 4333744,
+      "s": 35,
+      "tor_heap": [
+       13904686,
+       13905046,
+       13905046
+      ]
+     },
+     {
+      "at": "bootstrap",
+      "ceiling": 16799744,
+      "event": "start_ceiling_exceeded",
+      "heap_now": 16642563,
+      "heap_seen": 16939835
+     },
+     {
+      "event": "start_memory_released",
+      "freed": 0,
+      "heap_after": 16651313,
+      "preload_dropped": false
+     },
+     {
+      "event": "mem",
+      "psram_free": 19156540,
+      "s": 65,
+      "tor_heap": [
+       20678,
+       16939835,
+       16939835
+      ]
+     },
+     {
+      "event": "mem",
+      "psram_free": 19156540,
+      "s": 95,
+      "tor_heap": [
+       20678,
+       16939835,
+       16939835
+      ]
+     }
+    ],
+    "run": "t107fxc"
+   }
+  ],
+  "used": [
+   74,
+   75,
+   76,
+   77,
+   78
+  ]
+ }
 }
