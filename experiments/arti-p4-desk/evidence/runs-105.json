@@ -683,5 +683,17 @@
    "sha_checked": true
   },
   "sha256": "112e2f7ff37b164940ba10f6e3dbe0f65838187fec74d410f75ceaf0947e0d9c"
+ },
+ "package_addition": {
+  "archive_file": "libsimplego_tor-0.105.1-esp32p4-idf6.1.1.a",
+  "board_run_new_circuits": "open (bootstrap budget used up)",
+  "bytes": 63329740,
+  "host_tests": {
+   "status header": "12 passed",
+   "tor-guardmgr lib": "43 passed, 1 ignored",
+   "tor-hsclient lib": "8 passed (lab_forget_gives_new_circuit)"
+  },
+  "link_check_image_bytes": 5021264,
+  "sha256": "297484714dff2252d129a0cb3c4d98e2e8daae443935a624f3c1624518a52d7c"
  }
 }
