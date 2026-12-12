@@ -93,6 +93,8 @@ extern void lendsim_release_hold(void);
 extern void lendsim_reclaim_at(uint32_t at_ms);
 /* #105: new circuits (simplego_tor_start.h). */
 extern int sgtor_new_circuits(void);
+/* #107 lab: the reclaim's cancel (rust/board_smp.rs), for the board run. */
+extern int sgtor_start_cancel(uint32_t timeout_ms);
 extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t *relay_id);
 extern void sgtor_lab_probe_fail_first(void);
 extern void sgtor_lab_stale_test(void);
@@ -273,7 +275,8 @@ static RTC_NOINIT_ATTR uint32_t ceil_mb_flag;
 #define FIT_COLD_MAGIC 0x53473137u
 #define FIT_MARGIN_KB 1536u
 static RTC_NOINIT_ATTR uint32_t fit_kb_flag;
-static uint32_t fit_kb_boot;
+static RTC_NOINIT_ATTR uint32_t fit_margin_flag;
+static uint32_t fit_kb_boot, fit_margin_boot;
 static RTC_NOINIT_ATTR uint32_t reclaim_ms_flag;
 static uint32_t reclaim_ms_boot;
 static RTC_NOINIT_ATTR uint32_t cold_dir_flag;
@@ -293,6 +296,7 @@ static void rtc_capture(void)
     ceil_mb_boot = (cold_dir_flag == CEIL_WARM_MAGIC || cold_dir_flag == CEIL_COLD_MAGIC) && ceil_mb_flag <= 30 ? ceil_mb_flag : 0;
     cold_dir_boot = cold_dir_flag == COLD_DIR_MAGIC || stale_test_boot || cold_dir_flag == CEIL_COLD_MAGIC;
     fit_kb_boot = (cold_dir_flag == FIT_WARM_MAGIC || cold_dir_flag == FIT_COLD_MAGIC) && fit_kb_flag >= 1024 && fit_kb_flag <= 30720 ? fit_kb_flag : 0;
+    fit_margin_boot = fit_kb_boot && fit_margin_flag >= 512 && fit_margin_flag <= 8192 ? fit_margin_flag : FIT_MARGIN_KB;
     if (cold_dir_flag == FIT_COLD_MAGIC) cold_dir_boot = true;
     reclaim_ms_boot = cold_dir_flag == RECLAIM_MAGIC && reclaim_ms_flag >= 1000 && reclaim_ms_flag <= 600000 ? reclaim_ms_flag : 0;
     probe_fail_boot = cold_dir_flag == PROBE_FAIL_MAGIC;
@@ -555,8 +559,37 @@ static void torstoresd(void) { tor_restart_with(STORE_SD_MAGIC); }
 static unsigned ceil_pending_mb; static bool ceil_pending_cold;
 static void torceil(void) { ceil_mb_flag = ceil_pending_mb; tor_restart_with(ceil_pending_cold ? CEIL_COLD_MAGIC : CEIL_WARM_MAGIC); }
 static uint32_t reclaim_pending_ms;
-static uint32_t fit_pending_kb; static bool fit_pending_cold;
-static void torfit(void) { fit_kb_flag = fit_pending_kb; tor_restart_with(fit_pending_cold ? FIT_COLD_MAGIC : FIT_WARM_MAGIC); }
+static uint32_t fit_pending_kb, fit_pending_margin; static bool fit_pending_cold;
+static void torfit(void) { fit_kb_flag = fit_pending_kb; fit_margin_flag = fit_pending_margin; tor_restart_with(fit_pending_cold ? FIT_COLD_MAGIC : FIT_WARM_MAGIC); }
+/* #107: cancel the start that runs, MS after boot, as a reclaim would, and say
+ * when Arti has stopped and Tor's heap is back. */
+static uint32_t cancel_at_ms;
+static void heap_row(const char *event, int64_t took_ms, int rc)
+{
+    uint64_t h[3] = {0};
+    sgtor_service_heap(h, 3);
+    printf("SG107 {\"event\":\"%s\",\"ms\":%lld,\"took_ms\":%lld,\"rc\":%d,\"tor_heap\":%llu,\"psram_free\":%u}\n", event,
+           (long long)(esp_timer_get_time() / 1000), (long long)took_ms, rc, (unsigned long long)h[0],
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+}
+static void torcancel(void)
+{
+    while (esp_timer_get_time() / 1000 < cancel_at_ms) vTaskDelay(pdMS_TO_TICKS(10));
+    heap_row("cancel_asked", 0, 0);
+    int64_t t0 = esp_timer_get_time();
+    int rc = sgtor_start_cancel(10000);
+    heap_row("cancel_returned", (esp_timer_get_time() - t0) / 1000, rc);
+    uint64_t h[3] = {0};
+    bool back = false;
+    for (int i = 0; i < 200; i++) {
+        sgtor_service_heap(h, 3);
+        if (h[0] < 512 * 1024) { back = true; break; }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    heap_row(back ? "memory_back" : "memory_not_back", (esp_timer_get_time() - t0) / 1000, rc);
+    vTaskDelay(pdMS_TO_TICKS(5000));
+    heap_row("after_5s", (esp_timer_get_time() - t0) / 1000, rc);
+}
 static void torreclaimat(void) { reclaim_ms_flag = reclaim_pending_ms; tor_restart_with(RECLAIM_MAGIC); }
 
 /* Rust jobs need more stack than the console task has (#086 d1-r1); they run
@@ -588,6 +621,7 @@ static void tor_job_task(void *arg)
         else if (job == 21) torreclaimat();
         else if (job == 22) { lendsim_reclaim(3000); }
         else if (job == 25) torfit();
+        else if (job == 26) torcancel();
         else if (job == 24) printf("SG105 {\"event\":\"tornewcirc\",\"rc\":%d,\"ms\":%lld}\n", sgtor_new_circuits(),
                                     (long long)(esp_timer_get_time() / 1000));
         else if (job == 23) { lendsim_release_hold(); printf("SG105 {\"event\":\"lendagain\",\"rc\":%d}\n", simplego_tor_start()); }
@@ -623,6 +657,10 @@ static void console_line(char *line)
         else puts("SG103 {\"event\":\"torceil_refused\"}");
     }
     else if (strcmp(line, "torrelease") == 0) tor_job(15);
+    else if (strncmp(line, "torcancelat ", 12) == 0) {
+        cancel_at_ms = (uint32_t)atoi(line + 12);
+        tor_job(26);
+    }
     else if (strcmp(line, "sdinfo") == 0) tor_job(16);
     else if (strcmp(line, "sdformat") == 0) tor_job(17);
     else if (strcmp(line, "sdspeed") == 0) tor_job(18);
@@ -640,6 +678,8 @@ static void console_line(char *line)
         /* "torfit warm 8550" or "torfit cold 8550": KB for Tor's heap (1024..30720) */
         fit_pending_cold = strncmp(line + 7, "cold ", 5) == 0;
         fit_pending_kb = (uint32_t)atoi(line + 12);
+        const char *m = strchr(line + 12, ' ');
+        fit_pending_margin = m ? (uint32_t)atoi(m + 1) : FIT_MARGIN_KB;
         if (fit_pending_kb >= 1024 && fit_pending_kb <= 30720) tor_job(25);
         else puts("SG106 {\"event\":\"torfit_refused\"}");
     }
@@ -798,7 +838,7 @@ void app_main(void)
     /* #106: the Phone's PSRAM for Tor (torfit): reserve the rest in 1 MiB pieces. */
     if (fit_kb_boot) {
         size_t before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        size_t target = ((size_t)fit_kb_boot + FIT_MARGIN_KB) * 1024u;
+        size_t target = ((size_t)fit_kb_boot + fit_margin_boot) * 1024u;
         size_t reserved = 0;
         while (before - reserved > target + (1u << 20)) {
             if (!heap_caps_malloc(1u << 20, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) break;
@@ -806,7 +846,7 @@ void app_main(void)
         }
         sgtor_set_start_ceiling(fit_kb_boot * 1024u);
         printf("SG106 {\"event\":\"fit\",\"kb\":%u,\"margin_kb\":%u,\"psram_free_before\":%u,\"reserved\":%u,"
-               "\"psram_free_after\":%u,\"cold\":%s}\n", (unsigned)fit_kb_boot, FIT_MARGIN_KB, (unsigned)before,
+               "\"psram_free_after\":%u,\"cold\":%s}\n", (unsigned)fit_kb_boot, (unsigned)fit_margin_boot, (unsigned)before,
                (unsigned)reserved, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
                cold_dir_boot ? "true" : "false");
     }
