@@ -65,7 +65,8 @@ from board092 import ELF, FILES, layout  # noqa: E402
 # #104: 2 more (ledger at 58 when #104 started).
 # #105: 4 more (ledger at 60 when #105 started).
 # #106: 6 more (ledger at 64 when #106 started).
-LIMIT = 70
+# #107: 4 more (ledger at 69 when #107 started).
+LIMIT = 73
 CLI_EXE = "D:/SimpleGo/tools/simplex-chat-7.1.5/simplex-chat.exe"
 # C2's CLI: Tor Expert Bundle 16.0.4 for Windows (signature checked in #086), client only.
 TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
@@ -252,7 +253,7 @@ class Device:
             if m:
                 with self.lock:
                     self.rows.append({"event": kind, "_t": round(t, 3), "_p": "LOG", "v": [int(x) for x in m.groups()]})
-        for prefix in ("SG92 ", "SG82 ", "SG88 ", "SG27 ", "SG96 ", "SG103 ", "SG104 ", "SG105 ", "SG106 "):
+        for prefix in ("SG92 ", "SG82 ", "SG88 ", "SG27 ", "SG96 ", "SG103 ", "SG104 ", "SG105 ", "SG106 ", "SG107 "):
             if line.startswith(prefix + "{"):
                 try:
                     row = json.loads(line[len(prefix):])

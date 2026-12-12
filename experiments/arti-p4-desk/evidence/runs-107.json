@@ -1,0 +1,417 @@
+{
+ "assignment": "107",
+ "cancel_on_board": {
+  "rows": [
+   {
+    "event": "cancel_asked",
+    "ms": 62640,
+    "psram_free": 26468436,
+    "rc": 0,
+    "took_ms": 0,
+    "tor_heap": 97047
+   },
+   {
+    "event": "cancel_returned",
+    "ms": 62640,
+    "psram_free": 26468436,
+    "rc": 0,
+    "took_ms": 0,
+    "tor_heap": 97047
+   },
+   {
+    "event": "memory_back",
+    "ms": 62647,
+    "psram_free": 26468436,
+    "rc": 0,
+    "took_ms": 6,
+    "tor_heap": 97047
+   },
+   {
+    "event": "after_5s",
+    "ms": 67655,
+    "psram_free": 26468436,
+    "rc": 0,
+    "took_ms": 5014,
+    "tor_heap": 97047
+   },
+   {
+    "event": "lendagain",
+    "rc": 0
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 67820,
+    "pct": 0,
+    "phase": "guards_load"
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 68828,
+    "pct": 0,
+    "phase": "clock"
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 76228,
+    "pct": 0,
+    "phase": "dir_stored"
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 77838,
+    "pct": 45,
+    "phase": "dir_certs"
+   },
+   {
+    "event": "cancel_asked",
+    "ms": 78301,
+    "psram_free": 16346848,
+    "rc": 0,
+    "took_ms": 0,
+    "tor_heap": 9306329
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 80738,
+    "pct": 100,
+    "phase": "dir_microdescs"
+   },
+   {
+    "at": "bootstrap",
+    "event": "start_stopped",
+    "ms": 81207
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 81238,
+    "pct": 100,
+    "phase": "first_circuit"
+   },
+   {
+    "event": "tor_thread_end",
+    "rc": 0
+   },
+   {
+    "event": "cancel_returned",
+    "ms": 81514,
+    "psram_free": 18835092,
+    "rc": 0,
+    "took_ms": 3212,
+    "tor_heap": 7300378
+   },
+   {
+    "blocked": 0,
+    "event": "phase",
+    "ms": 81538,
+    "pct": 100,
+    "phase": "off"
+   },
+   {
+    "event": "memory_back",
+    "ms": 82664,
+    "psram_free": 26141980,
+    "rc": 0,
+    "took_ms": 4362,
+    "tor_heap": 214564
+   },
+   {
+    "event": "after_5s",
+    "ms": 87664,
+    "psram_free": 26463684,
+    "rc": 0,
+    "took_ms": 9362,
+    "tor_heap": 101438
+   }
+  ],
+  "run": "t107cx/midcancel (running board, no boot: Tor stopped and started again in process)"
+ },
+ "core": "2b814e1",
+ "fit_8154": {
+  "abort": [
+   "memory allocation of 940032 bytes failed"
+  ],
+  "boots_in_capture": 2,
+  "rows": [
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 145,
+    "pct": 0,
+    "phase": "net_link",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG106",
+    "cold": false,
+    "event": "fit",
+    "kb": 8154,
+    "margin_kb": 1536,
+    "psram_free_after": 10108396,
+    "psram_free_before": 27934256,
+    "reserved": 17825792
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 2945,
+    "pct": 0,
+    "phase": "net_dhcp",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 3957,
+    "pct": 0,
+    "phase": "off",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 4289,
+    "pct": 0,
+    "phase": "guards_load",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG82",
+    "at": "runtime",
+    "ceiling": 8349696,
+    "event": "start_ceiling_exceeded",
+    "heap_now": 8630225,
+    "heap_seen": 8704731
+   },
+   {
+    "_p": "SG82",
+    "event": "start_memory_released",
+    "freed": 2161352,
+    "heap_after": 6469725,
+    "preload_dropped": false
+   },
+   {
+    "_p": "SG96",
+    "blocked": 6,
+    "done": 0,
+    "event": "phase",
+    "ms": 4615,
+    "pct": 0,
+    "phase": "blocked",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "event": "mem",
+    "psram": [
+     1842968,
+     193332,
+     1081344
+    ],
+    "s": 5,
+    "tor_heap": [
+     7044870,
+     8704731,
+     8704731
+    ]
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 145,
+    "pct": 0,
+    "phase": "net_link",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 3045,
+    "pct": 0,
+    "phase": "net_dhcp",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 4045,
+    "pct": 0,
+    "phase": "off",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 4372,
+    "pct": 0,
+    "phase": "guards_load",
+    "stored": 0,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 4794,
+    "pct": 0,
+    "phase": "clock",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "event": "mem",
+    "psram": [
+     16933140,
+     16620296,
+     16515072
+    ],
+    "s": 5,
+    "tor_heap": [
+     9314671,
+     9718485,
+     9718485
+    ]
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 6310,
+    "pct": 0,
+    "phase": "dir_stored",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 9,
+    "event": "phase",
+    "ms": 7957,
+    "pct": 45,
+    "phase": "dir_certs",
+    "stored": 1,
+    "total": 9
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 9937,
+    "event": "phase",
+    "ms": 13257,
+    "pct": 100,
+    "phase": "dir_microdescs",
+    "stored": 1,
+    "total": 9937
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 14057,
+    "pct": 100,
+    "phase": "first_circuit",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "_p": "SG82",
+    "event": "start_memory_released",
+    "freed": 0,
+    "heap_after": 8018407,
+    "preload_dropped": false
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 14757,
+    "pct": 100,
+    "phase": "relay_connect",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "_p": "SG96",
+    "blocked": 0,
+    "done": 0,
+    "event": "phase",
+    "ms": 24860,
+    "pct": 100,
+    "phase": "ready",
+    "stored": 1,
+    "total": 0
+   },
+   {
+    "event": "mem",
+    "psram": [
+     17240324,
+     13909664,
+     13107200
+    ],
+    "s": 35,
+    "tor_heap": [
+     8336799,
+     11702353,
+     9291855
+    ]
+   }
+  ],
+  "run": "t107f8"
+ },
+ "image": {
+  "app_sha256": "386f42ca075e8bc7573b6674cb591b4f63404562fd91ececb7db06877f4f891d",
+  "elf_sha256": "fc99261e1854d33b80f794237557dc521774d4fb4c09cdfcede553ad904eef33",
+  "label": "r107a",
+  "note": "the r106b Tor archive, plus the desk commands torcancelat and a torfit margin"
+ },
+ "ledger": {
+  "70": "install (reset after flashing; cut off about 1 s later, before the network)",
+  "71": "reset by opening the port after the flash; the buffered torcancelat probably cancelled its warm start, unrecorded",
+  "72": "fit run, warm, 8154 KB",
+  "73": "restart after the crash in 72",
+  "granted": 4,
+  "used": [
+   70,
+   71,
+   72,
+   73
+  ]
+ },
+ "not_run": [
+  "XIP-off estimate fit, warm",
+  "XIP-off estimate fit, cold"
+ ]
+}
