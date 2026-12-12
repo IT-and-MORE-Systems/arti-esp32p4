@@ -32,16 +32,32 @@ UNLOCKED = [
     ("uint16_t", "onion_streams"), ("uint8_t", "link_type"), ("uint8_t", "reserved"), ("uint16_t", "reconnects"),
     ("uint16_t", "tor_heap_half_mb"), ("uint32_t", "uptime_min"),
 ]
-SIZES = {"sg_tor_status_public_t": 20, "sg_tor_status_unlocked_t": 28}
+# #105: v2 is v1 in place plus the estimate (no other field).
+PUBLIC_V2 = PUBLIC + [("uint16_t", "eta_s"), ("uint8_t", "eta_basis"), ("uint8_t", "reserved")]
+# #105: UNLOCKED v2 is v1 in place plus the vanguard mode and the primary Guards.
+UNLOCKED_V2 = UNLOCKED + [("uint8_t", "vanguards_mode"), ("uint8_t", "guards_primary"), ("uint16_t", "version")]
+SIZES = {"sg_tor_status_public_t": 20, "sg_tor_status_unlocked_t": 28, "sg_tor_status_public_v2_t": 24,
+         "sg_tor_status_unlocked_v2_t": 32}
+# #105: the device controls of simplego_tor_start.h: none returns an identity,
+# an address, a name or a key (they return counts, bytes or a result code).
+START = ROOT / "include" / "simplego_tor_start.h"
+START_FUNCTIONS = {
+    "simplego_tor_set_lender", "simplego_tor_lend_stats", "sgtor_set_start_ceiling", "sgtor_release_start_memory",
+    "sgtor_set_dir_store", "sgtor_new_circuits",
+}
+LEND_STATS = [
+    ("uint32_t", "lends"), ("uint32_t", "returns"), ("uint32_t", "reclaims"), ("uint32_t", "returns_late"),
+    ("uint32_t", "return_ms"), ("uint32_t", "peak_bytes"), ("uint32_t", "placed_bytes"),
+]
 FUNCTIONS = {
     "simplego_tor_status_init", "simplego_tor_status_public", "simplego_tor_status_unlocked",
     "simplego_tor_status_set_callback", "simplego_tor_status_link", "simplego_tor_status_set_net_counts",
-    "simplego_tor_phase_name",
+    "simplego_tor_phase_name", "simplego_tor_status_public_v2", "simplego_tor_status_unlocked_v2",
 }
 RAW = [
     "svc", "stage", "conn_ok", "pct", "next_stage", "next_pct", "dir_stored", "exit", "arti_blocked",
-    "clock_blocked", "arti_ready", "pad0", "clock_heard", "clock_agree", "stage_done", "stage_total",
-    "clock_spread_ms", "dir_relays", "guards_usable", "circ_open", "circ_built", "onion_streams", "pad1", "pad2",
+    "clock_blocked", "arti_ready", "vanguards", "clock_heard", "clock_agree", "stage_done", "stage_total",
+    "clock_spread_ms", "dir_relays", "guards_usable", "circ_open", "circ_built", "onion_streams", "guards_primary", "pad2",
     "dir_age_s", "heap",
 ]
 # Parts of a name (split at "_") that never belong in these structs.
@@ -88,6 +104,33 @@ class StatusHeader(unittest.TestCase):
     def test_public_fields_exact(self):
         self.assertEqual(c_struct(self.h, "sg_tor_status_public_t"), PUBLIC)
 
+    def test_public_v2_fields_exact(self):
+        self.assertEqual(c_struct(self.h, "sg_tor_status_public_v2_t"), PUBLIC_V2)
+        self.assertIn("sizeof(sg_tor_status_public_v2_t) == 24", C_MIRROR.read_text(encoding="utf-8"))
+
+    def test_v1_unchanged(self):
+        # The Phone keeps a verbatim copy of v1 (4c8c3c3): its struct and version stay.
+        self.assertIn("#define SG_TOR_STATUS_VERSION 1\n", self.h)
+        self.assertEqual(c_struct(self.h, "sg_tor_status_public_t"), PUBLIC)
+
+    def test_unlocked_v2_fields_exact(self):
+        self.assertEqual(c_struct(self.h, "sg_tor_status_unlocked_v2_t"), UNLOCKED_V2)
+        self.assertIn("sizeof(sg_tor_status_unlocked_v2_t) == 32", C_MIRROR.read_text(encoding="utf-8"))
+
+    def test_start_header_exact(self):
+        st = START.read_text(encoding="utf-8")
+        body = re.sub(r"/\*.*?\*/", "", st, flags=re.S)
+        found = set(re.findall(r"\b((?:simplego_tor|sgtor)_\w+)\s*\(", body))
+        self.assertEqual(found, START_FUNCTIONS)
+        self.assertEqual(c_struct(st, "simplego_tor_lend_stats_t"), LEND_STATS)
+        # New circuits returns a result code only.
+        self.assertIn("int sgtor_new_circuits(void);", st)
+
+    def test_user_renewal_not_a_reconnect(self):
+        # #105: the RECONNECTING after sgtor_new_circuits is not counted.
+        c = C_MIRROR.read_text(encoding="utf-8")
+        self.assertIn("p == SG_TOR_PHASE_RECONNECTING && !user_renew", c)
+
     def test_unlocked_fields_exact(self):
         self.assertEqual(c_struct(self.h, "sg_tor_status_unlocked_t"), UNLOCKED)
 
@@ -98,7 +141,7 @@ class StatusHeader(unittest.TestCase):
         self.assertIn("sizeof(sg_tor_status_unlocked_t) == 28", C_MIRROR.read_text(encoding="utf-8"))
 
     def test_no_identifying_names(self):
-        for typ, name in PUBLIC + UNLOCKED + [("", n) for n in RAW]:
+        for typ, name in PUBLIC_V2 + UNLOCKED_V2 + LEND_STATS + [("", n) for n in RAW]:
             self.assertEqual(forbidden(name), [], name)
 
     def test_functions_exact(self):

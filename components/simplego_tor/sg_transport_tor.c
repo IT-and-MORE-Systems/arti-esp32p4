@@ -9,6 +9,7 @@
  * Copyright (C) 2026 Sascha Dämgen, IT & MORE Systems
  * SPDX-License-Identifier: AGPL-3.0
  */
+#include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "esp_pthread.h"
 #include "simplego_tor.h"
@@ -91,9 +92,24 @@ _Static_assert(SG_STREAM_TIMEOUT == -1 && SG_STREAM_CLOSED == -2 && SG_STREAM_ER
 
 const sg_transport_t *simplego_tor_transport(void) { return &s_tor; }
 
+extern void sgtor_set_dir_store(uint8_t kind);
+extern void sgtor_set_start_ceiling(uint32_t bytes);
+
 int simplego_tor_init(void)
 {
     sgtor_service_init();
+    /* #105: the directory store and the start ceiling of the build (Kconfig);
+     * a device may change both before the start (simplego_tor_start.h). */
+#if CONFIG_SIMPLEGO_TOR_DIR_STORE_SDCARD
+    sgtor_set_dir_store(1);
+#elif CONFIG_SIMPLEGO_TOR_DIR_STORE_NONE
+    sgtor_set_dir_store(2);
+#else
+    sgtor_set_dir_store(0);
+#endif
+#if CONFIG_SIMPLEGO_TOR_START_CEILING_KB > 0
+    sgtor_set_start_ceiling((uint32_t)CONFIG_SIMPLEGO_TOR_START_CEILING_KB * 1024u);
+#endif
     return 0;
 }
 
@@ -114,19 +130,50 @@ static int start_with(int (*fn)(void))
     esp_pthread_set_cfg(&saved);
     return rc;
 }
-int simplego_tor_start(void) { return start_with(sgtor_service_start); }
-/* #092 lab: an explicit cold start (provisions an empty Guard state). */
-int simplego_tor_start_cold(void) { return start_with(sgtor_service_start_cold); }
+extern void sgtor_lend_take(void);          /* sg_tor_lend.c */
+extern int sgtor_service_preload(void);
+/* #105: the lent block first (the load of the stored directory places its
+ * start buffers in it), then that load (nothing if it already runs), then
+ * the session, which joins the load. */
+static int start_service(void)
+{
+    sgtor_lend_take();
+    (void)sgtor_service_preload();
+    return sgtor_service_start();
+}
+int simplego_tor_start(void) { return start_with(start_service); }
+/* #092: an explicit cold start (provisions an empty Guard state): the
+ * device's first start, never on its own. */
+static int start_cold_service(void)
+{
+    (void)sgtor_service_stop(5000);
+    sgtor_lend_take();
+    return sgtor_service_start_cold();
+}
+int simplego_tor_start_cold(void) { return start_with(start_cold_service); }
 
 int simplego_tor_stop(uint32_t timeout_ms) { return sgtor_service_stop(timeout_ms); }
 
 /* #097 lab (not part of the transport API): load and parse the stored
- * directory ahead, at boot, on PSRAM-stack threads (rust/board_smp.rs). */
-extern int sgtor_service_preload(void);
-int sgtor_lab_preload(void) { return start_with(sgtor_service_preload); }
+ * directory ahead, at boot, on PSRAM-stack threads (rust/board_smp.rs). #105:
+ * with the lent block, as simplego_tor_start. */
+static int preload_service(void)
+{
+    sgtor_lend_take();
+    return sgtor_service_preload();
+}
+int sgtor_lab_preload(void) { return start_with(preload_service); }
 
 extern void sgtor_status_ip(bool up); /* sg_tor_status.c */
-void simplego_tor_network_changed(bool up) { sgtor_status_ip(up); sgtor_service_link(up); }
+/* #105: the platform layer counts link changes (network_epoch); a device with
+ * its own layer may leave this out. */
+__attribute__((weak)) void sgtor_platform_net(bool up) { (void)up; }
+void simplego_tor_network_changed(bool up)
+{
+    sgtor_platform_net(up);
+    sgtor_status_ip(up);
+    sgtor_service_link(up);
+}
 
 /* ---- for the Rust service ---------------------------------------------- */
 

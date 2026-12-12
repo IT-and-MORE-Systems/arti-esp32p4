@@ -66,3 +66,7 @@ CONFIG_SIMPLEGO_TEST_SERIAL_BY_DEVICE=y
 # onion name); the app registers Arti as the Tor transport again after simplego_core_init.
 CONFIG_SIMPLEGO_TEST_TRANSPORT=y
 CONFIG_SIMPLEGO_RX_DEAD_SEC=60
+# #105: the desk app brings its own (lab) platform layer; the Tor component's
+# is for devices without one. The directory slots on the SD card (as the Phone).
+CONFIG_SIMPLEGO_TOR_PLATFORM=n
+CONFIG_SIMPLEGO_TOR_DIR_STORE_SDCARD=y

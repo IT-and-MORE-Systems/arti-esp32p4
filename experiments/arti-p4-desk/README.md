@@ -220,3 +220,13 @@ commands: `sdinfo`, `sdformat` (FAT32, one partition), `sdspeed` (4 MiB in 32 Ki
 system, or without the marker `/sdcard/tor104.go`, holds the start before Tor for up to 15 min;
 `torgo` or `torgo sd` goes on (the latter with the slots on the card). Runner:
 `run096.py card LABEL RUN sdinfo|sdformat|sdspeed|sdseed|sdls`, `run096.py time LABEL RUN sdgo`.
+
+## #105: the Phone package, simulated lending
+
+The desk image keeps the laboratory hooks (p4-tor feature `lab`, `build-desk.ps1`) and its own
+platform layer (`CONFIG_SIMPLEGO_TOR_PLATFORM=n`); the directory is on the SD card. `lendsim.c`
+simulates SimpleGo Phone's block lending (9,437,184 bytes in PSRAM, zeroed on return):
+`torreclaimat MS` restarts with the block lent and asks for it back MS ms after boot, then lends it
+again 5 s after it came back; `lendreclaim`, `lendagain` on the running board. Rows: `SG105`. Runner:
+`run096.py time LABEL RUN reclaim --mb MS`. The Phone build of the package is
+`experiments/phone-package` (archive build and link check). Console `tornewcirc` calls `sgtor_new_circuits()` (its board run is open).

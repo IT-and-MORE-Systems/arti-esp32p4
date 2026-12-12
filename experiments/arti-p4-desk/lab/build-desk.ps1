@@ -46,7 +46,8 @@ $idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D'
              '-D', 'IDF_TARGET=esp32p4', '-D', "SIMPLEGO_DIR=$SimpleGo", '-D', "SIMPLEGO_TOR_DIR=$torDir")
 if (-not $SkipRust) {
     # 1. Configure without the archive: the Rust build needs the toolchain flags and config.
-    idf.py @idfArgs reconfigure
+    # #105: the component refuses to configure without an archive unless told (NONE).
+    idf.py @idfArgs '-D' 'SIMPLEGO_TOR_ARCHIVE=NONE' reconfigure
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $env:CARGO_TARGET_RISCV32IMAFC_ESP_ESPIDF_RUSTFLAGS = '--cfg espidf_time64 --cfg espidf_picolibc'
     $env:CC_riscv32imafc_esp_espidf = 'riscv32-esp-elf-gcc'
@@ -56,7 +57,8 @@ if (-not $SkipRust) {
     if ($ExitOff) { $env:SGTOR_EXIT_OFF = '1' } else { Remove-Item Env:SGTOR_EXIT_OFF -ErrorAction SilentlyContinue }
     Push-Location $Lab
     try {
-        cargo build --release -p p4-tor --features board --target riscv32imafc-esp-espidf '-Zbuild-std=std,panic_abort' '-Zbuild-std-features=optimize_for_size'
+        # #105: the desk image keeps the lab hooks (feature lab); the Phone package does not.
+        cargo build --release -p p4-tor --features board,lab --target riscv32imafc-esp-espidf '-Zbuild-std=std,panic_abort' '-Zbuild-std-features=optimize_for_size'
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
     } finally { Pop-Location }
     Copy-Item "$env:CARGO_TARGET_DIR/riscv32imafc-esp-espidf/release/libp4_tor.a" $archive -Force

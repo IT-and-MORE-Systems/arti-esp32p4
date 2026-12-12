@@ -67,6 +67,7 @@ fn step(name: &'static str) {
 /// #102 lab: the Tor side's memory as one row: Rust heap (current, peak), the
 /// C heap of the archive (current, peak), large blocks live now, and the 10
 /// largest blocks live at the peak with the step they were made in.
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
     let tag = if tag.is_null() { "" } else { unsafe { std::ffi::CStr::from_ptr(tag) }.to_str().unwrap_or("") };
@@ -81,6 +82,7 @@ pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
 
 /// #102 lab: a directory update now: an ordinary one (a diff when possible)
 /// or, with `full`, the whole consensus (tor-dirmgr's lab switches).
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_dir_update(full: bool) {
     if full { arti_client::lab_observe::dir::force_full_update() } else { arti_client::lab_observe::dir::force_update() }
@@ -109,10 +111,12 @@ fn prof_row(tag: &str) -> Value {
 
 /// #097 lab: every known-answer vector through the crypto engines, their
 /// timing and state (console "torhw"; runs on the console's job worker).
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_hw_row() { svc().sink.emit(super::hw::report()); }
 
 /// #097 lab: the profile row now (console "torprof").
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_prof_row() { svc().sink.emit(prof_row("asked")); }
 
@@ -174,8 +178,16 @@ static DIR_STORE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new
 const SD_FOLDER: &str = "/sdcard/tor";
 
 /// #103: choose the directory store before the preload (see `DIR_STORE`).
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_lab_dir_store(kind: u8) { DIR_STORE.store(kind.min(2), Relaxed); }
+
+/// #105: the directory store (production name of `sgtor_lab_dir_store`): 0 the
+/// `tor_dir` flash partition, 1 two files in `/sdcard/tor`, 2 memory only. Set
+/// before the start. With 1, a missing or unreadable card means memory only (a
+/// cold start from the network), never a wait.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_set_dir_store(kind: u8) { DIR_STORE.store(kind.min(2), Relaxed); }
 
 /// #103: the slot device for the chosen store; files that cannot be opened mean
 /// memory only.
@@ -205,8 +217,69 @@ pub extern "C" fn sgtor_release_start_memory() -> u32 {
     let preload = arti_client::lab_observe::dir_snapshot::take_preload_unused();
     let after = crate::alloc::heap().current;
     let freed = before.saturating_sub(after);
-    svc().sink.emit(json!({"event":"start_memory_released","freed":freed,"heap_after":after,"preload_dropped":preload}));
+    let lent = crate::alloc::lent::stats();
+    svc().sink.emit(json!({"event":"start_memory_released","freed":freed,"heap_after":after,"preload_dropped":preload,
+                           "lent":lent}));
+    // #105: the lent block goes back once nothing is left in it (sg_tor_lend.c).
+    unsafe { sgtor_lend_give_back() };
     freed as u32
+}
+
+// ---- #105: the block the device lends for the start (sg_tor_lend.c) ----
+
+unsafe extern "C" {
+    /// The start is over (ready, or stopped): close the block and give it back
+    /// once nothing is left in it. Does nothing if no block is lent.
+    fn sgtor_lend_give_back();
+}
+
+/// #105: Tor's start may place its start buffers in this block (`alloc::lent`).
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lend_attach(base: *mut u8, size: usize) -> bool {
+    let ok = crate::alloc::lent::attach(base as usize, size);
+    if ok { arti_client::lab_observe::dir::dirclient::set_buffer_hook(crate::alloc::lent::vec); }
+    ok
+}
+/// #105: no new buffers in the block.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lend_close() { crate::alloc::lent::close() }
+/// #105: bytes still in the block.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lend_live() -> usize { crate::alloc::lent::live() }
+/// #105: most bytes in the block during this lending, and bytes placed in it since boot.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lend_peak() -> usize { crate::alloc::lent::stats().peak }
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lend_placed() -> usize { crate::alloc::lent::stats().placed_bytes }
+/// #105: forget the block if it is empty (true; then it may go back).
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lend_detach() -> bool { crate::alloc::lent::detach() }
+/// #105: one row about the block (`tag` names the moment).
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lend_row(tag: *const std::ffi::c_char, ms: i64) {
+    let tag = if tag.is_null() { "" } else { unsafe { std::ffi::CStr::from_ptr(tag) }.to_str().unwrap_or("") };
+    svc().sink.emit(json!({"event":"lend","tag":tag,"ms":ms,"lent":crate::alloc::lent::stats(),
+                           "heap":crate::alloc::heap().current,"heap_peak":crate::alloc::heap().peak}));
+}
+
+/// #105: cancel the start because the lent block is wanted back: the load at
+/// boot stops at its next check, the session stops (streams end, the client is
+/// dropped), and what the start held is freed. Waits at most `timeout_ms`;
+/// 0 or SG_STREAM_TIMEOUT as `sgtor_service_stop`.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_start_cancel(timeout_ms: u32) -> i32 {
+    let end = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+    crate::alloc::lent::close();
+    dirflash::STOP_LOAD.store(true, Relaxed);
+    let rc = sgtor_service_stop(timeout_ms);
+    let mut pending = lock(&PRELOAD).take();
+    if let Some(h) = pending.take() {
+        while !h.is_finished() && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
+        if h.is_finished() { let _ = h.join(); } else { *lock(&PRELOAD) = Some(h); }
+    }
+    arti_client::lab_observe::dir_pre::release_all();
+    let _ = arti_client::lab_observe::dir_snapshot::take_preload_unused();
+    if rc == 0 && lock(&PRELOAD).is_some() { t::TIMEOUT } else { rc }
 }
 
 /// #103: the start crossed its ceiling: say so, free what the start holds, stop.
@@ -237,6 +310,7 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     let mut slot = lock(&PRELOAD);
     if slot.is_some() { return 0; }
     let ignore = IGNORE_DIR.load(Relaxed);
+    dirflash::STOP_LOAD.store(false, Relaxed);
     dirflash::PARSE_AHEAD.store(!ignore, Relaxed);
     dirflash::early_reset();
     arti_client::lab_observe::dir_pre::set_thread_hook(|| unsafe { board::tor_task_priority(1) });
@@ -267,6 +341,7 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
 /// #100 lab: the next warm-start clock probe counts the first stored Guard as
 /// failed without contacting it (exercises the fallback replacement).
 static PROBE_FAIL_FIRST: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_lab_probe_fail_first() { PROBE_FAIL_FIRST.store(true, Relaxed); }
 
@@ -274,6 +349,7 @@ pub extern "C" fn sgtor_lab_probe_fail_first() { PROBE_FAIL_FIRST.store(true, Re
 /// is the accepted clock's time, so every downloaded consensus counts as stale
 /// there: the refusals, Arti's retries and the bound run on the board.
 static STALE_TEST: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_lab_stale_test() { STALE_TEST.store(true, Relaxed); }
 
@@ -287,6 +363,7 @@ static WARMUP: Mutex<Option<(String, u16, [u8; 32])>> = Mutex::new(None);
 /// keeps that rendezvous circuit for this isolation (10 min after last use), so
 /// the core's own open finds it built or being built. Nothing is checked
 /// differently; no host is logged.
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sgtor_lab_set_warmup(host: *const std::ffi::c_char, port: u16, relay_id: *const u8) {
     if host.is_null() || relay_id.is_null() { return; }
@@ -385,6 +462,9 @@ fn start(provision: bool) -> i32 {
             }
         };
         sink.emit(json!({"event":"tor_thread_end","rc":rc,"res":sink.resources()}));
+        // #105: a start that ended before ready gives the lent block back too
+        // (after ready it went back already; nothing happens then).
+        unsafe { sgtor_lend_give_back() };
     });
     match thread {
         Ok(thread) => { *r = Some(Running { stop, thread }); 0 }
@@ -443,6 +523,7 @@ pub extern "C" fn sgtor_service_link(up: bool) {
 /// D4: how many of the addresses Tor connected to are relays of the current
 /// consensus or fallback directories. Counts only; no address is printed.
 /// #092: also the board-wide lwIP counters (connects, DNS, UDP besides DHCP).
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_check_targets() {
     let s = svc();
@@ -491,6 +572,7 @@ pub extern "C" fn sgtor_service_report(tag: u32) {
 }
 
 /// #092: the clock now (console "clock"; the runner stamps its reference on arrival).
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_clock_row() {
     let s = svc();
@@ -500,18 +582,36 @@ pub extern "C" fn sgtor_service_clock_row() {
 }
 
 /// #092 lab: re-estimate the clock at the next tick (console "reest").
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_reestimate_now() { REEST_NOW.store(true, Relaxed); }
 
 /// #094 lab: the exit path's budget and switch (console "exitpath", "exitpath
 /// on", "exitpath off"): 0 status, 1 on, 2 off; emits an `exit_path` row.
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_exit_path(cmd: i32) { super::arti::exit_path_cmd(cmd); }
 
 /// #096 lab: the next start ignores the stored directory (true) or uses it.
 /// The flash keeps it either way.
+#[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_ignore_dir(on: bool) { IGNORE_DIR.store(on, Relaxed); }
+
+/// #105: new circuits (sgtor_new_circuits in sg_tor_status.c, which calls
+/// this): no current circuit is given out again, onion service connections are
+/// forgotten, every stream ends (CLOSED) so its owner reconnects on a new
+/// circuit. The Guards stay. 0, or -1 if Tor is not running.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_new_circuits() -> i32 {
+    let s = svc();
+    let Some(c) = lock(&s.client).clone() else { return -1 };
+    if !c.lab_new_circuits() { return -1; }
+    t::cancel_opens();
+    t::end_all(t::CLOSED);
+    s.sink.emit(json!({"event":"new_circuits","ms":boot_ms()}));
+    0
+}
 
 /// #096: whether Tor itself connected (or tried to connect) to this IPv4
 /// address (network order) and port. For the device's leak counter: a TCP
@@ -573,7 +673,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let t0 = Instant::now();
     // #097: the steps of the boot-time preload stay (one session per boot).
     step("session");
-    sink.emit(json!({"event":"tor_start","lab_only":true,"provision":provision,"rtc":rtc_ms > 0,"lab_start":lab_ms > 0,
+    sink.emit(json!({"event":"tor_start","lab":cfg!(feature = "lab"),"provision":provision,"rtc":rtc_ms > 0,"lab_start":lab_ms > 0,
                      "res":sink.resources()}));
     board::stacks(10);
 
@@ -650,6 +750,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         .or((stored_va > 0).then_some(stored_va));
                     let age = match (trusted, va_s) { (Some(ms), Some(va)) => ms.div_euclid(1000) - va as i64, _ => st::UNKNOWN_AGE };
                     let guards = client.lab_usable_guards().map_or(st::UNKNOWN_U32, |n| n as u32);
+                    let primary = client.lab_primary_guards().map_or(st::UNKNOWN_U32, |n| n as u32);
+                    let vanguards = client.lab_vanguard_mode().unwrap_or(st::UNKNOWN_U8);
                     let va_now = life.map(|(va, _)| va);
                     let recount = match (relays_at, va_now) {
                         (_, None) => false,
@@ -663,6 +765,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     st::update(|r| {
                         r.dir_age_s = age;
                         r.guards_usable = guards;
+                        r.guards_primary = primary;
+                        r.vanguards = vanguards;
                         if let Some(n) = relays { r.dir_relays = n; }
                     });
                     tokio::time::sleep(Duration::from_secs(1)).await;

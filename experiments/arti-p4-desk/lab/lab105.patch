@@ -1,0 +1,738 @@
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index 01c1bf8..5939d89 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -1107,6 +1107,31 @@ impl<R: Runtime> TorClient<R> {
+     pub fn lab_usable_guards(&self) -> Option<usize> {
+         self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_primary_usable())
+     }
++
++    /// #105: how many primary Guards Arti keeps (None before `lab_construct`).
++    pub fn lab_primary_guards(&self) -> Option<usize> {
++        self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_primary_total())
++    }
++
++    /// #105: the vanguard mode in use: 0 disabled, 1 lite, 2 full (None
++    /// before `lab_construct`).
++    pub fn lab_vanguard_mode(&self) -> Option<u8> {
++        self.client.running_inner("lab vanguards").ok().map(|r| r.circmgr.lab_vanguard_mode())
++    }
++
++    /// #105: new circuits for every later stream, as Tor Browser's "New
++    /// identity": no current circuit (general or onion service) is given out
++    /// again, onion service connections and descriptors are forgotten. The
++    /// Guards stay. False if the client is not running.
++    pub fn lab_new_circuits(&self) -> bool {
++        let Ok(r) = self.client.running_inner("lab new circuits") else { return false };
++        r.circmgr.lab_retire_all_circuits();
++        #[cfg(any(feature = "onion-service-client", feature = "onion-service-service"))]
++        let _ = r.hs_circ_pool.retire_all_circuits();
++        #[cfg(feature = "onion-service-client")]
++        r.hsclient.lab_forget_connections();
++        true
++    }
+ }
+ 
+ impl<R: Runtime> TorClient<R> {
+diff --git a/crates/tor-circmgr/src/lib.rs b/crates/tor-circmgr/src/lib.rs
+index 5e00787..427444b 100644
+--- a/crates/tor-circmgr/src/lib.rs
++++ b/crates/tor-circmgr/src/lib.rs
+@@ -341,6 +341,17 @@ impl<R: Runtime> CircMgr<R> {
+         self.0.retire_circ(circ_id);
+     }
+ 
++    /// #105 LAB: give out none of the current circuits for any future request
++    /// (the device's "new circuits"; Guards are kept).
++    pub fn lab_retire_all_circuits(&self) {
++        self.0.retire_all_circuits();
++    }
++
++    /// #105 LAB: the vanguard mode in use (0 disabled, 1 lite, 2 full).
++    pub fn lab_vanguard_mode(&self) -> u8 {
++        self.0.lab_vanguard_mode()
++    }
++
+     /// Record that a failure occurred on a circuit with a given guard, in a way
+     /// that makes us unwilling to use that guard for future circuits.
+     ///
+@@ -1148,6 +1159,17 @@ impl<B: AbstractTunnelBuilder<R> + 'static, R: Runtime> CircMgrInner<B, R> {
+         self.mgr.retire_all_tunnels();
+     }
+ 
++    /// #105 LAB: the vanguard mode in use (0 disabled, 1 lite, 2 full; 0
++    /// without vanguard support), as Arti's vanguard manager has it.
++    pub(crate) fn lab_vanguard_mode(&self) -> u8 {
++        #[cfg(all(feature = "vanguards", feature = "hs-common"))]
++        {
++            return self.mgr.peek_builder().vanguardmgr().mode() as u8;
++        }
++        #[allow(unreachable_code)]
++        0
++    }
++
+     /// If `circ_id` is the unique identifier for a circuit that we're
+     /// keeping track of, don't give it out for any future requests.
+     pub(crate) fn retire_circ(&self, circ_id: &<B::Tunnel as AbstractTunnel>::Id) {
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 1ddefe9..ea7cf3f 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -346,7 +346,8 @@ where
+         // #099 lab: an LZMA body decoded by a thread while it arrives.
+         #[cfg(feature = "xz")]
+         Some(lab::OneShot::Lzma) if lab::stream_xz() => {
+-            let mut compressed = Vec::new();
++            // #105: the compressed body lives until this request ends.
++            let mut compressed = lab::start_buffer(maxlen.min(if consensus { 1 << 20 } else { 512 << 10 }));
+             let t = std::time::Instant::now();
+             let r = match lab::XzThread::start(maxlen, consensus) {
+                 Some(xz) => {
+@@ -372,7 +373,8 @@ where
+             r
+         }
+         Some(kind) => {
+-            let mut compressed = Vec::new();
++            // #105: the compressed body lives until this request ends.
++            let mut compressed = lab::start_buffer(maxlen.min(if consensus { 1 << 20 } else { 512 << 10 }));
+             let r = match read_and_decompress(runtime, &mut buffered, maxlen, &mut compressed).await {
+                 Ok(()) => {
+                     let _p = tor_llcrypto::lab_prof::span_bytes(31, compressed.len());
+@@ -625,6 +627,18 @@ pub mod lab {
+     static STREAM_XZ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+     /// #099: a function the decoder thread calls first (the board lowers its priority).
+     static THREAD_HOOK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
++    /// #105: where a download's start buffers come from (the device's lent
++    /// block during Tor's start; `None`: an ordinary vector).
++    static BUFFER_HOOK: std::sync::OnceLock<fn(usize) -> Option<Vec<u8>>> = std::sync::OnceLock::new();
++    /// #105: set the buffer source (once).
++    pub fn set_buffer_hook(hook: fn(usize) -> Option<Vec<u8>>) {
++        let _ = BUFFER_HOOK.set(hook);
++    }
++    /// #105: an empty vector of capacity `cap` from the buffer source, or an
++    /// empty ordinary one. For buffers dropped by the end of the request.
++    pub(crate) fn start_buffer(cap: usize) -> Vec<u8> {
++        BUFFER_HOOK.get().and_then(|h| h(cap)).unwrap_or_default()
++    }
+ 
+     /// #099: turn the streamed LZMA decoding on or off, with the thread hook.
+     pub fn set_stream_xz(on: bool, hook: fn()) {
+@@ -967,6 +981,11 @@ pub mod lab {
+                     }
+                 };
+                 let room = usize::try_from(first).unwrap_or(usize::MAX).min(maxlen);
++                // #105: microdescriptor text is parsed and dropped: a start buffer.
++                if !consensus && out.capacity() < room {
++                    let v = start_buffer(room);
++                    if v.capacity() >= room { *out = v; }
++                }
+                 out.try_reserve_exact(room).map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
+                 match d.decompress_to_buffer(src, out) {
+                     Ok(_) => return Ok(()),
+diff --git a/crates/tor-guardmgr/src/lib.rs b/crates/tor-guardmgr/src/lib.rs
+index f4fef6c..f7844e6 100644
+--- a/crates/tor-guardmgr/src/lib.rs
++++ b/crates/tor-guardmgr/src/lib.rs
+@@ -764,6 +764,13 @@ impl<R: Runtime> GuardMgr<R> {
+         inner.guards.active_guards().lab_primary_targets(&inner.params)
+     }
+ 
++    /// #105 LAB: how many primary guards Arti keeps (the consensus parameter
++    /// guard-n-primary-guards as Arti applies it; 3 by default). A count only.
++    pub fn lab_primary_total(&self) -> usize {
++        let inner = self.inner.lock().expect("Poisoned lock");
++        inner.params.n_primary
++    }
++
+     /// #096 LAB: how many primary guards Arti would use now. A count only.
+     pub fn lab_primary_usable(&self) -> usize {
+         let inner = self.inner.lock().expect("Poisoned lock");
+diff --git a/crates/tor-hsclient/src/lib.rs b/crates/tor-hsclient/src/lib.rs
+index 5766cfd..d5b557e 100644
+--- a/crates/tor-hsclient/src/lib.rs
++++ b/crates/tor-hsclient/src/lib.rs
+@@ -183,6 +183,14 @@ impl<R: Runtime> HsClientConnector<R, connect::Data> {
+ }
+ 
+ impl<R: Runtime, D: MockableConnectorData> HsClientConnector<R, D> {
++    /// #105 LAB: forget every open onion service connection and cached
++    /// descriptor (see `Services::lab_forget`).
++    pub fn lab_forget_connections(&self) {
++        if let Ok(mut s) = self.services() {
++            s.lab_forget();
++        }
++    }
++
+     /// Lock the `Services` table and return the guard
+     ///
+     /// Convenience method
+diff --git a/crates/tor-hsclient/src/state.rs b/crates/tor-hsclient/src/state.rs
+index c35de5c..6574c39 100644
+--- a/crates/tor-hsclient/src/state.rs
++++ b/crates/tor-hsclient/src/state.rs
+@@ -583,6 +583,13 @@ impl<D: MockableConnectorData> Services<D> {
+         }
+     }
+ 
++    /// #105 LAB: forget every open connection and every cached descriptor and
++    /// introduction state, so the next stream to any onion service builds new
++    /// circuits. Connections being made now are left to finish.
++    pub(crate) fn lab_forget(&mut self) {
++        self.records.retain(|_hsid, record, _table_index| matches!(&**record, ServiceState::Working { .. }));
++    }
++
+     /// Perform housekeeping - delete data we aren't interested in any more
+     pub(crate) fn run_housekeeping(&mut self, now: Instant) {
+         self.expire_old_data(now);
+@@ -1010,6 +1017,25 @@ pub(crate) mod test {
+         });
+     }
+ 
++    /// #105: after `lab_forget_connections` (the device's "new circuits") the
++    /// next connection to the same service is a new one, with fresh data.
++    #[test]
++    #[traced_test]
++    fn lab_forget_gives_new_circuit() {
++        test_with_one_runtime!(|runtime| async {
++            let (hsconn, keys, _give_send) = mk_hsconn(runtime);
++            let c1 = launch_one(&hsconn, 0, &keys, None).await.unwrap();
++            let c1b = launch_one(&hsconn, 0, &keys, None).await.unwrap();
++            assert_eq!(c1, c1b, "reused before");
++            hsconn.lab_forget_connections();
++            let c2 = launch_one(&hsconn, 0, &keys, None).await.unwrap();
++            assert_ne!(c1, c2, "a new circuit after");
++            assert_eq!(c2.connect_called, 1, "fresh data (descriptor state forgotten)");
++            let c2b = launch_one(&hsconn, 0, &keys, None).await.unwrap();
++            assert_eq!(c2, c2b, "and that one is reused again");
++        });
++    }
++
+     #[test]
+     #[traced_test]
+     fn coalesce() {
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index 55bd81c..462c313 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -18,6 +18,9 @@ durable = ["lab-live", "arti-client/lab-durable"]
+ # D3: heap profile by call site (dhat) on the host twin only.
+ profile = ["host", "durable", "dep:dhat"]
+ board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
++# #105: the lab hooks of the desk image (console rows, lab switches). The
++# production archive (the Phone package) is built without it.
++lab = ["board"]
+ 
+ [dependencies]
+ anyhow = "1"
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 6db7e07..f05d61f 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -73,6 +73,8 @@ pub mod sites {
+     static SITES: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
+     /// Live blocks of at least 256 KiB: address, size, site.
+     static LIVE: Mutex<Vec<(usize, usize, String)>> = Mutex::new(Vec::new());
++    /// #105: blocks of at least 256 KiB freed since `on`: size, site.
++    static FREED: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
+     thread_local! { static INSIDE: Cell<bool> = const { Cell::new(false) }; }
+     pub fn on() { ON.store(true, Relaxed); }
+     fn site() -> String {
+@@ -99,13 +101,184 @@ pub mod sites {
+     pub(super) fn live_remove(p: usize) {
+         if !ON.load(Relaxed) { return; }
+         if INSIDE.with(|i| i.replace(true)) { return; }
+-        if let Ok(mut v) = LIVE.lock() { v.retain(|e| e.0 != p); }
++        if let Ok(mut v) = LIVE.lock() {
++            if let Some(i) = v.iter().position(|e| e.0 == p) {
++                let e = v.swap_remove(i);
++                if let Ok(mut f) = FREED.lock() { f.push((e.1, e.2)); }
++            }
++        }
+         INSIDE.with(|i| i.set(false));
+     }
++    /// #105: the blocks freed so far (and forget them).
++    pub fn freed() -> Vec<(usize, String)> { FREED.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default() }
+     pub fn take() -> Vec<(usize, String)> { SITES.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default() }
+     pub fn live() -> Vec<(usize, String)> { LIVE.lock().map(|v| v.iter().map(|e| (e.1, e.2.clone())).collect()).unwrap_or_default() }
+ }
+ 
++/// #105: the block the device lends for Tor's start (SimpleGo Phone: its 9 MB
++/// shared block, `sg_mem_lend`). Only buffers that are freed before Tor is
++/// ready are placed in it, and only by name (`lent::vec`): the consensus text
++/// read from the stored slot, read buffers of the slot, the bodies of directory
++/// downloads. Everything else, and everything after ready, is on the normal
++/// heap. Frees and reallocations of a block inside it are recognised by
++/// address, so a `Vec<u8>` from `lent::vec` is an ordinary vector.
++///
++/// The table never allocates (fixed size, a spin lock); a full table, a closed
++/// block or no room means the normal heap. The normal heap's counters
++/// (`heap()`, the start ceiling) do not include the block.
++pub mod lent {
++    use super::Spin;
++    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
++    const SLOTS: usize = 128;
++    /// Smallest request worth a slot.
++    pub const MIN: usize = 16 * 1024;
++    static BASE: AtomicUsize = AtomicUsize::new(0);
++    static SIZE: AtomicUsize = AtomicUsize::new(0);
++    static OPEN: AtomicBool = AtomicBool::new(false);
++    static LIVE: AtomicUsize = AtomicUsize::new(0);
++    static LIVE_N: AtomicUsize = AtomicUsize::new(0);
++    static PEAK: AtomicUsize = AtomicUsize::new(0);
++    static PLACED: AtomicUsize = AtomicUsize::new(0);
++    static PLACED_BYTES: AtomicUsize = AtomicUsize::new(0);
++    static MISSED: AtomicUsize = AtomicUsize::new(0);
++    /// Offset and length of each block in use (length 0: free entry).
++    static TABLE: Spin<[(usize, usize); SLOTS]> = Spin::new([(0, 0); SLOTS]);
++
++    /// Counts: (live bytes, live blocks, peak bytes, blocks placed, bytes placed,
++    /// requests that went to the normal heap, open, attached size).
++    #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
++    pub struct Stats { pub live: usize, pub blocks: usize, pub peak: usize, pub placed: usize,
++                       pub placed_bytes: usize, pub missed: usize, pub open: bool, pub size: usize }
++    pub fn stats() -> Stats {
++        Stats { live: LIVE.load(Relaxed), blocks: LIVE_N.load(Relaxed), peak: PEAK.load(Relaxed),
++                placed: PLACED.load(Relaxed), placed_bytes: PLACED_BYTES.load(Relaxed), missed: MISSED.load(Relaxed),
++                open: OPEN.load(Relaxed), size: SIZE.load(Relaxed) }
++    }
++
++    /// Take the lent block (`base`, `size` bytes). False if one is attached
++    /// already or the arguments are not usable.
++    pub fn attach(base: usize, size: usize) -> bool {
++        if base == 0 || size < MIN || SIZE.load(Relaxed) != 0 { return false; }
++        TABLE.with_wait(|t| *t = [(0, 0); SLOTS]);
++        BASE.store(base, Relaxed);
++        SIZE.store(size, Relaxed);
++        PEAK.store(0, Relaxed);
++        OPEN.store(true, Relaxed);
++        true
++    }
++    /// No new blocks from now on (the ones in use stay until freed).
++    pub fn close() { OPEN.store(false, Relaxed); }
++    /// Bytes in use.
++    pub fn live() -> usize { LIVE.load(Relaxed) }
++    /// Forget the block if nothing is in it; true then (or if none was attached).
++    pub fn detach() -> bool {
++        OPEN.store(false, Relaxed);
++        if SIZE.load(Relaxed) == 0 { return true; }
++        let empty = TABLE.with_wait(|t| {
++            if t.iter().any(|e| e.1 != 0) { return false; }
++            SIZE.store(0, Relaxed);
++            BASE.store(0, Relaxed);
++            true
++        });
++        empty
++    }
++    /// The block holds `p`.
++    #[inline]
++    pub fn owns(p: *mut u8) -> bool {
++        let (b, n) = (BASE.load(Relaxed), SIZE.load(Relaxed));
++        n != 0 && (p as usize) >= b && (p as usize) < b + n
++    }
++    /// A block of `size` bytes aligned to `align`, or null.
++    pub(super) fn alloc(size: usize, align: usize) -> *mut u8 {
++        if !OPEN.load(Relaxed) || size < MIN { return std::ptr::null_mut(); }
++        let (base, total) = (BASE.load(Relaxed), SIZE.load(Relaxed));
++        let r = TABLE.with(|t| {
++            let mut used: [(usize, usize); SLOTS] = *t;
++            used.sort_unstable_by_key(|e| if e.1 == 0 { usize::MAX } else { e.0 });
++            let free = t.iter().position(|e| e.1 == 0)?;
++            let mut cur = 0usize;
++            let mut at = None;
++            for &(o, l) in used.iter().filter(|e| e.1 != 0).chain(std::iter::once(&(total, 0))) {
++                let start = ((base + cur + align - 1) & !(align - 1)) - base;
++                if start + size <= o { at = Some(start); break; }
++                cur = cur.max(o + l);
++            }
++            let start = at?;
++            t[free] = (start, size);
++            Some(start)
++        });
++        match r {
++            Some(Some(off)) => {
++                let now = LIVE.fetch_add(size, Relaxed) + size;
++                LIVE_N.fetch_add(1, Relaxed);
++                PEAK.fetch_max(now, Relaxed);
++                PLACED.fetch_add(1, Relaxed);
++                PLACED_BYTES.fetch_add(size, Relaxed);
++                (base + off) as *mut u8
++            }
++            _ => { MISSED.fetch_add(1, Relaxed); std::ptr::null_mut() }
++        }
++    }
++    /// Free a block of the lent block.
++    pub(super) fn free(p: *mut u8) {
++        let off = p as usize - BASE.load(Relaxed);
++        let len = TABLE.with_wait(|t| match t.iter_mut().find(|e| e.1 != 0 && e.0 == off) {
++            Some(e) => { let l = e.1; *e = (0, 0); l }
++            None => 0,
++        });
++        if len != 0 {
++            LIVE.fetch_sub(len, Relaxed);
++            LIVE_N.fetch_sub(1, Relaxed);
++        }
++    }
++    /// Its length (0: not a block of it).
++    pub(super) fn len_of(p: *mut u8) -> usize {
++        let off = p as usize - BASE.load(Relaxed);
++        TABLE.with_wait(|t| t.iter().find(|e| e.1 != 0 && e.0 == off).map_or(0, |e| e.1))
++    }
++    /// Shrink, or grow into the free room behind it; false if it cannot.
++    pub(super) fn resize_in_place(p: *mut u8, new: usize) -> bool {
++        let off = p as usize - BASE.load(Relaxed);
++        let total = SIZE.load(Relaxed);
++        let open = OPEN.load(Relaxed);
++        let r = TABLE.with_wait(|t| {
++            let Some(i) = t.iter().position(|e| e.1 != 0 && e.0 == off) else { return None };
++            let old = t[i].1;
++            if new > old {
++                // Growing takes new room: only while the block is open.
++                if !open { return None; }
++                let next = t.iter().filter(|e| e.1 != 0 && e.0 > off).map(|e| e.0).min().unwrap_or(total);
++                if off + new > next { return None; }
++            }
++            t[i].1 = new;
++            Some(old)
++        });
++        match r {
++            Some(old) => {
++                if new >= old { let now = LIVE.fetch_add(new - old, Relaxed) + (new - old); PEAK.fetch_max(now, Relaxed); }
++                else { LIVE.fetch_sub(old - new, Relaxed); }
++                true
++            }
++            None => false,
++        }
++    }
++    /// A vector of capacity `cap` in the lent block, if it is open and has room.
++    pub fn vec(cap: usize) -> Option<Vec<u8>> {
++        let p = alloc(cap, 1);
++        if p.is_null() { return None; }
++        // SAFETY: `p` holds `cap` bytes with alignment 1, freed by the global
++        // allocator (which knows the block by address).
++        Some(unsafe { Vec::from_raw_parts(p, 0, cap) })
++    }
++    /// `vec`, or an ordinary vector with that capacity reserved.
++    pub fn vec_or_heap(cap: usize) -> Result<Vec<u8>, std::collections::TryReserveError> {
++        if let Some(v) = vec(cap) { return Ok(v); }
++        let mut v = Vec::new();
++        v.try_reserve_exact(cap)?;
++        Ok(v)
++    }
++}
++
+ /// #103: a ceiling for Tor's heap during the start (0: none). An allocation
+ /// that takes the heap above it still succeeds (the memory is there), but the
+ /// level is recorded and the session stops the start at once with a BLOCKED
+@@ -224,6 +397,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+         p
+     }
+     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
++        // #105: a block of the lent block goes back to it.
++        if lent::owns(p) { lent::free(p); return; }
+         live_remove(p as usize, l.size());
+         #[cfg(not(target_os = "espidf"))]
+         sites::live_remove(p as usize);
+@@ -232,6 +407,23 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+         BLOCKS.fetch_sub(1, Relaxed);
+     }
+     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
++        // #105: a block of the lent block stays there if it fits (or the block
++        // is open and has room); else it moves to the normal heap.
++        if lent::owns(p) {
++            if lent::resize_in_place(p, new) { return p; }
++            let mut q = lent::alloc(new, l.align());
++            if q.is_null() {
++                // SAFETY: a valid layout of `new` bytes with the old alignment.
++                q = unsafe { self.alloc(Layout::from_size_align_unchecked(new, l.align())) };
++            }
++            if !q.is_null() {
++                let old = lent::len_of(p).min(l.size());
++                // SAFETY: both hold at least min(old, new) bytes; they do not overlap.
++                unsafe { std::ptr::copy_nonoverlapping(p, q, old.min(new)) };
++                lent::free(p);
++            }
++            return q;
++        }
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(new);
+         let q = unsafe { self.0.realloc(p, l, new) };
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index 87db9fc..8689e41 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -66,7 +66,23 @@ fn main() -> anyhow::Result<()> {
+     sink.emit(json!({"event":"guards_loaded","floor":floor,"present":before.is_some(),"hash":before.as_ref().map(|g| g.2.clone())}));
+     let flash: Arc<dyn dirflash::Flash> = Arc::new(dirflash::FileFlash::open(&dir.join("dir.bin"))?);
+     let t = Instant::now();
++    // #105: P4TOR_LEND=1 lends a 9 MiB block to the start (as SimpleGo Phone's
++    // sg_mem_lend); P4TOR_RECLAIM_MS=N asks for it back N ms into the bootstrap.
++    let lend = std::env::var_os("P4TOR_LEND").is_some();
++    let reclaim_ms = std::env::var("P4TOR_RECLAIM_MS").ok().and_then(|v| v.parse::<u64>().ok());
++    if lend {
++        let block: &'static mut [u8] = Box::leak(vec![0u8; 9 * 1024 * 1024 + 4096].into_boxed_slice());
++        let base = (block.as_mut_ptr() as usize + 4095) & !4095;
++        let ok = alloc::lent::attach(base, 9 * 1024 * 1024);
++        arti_client::lab_observe::dir::dirclient::set_buffer_hook(alloc::lent::vec);
++        println!("LEND_ATTACHED {ok} heap {}", alloc::heap().current);
++    }
++    if std::env::var_os("P4TOR_BIG_SITES").is_some() { println!("LOAD_START {}", alloc::heap().current); }
+     let (loaded, dirs) = dirflash::load(flash);
++    if std::env::var_os("P4TOR_BIG_SITES").is_some() {
++        println!("LOAD_END {} peak {}", alloc::heap().current, alloc::heap().peak);
++        for (size, at) in alloc::sites::freed() { println!("LOADFREED {size} {at}"); }
++    }
+     sink.emit(json!({"event":"dir_loaded","ms":t.elapsed().as_millis() as u64,"loaded":loaded}));
+     // #086: the profile starts after the directory load, so its global peak is the
+     // largest later rise (the update), not the load of the 16 MiB slot file.
+@@ -103,7 +119,48 @@ fn main() -> anyhow::Result<()> {
+                 arti_client::lab_observe::dir::force_full_update();
+             });
+         }
++        // #105: the reclaim: the start is cancelled (the client dropped, what the
++        // start held freed), and the block must be empty within 3 s.
++        if let Some(ms) = reclaim_ms {
++            let r = tokio::select! {
++                b = client::bootstrap(&client, &sink, true) => Some(b),
++                _ = tokio::time::sleep(Duration::from_millis(ms)) => None,
++            };
++            if r.is_none() {
++                let t = Instant::now();
++                alloc::lent::close();
++                dirflash::STOP_LOAD.store(true, Relaxed);
++                let live_at = alloc::lent::live();
++                drop(owner);
++                drop(client);
++                arti_client::lab_observe::dir_pre::release_all();
++                let _ = arti_client::lab_observe::dir_snapshot::take_preload_unused();
++                while alloc::lent::live() != 0 && t.elapsed() < Duration::from_secs(30) {
++                    tokio::time::sleep(Duration::from_millis(5)).await;
++                }
++                println!("LEND_RECLAIM at_ms {ms} live_at_reclaim {live_at} live_after {} empty_ms {} stats {:?} heap_peak {}",
++                         alloc::lent::live(), t.elapsed().as_millis(), alloc::lent::stats(), alloc::heap().peak);
++                println!("LEND_DETACH {}", alloc::lent::detach());
++                return Ok::<_, anyhow::Error>(());
++            }
++            println!("LEND_RECLAIM_TOO_LATE ready before {ms} ms");
++        }
+         let boot = client::bootstrap(&client, &sink, true).await?;
++        // #105: ready: the start memory is released and the block closed; it may
++        // go back when nothing is left in it.
++        if lend {
++            let t = Instant::now();
++            let at_ready = alloc::lent::stats();
++            alloc::lent::close();
++            arti_client::lab_observe::dir_pre::release_all();
++            let _ = arti_client::lab_observe::dir_snapshot::take_preload_unused();
++            while alloc::lent::live() != 0 && t.elapsed() < Duration::from_secs(30) {
++                tokio::time::sleep(Duration::from_millis(5)).await;
++            }
++            println!("LEND_READY at_ready {at_ready:?} live_after {} empty_ms {} heap_now {} heap_peak {}",
++                     alloc::lent::live(), t.elapsed().as_millis(), alloc::heap().current, alloc::heap().peak);
++            println!("LEND_DETACH {}", alloc::lent::detach());
++        }
+         sink.emit(json!({"event":"ready","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
+         // #101: P4TOR_RELAY_ADDRS=FILE writes the addresses of every relay in the
+         // verified consensus and of the built-in fallbacks (ip and ip:port, one
+@@ -128,6 +185,9 @@ fn main() -> anyhow::Result<()> {
+             let (top, level, _) = alloc::peak_top();
+             println!("PEAKTOP level {level} {top:?}");
+             println!("HEAP_AT_READY {}", alloc::heap().current);
++            // #105: what the start freed before ready, and what lives at ready.
++            for (size, at) in alloc::sites::freed() { println!("FREED {size} {at}"); }
++            for (size, at) in alloc::sites::live() { println!("READYLIVE {size} {at}"); }
+         }
+         if std::env::var_os("P4TOR_BIG_SITES").is_some() {
+             // After a quiet minute: what still lives.
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index d0eba8a..c7cbc05 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -376,7 +376,9 @@ impl Backing for Dir {
+             return Err(bad("consensus size"));
+         }
+         let slot = self.slot_of(gn).ok_or_else(|| bad("slot is not readable"))?;
+-        inflate_exact(&*self.flash, slot * SLOT + off, len, raw)
++        // #105: Arti may keep this text after ready (board t105w1: 24 s more):
++        // the normal heap, never the lent block.
++        inflate_exact(&*self.flash, slot * SLOT + off, len, raw, false)
+     }
+     fn consensus_reader(&self, gn: u32, off: u32, len: u32, raw: u32) -> io::Result<Box<dyn Read + Send>> {
+         if raw == 0 || raw > MAX_CONSENSUS || len == 0 || len > SLOT {
+@@ -417,12 +419,23 @@ impl Read for OwnedSlotReader {
+     }
+ }
+ 
++/// #105: the start is being cancelled: the load stops at its next check and
++/// drops what it read (set by the service; cleared at the next start).
++pub static STOP_LOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
+ /// Inflate a deflate stream of `len` bytes at flash offset `off` into a string of exactly `raw` bytes.
+-fn inflate_exact(flash: &dyn Flash, off: u32, len: u32, raw: u32) -> io::Result<String> {
++/// `start`: a buffer of the start (dropped before ready): the lent block may hold it.
++fn inflate_exact(flash: &dyn Flash, off: u32, len: u32, raw: u32, start: bool) -> io::Result<String> {
+     let reader = SlotReader { flash, off, left: len, buf: Vec::new(), pos: 0, sha: None };
+     let mut d = flate2::read::DeflateDecoder::new(reader);
+-    let mut v: Vec<u8> = Vec::new();
+-    v.try_reserve_exact(raw as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    // #105: the text is a start buffer: in the lent block while it is open.
++    let mut v: Vec<u8> = if start {
++        crate::alloc::lent::vec_or_heap(raw as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?
++    } else {
++        let mut v = Vec::new();
++        v.try_reserve_exact(raw as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++        v
++    };
+     v.resize(raw as usize, 0);
+     d.read_exact(&mut v)?;
+     let mut extra = [0u8; 1];
+@@ -755,8 +768,8 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+     let base = slot * SLOT;
+     let ahead = PARSE_AHEAD.load(std::sync::atomic::Ordering::Relaxed);
+     let prof = arti_client::lab_observe::prof::span_bytes(0, h.index_len as usize);
+-    let mut idx = Vec::new();
+-    idx.try_reserve_exact(h.index_len as usize).map_err(|_| "out of memory")?;
++    // #105: read buffer of the start: in the lent block while it is open.
++    let mut idx = crate::alloc::lent::vec_or_heap(h.index_len as usize).map_err(|_| "out of memory")?;
+     idx.resize(h.index_len as usize, 0);
+     flash.read(base + h.index_off, &mut idx).map_err(|_| "read error")?;
+     let sha = ring::digest::digest(&SHA256, &idx);
+@@ -793,10 +806,12 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+     let t = Instant::now();
+     let mut kept = Vec::new();
+     for mut c in std::mem::take(&mut snap.consensuses) {
++        // #105: the start was cancelled (the lent block is wanted back).
++        if STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) { return Err("cancelled"); }
+         let ConsText::Flash { off, len, raw, .. } = c.text.clone() else { continue };
+         let inflated = {
+             let _p = arti_client::lab_observe::prof::span_bytes(1, raw as usize);
+-            inflate_exact(&**flash, base + off, len, raw)
++            inflate_exact(&**flash, base + off, len, raw, true)
+         };
+         let Ok(text) = inflated else { continue };
+         // #097: the parse ahead computes both digests (once, as Arti's cache path
+diff --git a/p4-tor/tests/lend_105.rs b/p4-tor/tests/lend_105.rs
+new file mode 100644
+index 0000000..7fc60d5
+--- /dev/null
++++ b/p4-tor/tests/lend_105.rs
+@@ -0,0 +1,120 @@
++//! #105: the block a device lends for Tor's start (`alloc::lent`).
++//!
++//! 1. The block's own rules: a vector from it is an ordinary vector (frees and
++//!    growth are recognised by address), a closed block takes nothing new, a
++//!    vector that cannot grow inside it moves to the normal heap with its
++//!    content, and the block is let go only when nothing is left in it.
++//! 2. The stored directory's load places its start buffers in the block (the
++//!    consensus text, the index), and once the start is over (the text taken
++//!    or dropped, as at ready or on a cancel) nothing is left in it.
++//! 3. A cancelled load (the device wants the block back) stops at its next
++//!    check and leaves nothing in the block.
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::alloc::lent;
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::sync::Arc;
++use std::sync::atomic::Ordering::Relaxed;
++
++#[global_allocator]
++static HEAP: p4_tor::alloc::Counting<std::alloc::System> = p4_tor::alloc::Counting(std::alloc::System);
++
++const BLOCK: usize = 9 * 1024 * 1024;
++
++fn snapshot() -> Snapshot {
++    let mut s = Snapshot::default();
++    let mut x: u64 = 0x2545_f491_4f6c_dd1d;
++    let mut rnd = || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x };
++    let mut cons = String::from("network-status-version 3 microdesc\n");
++    for i in 0..4000 { cons += &format!("r relay{i} AAAA{} 2026-12-12 00:00:00 192.0.2.{} 9001 0\nm sha{}\ns Fast Running\n", rnd() % 997, i % 250, rnd()); }
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(cons)), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..2000u32 {
++        let mut t = format!("onion-key\nntor-onion-key {:x}{:x}\nfamily", rnd(), rnd());
++        while t.len() < 400 { t += &format!(" ${:016x}", rnd()); }
++        t.push('\n');
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(t.as_str())) });
++    }
++    s
++}
++
++#[test]
++fn lent_block_rules_load_and_cancel() {
++    // The "device's" block: memory of the test, aligned, never freed while attached.
++    let mut backing: Vec<u8> = Vec::with_capacity(BLOCK + 4096);
++    let base = (backing.as_mut_ptr() as usize + 4095) & !4095;
++
++    // ---- 1. the block's rules ----
++    assert!(lent::attach(base, BLOCK));
++    assert!(!lent::attach(base, BLOCK), "one block at a time");
++    let heap0 = p4_tor::alloc::heap().current;
++    let mut v = lent::vec(256 * 1024).expect("room");
++    assert!(lent::owns(v.as_mut_ptr()));
++    v.extend(std::iter::repeat_n(7u8, 256 * 1024));
++    // Growth into the free room behind it stays in the block.
++    v.extend(std::iter::repeat_n(8u8, 64 * 1024));
++    assert!(lent::owns(v.as_mut_ptr()));
++    assert_eq!(p4_tor::alloc::heap().current, heap0, "the normal heap does not see the block");
++    let w = lent::vec(512 * 1024).expect("room");
++    assert!(lent::owns(w.as_ptr() as *mut u8));
++    // Growth behind which another block sits: in the block elsewhere, content kept.
++    v.extend(std::iter::repeat_n(9u8, 1024 * 1024));
++    assert!(lent::owns(v.as_mut_ptr()));
++    assert!(v[..256 * 1024].iter().all(|&b| b == 7) && v[320 * 1024..].iter().all(|&b| b == 9));
++    // Too small for the block: the normal heap.
++    assert!(lent::vec(100).is_none());
++    lent::close();
++    assert!(lent::vec(64 * 1024).is_none(), "a closed block takes nothing new");
++    // A closed block lets nothing grow: the vector moves to the normal heap, content kept.
++    v.extend(std::iter::repeat_n(1u8, 2 * 1024 * 1024));
++    assert!(!lent::owns(v.as_mut_ptr()));
++    assert!(v[..256 * 1024].iter().all(|&b| b == 7) && v[v.len() - 1] == 1);
++    assert!(!lent::detach(), "not while a block is in use");
++    drop(w);
++    assert_eq!(lent::live(), 0);
++    assert!(lent::detach());
++    drop(v);
++    let s = lent::stats();
++    assert_eq!((s.live, s.blocks, s.open, s.size), (0, 0, false, 0));
++
++    // ---- 2. the stored directory's load: start buffers in the block, nothing left after ----
++    let folder = std::env::temp_dir().join(format!("p4tor-lend105-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&folder);
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    dirflash::save_for_test(&dirflash::open_dir(flash.clone()), &snapshot()).expect("a v4 slot");
++    assert!(lent::attach(base, BLOCK));
++    let placed0 = lent::stats().placed_bytes;
++    arti_client::lab_observe::dir_snapshot::preload_begin();
++    let (loaded, dir) = dirflash::load(flash.clone());
++    arti_client::lab_observe::dir_snapshot::preload_end();
++    assert!(loaded.slot.is_some(), "{loaded:?}");
++    let s = lent::stats();
++    assert!(s.placed_bytes - placed0 > 300 * 1024, "the consensus text and the index went to the block: {s:?}");
++    // The synthetic consensus has no valid signature digest, so the load drops
++    // its text at once; with a real slot it is kept for Arti's first read
++    // (host-warm with P4TOR_LEND, the board runs).
++    // The start is over: Arti took the text (here: nobody did; it is dropped).
++    lent::close();
++    let _ = arti_client::lab_observe::dir_snapshot::take_preload_unused();
++    arti_client::lab_observe::dir_pre::release_all();
++    assert_eq!(lent::live(), 0, "nothing of the start is left in the block: {:?}", lent::stats());
++    assert!(lent::detach());
++    // What the load keeps (the store's index) is on the normal heap and still works.
++    drop(dir);
++
++    // ---- 3. a cancelled load leaves nothing in the block ----
++    assert!(lent::attach(base, BLOCK));
++    dirflash::STOP_LOAD.store(true, Relaxed);
++    arti_client::lab_observe::dir_snapshot::preload_begin();
++    let (loaded, _dir) = dirflash::load(flash.clone());
++    arti_client::lab_observe::dir_snapshot::preload_end();
++    dirflash::STOP_LOAD.store(false, Relaxed);
++    let _ = arti_client::lab_observe::dir_snapshot::take_preload_unused();
++    assert!(loaded.slot.is_none() || loaded.generation == 0 || lent::live() == 0, "{loaded:?}");
++    assert_eq!(lent::live(), 0, "{:?}", lent::stats());
++    assert!(lent::detach());
++    drop(backing);
++    let _ = std::fs::remove_dir_all(&folder);
++}

@@ -40,6 +40,8 @@ pub const BLOCKED_FAILED: u8 = 5;
 /// #103: the start exceeded its memory ceiling.
 pub const BLOCKED_MEMORY: u8 = 6;
 
+/// #105: an 8-bit count or mode not known yet.
+pub const UNKNOWN_U8: u8 = 0xFF;
 pub const UNKNOWN_U16: u16 = u16::MAX;
 pub const UNKNOWN_U32: u32 = u32::MAX;
 pub const UNKNOWN_AGE: i64 = i64::MIN;
@@ -67,7 +69,8 @@ pub struct Raw {
     pub clock_blocked: u8,
     /// Arti's `ready_for_traffic`.
     pub arti_ready: u8,
-    pub pad0: u8,
+    /// #105: Arti's vanguard mode in use: 0 off, 1 lite, 2 full (UNKNOWN_U8 before the client exists).
+    pub vanguards: u8,
     /// Authenticated relays that told the time, and of them those within 30 s
     /// of the median (UNKNOWN_U16 before an estimate).
     pub clock_heard: u16,
@@ -85,7 +88,8 @@ pub struct Raw {
     /// Multi-hop circuits built in this session.
     pub circ_built: u32,
     pub onion_streams: u32,
-    pub pad1: u32,
+    /// #105: primary Guards Arti keeps (its guard parameters; UNKNOWN_U32 before the client exists).
+    pub guards_primary: u32,
     pub pad2: u32,
     /// Consensus age (trusted now minus valid-after), seconds; UNKNOWN_AGE before the clock.
     pub dir_age_s: i64,
@@ -99,9 +103,9 @@ const _: () = assert!(std::mem::size_of::<Raw>() == RAW_SIZE);
 impl Raw {
     pub const ZERO: Raw = Raw {
         svc: SVC_OFF, stage: STAGE_NONE, conn_ok: 0, pct: 0, next_stage: STAGE_NONE, next_pct: 0, dir_stored: 0,
-        exit: 0, arti_blocked: BLOCKED_NONE, clock_blocked: BLOCKED_NONE, arti_ready: 0, pad0: 0,
+        exit: 0, arti_blocked: BLOCKED_NONE, clock_blocked: BLOCKED_NONE, arti_ready: 0, vanguards: UNKNOWN_U8,
         clock_heard: 0, clock_agree: UNKNOWN_U16, stage_done: 0, stage_total: 0, clock_spread_ms: -1,
-        dir_relays: 0, guards_usable: UNKNOWN_U32, circ_open: 0, circ_built: 0, onion_streams: 0, pad1: 0, pad2: 0,
+        dir_relays: 0, guards_usable: UNKNOWN_U32, circ_open: 0, circ_built: 0, onion_streams: 0, guards_primary: UNKNOWN_U32, pad2: 0,
         dir_age_s: UNKNOWN_AGE, heap: 0,
     };
 }
