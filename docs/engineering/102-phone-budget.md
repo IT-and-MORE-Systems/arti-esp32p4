@@ -121,3 +121,12 @@ Source: [#107 results](107-fit-test-results.md). M = measured on the desk board,
 | Warm, 16.8 MB (XIP-off estimate) | fits: peak 11.70 MB, at rest 8.34 MB (14.7 MB available) |
 | Cold, 16.8 MB (XIP-off estimate) | BLOCKED at 16.94 MB, no abort; short 0.2 MB of heap, about 1.4 MB with Tor's stacks (2.4 MB at the first save) |
 
+## After #108 (added 2026-12-12): the lent block is withdrawn
+
+**Withdrawn 2026-12-12 (#108), by Sascha's decision:** the lent 9 MB block of #105. Reason: only start
+buffers could go there, and it took 0.0 to 0.3 MB off Tor's heap peak (11.8 to 12.0 MB with it,
+12.05 MB without, [#105 results](105-phone-package-results.md)); with the block kept reserved the warm
+start ran out of PSRAM. The Phone keeps its block. No row of this page counted the block as Tor's
+memory, so the figures above stand. Archive 0.108.0 has no lend path; `sgtor_start_cancel()` and the
+start ceiling stay.
+

@@ -90,3 +90,7 @@ First grant:
 Archive **0.107.0** (63,368,760 bytes, SHA-256 `44edf652…b538`) with the stop-and-wait fix; the Phone link
 check passes. No desk image with the fix
 is installed: the board runs r107a.
+
+## Added by #108 (2026-12-13; the text above stays as reported)
+
+`stop_load_107` was missing from `lab107.patch`; it is in `lab108.patch` ([#108 results](108-drop-lend-results.md)).
