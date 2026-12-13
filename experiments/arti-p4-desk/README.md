@@ -248,3 +248,9 @@ before BLOCKED or a cancel frees the start's memory. Console `torcancelat MS` ca
 start MS after boot (`SG107` rows: asked, returned, memory back); `torfit warm|cold KB [MARGIN_KB]`.
 Opening COM8 right after a flash resets the board once more: count two boots for an install.
 
+## #108: the lend path is withdrawn
+
+`lendsim.c`, `torreclaimat`, `lendreclaim` and the runner's `reclaim` kind are removed (the #105 text
+above is history). `lendagain` is now `torstart`. `lab108.patch` removes the lent-block arena, the
+download buffer hook, the host twin's `P4TOR_LEND` and `lend_105`.
+
