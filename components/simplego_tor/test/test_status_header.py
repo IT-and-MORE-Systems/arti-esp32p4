@@ -39,16 +39,12 @@ UNLOCKED_V2 = UNLOCKED + [("uint8_t", "vanguards_mode"), ("uint8_t", "guards_pri
 SIZES = {"sg_tor_status_public_t": 20, "sg_tor_status_unlocked_t": 28, "sg_tor_status_public_v2_t": 24,
          "sg_tor_status_unlocked_v2_t": 32}
 # #105: the device controls of simplego_tor_start.h: none returns an identity,
-# an address, a name or a key (they return counts, bytes or a result code).
+# an address, a name or a key (they return bytes or a result code).
 START = ROOT / "include" / "simplego_tor_start.h"
 START_FUNCTIONS = {
-    "simplego_tor_set_lender", "simplego_tor_lend_stats", "sgtor_set_start_ceiling", "sgtor_release_start_memory",
-    "sgtor_set_dir_store", "sgtor_new_circuits",
+    "sgtor_set_start_ceiling", "sgtor_release_start_memory", "sgtor_set_dir_store", "sgtor_new_circuits",
+    "sgtor_start_cancel",
 }
-LEND_STATS = [
-    ("uint32_t", "lends"), ("uint32_t", "returns"), ("uint32_t", "reclaims"), ("uint32_t", "returns_late"),
-    ("uint32_t", "return_ms"), ("uint32_t", "peak_bytes"), ("uint32_t", "placed_bytes"),
-]
 FUNCTIONS = {
     "simplego_tor_status_init", "simplego_tor_status_public", "simplego_tor_status_unlocked",
     "simplego_tor_status_set_callback", "simplego_tor_status_link", "simplego_tor_status_set_net_counts",
@@ -122,9 +118,12 @@ class StatusHeader(unittest.TestCase):
         body = re.sub(r"/\*.*?\*/", "", st, flags=re.S)
         found = set(re.findall(r"\b((?:simplego_tor|sgtor)_\w+)\s*\(", body))
         self.assertEqual(found, START_FUNCTIONS)
-        self.assertEqual(c_struct(st, "simplego_tor_lend_stats_t"), LEND_STATS)
-        # New circuits returns a result code only.
+        # New circuits and the cancel return a result code only.
         self.assertIn("int sgtor_new_circuits(void);", st)
+        self.assertIn("int sgtor_start_cancel(uint32_t timeout_ms);", st)
+        # #108: no lending in the API, no struct (nothing to read out).
+        self.assertNotIn("lend", body.lower())
+        self.assertNotIn("struct", body)
 
     def test_user_renewal_not_a_reconnect(self):
         # #105: the RECONNECTING after sgtor_new_circuits is not counted.
@@ -141,7 +140,7 @@ class StatusHeader(unittest.TestCase):
         self.assertIn("sizeof(sg_tor_status_unlocked_t) == 28", C_MIRROR.read_text(encoding="utf-8"))
 
     def test_no_identifying_names(self):
-        for typ, name in PUBLIC_V2 + UNLOCKED_V2 + LEND_STATS + [("", n) for n in RAW]:
+        for typ, name in PUBLIC_V2 + UNLOCKED_V2 + [("", n) for n in RAW]:
             self.assertEqual(forbidden(name), [], name)
 
     def test_functions_exact(self):

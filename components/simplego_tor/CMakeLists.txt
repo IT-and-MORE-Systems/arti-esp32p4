@@ -11,7 +11,7 @@
 #             lab's build-desk.ps1). An empty value means prebuilt.
 #   -D SIMPLEGO_TOR_ARCHIVE=NONE builds the C side only (the image does not link).
 # SPDX-License-Identifier: AGPL-3.0
-set(srcs "sg_transport_tor.c" "sg_tor_status.c" "sg_tor_hw.c" "sg_tor_lend.c")
+set(srcs "sg_transport_tor.c" "sg_tor_status.c" "sg_tor_hw.c")
 # Requirements cannot depend on Kconfig (they are resolved before it is read).
 set(priv pthread esp_hw_support esp_timer mbedtls nvs_flash esp_partition)
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
@@ -58,7 +58,7 @@ target_link_libraries(${COMPONENT_LIB} PUBLIC simplego_tor_rust)
 # The archive calls back into this component (read after it by the linker):
 # keep those functions.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sgtor_hw_sha" "-u sgtor_hw_rsa_verify_raw"
-    "-u sgtor_lend_give_back" "-u simplego_tor_clock_set" "-u simplego_tor_fill_random")
+    "-u simplego_tor_clock_set" "-u simplego_tor_fill_random")
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
     foreach(sym lab_alloc tor_c_malloc tor_c_calloc tor_c_realloc tor_c_free tor_c_heap tor_c_heap_take
                 tor_lower_priority tor_task_priority tor_wdt_events tor_stacks tor_set_libc_time tor_resources

@@ -130,14 +130,11 @@ static int start_with(int (*fn)(void))
     esp_pthread_set_cfg(&saved);
     return rc;
 }
-extern void sgtor_lend_take(void);          /* sg_tor_lend.c */
 extern int sgtor_service_preload(void);
-/* #105: the lent block first (the load of the stored directory places its
- * start buffers in it), then that load (nothing if it already runs), then
- * the session, which joins the load. */
+/* #105: the load of the stored directory first (nothing if it already runs),
+ * then the session, which joins the load. */
 static int start_service(void)
 {
-    sgtor_lend_take();
     (void)sgtor_service_preload();
     return sgtor_service_start();
 }
@@ -147,7 +144,6 @@ int simplego_tor_start(void) { return start_with(start_service); }
 static int start_cold_service(void)
 {
     (void)sgtor_service_stop(5000);
-    sgtor_lend_take();
     return sgtor_service_start_cold();
 }
 int simplego_tor_start_cold(void) { return start_with(start_cold_service); }
@@ -155,14 +151,8 @@ int simplego_tor_start_cold(void) { return start_with(start_cold_service); }
 int simplego_tor_stop(uint32_t timeout_ms) { return sgtor_service_stop(timeout_ms); }
 
 /* #097 lab (not part of the transport API): load and parse the stored
- * directory ahead, at boot, on PSRAM-stack threads (rust/board_smp.rs). #105:
- * with the lent block, as simplego_tor_start. */
-static int preload_service(void)
-{
-    sgtor_lend_take();
-    return sgtor_service_preload();
-}
-int sgtor_lab_preload(void) { return start_with(preload_service); }
+ * directory ahead, at boot, on PSRAM-stack threads (rust/board_smp.rs). */
+int sgtor_lab_preload(void) { return start_with(sgtor_service_preload); }
 
 extern void sgtor_status_ip(bool up); /* sg_tor_status.c */
 /* #105: the platform layer counts link changes (network_epoch); a device with
