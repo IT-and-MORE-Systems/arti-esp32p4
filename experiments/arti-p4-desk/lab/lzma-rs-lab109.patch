@@ -1,0 +1,98 @@
+diff --git a/p4-deps/lzma-rs-0.3.0/src/decode/xz.rs b/p4-deps/lzma-rs-0.3.0/src/decode/xz.rs
+index ef0fa1c..e540414 100644
+--- a/p4-deps/lzma-rs-0.3.0/src/decode/xz.rs
++++ b/p4-deps/lzma-rs-0.3.0/src/decode/xz.rs
+@@ -16,6 +16,32 @@ struct Record {
+ }
+ 
+ pub fn decode_stream<R, W>(input: &mut R, output: &mut W) -> error::Result<()>
++where
++    R: io::BufRead,
++    W: io::Write,
++{
++    decode_stream_limited(input, output, u64::MAX)
++}
++
++/// arti-esp32p4 laboratory (#109): memory a block's LZMA2 decoder needs
++/// besides its dictionary, as liblzma counts it (about 29 KiB), rounded up.
++pub(crate) const LZMA2_DECODER_OVERHEAD: u64 = 32 * 1024;
++
++/// arti-esp32p4 laboratory (#109): the dictionary size an LZMA2 properties
++/// byte declares; `None` if the byte is invalid (above 40).
++pub(crate) fn lzma2_dict_size(props: u8) -> Option<u64> {
++    match props {
++        0..=39 => Some((2 | u64::from(props & 1)) << (props / 2 + 11)),
++        40 => Some(0xffff_ffff),
++        _ => None,
++    }
++}
++
++/// arti-esp32p4 laboratory (#109): as [`decode_stream`], but a block whose
++/// LZMA2 decoder would need more than `dict_limit` bytes (dictionary plus
++/// [`LZMA2_DECODER_OVERHEAD`]) is refused before it is decoded, as liblzma's
++/// memory limit refuses it.
++pub fn decode_stream_limited<R, W>(input: &mut R, output: &mut W, dict_limit: u64) -> error::Result<()>
+ where
+     R: io::BufRead,
+     W: io::Write,
+@@ -41,6 +67,7 @@ where
+             header.stream_flags.check_method,
+             &mut records,
+             header_size,
++            dict_limit,
+         )?;
+     };
+ 
+@@ -199,6 +226,7 @@ fn read_block<'a, R, W>(
+     check_method: CheckMethod,
+     records: &mut Vec<Record>,
+     header_size: u8,
++    dict_limit: u64,
+ ) -> error::Result<bool>
+ where
+     R: io::BufRead,
+@@ -223,6 +251,21 @@ where
+         )));
+     }
+ 
++    // #109 lab: the memory limit, checked before anything is decoded.
++    for filter in &block_header.filters {
++        if let (FilterId::Lzma2, [props]) = (&filter.filter_id, filter.props.as_slice()) {
++            let dict = lzma2_dict_size(*props).ok_or_else(|| {
++                error::Error::XzError(format!("Invalid LZMA2 dictionary size byte {}", props))
++            })?;
++            if dict.saturating_add(LZMA2_DECODER_OVERHEAD) > dict_limit {
++                return Err(error::Error::XzError(format!(
++                    "LZMA2 dictionary of {} bytes exceeds the memory limit of {} bytes",
++                    dict, dict_limit
++                )));
++            }
++        }
++    }
++
+     let mut tmpbuf: Vec<u8> = Vec::new();
+     let filters = block_header.filters;
+     for (i, filter) in filters.iter().enumerate() {
+diff --git a/p4-deps/lzma-rs-0.3.0/src/lab.rs b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+index 2ceb6d0..7a529f5 100644
+--- a/p4-deps/lzma-rs-0.3.0/src/lab.rs
++++ b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+@@ -14,6 +14,18 @@ use crate::error;
+ use std::convert::TryFrom;
+ use std::io;
+ 
++/// #109: decode an .xz stream, refusing a block whose LZMA2 decoder would need
++/// more than `dict_limit` bytes (dictionary plus decoder state), before it is
++/// decoded: the check liblzma's memory limit makes in stock Arti
++/// (`XzDecoder::with_mem_limit`). Otherwise as [`crate::xz_decompress`].
++pub fn xz_decompress_with_dict_limit<R: io::BufRead, W: io::Write>(
++    input: &mut R,
++    output: &mut W,
++    dict_limit: u64,
++) -> error::Result<()> {
++    crate::decode::xz::decode_stream_limited(input, output, dict_limit)
++}
++
+ /// Why [`lzma_decompress_into`] failed.
+ #[derive(Debug)]
+ pub enum IntoError {

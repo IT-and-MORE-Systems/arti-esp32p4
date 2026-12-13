@@ -25,9 +25,13 @@
 # (commit "lab106 state (start of #107)"): the start's load threads are ended.
 # #108: with WHICH 108, write lab108.patch, the lab against its #107 state
 # (commit "lab107 state (start of #108)"): the lend path removed.
+# #109: with WHICH 109, write lab109.patch, the lab against its #108 state
+# (commit "lab108 state (start of #109)"): the store's texts deflated in RAM,
+# the dictionary limit of the .xz branch, and lzma-rs-lab109.patch beside it
+# (the vendored lzma-rs in p4-deps, which the other patches leave out).
 # components/simplego_tor/rust is copied into p4-tor/src/sgtor (and tests.rs
 # into p4-tor/tests/sgtor.rs) by hand or build-desk.ps1 and is not part of a
-# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100|101|102|103|105|106|107|108]
+# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100|101|102|103|105|106|107|108|109]
 set -e
 lab=$1; out=$2; which=${3:-092}
 case "$which" in
@@ -56,7 +60,9 @@ case "$which" in
          new="p4-tor/tests/stop_106.rs p4-tor/tests/lend_105.rs p4-tor/tests/store_103.rs p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
     108) from='^lab107 state (start of #108)'
          new="p4-tor/tests/stop_load_107.rs p4-tor/tests/stop_106.rs p4-tor/tests/store_103.rs p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
-    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105, 106, 107 or 108" >&2; exit 2 ;;
+    109) from='^lab108 state (start of #109)'
+         new="crates/tor-dirmgr/src/storage/lab_pack.rs p4-tor/tests/pack_109.rs p4-tor/tests/stop_load_107.rs p4-tor/tests/stop_106.rs p4-tor/tests/store_103.rs p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
+    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105, 106, 107, 108 or 109" >&2; exit 2 ;;
 esac
 base=$(git -C "$lab" log --format=%H --grep="$from" -1)
 test -n "$base"
@@ -66,5 +72,9 @@ if [ -n "$new" ]; then git -C "$lab" add -N $new; fi
 git -C "$lab" diff --ignore-cr-at-eol "$base" -- crates p4-tor Cargo.toml Cargo.lock ':!p4-tor/src/sgtor' \
     ':!p4-tor/tests/sgtor.rs' > "$out/lab$which.patch"
 if [ -n "$new" ]; then git -C "$lab" reset -q $new; fi
+if [ "$which" = 109 ]; then
+    git -C "$lab" diff --ignore-cr-at-eol "$base" -- p4-deps/lzma-rs-0.3.0 > "$out/lzma-rs-lab109.patch"
+    wc -l "$out/lzma-rs-lab109.patch"
+fi
 echo "base $base"
 wc -l "$out/lab$which.patch"
