@@ -221,59 +221,17 @@ pub extern "C" fn sgtor_release_start_memory() -> u32 {
     let preload = arti_client::lab_observe::dir_snapshot::take_preload_unused();
     let after = crate::alloc::heap().current;
     let freed = before.saturating_sub(after);
-    let lent = crate::alloc::lent::stats();
-    svc().sink.emit(json!({"event":"start_memory_released","freed":freed,"heap_after":after,"preload_dropped":preload,
-                           "lent":lent}));
-    // #105: the lent block goes back once nothing is left in it (sg_tor_lend.c).
-    unsafe { sgtor_lend_give_back() };
+    svc().sink.emit(json!({"event":"start_memory_released","freed":freed,"heap_after":after,"preload_dropped":preload}));
     freed as u32
 }
 
-// ---- #105: the block the device lends for the start (sg_tor_lend.c) ----
-
-unsafe extern "C" {
-    /// The start is over (ready, or stopped): close the block and give it back
-    /// once nothing is left in it. Does nothing if no block is lent.
-    fn sgtor_lend_give_back();
-}
-
-/// #105: Tor's start may place its start buffers in this block (`alloc::lent`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sgtor_lend_attach(base: *mut u8, size: usize) -> bool {
-    let ok = crate::alloc::lent::attach(base as usize, size);
-    if ok { arti_client::lab_observe::dir::dirclient::set_buffer_hook(crate::alloc::lent::vec); }
-    ok
-}
-/// #105: no new buffers in the block.
-#[unsafe(no_mangle)]
-pub extern "C" fn sgtor_lend_close() { crate::alloc::lent::close() }
-/// #105: bytes still in the block.
-#[unsafe(no_mangle)]
-pub extern "C" fn sgtor_lend_live() -> usize { crate::alloc::lent::live() }
-/// #105: most bytes in the block during this lending, and bytes placed in it since boot.
-#[unsafe(no_mangle)]
-pub extern "C" fn sgtor_lend_peak() -> usize { crate::alloc::lent::stats().peak }
-#[unsafe(no_mangle)]
-pub extern "C" fn sgtor_lend_placed() -> usize { crate::alloc::lent::stats().placed_bytes }
-/// #105: forget the block if it is empty (true; then it may go back).
-#[unsafe(no_mangle)]
-pub extern "C" fn sgtor_lend_detach() -> bool { crate::alloc::lent::detach() }
-/// #105: one row about the block (`tag` names the moment).
-#[unsafe(no_mangle)]
-pub extern "C" fn sgtor_lend_row(tag: *const std::ffi::c_char, ms: i64) {
-    let tag = if tag.is_null() { "" } else { unsafe { std::ffi::CStr::from_ptr(tag) }.to_str().unwrap_or("") };
-    svc().sink.emit(json!({"event":"lend","tag":tag,"ms":ms,"lent":crate::alloc::lent::stats(),
-                           "heap":crate::alloc::heap().current,"heap_peak":crate::alloc::heap().peak}));
-}
-
-/// #105: cancel the start because the lent block is wanted back: the load at
-/// boot stops at its next check, the session stops (streams end, the client is
+/// #105: cancel the start (simplego_tor_start.h): the load at boot stops at
+/// its next check, the session stops (streams end, the client is
 /// dropped), and what the start held is freed. Waits at most `timeout_ms`;
 /// 0 or SG_STREAM_TIMEOUT as `sgtor_service_stop`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_start_cancel(timeout_ms: u32) -> i32 {
     let end = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
-    crate::alloc::lent::close();
     dirflash::STOP_LOAD.store(true, Relaxed);
     let rc = sgtor_service_stop(timeout_ms);
     // #107: the thread parsing ahead is waited for, so nothing allocates after
@@ -472,9 +430,6 @@ fn start(provision: bool) -> i32 {
             }
         };
         sink.emit(json!({"event":"tor_thread_end","rc":rc,"res":sink.resources()}));
-        // #105: a start that ended before ready gives the lent block back too
-        // (after ready it went back already; nothing happens then).
-        unsafe { sgtor_lend_give_back() };
     });
     match thread {
         Ok(thread) => { *r = Some(Running { stop, thread }); 0 }
@@ -1061,7 +1016,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     });
     let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("Tor task: {e}")));
     // #106: on a stop, blocking work still running (a parse) is not waited for
-    // long; it ends on its own, and the lent block is returned only when empty.
+    // long; it ends on its own.
     tokio_rt.shutdown_timeout(if stop.load(Relaxed) { Duration::from_millis(200) } else { Duration::from_secs(3) });
     *lock(&s.clock) = None;
     drop(state);

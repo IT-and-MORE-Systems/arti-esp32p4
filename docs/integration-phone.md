@@ -1,9 +1,14 @@
 # Integrating Tor into SimpleGo Phone
 
-The Tor transport is `components/simplego_tor`: the C side (transport, status, lending, platform
+The Tor transport is `components/simplego_tor`: the C side (transport, status, platform
 layer) and a static Rust archive with Arti. This guide is for the Phone build (ESP32-P4 v3, Wi-Fi
 through the ESP32-C6). The measured numbers come from the desk board (ESP32-P4 v1.3, Ethernet, the
 same Tor code): [#105 results](engineering/105-phone-package-results.md).
+
+> **The lent block is withdrawn (2026-12-12, #108).** It took only 0.0 to 0.3 MB off Tor's heap peak
+> (#105), so it was removed from the package (archive 0.108.0) and the Phone keeps its block. Tor takes
+> and returns no memory of the device: do not call `simplego_tor_set_lender` or the lend counters,
+> they no longer exist. Sections and rows marked withdrawn below are kept as history.
 
 ## 1. What to link
 
@@ -18,7 +23,7 @@ core), and the Phone already has esp_hosted. There are two ways to provide the a
 The archive is built for ESP-IDF v6.1.1 (`051e4c4`), esp32p4 rev 3, picolibc, with the production
 profile: no laboratory hooks (`sgtor_lab_*` and the lab console rows are not in it; the build checks
 this), source paths remapped, debug sections stripped. The archive file is not in git (about
-40 MB); it is handed over next to the pin.
+63 MB); it is handed over next to the pin.
 
 ## 2. Kconfig
 
@@ -48,28 +53,31 @@ matter), never on the card. No `tor_dir` partition is needed: the directory goes
 simplego_tor_init();                       /* applies the Kconfig store and ceiling */
 simplego_core_register_tor_transport(simplego_tor_transport());
 simplego_tor_status_init();
-static const simplego_tor_lender_t lender = { sg_mem_lend, sg_mem_lend_return };
-simplego_tor_set_lender(&lender);           /* same signatures as sg_mem.h */
 /* the Phone mounts /sdcard itself (SDMMC slot 0; slot 1 is the C6) */
 
 /* network events */
 simplego_tor_status_link(true, SG_TOR_LINK_WIFI);   /* associated */
 simplego_tor_network_changed(true);                 /* IP got (false: lost) */
 
-/* after the unlock, with the block idle (p4_tor_begin) */
-simplego_tor_start();          /* lends the block, loads the stored directory, starts */
+/* after the unlock (p4_tor_begin) */
+simplego_tor_start();          /* loads the stored directory, starts */
 /* the locked start screen polls simplego_tor_status_public_v2() (phase, progress, eta_s) */
-/* Tor ready: Tor calls sgtor_release_start_memory() itself; the block goes back
-   (sg_mem_lend_return) as soon as it is empty; build the UI at phase READY */
+/* Tor calls sgtor_release_start_memory() itself at ready; build the UI at phase READY */
 ```
 
 The first start of a device has no Guard state: call `simplego_tor_start_cold()` once at setup. Tor
 never creates a Guard state on its own (a lost state stays visible as BLOCKED, FAILED).
 
-`simplego_tor_start.h` has the rest: `simplego_tor_set_lender`, `simplego_tor_lend_stats`,
-`sgtor_set_start_ceiling`, `sgtor_release_start_memory`, `sgtor_set_dir_store`.
+`simplego_tor_start.h` has the rest: `sgtor_set_start_ceiling`, `sgtor_release_start_memory`,
+`sgtor_start_cancel` (section 5a), `sgtor_set_dir_store` and `sgtor_new_circuits`.
 
-## 5. The lend contract
+If the Phone must stop a start (a lock, a calculation check), it calls `sgtor_start_cancel()` itself;
+there is no callback any more.
+
+## 5. The lend contract (withdrawn)
+
+**Withdrawn 2026-12-12 (#108)**: the block took 0.0 to 0.3 MB off the peak (#105). Nothing in this section applies to archive
+0.108.0 or later; the text is the contract as it was up to 0.107.1.
 
 - Tor takes the block in `simplego_tor_start()` and places only buffers in it that are dropped before
   Tor is ready: the consensus text and index read from the stored directory, the bodies of directory
@@ -87,10 +95,21 @@ never creates a Guard state on its own (a lost state stays visible as BLOCKED, F
 - `lend_return` is never called while Tor has a byte in the block. If emptying takes longer than
   3 s, the return is late (counted in `simplego_tor_lend_stats().returns_late`), never early.
 
+## 5a. Cancel a start
+
+`sgtor_start_cancel(timeout_ms)`, from a task with at least 24 KB of stack, stops the load of the
+stored directory and Arti's bootstrap, drops the client and frees what the start held; Tor is then
+off and `simplego_tor_start()` may be called again. Returns 0, or `SG_STREAM_TIMEOUT` while it is
+still stopping. On the desk board (#107) Arti stopped 2.9 s after the request, the call returned
+after 3.2 s and the heap was back after 4.4 s. A device that needs memory at once must wait for the
+return, not assume it.
+
 ## 6. Memory
 
 Measured on the desk board (#105). Phone 19d's own figures: 8.65 MB PSRAM free during the start
 without Tor's code, plus the 9.44 MB block.
+
+**Withdrawn 2026-12-12 (#108)**: the rows naming the block are history. Current figures are in sections 10 and 11 (no block).
 
 | | Warm start | Cold start |
 | --- | --- | --- |
@@ -120,8 +139,9 @@ running (then leave the button inactive).
 | Situation | What Tor does | Status (PUBLIC) |
 | --- | --- | --- |
 | No card or unreadable card | directory in memory only: a cold start from the network every time (about 30 s more to ready), no save; never waits for a card | phases of a cold start |
-| Start ceiling crossed | stops the start, frees what it held, returns the block | BLOCKED, MEMORY (6) |
-| Reclaim during the start | cancels, returns the block when empty, stays off | OFF until `simplego_tor_start()` |
+| Start ceiling crossed | stops the start and frees what it held | BLOCKED, MEMORY (6) |
+| `sgtor_start_cancel()` | cancels the start, stays off | OFF until `simplego_tor_start()` |
+| ~~Reclaim during the start~~ (withdrawn, #108) | ~~returns the lent block when empty~~; use `sgtor_start_cancel()` | |
 | No Guard state | does not start | BLOCKED, FAILED |
 | No address / no link | waits for the network | NET_LINK, NET_DHCP, LINK_LOST |
 | Clock not established | no stream opens | CLOCK, or BLOCKED CLOCK_UNTRUSTED |
@@ -152,14 +172,15 @@ exists. The estimate comes from measured phase times of desk board starts (the m
   Tor's runtime threads are made. Before #106 it could abort there (t106fw). Tor's thread stacks (about 1.2 MB of PSRAM)
   are not part of the heap that the ceiling counts; plan for them.
 - **Reclaim.** The cancel now stops Arti's bootstrap at once (host: within 4 to 48 ms), so the block
-  is returned without waiting for the start.
+  is returned without waiting for the start. (The block part is withdrawn, #108; the board's cancel
+  times are in section 5a.)
 - **New circuits.** Measured on the board: RECONNECTING after 0.36 s, READY again after 11.4 s,
   `reconnects` unchanged.
 
 ## 11. After #107
 
-- **Cancel time.** On the desk board a cancel stops Arti 2.9 s after the request and returns after
-  3.2 s; the heap is back after 4.4 s. A reclaim must not assume Tor is stopped within 3 s; the block
+- **Cancel time.** (The reclaim and block part is withdrawn, #108.) On the desk board a cancel stops
+  Arti 2.9 s after the request and returns after 3.2 s; the heap is back after 4.4 s. A reclaim must not assume Tor is stopped within 3 s; the block
   itself still comes back only when empty. Do not call `simplego_tor_start()` before `lend_return`
   and about 2 s more.
 - **BLOCKED and memory.** Before #107, BLOCKED left the boot-time load threads running; they could

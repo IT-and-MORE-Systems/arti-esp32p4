@@ -43,7 +43,7 @@ menu "SimpleGo Tor"
         help
             Crossing it stops the start with BLOCKED, reason MEMORY, instead of an
             allocation failure. Measured lowest passing values on the desk board
-            (#103, without a lent block): warm 12 MiB, cold 17 MiB.
+            (#103): warm 12 MiB, cold 17 MiB.
 
     config SIMPLEGO_TOR_PHASE_ROWS
         bool "Print one line per status phase change (SG96)"

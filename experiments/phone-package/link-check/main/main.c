@@ -1,9 +1,8 @@
 /* #105 (BUILD ONLY): the Tor package linked as SimpleGo Phone would link it.
  *
  * The calls in the order of docs/integration-phone.md: Wi-Fi through the
- * ESP32-C6 (esp_hosted) reports its link and address to Tor, the lender is
- * set (on the Phone: sg_mem_lend and sg_mem_lend_return; here a stand-in
- * without a block), and Tor starts behind the locked start screen, which
+ * ESP32-C6 (esp_hosted) reports its link and address to Tor, and Tor starts
+ * behind the locked start screen, which
  * reads the PUBLIC status v2. This image is built to prove that the package
  * links with the Phone's chip, PSRAM, TCP and partition settings; it is not
  * run (the desk board is an ESP32-P4 v1.3, this build needs v3).
@@ -22,15 +21,6 @@
 #include "simplego_tor.h"
 #include "simplego_tor_start.h"
 #include "simplego_tor_status.h"
-
-/* The Phone passes sg_mem_lend / sg_mem_lend_return (components/sg_mem). */
-static void *no_lend(size_t *size, simplego_tor_reclaim_cb_t reclaim, void *ctx)
-{
-    (void)size; (void)reclaim; (void)ctx;
-    return NULL;
-}
-static int64_t no_return(void) { return 0; }
-static const simplego_tor_lender_t s_lender = {.lend = no_lend, .lend_return = no_return};
 
 static void on_net(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -62,8 +52,7 @@ void app_main(void)
     simplego_tor_init();
     simplego_core_register_tor_transport(simplego_tor_transport());
     simplego_tor_status_init();
-    simplego_tor_set_lender(&s_lender);
-    /* After the unlock, with the block idle: the start (p4_tor_begin on the Phone). */
+    /* After the unlock: the start (p4_tor_begin on the Phone). */
     simplego_tor_start();
     for (;;) {
         sg_tor_status_public_v2_t st;
