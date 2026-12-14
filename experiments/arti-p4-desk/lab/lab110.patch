@@ -1,0 +1,360 @@
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 2fe98d3..c2a3e95 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -178,10 +178,12 @@ fn load_and_apply_documents<R: Runtime>(
+     // takes the normal path below.
+     let rest: Vec<DocId>;
+     let missing = {
+-        let wanted: Vec<_> = missing.iter().filter_map(|d| match d {
++        // #110: room for all at once (a filtered collect grows by doubling).
++        let mut wanted: Vec<_> = Vec::with_capacity(missing.len());
++        wanted.extend(missing.iter().filter_map(|d| match d {
+             DocId::Microdesc(m) => Some(*m),
+             _ => None,
+-        }).collect();
++        }));
+         if wanted.is_empty() {
+             missing
+         } else {
+@@ -781,6 +783,20 @@ async fn lab_apply_response<R: Runtime>(
+             crate::lab::offer_text(None);
+             drop(text);
+             if consensus_req { crate::lab::stage(7); }
++            // #110: the store deflates the new consensus on its worker (#109)
++            // and drops the raw text when that is done. Wait for it (off the
++            // executor) before the state advances and builds the new directory,
++            // so the 3.6 MB raw text is not held beside it. No check changes.
++            #[cfg(feature = "lab-compact-cache")]
++            if consensus_req && outcome.is_ok() && crate::lab::pack_before_advance() && crate::storage::lab_pack::on() {
++                let (tx, rx) = futures::channel::oneshot::channel();
++                drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
++                    crate::storage::lab_pack::wait_idle();
++                    let _ = tx.send(());
++                }));
++                let _ = rx.await;
++                crate::lab::stage(12);
++            }
+ 
+             if !changed {
+                 debug_assert!(outcome.is_err());
+diff --git a/crates/tor-dirmgr/src/docid.rs b/crates/tor-dirmgr/src/docid.rs
+index 4911693..edf27a1 100644
+--- a/crates/tor-dirmgr/src/docid.rs
++++ b/crates/tor-dirmgr/src/docid.rs
+@@ -270,11 +270,21 @@ where
+     T: IntoIterator<Item = DocId>,
+ {
+     let mut result = HashMap::new();
+-    for item in collection.into_iter() {
++    let items = collection.into_iter();
++    // #110: a microdescriptor query gets its room once (no doubling: about
++    // 10,000 digests are 320 KB, not a 512 KiB block grown in steps).
++    let hint = items.size_hint().0;
++    for item in items {
+         let tp = item.doctype();
+         result
+             .entry(tp)
+-            .or_insert_with(|| DocQuery::empty_from_docid(&item))
++            .or_insert_with(|| {
++                let mut q = DocQuery::empty_from_docid(&item);
++                if let DocQuery::Microdesc(v) = &mut q {
++                    v.reserve_exact(hint);
++                }
++                q
++            })
+             .push(item);
+     }
+     result
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 19f0230..68a7462 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -722,6 +722,9 @@ impl<R: Runtime> DirMgr<R> {
+             let kept = dirmgr.lab_after_load.lock().expect("poisoned lock").take();
+             if let Some(mut kept) = kept {
+                 kept.lab_allow_download();
++                if lab::prev_after_load() {
++                    kept.lab_set_prev_netdir(dirmgr.netdir.clone());
++                }
+                 lab::CONTINUED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                 kept
+             } else {
+@@ -1830,8 +1833,9 @@ pub mod lab {
+     /// Update stages, in order: 0 consensus request, 1 response, 2 diff base
+     /// loaded, 3 diff applied, 4 expanded, 5 parsed, 6 stored, 7 added,
+     /// 8 signatures verified, 9 partial netdir, 10 netdir replaced, 11 complete.
+-    pub const STAGE_NAMES: [&str; 12] = ["request", "response", "base", "applied", "expanded", "parsed",
+-        "stored", "added", "verified", "partial", "replaced", "complete"];
++    /// #110: 12 the new consensus deflated by the store (before the state advances).
++    pub const STAGE_NAMES: [&str; 13] = ["request", "response", "base", "applied", "expanded", "parsed",
++        "stored", "added", "verified", "partial", "replaced", "complete", "packed"];
+     /// One row per stage reached: stage, heap at the stage, peak since the
+     /// previous row, ms since the request.
+     type Row = (u8, usize, usize, u32);
+@@ -1942,6 +1946,25 @@ pub mod lab {
+     pub fn set_continue_after_load(on: bool) {
+         CONTINUE_AFTER_LOAD.store(on, Relaxed);
+     }
++    /// #110: the state the download loop goes on from gets the directory in
++    /// use as its previous directory, as Arti's own first state of the loop
++    /// does (`lab_set_prev_netdir`). On by default; off: as #106 to #109.
++    static PREV_AFTER_LOAD: AtomicBool = AtomicBool::new(true);
++    pub fn set_prev_after_load(on: bool) {
++        PREV_AFTER_LOAD.store(on, Relaxed);
++    }
++    pub(crate) fn prev_after_load() -> bool {
++        PREV_AFTER_LOAD.load(Relaxed)
++    }
++    /// #110: the download loop waits until the store has deflated a new
++    /// consensus before the state advances (see bootstrap.rs). On by default.
++    static PACK_BEFORE_ADVANCE: AtomicBool = AtomicBool::new(true);
++    pub fn set_pack_before_advance(on: bool) {
++        PACK_BEFORE_ADVANCE.store(on, Relaxed);
++    }
++    pub(crate) fn pack_before_advance() -> bool {
++        PACK_BEFORE_ADVANCE.load(Relaxed)
++    }
+     pub(crate) fn continue_after_load() -> bool {
+         CONTINUE_AFTER_LOAD.load(Relaxed)
+     }
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index e6847ca..0cb7130 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -102,6 +102,13 @@ pub(crate) trait DirState: Send {
+     /// #106 LAB: a state loaded with `CacheOnly` may download from now on (the
+     /// download loop goes on from it). Others: nothing.
+     fn lab_allow_download(&mut self) {}
++    /// #110 LAB: the download loop goes on from a state the cache load made
++    /// (#106), which was made without a previous directory (as Arti's
++    /// `load_directory` does). Give it the one Arti's download loop gives its
++    /// own first state, so the next consensus reuses the parsed
++    /// microdescriptors of the directory in use (`fill_from_previous_netdir`)
++    /// instead of loading and parsing all of them again.
++    fn lab_set_prev_netdir(&mut self, _prev: Arc<dyn PreviousNetDir>) {}
+     /// #097 LAB: microdescriptors parsed ahead from the cache, each with the
+     /// SHA-256 of the exact text that was parsed. Only the microdescriptor
+     /// state takes them (as `add_from_cache` would); others drop them.
+@@ -267,6 +274,11 @@ impl<R: Runtime> GetConsensusState<R> {
+ }
+ 
+ impl<R: Runtime> DirState for GetConsensusState<R> {
++    fn lab_set_prev_netdir(&mut self, prev: Arc<dyn PreviousNetDir>) {
++        if self.prev_netdir.is_none() {
++            self.prev_netdir = Some(prev);
++        }
++    }
+     fn describe(&self) -> String {
+         if self.next.is_some() {
+             "About to fetch certificates."
+@@ -798,6 +810,11 @@ impl<R: Runtime> GetCertsState<R> {
+ }
+ 
+ impl<R: Runtime> DirState for GetCertsState<R> {
++    fn lab_set_prev_netdir(&mut self, prev: Arc<dyn PreviousNetDir>) {
++        if self.prev_netdir.is_none() {
++            self.prev_netdir = Some(prev);
++        }
++    }
+     fn lab_allow_download(&mut self) {
+         if self.cache_usage == CacheUsage::CacheOnly {
+             self.cache_usage = CacheUsage::CacheOkay;
+@@ -1336,6 +1353,11 @@ impl<R: Runtime> GetMicrodescsState<R> {
+ }
+ 
+ impl<R: Runtime> DirState for GetMicrodescsState<R> {
++    fn lab_set_prev_netdir(&mut self, prev: Arc<dyn PreviousNetDir>) {
++        if self.prev_netdir.is_none() {
++            self.prev_netdir = Some(prev);
++        }
++    }
+     fn lab_allow_download(&mut self) {
+         if self.cache_usage == CacheUsage::CacheOnly {
+             self.cache_usage = CacheUsage::CacheOkay;
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index baabedc..b1eff2a 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -403,7 +403,7 @@ fn into_store(s: Snapshot) -> io::Result<RamStore> {
+         let p: ProtoStatuses = serde_json::from_str(&json).map_err(|_| bad("snapshot protocols"))?;
+         store.protocols = Some((time(t), p));
+     }
+-    store.microdescs.reserve(s.microdescs.len());
++    store.microdescs.reserve_for(s.microdescs.iter().map(|m| &m.digest));
+     for m in s.microdescs {
+         store.next_seq = store.next_seq.max(m.seq.saturating_add(1));
+         store.microdescs.insert(m.digest, MdSlot { listed: m.listed, seq: m.seq, text: m.text });
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index e9855eb..e205d4e 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -43,6 +43,32 @@ pub(crate) struct MdSlot {
+     pub(crate) text: DocText,
+ }
+ 
++/// #110: the microdescriptor locators by digest, in 16 maps chosen by the
++/// digest's first four bits. One map for about 10,000 entries was one block of
++/// about 1 MB (16,384 buckets, #109: the allocation that failed when PSRAM had
++/// no free block that large); 16 maps hold the same entries in blocks of about
++/// 64 KB. Lookups and contents are unchanged.
++#[derive(Default)]
++pub(crate) struct MdIndex([HashMap<MdDigest, MdSlot>; 16]);
++impl MdIndex {
++    fn shard(d: &MdDigest) -> usize { usize::from(d[0] >> 4) }
++    pub(crate) fn get(&self, d: &MdDigest) -> Option<&MdSlot> { self.0[Self::shard(d)].get(d) }
++    pub(crate) fn get_mut(&mut self, d: &MdDigest) -> Option<&mut MdSlot> { self.0[Self::shard(d)].get_mut(d) }
++    pub(crate) fn insert(&mut self, d: MdDigest, m: MdSlot) -> Option<MdSlot> { self.0[Self::shard(&d)].insert(d, m) }
++    pub(crate) fn retain(&mut self, mut f: impl FnMut(&MdDigest, &mut MdSlot) -> bool) {
++        for m in &mut self.0 { m.retain(|d, s| f(d, s)); }
++    }
++    pub(crate) fn values(&self) -> impl Iterator<Item = &MdSlot> { self.0.iter().flat_map(HashMap::values) }
++    pub(crate) fn iter(&self) -> impl Iterator<Item = (&MdDigest, &MdSlot)> { self.0.iter().flat_map(HashMap::iter) }
++    pub(crate) fn len(&self) -> usize { self.0.iter().map(HashMap::len).sum() }
++    /// Room for these digests, each map reserved once (no growth while filling).
++    pub(crate) fn reserve_for<'a>(&mut self, digests: impl Iterator<Item = &'a MdDigest>) {
++        let mut n = [0usize; 16];
++        for d in digests { n[Self::shard(d)] += 1; }
++        for (m, k) in self.0.iter_mut().zip(n) { m.reserve(k); }
++    }
++}
++
+ /// See the module documentation.
+ #[derive(Default)]
+ pub(crate) struct RamStore {
+@@ -50,7 +76,7 @@ pub(crate) struct RamStore {
+     pub(crate) authcerts: HashMap<AuthCertKeyIds, (SystemTime, Arc<str>)>,
+     pub(crate) protocols: Option<(SystemTime, ProtoStatuses)>,
+     /// Microdescriptor locators by digest.
+-    pub(crate) microdescs: HashMap<MdDigest, MdSlot>,
++    pub(crate) microdescs: MdIndex,
+     pub(crate) next_seq: u32,
+     /// #109: the microdescriptor block being filled (packing on).
+     pub(crate) open: Option<Arc<super::lab_pack::Block>>,
+@@ -487,4 +513,27 @@ mod test {
+         super::super::lab_pack::wait_idle();
+         assert!(s.latest_consensus(ConsensusFlavor::Microdesc, Some(false)).unwrap().is_none());
+     }
++
++    /// #110: the sharded index keeps, finds, filters and counts as one map did,
++    /// and no shard is a block anywhere near one map of all entries.
++    #[test]
++    fn md_index_is_one_map_in_shards() {
++        let mut ix = MdIndex::default();
++        let digests: Vec<MdDigest> = (0..10_000u32).map(|i| tor_llcrypto::lab_hw::sha256(&[&i.to_le_bytes()])).collect();
++        ix.reserve_for(digests.iter());
++        for (i, d) in digests.iter().enumerate() {
++            assert!(ix.insert(*d, MdSlot { listed: i as u64, seq: i as u32, text: DocText::Ram(Arc::from("x")) }).is_none());
++        }
++        assert_eq!(ix.len(), 10_000);
++        assert_eq!(ix.iter().count(), 10_000);
++        for (i, d) in digests.iter().enumerate() {
++            assert_eq!(ix.get(d).map(|m| m.seq), Some(i as u32));
++        }
++        ix.get_mut(&digests[7]).unwrap().listed = 99_999;
++        ix.retain(|_, m| m.listed % 2 == 1);
++        assert_eq!(ix.len(), 5_000);
++        assert!(ix.get(&digests[7]).is_some() && ix.get(&digests[8]).is_none());
++        assert!(ix.0.iter().all(|m| m.capacity() < 2_000));
++    }
++
+ }
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 2ec7101..e34b3a3 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -77,18 +77,44 @@ pub mod sites {
+     static FREED: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
+     thread_local! { static INSIDE: Cell<bool> = const { Cell::new(false) }; }
+     pub fn on() { ON.store(true, Relaxed); }
++    /// #110: the size from which `note` records a site (default 1 MiB).
++    static MIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1 << 20);
++    pub fn set_min(n: usize) { MIN.store(n, Relaxed); }
++    /// #110: the live blocks of at least 256 KiB at the newest peak snapshot.
++    static PEAK_LIVE: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
++    pub(super) fn peak_copy() {
++        if !ON.load(Relaxed) { return; }
++        if INSIDE.with(|i| i.replace(true)) { return; }
++        if let (Ok(l), Ok(mut p)) = (LIVE.try_lock(), PEAK_LIVE.try_lock()) {
++            p.clear();
++            p.extend(l.iter().map(|e| (e.1, e.2.clone())));
++        }
++        INSIDE.with(|i| i.set(false));
++    }
++    pub fn peak_live() -> Vec<(usize, String)> { PEAK_LIVE.lock().map(|v| v.clone()).unwrap_or_default() }
+     fn site() -> String {
+         let bt = std::backtrace::Backtrace::force_capture().to_string();
+-        let frames: Vec<String> = bt.lines().map(str::trim)
+-            .filter(|l| (l.contains("tor_") || l.contains("p4_tor") || l.contains("arti_client")) && !l.contains("alloc::sites") && !l.contains("p4_tor::alloc::impl"))
+-            .take(4).map(|l| l.chars().take(120).collect()).collect();
++        // #110: each kept frame with its source line, when the build has line tables.
++        let lines: Vec<&str> = bt.lines().map(str::trim).collect();
++        let mut frames: Vec<String> = Vec::new();
++        for (i, l) in lines.iter().enumerate() {
++            if frames.len() >= 5 { break; }
++            if (l.contains("tor_") || l.contains("p4_tor") || l.contains("arti_client")) && !l.contains("alloc::sites") && !l.contains("p4_tor::alloc::impl") {
++                let mut f: String = l.chars().take(110).collect();
++                if let Some(at) = lines.get(i + 1).filter(|n| n.starts_with("at ")) {
++                    let at = at.rsplit(['\\', '/']).next().unwrap_or(at);
++                    f = format!("{f} @{at}");
++                }
++                frames.push(f);
++            }
++        }
+         frames.join(" | ")
+     }
+     pub(super) fn note(size: usize) {
+-        if size < (1 << 20) || !ON.load(Relaxed) { return; }
++        if size < MIN.load(Relaxed) || !ON.load(Relaxed) { return; }
+         if INSIDE.with(|i| i.replace(true)) { return; }
+         let s = site();
+-        if let Ok(mut v) = SITES.lock() { if v.len() < 64 { v.push((size, s)); } }
++        if let Ok(mut v) = SITES.lock() { if v.len() < 4096 { v.push((size, s)); } }
+         INSIDE.with(|i| i.set(false));
+     }
+     pub(super) fn live_add(p: usize, size: usize) {
+@@ -166,6 +192,8 @@ fn peak_snapshot(level: usize) {
+     }).is_none() { return; }
+     best.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+     if PEAK_TOP.with(|top| *top = (best, level)).is_some() { PEAK_TOP_LEVEL.store(level, Relaxed); }
++    #[cfg(not(target_os = "espidf"))]
++    sites::peak_copy();
+ }
+ 
+ /// #102: the 10 largest live blocks at the peak (size, step), the peak level,
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index 25ca0a1..ef7325d 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -46,10 +46,16 @@ fn main() -> anyhow::Result<()> {
+     }
+     // #103: P4TOR_BIG_SITES=1 records where blocks of at least 1 MiB are made.
+     if std::env::var_os("P4TOR_BIG_SITES").is_some() { alloc::sites::on(); }
++    // #110: P4TOR_SITE_MIN=BYTES: record the site of every block of at least BYTES (default 1 MiB).
++    if let Some(n) = std::env::var("P4TOR_SITE_MIN").ok().and_then(|v| v.parse::<usize>().ok()) { alloc::sites::set_min(n); }
+     // #099: P4TOR_STREAM=1 turns on the streamed apply and the streamed LZMA decoding.
+     // #106: P4TOR_SECOND_LOAD=1: as Arti did before #106 (the consensus loaded
+     // and parsed a second time by the download loop).
+     if std::env::var_os("P4TOR_SECOND_LOAD").is_some() { arti_client::lab_observe::dir::set_continue_after_load(false); }
++    // #110: P4TOR_PREV=0: the loop's state has no previous directory (as #106 to #109).
++    if std::env::var("P4TOR_PREV").as_deref() == Ok("0") { arti_client::lab_observe::dir::set_prev_after_load(false); }
++    // #110: P4TOR_PACKWAIT=0: the state advances while the new consensus is still being deflated (as #109).
++    if std::env::var("P4TOR_PACKWAIT").as_deref() == Ok("0") { arti_client::lab_observe::dir::set_pack_before_advance(false); }
+     // #109: P4TOR_PACK=0 keeps the store's texts raw (as before #109); P4TOR_PACK=N deflates at level N.
+     if let Some(l) = std::env::var("P4TOR_PACK").ok().and_then(|v| v.parse::<u8>().ok()) {
+         arti_client::lab_observe::dir_pack::set_on(l != 0);
+@@ -181,6 +187,14 @@ fn main() -> anyhow::Result<()> {
+             tokio::time::sleep(Duration::from_secs(60)).await;
+             println!("HEAP_REST {}", alloc::heap().current);
+             for (size, at) in alloc::sites::live() { println!("LIVE {size} {at}"); }
++            // #110: the refresh after ready (a stale stored directory): its stage
++            // log, the peak's top blocks, every large block made since ready.
++            println!("STAGES_END {}", Value::Array(arti_client::lab_observe::dir::stages().into_iter().map(|(i, cur, peak, ms)| json!([
++                arti_client::lab_observe::dir::STAGE_NAMES.get(i as usize).copied().unwrap_or("?"), cur, peak, ms])).collect()));
++            let (top, level, _) = alloc::peak_top();
++            println!("PEAKTOP_END level {level} {top:?}");
++            for (size, at) in alloc::sites::take() { println!("SITE_END {size} {at}"); }
++            for (size, at) in alloc::sites::peak_live() { println!("PEAKLIVE {size} {at}"); }
+         }
+         // #099: requests and events, counts and times only.
+         let reqs: Vec<Value> = arti_client::lab_observe::prof::reqs().into_iter().map(|(r, _)| json!([r.kind, r.enc, r.status, r.headers_ms, r.body_ms, r.decode_ms, r.wire, r.out])).collect();
