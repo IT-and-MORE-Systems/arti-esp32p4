@@ -246,4 +246,4 @@ BLOCKED (memory). Every power-on or hard reset of this image pins the heap again
 should install a normal image first (two boots). Four images instead of one: r112b to r112d each fixed a measurement or the parser's yield
 point found by the run before.
 
-Time: 19:17 to about 20:45.
+Time: 19:17 to 20:40 (1 h 23 min) of the 3 hours.
