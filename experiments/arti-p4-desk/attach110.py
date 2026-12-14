@@ -1,5 +1,6 @@
 """#110: listen to the running desk board (no reset, no bootstrap) until its
-directory watcher reports a consensus update (an `update` row) or MINUTES
+directory watcher reports a consensus update (an `update` row with at least
+one request; the start's own load window has none) or MINUTES
 pass. With --nudge-after S, `torupdate` is sent once S seconds after the
 listening started if no update was reported by then (Arti's own schedule first).
 The UART capture stays in PRIVATE/runs/RUN; the summary prints sizes and times.
@@ -48,7 +49,8 @@ def main():
                 time.sleep(0.5)
                 dev.write("torupdate")
                 nudged = round(time.monotonic() - t0, 1)
-            hit = dev.find(lambda r: r.get("event") == "update")
+            # An update window with a request (the start's own load window has none).
+            hit = dev.find(lambda r: r.get("event") == "update" and (r.get("requests") or 0) > 0)
             upd = hit[-1] if hit else None
     finally:
         dev.stop = True

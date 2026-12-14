@@ -1,0 +1,458 @@
+{
+ "assignment": 110,
+ "image": "r110a",
+ "ceiling_kb": 16894,
+ "margin_kb": 6144,
+ "twin": {
+  "setting": "host twin, stored directory of the twin from 2026-12-13 (consensus valid-after 22:00 UTC, 9 h old at the runs), one fresh copy per run; heap in bytes",
+  "runs": [
+   {
+    "run": "h_old1",
+    "code": "lab109 (unchanged binary)",
+    "peak": 19292574,
+    "ready_ms": 470
+   },
+   {
+    "run": "h_old2",
+    "code": "lab109 + probes",
+    "peak": 19300818,
+    "stages_end": "request 9841811, applied peak 14869533, parsed 15476915, verified 17023299, partial peak 18075286, replaced peak 19300818"
+   },
+   {
+    "run": "h_off1",
+    "code": "lab110, P4TOR_PREV=0 P4TOR_PACKWAIT=0 (as 0.109.0)",
+    "peak": 19313097
+   },
+   {
+    "run": "h_on1",
+    "code": "A (previous directory)",
+    "peak": 16787191
+   },
+   {
+    "run": "h_pw0",
+    "code": "A, P4TOR_PACKWAIT=0",
+    "peak": 17497542
+   },
+   {
+    "run": "h_on2",
+    "code": "A+B (wait for deflate)",
+    "peak": 16274068
+   },
+   {
+    "run": "h_on3",
+    "code": "A+B+C (final)",
+    "peak": 16212960,
+    "stages_end": "request 9089384, applied peak 14142186, parsed 14673279, packed peak 16212960, partial peak 14258402, replaced 14009599"
+   },
+   {
+    "run": "h_s_on",
+    "code": "final, P4TOR_STREAM=1 (board settings)",
+    "peak": 16283006
+   },
+   {
+    "run": "h_cold2",
+    "code": "final, cold",
+    "start_peak_excl_slot_file": 13106287,
+    "ready_ms": 4813
+   },
+   {
+    "run": "h_s_cold",
+    "code": "final, cold, P4TOR_STREAM=1",
+    "start_peak_excl_slot_file": 13434956,
+    "ready_ms": 5625
+   }
+  ],
+  "holders_at_peak_before_dhat": {
+   "global_max": 18056094,
+   "old_directory_warm_load": 6462308,
+   "microdescriptors_parsed_again": 4727200,
+   "new_consensus_text_parse_pack": 2744061,
+   "new_directory_build": 2045412,
+   "other": 2077113
+  }
+ },
+ "board": [
+  {
+   "run": "t110i",
+   "pack_level": 1,
+   "result": "READY",
+   "t_dir_certs_s": 9.7,
+   "t_dir_microdescs_s": 14.4,
+   "t_first_circuit_s": 15.2,
+   "t_ready_s": 27.0,
+   "tor_ready_since_start_ms": 11246,
+   "bootstrap_ms": 7409,
+   "start_peak": 11573244,
+   "heap_peak_bootstrap_rows": 11573244,
+   "pack_waiting_peak": 0,
+   "stages": [
+    [
+     "verified",
+     6520574,
+     9902153,
+     0
+    ],
+    [
+     "partial",
+     8499871,
+     8620631,
+     0
+    ],
+    [
+     "replaced",
+     7929992,
+     11573244,
+     0
+    ],
+    [
+     "complete",
+     8710360,
+     8710512,
+     0
+    ]
+   ],
+   "phase_peaks": {
+    "consensus_fetch_decompress": null,
+    "consensus_parse_verify": null,
+    "microdescriptors": 11573244,
+    "first_circuits": 8874683
+   },
+   "last_stage": "complete",
+   "pack": {
+    "raw_in": 0,
+    "z_out": 0,
+    "jobs": 0,
+    "work_ms": 0,
+    "waiting": 0,
+    "waiting_peak": 0,
+    "left_raw": 0,
+    "threads": 0
+   },
+   "peak_top3": [
+    2217240,
+    1201200,
+    606212
+   ],
+   "peak_top_level": 11521468,
+   "panic": false,
+   "boots_in_capture": 1
+  },
+  {
+   "run": "t110o",
+   "pack_level": 1,
+   "result": "READY",
+   "t_dir_certs_s": 9.8,
+   "t_dir_microdescs_s": 14.3,
+   "t_first_circuit_s": 15.1,
+   "t_ready_s": 26.1,
+   "tor_ready_since_start_ms": 10989,
+   "bootstrap_ms": 7274,
+   "start_peak": 11577087,
+   "heap_peak_bootstrap_rows": 11577087,
+   "pack_waiting_peak": 0,
+   "stages": [
+    [
+     "verified",
+     6554626,
+     9902332,
+     0
+    ],
+    [
+     "partial",
+     8527656,
+     8583936,
+     0
+    ],
+    [
+     "replaced",
+     7930279,
+     11577087,
+     0
+    ],
+    [
+     "complete",
+     8710603,
+     8710771,
+     0
+    ]
+   ],
+   "phase_peaks": {
+    "consensus_fetch_decompress": null,
+    "consensus_parse_verify": null,
+    "microdescriptors": 11577087,
+    "first_circuits": 8874916
+   },
+   "last_stage": "complete",
+   "pack": {
+    "raw_in": 0,
+    "z_out": 0,
+    "jobs": 0,
+    "work_ms": 0,
+    "waiting": 0,
+    "waiting_peak": 0,
+    "left_raw": 0,
+    "threads": 0
+   },
+   "peak_top3": [
+    2217240,
+    1201200,
+    606212
+   ],
+   "peak_top_level": 11519263,
+   "panic": false,
+   "boots_in_capture": 1
+  },
+  {
+   "run": "t110fw",
+   "fit_kb": 16894,
+   "margin_kb": 6144,
+   "cold": false,
+   "pack_level": 1,
+   "result": "READY",
+   "t_dir_certs_s": 9.8,
+   "t_dir_microdescs_s": 14.4,
+   "t_first_circuit_s": 15.1,
+   "t_ready_s": 26.8,
+   "tor_ready_since_start_ms": 11148,
+   "bootstrap_ms": 7308,
+   "start_peak": 11572166,
+   "heap_peak_bootstrap_rows": 11572166,
+   "pack_waiting_peak": 0,
+   "stages": [
+    [
+     "verified",
+     6524873,
+     9902198,
+     0
+    ],
+    [
+     "partial",
+     8378108,
+     8378620,
+     0
+    ],
+    [
+     "replaced",
+     7927674,
+     11572166,
+     0
+    ],
+    [
+     "complete",
+     8708050,
+     8708186,
+     0
+    ]
+   ],
+   "phase_peaks": {
+    "consensus_fetch_decompress": null,
+    "consensus_parse_verify": null,
+    "microdescriptors": 11572166,
+    "first_circuits": 8872370
+   },
+   "last_stage": "complete",
+   "pack": {
+    "raw_in": 0,
+    "z_out": 0,
+    "jobs": 0,
+    "work_ms": 0,
+    "waiting": 0,
+    "waiting_peak": 0,
+    "left_raw": 0,
+    "threads": 0
+   },
+   "peak_top3": [
+    2217240,
+    1201200,
+    606212
+   ],
+   "peak_top_level": 11515462,
+   "panic": false,
+   "boots_in_capture": 1
+  },
+  {
+   "run": "t110fc",
+   "fit_kb": 16894,
+   "margin_kb": 6144,
+   "cold": true,
+   "pack_level": 1,
+   "result": "READY",
+   "t_dir_consensus_s": 6.2,
+   "t_dir_certs_s": 33.9,
+   "t_dir_microdescs_s": 38.7,
+   "t_first_circuit_s": 82.6,
+   "t_ready_s": 95.4,
+   "tor_ready_since_start_ms": 78973,
+   "bootstrap_ms": 75785,
+   "start_peak": 11338475,
+   "heap_peak_bootstrap_rows": 11338475,
+   "pack_waiting_peak": 3598966,
+   "stages": [
+    [
+     "request",
+     263524,
+     5376227,
+     0
+    ],
+    [
+     "response",
+     4085745,
+     6293358,
+     22020
+    ],
+    [
+     "expanded",
+     4085785,
+     4086409,
+     22085
+    ],
+    [
+     "parsed",
+     5473500,
+     5476968,
+     26746
+    ],
+    [
+     "stored",
+     5793518,
+     5793550,
+     26753
+    ],
+    [
+     "added",
+     6993173,
+     6993173,
+     26754
+    ],
+    [
+     "packed",
+     2913221,
+     6993677,
+     27476
+    ],
+    [
+     "verified",
+     2975026,
+     3058216,
+     29630
+    ],
+    [
+     "partial",
+     4615010,
+     4615010,
+     29974
+    ],
+    [
+     "replaced",
+     10406660,
+     11338475,
+     75706
+    ]
+   ],
+   "phase_peaks": {
+    "consensus_fetch_decompress": 6293358,
+    "consensus_parse_verify": 6993677,
+    "microdescriptors": 11338475,
+    "first_circuits": 10843366
+   },
+   "last_stage": "replaced",
+   "pack": {
+    "raw_in": 8103847,
+    "z_out": 1991140,
+    "jobs": 70,
+    "work_ms": 1774,
+    "waiting": 0,
+    "waiting_peak": 3598966,
+    "left_raw": 0,
+    "threads": 20
+   },
+   "peak_top3": [
+    1254400,
+    1201560,
+    1037667
+   ],
+   "peak_top_level": 12512999,
+   "first_save": {
+    "heap": {
+     "after": 8507244,
+     "before": 11689606,
+     "peak": 12574429
+    },
+    "ms": 27181,
+    "readback_ms": 8278,
+    "written": 2444506,
+    "freed": 5808052,
+    "packed": 8369351
+   },
+   "panic": false,
+   "boots_in_capture": 1
+  }
+ ],
+ "listen": {
+  "t110o-upd": {
+   "alloc_failed": 0,
+   "bytes": 0,
+   "dur_ms": 0,
+   "failed_downloads": 0,
+   "free_after": 22618320,
+   "heap_after": 8514559,
+   "heap_before": 7935617,
+   "kind": "full",
+   "largest_after": 18350080,
+   "largest_before": 18350080,
+   "lowest_sampled": 22599052,
+   "min_after": 19571860,
+   "min_before": 19571860,
+   "nudged_after_s": null,
+   "panic": false,
+   "psram_free_before": 23253548,
+   "requests": 0,
+   "run": "t110o-upd",
+   "stages": [
+    [
+     "verified",
+     6554626,
+     9902332,
+     0
+    ],
+    [
+     "partial",
+     8527656,
+     8583936,
+     0
+    ],
+    [
+     "replaced",
+     7930279,
+     11577087,
+     0
+    ],
+    [
+     "complete",
+     8710603,
+     8710771,
+     0
+    ]
+   ],
+   "start_ms": 10174,
+   "unexplained_boot": false,
+   "update_seen": true,
+   "usable": 1,
+   "window_peak": 10123720
+  },
+  "t110o-upd2": {
+   "nudged_after_s": 16.5,
+   "panic": false,
+   "run": "t110o-upd2",
+   "unexplained_boot": false,
+   "update_seen": false
+  },
+  "t110fw-upd": {
+   "nudged_after_s": null,
+   "panic": false,
+   "run": "t110fw-upd",
+   "unexplained_boot": false,
+   "update_seen": false
+  }
+ }
+}
