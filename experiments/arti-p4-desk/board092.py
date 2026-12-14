@@ -13,6 +13,14 @@ Steps
            tor_dir (before #092) into PRIVATE (refuses to overwrite)
   install  write the candidate partition table (0x8000) and app (0x10000)
   erase    erase tor_state and/or tor_dir (explicit; for a cold start)
+  dirsave  #113: copy tor_dir (the stored directory only) into
+           PRIVATE/tor-dir-TAG.bin (refuses to overwrite); no reset: the board
+           stays in its ROM bootloader (no boot), for an install right after
+  dirrestore  #113: write a stored directory copy (--from, a 16 MiB file in
+           the private lab area) to tor_dir, and nothing else: the board's
+           partition table must name tor_dir at its offset; tor_state, the
+           core's NVS, nvs_keep and phy_init are checked unchanged. Its reset
+           boots the installed image (a warm boot, booked by the runner)
   verify   check identity, table, app and the protected regions
 
 Every step checks the chip (ESP32-P4 v1.3), the private base MAC and 32 MiB
@@ -69,13 +77,14 @@ def layout(image):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("step", choices=["backup", "install", "erase", "verify"])
+    p.add_argument("step", choices=["backup", "install", "erase", "verify", "dirsave", "dirrestore"])
     p.add_argument("private", type=Path)
     p.add_argument("--identity-log", required=True, type=Path)
     p.add_argument("--candidate", type=Path)
     p.add_argument("--state", action="store_true", help="erase: tor_state")
     p.add_argument("--dir", action="store_true", help="erase: tor_dir")
-    p.add_argument("--tag", help="backup: only the core's NVS, as core-nvs-TAG.bin")
+    p.add_argument("--tag", help="backup: only the core's NVS, as core-nvs-TAG.bin; dirsave: the copy's name")
+    p.add_argument("--from", dest="source", type=Path, help="dirrestore: the stored directory copy")
     a = p.parse_args()
     a.private.mkdir(parents=True, exist_ok=True)
     mac = re.search(r"(?mi)^MAC:\s*([0-9a-f:]+)", a.identity_log.read_text())
@@ -84,6 +93,16 @@ def main():
     if a.candidate:
         table, app = layout(a.candidate)
     protected = a.private / "protected-before.bin"
+    restore = None
+    if a.step == "dirsave":
+        require(a.tag and re.fullmatch(r"[a-z0-9-]+", a.tag), "dirsave needs --tag")
+    if a.step == "dirrestore":
+        # #113: only a copy from the private lab area, exactly the partition's size.
+        require(a.source is not None, "dirrestore needs --from")
+        src = a.source.resolve()
+        require("SimpleGo-private" in src.parts, "the copy must be in the private lab area")
+        restore = src.read_bytes()
+        require(len(restore) == DIR[1], "the copy is not 16 MiB")
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         esp = esptool.detect_chip("COM8", 115200)
         try:
@@ -106,6 +125,18 @@ def main():
                 with (a.private / "tor-dir-before-092.bin").open("xb") as f:
                     f.write(esp.read_flash(*DIR))
             require(protected.read_bytes() == regions, "nvs_keep/phy_init differ from the private backup")
+            state_ref = esp.flash_md5sum(*STATE)
+            if a.step == "dirsave":
+                with (a.private / f"tor-dir-{a.tag}.bin").open("xb") as f:
+                    f.write(esp.read_flash(*DIR))
+            if a.step == "dirrestore":
+                # The board's own table must have tor_dir (type data, subtype 0x40) where we write.
+                table_now = esp.read_flash(0x8000, 32 * len(PARTS))
+                entry = struct.unpack_from("<HBBII16sI", table_now, 32 * 4)
+                require(entry[:5] == (0x50aa, 1, 0x40, DIR[0], DIR[1]) and entry[5].rstrip(b"\0") == b"tor_dir",
+                        "the board's table has no tor_dir at its offset")
+                esptool.write_flash(esp, [(DIR[0], restore)], flash_mode="dio", flash_freq="40m", flash_size="32MB")
+                require(esp.flash_md5sum(*DIR) == hashlib.md5(restore).hexdigest(), "restored tor_dir")
             # The core writes its NVS while it runs: this step must leave it as it found it.
             core_ref = core
             if a.step == "install":
@@ -124,7 +155,9 @@ def main():
             after = b"".join(esp.read_flash(o, n) for o, n in PROTECTED)
             require(after == regions, "nvs_keep/phy_init changed")
             require(esp.flash_md5sum(*CORE_NVS) == core_ref, "core NVS changed")
-            esp.hard_reset()
+            require(esp.flash_md5sum(*STATE) == state_ref, "tor_state changed")
+            if a.step != "dirsave":
+                esp.hard_reset()
         finally:
             esp._port.close()
     print("PASS", a.step, "identity, 32 MiB flash, nvs_keep, phy_init and the core NVS unchanged")

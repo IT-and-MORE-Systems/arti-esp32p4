@@ -70,7 +70,7 @@ from board092 import ELF, FILES, layout  # noqa: E402
 # #109: 8 cold and 6 warm starts (ledger at 78 when #109 started); every boot
 # counts, the two of an install (its reset and the reset on port open) as warm.
 # #110: 4 warm and 2 cold starts (ledger at 87 when #110 started).
-LIMIT = 107  # #112: 93 after #111, plus 6 cold and 8 warm starts
+LIMIT = 117  # #113: 103 after #112, plus 4 cold and 10 warm starts
 CLI_EXE = "D:/SimpleGo/tools/simplex-chat-7.1.5/simplex-chat.exe"
 # C2's CLI: Tor Expert Bundle 16.0.4 for Windows (signature checked in #086), client only.
 TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
@@ -1023,6 +1023,8 @@ def main():
     s = sub.add_parser("stage"); s.add_argument("label"); s.add_argument("build")
     s = sub.add_parser("install"); s.add_argument("label")
     s = sub.add_parser("erase"); s.add_argument("--state", action="store_true"); s.add_argument("--dir", action="store_true")
+    # #113: an older stored directory from the private lab area back into tor_dir (nothing else).
+    s = sub.add_parser("dirrestore"); s.add_argument("source", type=Path)
     s = sub.add_parser("run"); s.add_argument("label"); s.add_argument("scenario", choices=sorted(MINUTES))
     s.add_argument("run_label")
     s.add_argument("--relays", type=Path, help="#095: relays file (field onion: uri_board, uri_cli)")
@@ -1048,6 +1050,9 @@ def main():
         require(flags, "erase needs a flag")
         reserve(a.root, "erase-boot")
         board(a.root, "erase", *flags)
+    elif a.cmd == "dirrestore":
+        reserve(a.root, f"dirrestore-{a.source.stem}-boot")
+        board(a.root, "dirrestore", "--from", a.source)
     else:
         at = [(float(m), line) for m, _, line in (x.partition(":") for x in a.at.split(",") if x)]
         OPTS.update(pair=tuple(a.pair.split(",")), hours=a.hours, loss_min=a.loss_min, relays=a.relays, at=at, attach=a.attach)

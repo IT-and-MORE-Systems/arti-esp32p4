@@ -25,6 +25,9 @@
 # (commit "lab106 state (start of #107)"): the start's load threads are ended.
 # #108: with WHICH 108, write lab108.patch, the lab against its #107 state
 # (commit "lab107 state (start of #108)"): the lend path removed.
+# #113: with WHICH 113, write lab113.patch, the lab against its #112 state
+# (commit "lab112 state (start of #113)"): the arena in the allocator, the
+# snapshot vector reserved exactly, the arena host test.
 # #109: with WHICH 109, write lab109.patch, the lab against its #108 state
 # (commit "lab108 state (start of #109)"): the store's texts deflated in RAM,
 # the dictionary limit of the .xz branch, and lzma-rs-lab109.patch beside it
@@ -72,7 +75,8 @@ case "$which" in
          new="crates/tor-dirmgr/src/storage/lab_pack.rs p4-tor/tests/pack_109.rs p4-tor/tests/stop_load_107.rs p4-tor/tests/stop_106.rs p4-tor/tests/store_103.rs p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
     110) from='^lab109 state (start of #110)'; new="" ;;
     112) from='^lab110 state (start of #112)'; new="p4-tor/tests/provision_112.rs p4-tor/tests/lzma_window_112.rs" ;;
-    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105, 106, 107, 108, 109, 110 or 112" >&2; exit 2 ;;
+    113) from='^lab112 state (start of #113)'; new="p4-tor/tests/arena_113.rs" ;;
+    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105, 106, 107, 108, 109, 110, 112 or 113" >&2; exit 2 ;;
 esac
 base=$(git -C "$lab" log --format=%H --grep="$from" -1)
 test -n "$base"

@@ -45,6 +45,16 @@ menu "SimpleGo Tor"
             allocation failure. Measured lowest passing values on the desk board
             (#103): warm 12 MiB, cold 17 MiB.
 
+    config SIMPLEGO_TOR_ARENA_THRESHOLD_KB
+        int "Allocations of Tor from this size on go to the arena, in KiB"
+        range 256 16384
+        default 1024
+        help
+            Only with a region from simplego_tor_set_arena(): every Tor
+            allocation of at least this size is made in the region, never in
+            the normal heap; smaller ones stay in the normal PSRAM heap. Without
+            a region this has no effect.
+
     config SIMPLEGO_TOR_TASK_PRIORITY
         int "FreeRTOS priority of Tor's threads"
         range 1 24

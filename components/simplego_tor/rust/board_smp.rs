@@ -76,8 +76,11 @@ pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
     let (n, bytes) = crate::alloc::live_large();
     let (top, level, lost) = crate::alloc::peak_top();
     let top: Vec<Value> = top.iter().map(|(sz, st)| json!([sz, STEP_TAGS.get(*st as usize).copied().unwrap_or("?")])).collect();
+    // #113: Tor's heap outside the region (now, peak since the start) and the region's (live, refused).
+    let (nn, np, al, ar) = crate::alloc::normal();
     svc().sink.emit(json!({"event":"mem_tor","tag":tag,"ms":boot_ms(),"heap":[h.current,h.peak],"blocks":[h.blocks,h.blocks_peak],
-        "c_heap":[c.0,c.1],"live_large":[n,bytes],"peak_top":top,"peak_top_level":level,"large_untracked":lost}));
+        "c_heap":[c.0,c.1],"live_large":[n,bytes],"peak_top":top,"peak_top_level":level,"large_untracked":lost,
+        "normal":[nn,np],"arena":[al,ar]}));
 }
 
 /// #102 lab: a directory update now: an ordinary one (a diff when possible)
@@ -257,7 +260,8 @@ fn ceiling_stop(sink: &Arc<dyn client::Sink>, at: &str) -> anyhow::Error {
     // #112: or a block of 1 MiB or more did not fit the largest free block.
     let (n, size, largest, step) = crate::alloc::short();
     sink.emit(json!({"event":"start_ceiling_exceeded","at":at,"ceiling":ceil,"heap_seen":hit,"heap_now":crate::alloc::heap().current,
-        "refused":n,"refused_size":size,"refused_largest_free":largest,"refused_step":step,"biggest_request":crate::alloc::biggest()}));
+        "refused":n,"refused_size":size,"refused_largest_free":largest,"refused_step":step,"biggest_request":crate::alloc::biggest(),
+        "arena_refused":crate::alloc::normal().3}));
     let why = if hit != 0 { "the start exceeded its memory ceiling" } else { "the start needs a larger free memory block" };
     t::set_status(t::STATE_FAILED, 0, why);
     sgtor_release_start_memory();

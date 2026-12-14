@@ -1,0 +1,400 @@
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index b1eff2a..394f7e0 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -209,11 +209,18 @@ impl Snapshot {
+             .protocols
+             .as_ref()
+             .and_then(|(t, p)| serde_json::to_string(p).ok().map(|j| (secs(*t), j)));
+-        let mut microdescs: Vec<SnapMd> = store
+-            .microdescs
+-            .iter()
+-            .map(|(d, m)| SnapMd { digest: *d, listed: m.listed, seq: m.seq, text: m.text.clone() })
+-            .collect();
++        // #113: reserved exactly. The sharded index's iterator gives no length,
++        // so `collect` grew this vector by doubling from the first shard's count
++        // (on the board 19,808 entries = 1,267,712 B for about 10,000
++        // microdescriptors, made at every save check): now one block of the
++        // count (about 0.64 MB), the same entries in the same order.
++        let mut microdescs: Vec<SnapMd> = Vec::with_capacity(store.microdescs.len());
++        microdescs.extend(
++            store
++                .microdescs
++                .iter()
++                .map(|(d, m)| SnapMd { digest: *d, listed: m.listed, seq: m.seq, text: m.text.clone() }),
++        );
+         microdescs.sort_by_key(|m| match m.text {
+             DocText::Flash { off, .. } => (0u8, u64::from(off)),
+             DocText::Ram(_) | DocText::Packed { .. } => (1u8, u64::from(m.seq)),
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 885eb5d..38eba44 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -195,6 +195,161 @@ pub fn largest_free() -> usize {
+ /// #112 (host twin, tests): pretend the largest free block is `n` (0: off).
+ pub fn set_sim_largest(n: usize) { SIM_LARGEST.store(n, Relaxed); }
+ 
++/// #113: the arena. A device may hand Tor one PSRAM region
++/// (`simplego_tor_set_arena`, `sg_tor_arena.c`): every request at or above the
++/// threshold is made there and nowhere else; a block made there stays there
++/// when it is resized. Without a region (threshold 0) nothing changes.
++/// Smaller sizes never ask: the threshold's Kconfig floor is 256 KiB.
++const REGION_ASK_MIN: usize = 256 * 1024;
++/// Bytes requested from the region and live now (Rust's view; the C side
++/// counts heap block sizes).
++static ARENA_CUR: AtomicUsize = AtomicUsize::new(0);
++/// The normal heap (Tor's heap outside the region): its peak.
++static NORMAL_PEAK: AtomicUsize = AtomicUsize::new(0);
++static ARENA_REFUSED: AtomicUsize = AtomicUsize::new(0);
++
++#[cfg(target_os = "espidf")]
++mod region {
++    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++    unsafe extern "C" {
++        fn sgtor_arena_threshold() -> usize;
++        fn sgtor_arena_bounds(lo: *mut usize, hi: *mut usize);
++        fn sgtor_arena_begin();
++        fn sgtor_arena_alloc(bytes: usize, align: usize, step: u8) -> *mut u8;
++        fn sgtor_arena_free(p: *mut u8);
++        fn sgtor_arena_realloc(p: *mut u8, bytes: usize, step: u8) -> *mut u8;
++        fn sgtor_arena_largest_free() -> usize;
++    }
++    static LO: AtomicUsize = AtomicUsize::new(0);
++    static HI: AtomicUsize = AtomicUsize::new(0);
++    pub fn threshold() -> usize {
++        let t = unsafe { sgtor_arena_threshold() };
++        if t != 0 && HI.load(Relaxed) == 0 {
++            let (mut lo, mut hi) = (0usize, 0usize);
++            unsafe { sgtor_arena_bounds(&mut lo, &mut hi) };
++            LO.store(lo, Relaxed);
++            HI.store(hi, Relaxed);
++        }
++        t
++    }
++    pub fn owns(p: *mut u8) -> bool {
++        let hi = HI.load(Relaxed);
++        hi != 0 && (p as usize) >= LO.load(Relaxed) && (p as usize) < hi
++    }
++    pub fn begin() { unsafe { sgtor_arena_begin() } }
++    pub fn alloc(bytes: usize, align: usize, step: u8) -> *mut u8 { unsafe { sgtor_arena_alloc(bytes, align, step) } }
++    pub fn free(p: *mut u8, _bytes: usize, _align: usize) { unsafe { sgtor_arena_free(p) } }
++    /// In place when it can be (always for a shrink); natural alignment only.
++    pub fn realloc(p: *mut u8, _old: usize, new: usize, align: usize, step: u8) -> Option<*mut u8> {
++        if align > 4 { return None; }
++        Some(unsafe { sgtor_arena_realloc(p, new, step) })
++    }
++    pub fn largest_free() -> usize { unsafe { sgtor_arena_largest_free() } }
++}
++
++/// #113 (host, tests): a pretended region of `len` bytes with the given
++/// threshold; blocks come from the system allocator, counted against `len`.
++#[cfg(not(target_os = "espidf"))]
++pub mod region {
++    use super::Spin;
++    use std::alloc::{GlobalAlloc, Layout, System};
++    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++    static THRESHOLD: AtomicUsize = AtomicUsize::new(0);
++    static LEN: AtomicUsize = AtomicUsize::new(0);
++    static USED: AtomicUsize = AtomicUsize::new(0);
++    static PEAK: AtomicUsize = AtomicUsize::new(0);
++    static BEGUN_NOT_EMPTY: AtomicUsize = AtomicUsize::new(0);
++    static LIVE: Spin<[(usize, usize); 256]> = Spin::new([(0, 0); 256]);
++    /// Turn the pretended region on (`len` > 0) or off.
++    pub fn sim(len: usize, threshold: usize) {
++        LEN.store(len, Relaxed);
++        THRESHOLD.store(if len == 0 { 0 } else { threshold }, Relaxed);
++    }
++    /// (used, peak, live blocks, starts that found a block left).
++    pub fn stats() -> (usize, usize, usize, usize) {
++        let n = LIVE.with_wait(|t| t.iter().filter(|e| e.0 != 0).count());
++        (USED.load(Relaxed), PEAK.load(Relaxed), n, BEGUN_NOT_EMPTY.load(Relaxed))
++    }
++    pub fn threshold() -> usize { THRESHOLD.load(Relaxed) }
++    pub fn owns(p: *mut u8) -> bool {
++        THRESHOLD.load(Relaxed) != 0 && LIVE.with_wait(|t| t.iter().any(|e| e.0 == p as usize))
++    }
++    pub fn begin() {
++        if USED.load(Relaxed) == 0 { PEAK.store(0, Relaxed); } else { BEGUN_NOT_EMPTY.fetch_add(1, Relaxed); }
++    }
++    pub fn alloc(bytes: usize, align: usize, _step: u8) -> *mut u8 {
++        if USED.load(Relaxed) + bytes > LEN.load(Relaxed) { return std::ptr::null_mut(); }
++        let Ok(l) = Layout::from_size_align(bytes, align) else { return std::ptr::null_mut() };
++        let p = unsafe { System.alloc(l) };
++        if p.is_null() { return p; }
++        if LIVE.with_wait(|t| match t.iter_mut().find(|e| e.0 == 0) { Some(e) => { *e = (p as usize, bytes); true } None => false }) {
++            let u = USED.fetch_add(bytes, Relaxed) + bytes;
++            PEAK.fetch_max(u, Relaxed);
++            p
++        } else {
++            unsafe { System.dealloc(p, l) };
++            std::ptr::null_mut()
++        }
++    }
++    pub fn free(p: *mut u8, bytes: usize, align: usize) {
++        LIVE.with_wait(|t| if let Some(e) = t.iter_mut().find(|e| e.0 == p as usize) { *e = (0, 0); });
++        USED.fetch_sub(bytes, Relaxed);
++        unsafe { System.dealloc(p, Layout::from_size_align_unchecked(bytes, align)) };
++    }
++    pub fn realloc(p: *mut u8, old: usize, new: usize, align: usize, _step: u8) -> Option<*mut u8> {
++        if new > old && USED.load(Relaxed) + (new - old) > LEN.load(Relaxed) { return Some(std::ptr::null_mut()); }
++        let q = unsafe { System.realloc(p, Layout::from_size_align_unchecked(old, align), new) };
++        if q.is_null() { return Some(q); }
++        LIVE.with_wait(|t| if let Some(e) = t.iter_mut().find(|e| e.0 == p as usize) { *e = (q as usize, new); });
++        let u = USED.fetch_add(new, Relaxed) + new - old;
++        USED.fetch_sub(old, Relaxed);
++        PEAK.fetch_max(u, Relaxed);
++        Some(q)
++    }
++    pub fn largest_free() -> usize { LEN.load(Relaxed).saturating_sub(USED.load(Relaxed)) }
++}
++
++/// #113: the request goes to the region (a region is set and it is at or above the threshold).
++fn to_region(size: usize) -> bool {
++    if size < REGION_ASK_MIN { return false; }
++    let t = region::threshold();
++    t != 0 && size >= t
++}
++
++/// #113: a block in the region, or null (refused: recorded as a short block,
++/// so the start ends with BLOCKED (memory); never the normal heap).
++fn region_alloc(l: Layout, zeroed: bool) -> *mut u8 {
++    BIGGEST.fetch_max(l.size(), Relaxed);
++    let step = STEP.load(Relaxed);
++    let p = region::alloc(l.size(), l.align(), step);
++    if p.is_null() {
++        region_refused(l.size(), step);
++        return p;
++    }
++    if zeroed { unsafe { std::ptr::write_bytes(p, 0, l.size()) }; }
++    ARENA_CUR.fetch_add(l.size(), Relaxed);
++    live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in();
++    p
++}
++fn region_refused(size: usize, step: u8) {
++    SHORT_SIZE.store(size, Relaxed);
++    SHORT_LARGEST.store(region::largest_free(), Relaxed);
++    SHORT_STEP.store(step, Relaxed);
++    ARENA_REFUSED.fetch_add(1, Relaxed);
++    SHORT_COUNT.fetch_add(1, Relaxed);
++}
++
++/// #113: a start begins: the region is laid out again (it is empty).
++fn region_begin() { if region::threshold() != 0 { region::begin(); } }
++
++/// #113: (normal heap now, normal heap peak, region bytes live now, region refusals).
++pub fn normal() -> (usize, usize, usize, usize) {
++    let a = ARENA_CUR.load(Relaxed);
++    (CURRENT.load(Relaxed).saturating_sub(a), NORMAL_PEAK.load(Relaxed), a, ARENA_REFUSED.load(Relaxed))
++}
++/// #113: the normal heap's peak restarts at its current level.
++pub fn normal_peak_reset() { NORMAL_PEAK.store(CURRENT.load(Relaxed).saturating_sub(ARENA_CUR.load(Relaxed)), Relaxed); }
++
+ /// Room for one block of `size` (the TLSF header and alignment included).
+ fn fits(size: usize) -> bool {
+     BIGGEST.fetch_max(size, Relaxed);
+@@ -222,8 +377,13 @@ pub fn memory_stop_since(since: usize) -> bool {
+     CEILING_HIT.load(Relaxed) != 0 || SHORT_COUNT.load(Relaxed) > since
+ }
+ static START_SHORT: AtomicUsize = AtomicUsize::new(0);
+-/// #112: a start begins: refusals before it do not stop it.
+-pub fn start_mark() { START_SHORT.store(SHORT_COUNT.load(Relaxed), Relaxed); }
++/// #112: a start begins: refusals before it do not stop it. #113: and the
++/// region (if any) is laid out again, and the normal heap's peak restarts.
++pub fn start_mark() {
++    START_SHORT.store(SHORT_COUNT.load(Relaxed), Relaxed);
++    region_begin();
++    normal_peak_reset();
++}
+ /// #112: `memory_stop_since` the last `start_mark`.
+ pub fn memory_stop() -> bool { memory_stop_since(START_SHORT.load(Relaxed)) }
+ 
+@@ -279,10 +439,13 @@ pub fn live_large() -> (usize, usize) {
+ fn note(size: usize, delta_in: usize, delta_out: usize) {
+     let now = CURRENT.fetch_add(delta_in, Relaxed) + delta_in - delta_out;
+     if delta_out != 0 { CURRENT.fetch_sub(delta_out, Relaxed); }
+-    // #103: the start ceiling.
++    // #103: the start ceiling. #113: it bounds the normal heap only (the
++    // region is bounded by its own size): without a region that is all of it.
++    let normal = now.saturating_sub(ARENA_CUR.load(Relaxed));
++    NORMAL_PEAK.fetch_max(normal, Relaxed);
+     let ceil = CEILING.load(Relaxed);
+-    if ceil != 0 && now > ceil {
+-        CEILING_HIT.fetch_max(now, Relaxed);
++    if ceil != 0 && normal > ceil {
++        CEILING_HIT.fetch_max(normal, Relaxed);
+     }
+     // #102: a new peak of at least 64 KiB above the last snapshot takes one.
+     let old = PEAK.fetch_max(now, Relaxed);
+@@ -309,6 +472,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(l.size());
++        if to_region(l.size()) { return region_alloc(l, false); }
+         if !fits(l.size()) { return std::ptr::null_mut(); }
+         let p = unsafe { self.0.alloc(l) };
+         if !p.is_null() {
+@@ -321,6 +485,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(l.size());
++        if to_region(l.size()) { return region_alloc(l, true); }
+         if !fits(l.size()) { return std::ptr::null_mut(); }
+         let p = unsafe { self.0.alloc_zeroed(l) };
+         if !p.is_null() {
+@@ -331,6 +496,14 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+         p
+     }
+     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
++        if region::owns(p) {
++            live_remove(p as usize, l.size());
++            region::free(p, l.size(), l.align());
++            ARENA_CUR.fetch_sub(l.size(), Relaxed);
++            CURRENT.fetch_sub(l.size(), Relaxed);
++            BLOCKS.fetch_sub(1, Relaxed);
++            return;
++        }
+         live_remove(p as usize, l.size());
+         #[cfg(not(target_os = "espidf"))]
+         sites::live_remove(p as usize);
+@@ -341,6 +514,40 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(new);
++        // #113: a block of the region stays in the region (a shrink in place).
++        if region::owns(p) {
++            BIGGEST.fetch_max(new, Relaxed);
++            let step = STEP.load(Relaxed);
++            let q = match region::realloc(p, l.size(), new, l.align(), step) {
++                Some(q) => {
++                    if q.is_null() && new > l.size() { region_refused(new, step); }
++                    q
++                }
++                None => {
++                    // Over-aligned: a new block in the region, then the old one goes.
++                    let q = region::alloc(new, l.align(), step);
++                    if q.is_null() { region_refused(new, step); return q; }
++                    unsafe { std::ptr::copy_nonoverlapping(p, q, l.size().min(new)) };
++                    region::free(p, l.size(), l.align());
++                    q
++                }
++            };
++            if !q.is_null() {
++                ARENA_CUR.fetch_add(new, Relaxed);
++                ARENA_CUR.fetch_sub(l.size(), Relaxed);
++                live_remove(p as usize, l.size()); live_add(q as usize, new); note(new, new, l.size());
++            }
++            return q;
++        }
++        // #113: a normal block that grows to the threshold moves to the region.
++        if new > l.size() && to_region(new) {
++            let Ok(nl) = Layout::from_size_align(new, l.align()) else { return std::ptr::null_mut() };
++            let q = region_alloc(nl, false);
++            if q.is_null() { return q; }
++            unsafe { std::ptr::copy_nonoverlapping(p, q, l.size()) };
++            unsafe { self.dealloc(p, l) };
++            return q;
++        }
+         if new > l.size() && !fits(new) { return std::ptr::null_mut(); }
+         // #112: on the board the heap's own realloc (in place when it can be:
+         // always for a shrink), not GlobalAlloc's default, which makes a second
+diff --git a/p4-tor/tests/arena_113.rs b/p4-tor/tests/arena_113.rs
+new file mode 100644
+index 0000000..73ade23
+--- /dev/null
++++ b/p4-tor/tests/arena_113.rs
+@@ -0,0 +1,95 @@
++//! #113: the arena's allocator rules on the host (a pretended region,
++//! `alloc::region::sim`): requests at or above the threshold go to the region
++//! and never to the normal heap; a refused one is a short block (BLOCKED,
++//! memory); region blocks stay in the region when resized; a normal block that
++//! grows to the threshold moves there; the start ceiling counts the normal
++//! heap only; without a region nothing changes. One test: the allocator's
++//! state is global.
++use p4_tor::alloc::{self, region, Counting};
++use std::alloc::System;
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++
++const MIB: usize = 1 << 20;
++
++#[test]
++fn arena_rules() {
++    // Without a region: a 2 MiB block is a normal block.
++    region::sim(0, 0);
++    let v: Vec<u8> = Vec::with_capacity(2 * MIB);
++    assert_eq!(region::stats().0, 0);
++    assert_eq!(alloc::normal().2, 0);
++    drop(v);
++
++    // A region of 8 MiB, threshold 1 MiB. A start begins (empty).
++    region::sim(8 * MIB, MIB);
++    alloc::start_mark();
++    assert!(!alloc::memory_stop());
++
++    // At the threshold: in the region; below it: not.
++    let mut big: Vec<u8> = Vec::with_capacity(3 * MIB);
++    big.resize(2 * MIB, 7);
++    let small: Vec<u8> = Vec::with_capacity(MIB - 1);
++    assert_eq!(region::stats().0, 3 * MIB);
++    assert_eq!(alloc::normal().2, 3 * MIB);
++
++    // A shrink stays in the region (and is counted at the new size).
++    big.shrink_to_fit();
++    assert_eq!(region::stats().0, 2 * MIB);
++    assert!(big.iter().all(|&b| b == 7));
++    // Even below the threshold it stays a region block.
++    big.truncate(1000);
++    big.shrink_to_fit();
++    assert_eq!(region::stats().0, 1000);
++    assert_eq!(region::stats().2, 1);
++
++    // A normal block that grows to the threshold moves to the region, contents kept.
++    let mut grow: Vec<u8> = vec![5u8; 512 * 1024];
++    grow.reserve_exact(MIB);
++    assert_eq!(region::stats().0, 1000 + grow.capacity());
++    assert!(grow.iter().all(|&b| b == 5));
++
++    // The ceiling counts the normal heap only: 1.5 MiB in the region, a
++    // ceiling of 1 MiB and less than that outside: not crossed.
++    let normal_before = alloc::normal().0;
++    alloc::set_ceiling(normal_before + MIB);
++    let _more: Vec<u8> = Vec::with_capacity(4 * MIB);
++    assert_eq!(alloc::ceiling().1, 0, "the region does not count against the ceiling");
++    let _side: Vec<u8> = vec![1u8; 900 * 1024];
++    assert_eq!(alloc::ceiling().1, 0);
++    let side2: Vec<u8> = vec![1u8; 200 * 1024];
++    assert!(alloc::ceiling().1 > 0, "the normal heap above the ceiling is seen");
++    drop(side2);
++    alloc::set_ceiling(0);
++
++    // Too large for what is left: refused, never the normal heap, and the
++    // start stops (BLOCKED, memory). No abort: the caller asked fallibly.
++    let (n0, ..) = alloc::short();
++    let normal_now = alloc::normal().0;
++    let mut toobig: Vec<u8> = Vec::new();
++    assert!(toobig.try_reserve_exact(4 * MIB).is_err());
++    assert_eq!(alloc::short().0, n0 + 1);
++    assert_eq!(alloc::short().1, 4 * MIB);
++    assert_eq!(alloc::normal().0, normal_now, "nothing went to the normal heap");
++    assert!(alloc::memory_stop());
++    assert_eq!(alloc::normal().3, 1);
++
++    // Growth of a region block that does not fit: refused, the old block kept.
++    let mut g2: Vec<u8> = Vec::with_capacity(MIB);
++    g2.push(9);
++    assert!(g2.try_reserve_exact(6 * MIB).is_err());
++    assert_eq!(g2[0], 9);
++    assert_eq!(alloc::short().0, n0 + 2);
++
++    // Everything dropped (as at a stop): the region is empty again.
++    drop((big, small, grow, _more, _side, toobig, g2));
++    let (used, peak, blocks, not_empty) = region::stats();
++    assert_eq!((used, blocks), (0, 0), "nothing of the start is left in the region");
++    assert!(peak >= 6 * MIB);
++    assert_eq!(not_empty, 0);
++    alloc::start_mark();
++    assert_eq!(region::stats().3, 0, "the next start found the region empty");
++    assert_eq!(region::stats().1, 0);
++    region::sim(0, 0);
++}

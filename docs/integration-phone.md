@@ -33,8 +33,12 @@ own files. It sets:
 - the component: its platform layer (`SIMPLEGO_TOR_PLATFORM=y`), the Guard state partition
   `tor_state`, the directory store on the SD card (`SIMPLEGO_TOR_DIR_STORE_SDCARD`), no start
   ceiling by default (`SIMPLEGO_TOR_START_CEILING_KB`);
-- what the archive needs: picolibc, PSRAM with caps allocation and task stacks in PSRAM (Tor's
-  threads), the NVS cache in PSRAM;
+- what the archive needs: picolibc, PSRAM and task stacks in PSRAM (Tor's threads), the NVS cache in
+  PSRAM. **Corrected 2026-12-14 (#113):** `SPIRAM_USE_CAPS_ALLOC` is not required: Tor asks for PSRAM
+  explicitly (`heap_caps_*` with `MALLOC_CAP_SPIRAM` for every Rust and C allocation of the archive, the
+  stacks through `esp_pthread`), so a Phone built with `SPIRAM_USE_MALLOC` (PSRAM also behind `malloc`)
+  works as well; `phone.defaults` keeps `CAPS_ALLOC` only as the configuration the archive was measured
+  with;
 - the TCP settings Tor was measured with (no IPv6, MSS 1440, 64 KB window, mailbox 64, out-of-order
   queue). Tor does not use IPv6; drop that line if the Phone needs IPv6 for something else.
 - esp_hosted for the C6 (the Phone has these already).
@@ -232,3 +236,49 @@ exists. The estimate comes from measured phase times of desk board starts (the m
   was there before the boot is still not replaced.
 - **Integration.** One more C file in the component (`sg_tor_threads.c`, built by its CMake list). A
   device with its own platform layer must also provide `lab_realloc` and `lab_largest_free`.
+
+## 14. The arena (#113)
+
+The Phone reserves one contiguous PSRAM region for Tor at boot, before its heap fragments, and hands
+it over once. From then on every Tor allocation of 1 MiB or more (Kconfig
+`SIMPLEGO_TOR_ARENA_THRESHOLD_KB`, default 1024) is made in the region and nowhere else; smaller ones
+stay in the normal PSRAM heap. Without the call Tor allocates as archive 0.112.0.
+
+```c
+/* at boot, before anything fragments PSRAM, before simplego_tor_start() */
+#include "simplego_tor_start.h"
+static void *tor_region;
+tor_region = heap_caps_aligned_alloc(16, SIMPLEGO_TOR_ARENA_MIN_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+ESP_ERROR_CHECK(simplego_tor_set_arena(tor_region, SIMPLEGO_TOR_ARENA_MIN_BYTES));
+sgtor_set_start_ceiling(11534336);   /* Tor's normal heap only, see below */
+```
+
+- **Size:** `SIMPLEGO_TOR_ARENA_MIN_BYTES` = **12,582,912 B (12 MiB)**. It is not the sum
+  of what is used at once (at most 6,071,696 B measured) but the span the region's heap needs: the
+  router list (about 1.2 MB) lives in the region from the start on and sits right after the first large
+  block, so a later block larger than the hole in front of it (a downloaded consensus: 4 MiB first,
+  a diff result: up to 3.83 MB) has to fit above it. The 8 MiB first tried was refused for exactly that
+  (section 9 of the results). Details and margin: [#113 results](engineering/113-tor-arena-results.md).
+- **Ceiling:** with a region the start ceiling (`sgtor_set_start_ceiling`,
+  `SIMPLEGO_TOR_START_CEILING_KB`) counts **only Tor's normal heap** (outside the region); the region
+  is bounded by its own size. Set **11,264 KiB** with the region above.
+- **Refused:** a block that does not fit the region ends the start with BLOCKED, reason MEMORY
+  (6), never an abort and never the normal heap; `simplego_tor_start()` again is the retry.
+- **Lifetime:** the region is empty at every start (Tor lays its heap out again then). After
+  `simplego_tor_stop()` or `sgtor_start_cancel()` has returned 0 nothing of Tor points into it
+  (measured: 0 bytes, 0 blocks after a stop and after a cancel that ran while 1.2 MB were in it). The
+  Phone may zero it after a stop, but must not use it for anything else: it is Tor's until the restart.
+- **At rest after READY:** one block of the region is in use (the router list, 1,214,040 to
+  1,214,280 B); the rest is free for the hourly refresh.
+- **Figures:** `simplego_tor_arena_stats()` (len, used, peak since the start, largest free block,
+  refusals, blocks, last refused size, largest request).
+- **Normal heap outside the region** (desk board, Phone-like heap: 16.5 MB free in blocks of at most
+  1.0 MB): Tor's normal heap peaked at 8.88 MB (warm start) and 10.17 MB (cold start); at rest
+  7.3 MB (warm) and 9.4 MB (cold, before the first save).
+- **The first save after a cold start needs 5 MiB of free PSRAM** (the save thread waits below that).
+  On the Phone-like heap the cold start left 4.97 MB free outside the region, so the directory was not
+  saved and the next start would be cold again: keep at least 5.3 MB of PSRAM free outside the
+  region after a cold start, or see the follow-up in the results.
+- **Integration:** one more C file in the component (`sg_tor_arena.c`, in its CMake list, always built,
+  also with `SIMPLEGO_TOR_PLATFORM=n`), the Kconfig option above, and the archive imports
+  `sgtor_arena_*` from it.

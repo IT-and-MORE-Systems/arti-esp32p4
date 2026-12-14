@@ -4,7 +4,12 @@
 # The relay of the core's queues comes from a private sdkconfig fragment, by path only.
 param([string]$Lab = 'D:/t82', [string]$Out = 'D:/t92/desk', [string]$SimpleGo = 'D:/t86/simplego',
       [string]$Core = '5232f3f', [string]$Private = 'C:/Projects/SimpleGo-private/092', [switch]$SkipRust,
-      [string]$Relay = 'relay-dns.defaults', [switch]$ExitOff, [switch]$NoXip, [int]$PhoneHeapKB = 0)
+      [string]$Relay = 'relay-dns.defaults', [switch]$ExitOff, [switch]$NoXip, [int]$PhoneHeapKB = 0,
+      [int]$ArenaKB = 0, [int]$TorPriority = 0)
+# #113: -ArenaKB KB (LAB ONLY, with -PhoneHeapKB): a Phone-like boot first reserves
+# a region of KB for Tor (simplego_tor_set_arena), then makes the Phone-like heap
+# outside it (blocks of at most 1.0 MB). -TorPriority N: Tor's threads at
+# priority N (CONFIG_SIMPLEGO_TOR_TASK_PRIORITY; 0: the Kconfig default). Use a new -Out.
 # #112: -PhoneHeapKB KB (LAB ONLY): every power-on or external reset boots with the
 # Phone's fragmented PSRAM and the start ceiling KB, as "torphone warm KB" would
 # (a panic or watchdog restart boots without it: no loop). Use a new -Out.
@@ -47,11 +52,15 @@ $fragment = "$Private/$Relay"
 if (-not (Test-Path $fragment)) { throw 'Private relay fragment missing' }
 # #106: -NoXip: code and read-only data run from flash, not copied to PSRAM.
 $defaults = "$dev/sdkconfig.defaults;$fragment"
+if ($TorPriority -gt 0) {
+    Set-Content "$dev/sdkconfig.prio" "CONFIG_SIMPLEGO_TOR_TASK_PRIORITY=$TorPriority"
+    $defaults += ";$dev/sdkconfig.prio"
+}
 if ($NoXip) {
     Copy-Item "$PSScriptRoot/../device/sdkconfig.noxip" $dev -Force
     $defaults += ";$dev/sdkconfig.noxip"
 }
-$idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$defaults", '-D', "DESK_XIP_OFF=$([int][bool]$NoXip)", '-D', "DESK_PHONE_HEAP_KB=$PhoneHeapKB",
+$idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$defaults", '-D', "DESK_XIP_OFF=$([int][bool]$NoXip)", '-D', "DESK_PHONE_HEAP_KB=$PhoneHeapKB", '-D', "DESK_ARENA_KB=$ArenaKB",
              '-D', 'IDF_TARGET=esp32p4', '-D', "SIMPLEGO_DIR=$SimpleGo", '-D', "SIMPLEGO_TOR_DIR=$torDir")
 if (-not $SkipRust) {
     # 1. Configure without the archive: the Rust build needs the toolchain flags and config.

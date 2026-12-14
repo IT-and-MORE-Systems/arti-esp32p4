@@ -1,0 +1,428 @@
+[
+ {
+  "run": "t113a",
+  "image": "r113a",
+  "kind": "install (step 0)",
+  "heap": "normal heap, no region",
+  "result": "READY",
+  "t_first_circuit_s": 15.9,
+  "t_ready_s": 45.0,
+  "heap_peak_mem_tor": 14612919,
+  "lowest_largest_free_psram": 15204352,
+  "abort_lines": [],
+  "wdt_lines": 0
+ },
+ {
+  "run": "t113w",
+  "image": "r113b",
+  "kind": "warm (install, COM-open boot)",
+  "heap": "Phone-like heap, region 8 MiB, priority 3",
+  "result": "READY",
+  "t_first_circuit_s": 16.0,
+  "t_ready_s": 27.9,
+  "region_peak": 4849600,
+  "region_refused": 0,
+  "region_biggest_request": 3635557,
+  "region_lowest_largest_free": 3604480,
+  "normal_heap_peak": 8883097,
+  "heap_peak_mem_tor": 10413926,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 7007804,
+  "lowest_largest_free_psram": 983040,
+  "abort_lines": [],
+  "wdt_lines": 0
+ },
+ {
+  "run": "t113w-stop-cancel",
+  "image": "r113b",
+  "kind": "in-process stop, cancel, start (same boot)",
+  "heap": "Phone-like heap, region 8 MiB",
+  "result": "READY",
+  "t_first_circuit_s": 541.2,
+  "t_ready_s": 553.4,
+  "region_peak": 4849600,
+  "region_refused": 0,
+  "region_biggest_request": 3635557,
+  "region_lowest_largest_free": 3604480,
+  "normal_heap_peak": 8904791,
+  "heap_peak_mem_tor": 10616953,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 5907996,
+  "lowest_largest_free_psram": 983040,
+  "region_after_stop_or_cancel": [
+   {
+    "tag": "after_stop",
+    "used": 0,
+    "blocks": 0
+   },
+   {
+    "tag": "cancel_returned",
+    "used": 0,
+    "blocks": 0
+   },
+   {
+    "tag": "memory_back",
+    "used": 0,
+    "blocks": 0
+   },
+   {
+    "tag": "after_5s",
+    "used": 0,
+    "blocks": 0
+   }
+  ],
+  "region_blocks": [
+   {
+    "size": 3635557,
+    "step": "preload_start",
+    "task": "tor-dirpre",
+    "made_s": 1.2,
+    "freed_s": 7.3,
+    "used_after": 3635560
+   },
+   {
+    "size": 1214040,
+    "step": "preload_start",
+    "task": "tor-dirpre",
+    "made_s": 2.4,
+    "freed_s": 113.2,
+    "used_after": 4849600
+   },
+   {
+    "size": 1267712,
+    "step": "warmup_end",
+    "task": "tor-dirsnap",
+    "made_s": 36.5,
+    "freed_s": 36.6,
+    "used_after": 2481752
+   },
+   {
+    "size": 1267712,
+    "step": "warmup_end",
+    "task": "tor-dirsnap",
+    "made_s": 96.8,
+    "freed_s": 96.9,
+    "used_after": 2481752
+   },
+   {
+    "size": 3635557,
+    "step": "dir_load_end",
+    "task": "tor-dirpre",
+    "made_s": 120.8,
+    "freed_s": 129.4,
+    "used_after": 3635560
+   },
+   {
+    "size": 1214040,
+    "step": "client_built",
+    "task": "tor-dirpre",
+    "made_s": 122.2,
+    "freed_s": 505.5,
+    "used_after": 4849600
+   },
+   {
+    "size": 1267712,
+    "step": "warmup_end",
+    "task": "tor-dirsnap",
+    "made_s": 155.5,
+    "freed_s": 155.7,
+    "used_after": 2481752
+   },
+   {
+    "size": 1267712,
+    "step": "warmup_end",
+    "task": "tor-dirsnap",
+    "made_s": 215.9,
+    "freed_s": 216.0,
+    "used_after": 2481752
+   },
+   {
+    "size": 1267712,
+    "step": "warmup_end",
+    "task": "tor-dirsnap",
+    "made_s": 336.5,
+    "freed_s": 336.7,
+    "used_after": 2481752
+   },
+   {
+    "size": 1267712,
+    "step": "warmup_end",
+    "task": "tor-dirsnap",
+    "made_s": 396.9,
+    "freed_s": 397.1,
+    "used_after": 2481752
+   },
+   {
+    "size": 1267712,
+    "step": "warmup_end",
+    "task": "tor-dirsnap",
+    "made_s": 457.3,
+    "freed_s": 457.5,
+    "used_after": 2481752
+   }
+  ],
+  "region_starts": [
+   {
+    "tag": "after_stop",
+    "starts": 3,
+    "not_empty_at_start": 0
+   }
+  ],
+  "abort_lines": [],
+  "wdt_lines": 0
+ },
+ {
+  "run": "t113c",
+  "image": "r113b",
+  "kind": "meant as cold (tor_dir erased); was warm: the store is on the SD card",
+  "heap": "Phone-like heap, region 8 MiB",
+  "result": "READY",
+  "t_first_circuit_s": 16.1,
+  "t_ready_s": 32.8,
+  "arena_set": {
+   "rc": 0,
+   "len": 8388608,
+   "largest_free": 8257536,
+   "psram_free_after": 25158884,
+   "min_bytes": 8388608
+  },
+  "phone_heap": {
+   "target": 16500000,
+   "hole": 970560,
+   "freed": 17,
+   "psram_free_after": 16712012,
+   "largest_after": 983040
+  },
+  "region_peak": 4849600,
+  "region_refused": 0,
+  "region_biggest_request": 3635557,
+  "region_lowest_largest_free": 3473408,
+  "normal_heap_peak": 8879406,
+  "heap_peak_mem_tor": 10324046,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 6960696,
+  "lowest_largest_free_psram": 983040,
+  "region_used_at_rest": [
+   1214040,
+   1214040
+  ],
+  "region_blocks_at_rest": [
+   1,
+   1
+  ],
+  "abort_lines": [],
+  "wdt_lines": 0
+ },
+ {
+  "run": "t113k",
+  "image": "r113b",
+  "kind": "cold (SD store formatted, soft restart)",
+  "heap": "Phone-like heap, region 8 MiB",
+  "result": "READY",
+  "t_first_circuit_s": 132.4,
+  "t_ready_s": 143.6,
+  "arena_set": {
+   "rc": 0,
+   "len": 8388608,
+   "largest_free": 8257536,
+   "psram_free_after": 25153504,
+   "min_bytes": 8388608
+  },
+  "phone_heap": {
+   "target": 16500000,
+   "hole": 970560,
+   "freed": 17,
+   "psram_free_after": 16712020,
+   "largest_after": 983040
+  },
+  "region_peak": 4850656,
+  "region_refused": 0,
+  "region_biggest_request": 4194304,
+  "region_lowest_largest_free": 3604480,
+  "normal_heap_peak": 10173060,
+  "heap_peak_mem_tor": 11387340,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 4766180,
+  "lowest_largest_free_psram": 983040,
+  "region_used_at_rest": [
+   1214280,
+   1214280
+  ],
+  "region_blocks_at_rest": [
+   1,
+   1
+  ],
+  "abort_lines": [],
+  "wdt_lines": 0
+ },
+ {
+  "run": "t113d",
+  "image": "r113b",
+  "kind": "start from the restored 61-hour-old store",
+  "heap": "Phone-like heap, region 8 MiB",
+  "result": "BLOCKED",
+  "blocked_reason": 6,
+  "t_first_circuit_s": 15.9,
+  "t_blocked_s": 17.4,
+  "stopped": {
+   "at": "consensus",
+   "ceiling": 12582912,
+   "heap_seen": 0,
+   "heap_now": 7751425,
+   "refused": 1,
+   "refused_size": 4194304,
+   "refused_largest_free": 3604480,
+   "refused_step": 12,
+   "biggest_request": 4194304
+  },
+  "arena_set": {
+   "rc": 0,
+   "len": 8388608,
+   "largest_free": 8257536,
+   "psram_free_after": 25158884,
+   "min_bytes": 8388608
+  },
+  "phone_heap": {
+   "target": 16500000,
+   "hole": 970560,
+   "freed": 17,
+   "psram_free_after": 16712012,
+   "largest_after": 983040
+  },
+  "region_peak": 4844600,
+  "region_refused": 1,
+  "region_biggest_request": 4194304,
+  "region_lowest_largest_free": 3538944,
+  "normal_heap_peak": 8982699,
+  "heap_peak_mem_tor": 10196619,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 12611368,
+  "lowest_largest_free_psram": 983040,
+  "abort_lines": [],
+  "wdt_lines": 0
+ },
+ {
+  "run": "t113e",
+  "image": "r113e",
+  "kind": "start from the restored 61-hour-old store (full consensus; no diff served)",
+  "heap": "Phone-like heap, region 12 MiB, priority 2",
+  "result": "READY",
+  "t_first_circuit_s": 15.6,
+  "t_ready_s": 69.6,
+  "arena_set": {
+   "rc": 0,
+   "len": 12582912,
+   "largest_free": 12320768,
+   "psram_free_after": 20964580,
+   "min_bytes": 8388608
+  },
+  "phone_heap": {
+   "target": 16500000,
+   "hole": 970560,
+   "freed": 17,
+   "psram_free_after": 16712056,
+   "largest_after": 983040
+  },
+  "region_peak": 6064576,
+  "region_refused": 0,
+  "region_biggest_request": 4194304,
+  "region_lowest_largest_free": 3604480,
+  "normal_heap_peak": 10053421,
+  "heap_peak_mem_tor": 14382557,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 4347120,
+  "lowest_largest_free_psram": 983040,
+  "abort_lines": [],
+  "wdt_lines": 0
+ },
+ {
+  "run": "t113r2",
+  "image": "r113e",
+  "kind": "hourly refresh while READY, watched 20 min (23:02:49 to 23:21:49)",
+  "result": "not run: no refresh came within 20 minutes"
+ },
+ {
+  "run": "t113u",
+  "image": "r113e",
+  "kind": "update requested with torupdate while READY (a diff), not the hourly schedule",
+  "heap": "Phone-like heap, region 12 MiB, priority 2",
+  "update_kind": "diff",
+  "update_bytes": 33059,
+  "failed_downloads": 0,
+  "update_dur_ms": 26197,
+  "tor_heap_window_peak": 14406675,
+  "outside_lowest_free_sampled": 4132156,
+  "region_peak_during_update": 6071696,
+  "region_blocks_of_the_update": [
+   {
+    "size": 33059,
+    "task": "tor-dirsnap",
+    "used_after": 5408584,
+    "made_ms": 1403037,
+    "freed_ms": 1416799
+   },
+   {
+    "size": 3641456,
+    "task": "tor-dirsnap",
+    "used_after": 4910772,
+    "made_ms": 1403471,
+    "freed_ms": 1422727
+   },
+   {
+    "size": 1215960,
+    "task": "tor-dirsnap",
+    "used_after": 6071696,
+    "made_ms": 1417788,
+    "freed_ms": 0
+   }
+  ],
+  "region_at_rest_after": {
+   "used": 1215960,
+   "blocks": 1,
+   "largest_free": 6422528
+  },
+  "region_refused": 0
+ },
+ {
+  "run": "priority",
+  "kind": "warm starts in the same boot (stop, then start; store about 1.3 h old), guards_load to READY",
+  "priority_3_r113b": [
+   {
+    "to_first_circuit_ms": 14933,
+    "to_ready_ms": 27257
+   },
+   {
+    "to_first_circuit_ms": 15380,
+    "to_ready_ms": 27532
+   }
+  ],
+  "priority_2_r113e": [
+   {
+    "to_first_circuit_ms": 15873,
+    "to_ready_ms": 31413
+   },
+   {
+    "to_first_circuit_ms": 14515,
+    "to_ready_ms": 25142
+   }
+  ],
+  "mean_to_ready_ms": {
+   "3": 27394.5,
+   "2": 28277.5
+  },
+  "mean_to_first_circuit_ms": {
+   "3": 15156.5,
+   "2": 15194.0
+  },
+  "region_after_stop_r113e": [
+   {
+    "used": 0,
+    "blocks": 0
+   },
+   {
+    "used": 0,
+    "blocks": 0
+   }
+  ]
+ }
+]
