@@ -271,3 +271,19 @@ branch's dictionary limit. Runner: the fit runs as before (`run096.py time LABEL
 --margin KB`); the XIP-off image needs `--margin 6144` (t109c1 aborted with 3072).
 `cold109.py PRIVATE/runs/RUN` sums a start (result, phase peaks, pack counters, first save);
 `attach109.py PRIVATE LABEL RUN MINUTES` listens to the running board until its next directory save.
+
+## #110: the warm start from an old stored directory
+
+`lab110.patch` (against "lab109 state (start of #110)"): the state the download loop goes on from
+after the cache load (#106) gets the directory in use as its previous directory, as Arti's own first
+state of the loop does, so the next consensus reuses the parsed microdescriptors
+(`fill_from_previous_netdir`) instead of loading and parsing all of them again
+(`set_prev_after_load`, host twin `P4TOR_PREV=0` to turn it off); the loop waits for the store's
+deflate of a new consensus before the state advances (`set_pack_before_advance`, `P4TOR_PACKWAIT=0`;
+directory stage `packed`); the store's microdescriptor index is 16 maps (`MdIndex`). Host twin:
+`P4TOR_SITE_MIN=BYTES` records the site of every block of at least BYTES (with `P4TOR_BIG_SITES=1`),
+and after the quiet minute it prints the refresh's stage log (`STAGES_END`), its peak blocks
+(`PEAKTOP_END`, `PEAKLIVE`) and the large blocks made since ready (`SITE_END`).
+`attach110.py PRIVATE LABEL RUN MINUTES [--nudge-after S]` listens to the running board until its
+directory watcher reports an update (`update` row), sending `torupdate` once after S seconds if none
+came by then.

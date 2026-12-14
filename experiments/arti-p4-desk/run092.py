@@ -69,7 +69,8 @@ from board092 import ELF, FILES, layout  # noqa: E402
 # #107: 5 more, granted after the first four (ledger at 73).
 # #109: 8 cold and 6 warm starts (ledger at 78 when #109 started); every boot
 # counts, the two of an install (its reset and the reset on port open) as warm.
-LIMIT = 92
+# #110: 4 warm and 2 cold starts (ledger at 87 when #110 started).
+LIMIT = 93
 CLI_EXE = "D:/SimpleGo/tools/simplex-chat-7.1.5/simplex-chat.exe"
 # C2's CLI: Tor Expert Bundle 16.0.4 for Windows (signature checked in #086), client only.
 TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
