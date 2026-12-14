@@ -1,11 +1,11 @@
-set(desk_requires simplego_core simplego_tor esp_driver_uart esp_driver_gpio esp_eth esp_netif esp_event
+set(desk_requires simplego_core simplego_tor vfs esp_driver_uart esp_driver_gpio esp_eth esp_netif esp_event
                   nvs_flash spi_flash esp_psram esp_app_format pthread esp_timer lwip vfs esp_hw_support esp_partition)
 # #102: the core's tracked allocator, for its memory figures (cores from b329744 on).
 if(EXISTS "${SIMPLEGO_DIR}/components/sg_mem")
     list(APPEND desk_requires sg_mem)
 endif()
 list(APPEND desk_requires fatfs sdmmc esp_driver_sdmmc esp_driver_gpio)  # #103: the SD card for the directory slots
-idf_component_register(SRCS "app.c" "lab.c" "netcount.c" "resolver.c" "flash_owner.c" "posix_ids.c" "sdcard.c"
+idf_component_register(SRCS "app.c" "lab.c" "lab112.c" "netcount.c" "resolver.c" "flash_owner.c" "posix_ids.c" "sdcard.c"
     PRIV_REQUIRES ${desk_requires}
     WHOLE_ARCHIVE)
 if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
@@ -18,3 +18,8 @@ endif()
 # Resolver refusals (#080), the flash owner for tor_state and tor_dir (#082/#086) and the
 # lwIP counters of the whole board (#088, netcount.c; the core's own counter is off).
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=getaddrinfo,--wrap=lwip_getaddrinfo,--wrap=gethostbyname,--wrap=lwip_gethostbyname,--wrap=gethostbyname_r,--wrap=lwip_gethostbyname_r,--wrap=getnameinfo,--wrap=esp_partition_write,--wrap=esp_partition_write_raw,--wrap=esp_partition_erase_range,--wrap=tcp_connect,--wrap=udp_send,--wrap=udp_sendto,--wrap=udp_sendto_if,--wrap=udp_sendto_if_src,--wrap=dns_gethostbyname,--wrap=dns_gethostbyname_addrtype")
+
+# #112 (lab): -PhoneHeapKB of build-desk.ps1.
+if(DESK_PHONE_HEAP_KB)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE DESK_PHONE_HEAP_KB=${DESK_PHONE_HEAP_KB})
+endif()

@@ -1,0 +1,881 @@
+diff --git a/crates/tor-consdiff/src/lib.rs b/crates/tor-consdiff/src/lib.rs
+index 00806a4..8283499 100644
+--- a/crates/tor-consdiff/src/lib.rs
++++ b/crates/tor-consdiff/src/lib.rs
+@@ -446,6 +446,8 @@ pub fn lab_apply_diff_stream(
+     impl Lines<'_> {
+         /// The next line as `str::lines` yields it (without "\n" or "\r\n"), or None at the end.
+         fn next(&mut self) -> Result<Option<&str>> {
++            // #112: a yield point (a diff's base has about 60,000 lines).
++            tor_llcrypto::lab_prof::yielding::tick();
+             if self.eof {
+                 return Ok(None);
+             }
+@@ -485,6 +487,7 @@ pub fn lab_apply_diff_stream(
+         }
+     }
+     let mut lines = Lines { input, buf: Vec::with_capacity(512), n: 0, sha: Sha3_256::new(), eof: false };
++    let _busy = tor_llcrypto::lab_prof::yielding::busy();
+     const END: &str = "ending line number didn't correspond to document";
+     const START: &str = "starting line number didn't correspond to document";
+     for command in &commands {
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index c294038..158a166 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -697,6 +697,8 @@ pub mod lab {
+     #[cfg(feature = "xz")]
+     impl std::io::BufRead for ChanReader {
+         fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
++            // #112: a yield point of the LZMA decode (per piece of input).
++            tor_llcrypto::lab_prof::yielding::tick();
+             while self.pos >= self.cur.len() {
+                 match self.rx.recv() {
+                     Ok(c) => { self.cur = c; self.pos = 0; }
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index c2a3e95..973e700 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -191,8 +191,11 @@ fn load_and_apply_documents<R: Runtime>(
+             if pre.is_empty() {
+                 missing
+             } else {
+-                let got: std::collections::HashSet<_> = pre.iter().map(|(_, d)| *d).collect();
+-                state.lab_add_microdescs(pre, changed);
++                let got: std::collections::HashSet<_> = pre.iter().flatten().map(|(_, d)| *d).collect();
++                // #112: batch by batch; each batch is freed once registered.
++                for batch in pre {
++                    state.lab_add_microdescs(batch, changed);
++                }
+                 rest = missing.iter().filter(|d| !matches!(d, DocId::Microdesc(m) if got.contains(m))).copied().collect();
+                 &rest[..]
+             }
+diff --git a/crates/tor-dirmgr/src/docmeta.rs b/crates/tor-dirmgr/src/docmeta.rs
+index 384e0ea..42b9a2d 100644
+--- a/crates/tor-dirmgr/src/docmeta.rs
++++ b/crates/tor-dirmgr/src/docmeta.rs
+@@ -128,10 +128,19 @@ pub(crate) fn lab_sha3_at(text: &str, unsigned_body_len: usize) -> Option<([u8;
+ /// signed_part concatenated with remainder.
+ fn sha3_dual(signed_part: impl AsRef<[u8]>, remainder: impl AsRef<[u8]>) -> ([u8; 32], [u8; 32]) {
+     let _p = ll::lab_prof::span_bytes(2, signed_part.as_ref().len() + remainder.as_ref().len());
++    let _busy = ll::lab_prof::yielding::busy();
+     let mut d = ll::d::Sha3_256::new();
+-    d.update(signed_part.as_ref());
++    // #112: in pieces of 64 KiB with a yield point between them (the same
++    // digest; Keccak over 3.6 MB held a core for seconds on the Phone).
++    let feed = |d: &mut ll::d::Sha3_256, b: &[u8]| {
++        for piece in b.chunks(64 * 1024) {
++            d.update(piece);
++            ll::lab_prof::yielding::tick_now();
++        }
++    };
++    feed(&mut d, signed_part.as_ref());
+     let sha3_of_signed = d.clone().finalize().into();
+-    d.update(remainder.as_ref());
++    feed(&mut d, remainder.as_ref());
+     let sha3_of_whole = d.finalize().into();
+     (sha3_of_signed, sha3_of_whole)
+ }
+diff --git a/crates/tor-dirmgr/src/lab_pre.rs b/crates/tor-dirmgr/src/lab_pre.rs
+index 00c218b..0b7cc4e 100644
+--- a/crates/tor-dirmgr/src/lab_pre.rs
++++ b/crates/tor-dirmgr/src/lab_pre.rs
+@@ -66,7 +66,9 @@ pub fn consensus_abandon(text: &str) {
+ #[derive(Default)]
+ struct MdPre {
+     running: bool,
+-    list: Vec<(Microdesc, MdDigest)>,
++    /// #112: batches of at most `BATCH` (about 220 KB each on the board)
++    /// instead of one vector for every stored microdescriptor (2.2 MB).
++    list: Vec<Vec<(Microdesc, MdDigest)>>,
+     parsed: u32,
+     left_out: u32,
+ }
+@@ -82,17 +84,22 @@ fn lock() -> std::sync::MutexGuard<'static, Option<MdPre>> {
+ /// cache path waits for them.
+ pub fn microdescs_begin(expected: usize) {
+     let mut list = Vec::new();
+-    // Exact room; without it the vector grows as usual.
+-    let _ = list.try_reserve_exact(expected);
++    // #112: room for the list of batches (pointers only).
++    let _ = list.try_reserve_exact(expected.div_ceil(BATCH));
+     *lock() = Some(MdPre { running: true, list, ..MdPre::default() });
+ }
+ 
++/// #112: microdescriptors per batch of the parse ahead.
++const BATCH: usize = 1024;
++
+ /// Parse and hash stored microdescriptors ahead: `(store key, text)`.
+ pub fn microdescs<'a>(texts: impl IntoIterator<Item = (MdDigest, &'a str)>) {
+     let filename = DocSource::LocalCache.for_parse_input();
+     let mut done = Vec::new();
+     let mut left_out = 0u32;
++    let _busy = tor_llcrypto::lab_prof::yielding::busy();
+     for (key, text) in texts {
++        tor_llcrypto::lab_prof::yielding::tick();
+         let _p = tor_llcrypto::lab_prof::span_bytes(24, text.len());
+         let parsed = parse2::parse_netdoc::<Microdesc>(&ParseInput::new(text, &filename));
+         let Ok(mut md) = parsed else {
+@@ -112,9 +119,25 @@ pub fn microdescs<'a>(texts: impl IntoIterator<Item = (MdDigest, &'a str)>) {
+         }
+     }
+     if let Some(pre) = lock().as_mut() {
+-        pre.parsed += done.len() as u32;
+         pre.left_out += left_out;
+-        pre.list.extend(done);
++        // #112: into batches of at most BATCH, each reserved once (fallible:
++        // what gets no room is left out and takes the cache path, where every
++        // check runs as for any other microdescriptor).
++        for item in done {
++            let room = pre.list.last().is_some_and(|b| b.len() < b.capacity());
++            if !room {
++                let mut b = Vec::new();
++                if b.try_reserve_exact(BATCH).is_err() || pre.list.try_reserve(1).is_err() {
++                    pre.left_out += 1;
++                    continue;
++                }
++                pre.list.push(b);
++            }
++            if let Some(b) = pre.list.last_mut() {
++                b.push(item);
++                pre.parsed += 1;
++            }
++        }
+     }
+ }
+ 
+@@ -128,13 +151,13 @@ pub fn microdescs_end() {
+ 
+ /// Parsed ahead so far: (parsed, left out, still held).
+ pub fn microdescs_counts() -> (u32, u32, u32) {
+-    lock().as_ref().map_or((0, 0, 0), |p| (p.parsed, p.left_out, p.list.len() as u32))
++    lock().as_ref().map_or((0, 0, 0), |p| (p.parsed, p.left_out, p.list.iter().map(Vec::len).sum::<usize>() as u32))
+ }
+ 
+ /// The microdescriptors parsed ahead among `wanted` (waits while the work
+ /// runs): the same vector, filtered in place (no second copy). Those not
+ /// wanted are dropped (the cache path would not take them either).
+-pub(crate) fn microdescs_take(wanted: &[MdDigest]) -> Vec<(Microdesc, MdDigest)> {
++pub(crate) fn microdescs_take(wanted: &[MdDigest]) -> Vec<Vec<(Microdesc, MdDigest)>> {
+     let mut g = lock();
+     while g.as_ref().is_some_and(|p| p.running) {
+         g = MD_DONE.wait(g).unwrap_or_else(|p| p.into_inner());
+@@ -144,7 +167,10 @@ pub(crate) fn microdescs_take(wanted: &[MdDigest]) -> Vec<(Microdesc, MdDigest)>
+     drop(g);
+     let mut want: Vec<MdDigest> = wanted.to_vec();
+     want.sort_unstable();
+-    list.retain(|(_, d)| want.binary_search(d).is_ok());
++    for b in &mut list {
++        b.retain(|(_, d)| want.binary_search(d).is_ok());
++    }
++    list.retain(|b| !b.is_empty());
+     list
+ }
+ 
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 0cb7130..5454cf8 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -390,6 +390,7 @@ fn lab_router_lines(text: &str) -> usize {
+ /// `set_unverified_consensus_text` unchanged for #092).
+ fn parse_consensus_text(source: &DocSource, text: &str) -> Result<(ConsensusMeta, MdConsensusUnverified)> {
+     let _p = tor_llcrypto::lab_prof::span_bytes(3, text.len());
++    let _busy = tor_llcrypto::lab_prof::yielding::busy();
+     use parse2::NetdocParseableUnverified as _;
+     let filename = source.for_parse_input();
+     let input = ParseInput::new(text, &filename);
+@@ -477,6 +478,7 @@ fn lab_parse_with_sha3_alongside(source: &DocSource, text: &str) -> Result<(Cons
+             }).ok()
+         });
+         let _p = tor_llcrypto::lab_prof::span_bytes(3, text.len());
++        let _busy = tor_llcrypto::lab_prof::yielding::busy();
+         let filename = source.for_parse_input();
+         let input = ParseInput::new(text, &filename);
+         // #106 lab: the router list's size from the text ("r " lines), so the
+@@ -511,6 +513,7 @@ pub(crate) type LabMdPrepared = std::result::Result<
+ pub(crate) fn lab_prepare_mds(text: &str, source: &DocSource) -> LabMdPrepared {
+     let file = source.for_parse_input();
+     let input = ParseInput::new(text, &file);
++    let _busy = tor_llcrypto::lab_prof::yielding::busy();
+     let parsed = {
+         let _p = tor_llcrypto::lab_prof::span_bytes(13, text.len());
+         parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&input)?
+@@ -1341,7 +1344,10 @@ impl<R: Runtime> GetMicrodescsState<R> {
+         let mds: Vec<MicrodescAndHash> = md_iter.collect();
+ 
+         let is_partial = matches!(self.partial, PendingNetDir::Partial(..));
++        let _busy = tor_llcrypto::lab_prof::yielding::busy();
+         for md in mds {
++            // #112: a yield point.
++            tor_llcrypto::lab_prof::yielding::tick();
+             if is_partial {
+                 self.newly_listed.push(*md.digest());
+             }
+diff --git a/crates/tor-dirmgr/src/storage/lab_pack.rs b/crates/tor-dirmgr/src/storage/lab_pack.rs
+index aebe0f9..dff133a 100644
+--- a/crates/tor-dirmgr/src/storage/lab_pack.rs
++++ b/crates/tor-dirmgr/src/storage/lab_pack.rs
+@@ -89,8 +89,84 @@ fn bad(what: &'static str) -> io::Error {
+     io::Error::new(io::ErrorKind::InvalidData, what)
+ }
+ 
++/// #112: a raw deflate stream in chunks of at most `ZCHUNK` bytes (one stream,
++/// as the slots hold it; only the RAM holding it is split).
++#[derive(Debug, Default)]
++pub struct ZStream(Vec<Vec<u8>>);
++
++/// #112: chunk size of a deflated consensus in RAM.
++const ZCHUNK: usize = 128 * 1024;
++
++impl ZStream {
++    /// The chunks, in order.
++    pub fn chunks(&self) -> impl Iterator<Item = &[u8]> {
++        self.0.iter().map(Vec::as_slice)
++    }
++    /// Bytes of the stream.
++    pub fn len(&self) -> usize {
++        self.0.iter().map(Vec::len).sum()
++    }
++    /// Bytes held.
++    pub fn capacity(&self) -> usize {
++        self.0.iter().map(Vec::capacity).sum()
++    }
++    /// The stream in one vector (tests).
++    #[cfg(test)]
++    fn concat(&self) -> Vec<u8> {
++        self.0.concat()
++    }
++}
++
++/// #112: deflate `input` into chunks of `ZCHUNK` (each reserved once,
++/// fallible). `None` if memory runs out or the stream would not be smaller
++/// than the input.
++fn deflate_chunked(c: &mut CompressorOxide, input: &[u8]) -> Option<ZStream> {
++    c.reset();
++    c.set_format_and_level(DataFormat::Raw, LEVEL.load(Relaxed) as u8);
++    let limit = input.len();
++    let mut chunks: Vec<Vec<u8>> = Vec::new();
++    chunks.try_reserve_exact(limit / ZCHUNK + 2).ok()?;
++    let (mut rest, mut total) = (input, 0usize);
++    let _busy = tor_llcrypto::lab_prof::yielding::busy();
++    loop {
++        if chunks.last().is_none_or(|ch| ch.len() == ch.capacity()) {
++            // A stream as long as the input is no gain: stop there.
++            if total >= limit {
++                return None;
++            }
++            let mut ch = Vec::new();
++            ch.try_reserve_exact(ZCHUNK).ok()?;
++            chunks.try_reserve(1).ok()?;
++            chunks.push(ch);
++        }
++        tor_llcrypto::lab_prof::yielding::tick_now();
++        let ch = chunks.last_mut()?;
++        let pos = ch.len();
++        ch.resize(ch.capacity(), 0);
++        let (status, used, made) = compress(c, rest, &mut ch[pos..], TDEFLFlush::Finish);
++        ch.truncate(pos + made);
++        total += made;
++        rest = rest.get(used..)?;
++        match status {
++            TDEFLStatus::Done => {
++                if let Some(last) = chunks.last_mut() {
++                    last.shrink_to_fit();
++                }
++                return (total < limit).then_some(ZStream(chunks));
++            }
++            TDEFLStatus::Okay => {
++                if used == 0 && made == 0 && chunks.last().is_some_and(|ch| ch.len() < ch.capacity()) {
++                    return None;
++                }
++            }
++            _ => return None,
++        }
++    }
++}
++
+ /// Deflate `input` (raw deflate, as the slots hold it). `None` if memory runs
+ /// out or the stream would not be smaller than the input.
++#[allow(dead_code)]
+ fn deflate(c: &mut CompressorOxide, input: &[u8]) -> Option<Vec<u8>> {
+     c.reset();
+     c.set_format_and_level(DataFormat::Raw, LEVEL.load(Relaxed) as u8);
+@@ -231,7 +307,7 @@ impl Reader {
+ 
+ enum ConsState {
+     Raw(Arc<String>),
+-    Z { z: Arc<Vec<u8>>, raw: u32 },
++    Z { z: Arc<ZStream>, raw: u32 },
+ }
+ 
+ /// A consensus text, raw until the worker has deflated it.
+@@ -250,8 +326,8 @@ impl std::fmt::Debug for Cons {
+ pub enum ConsNow {
+     /// The raw text.
+     Raw(Arc<String>),
+-    /// A raw deflate stream and the length of the text it gives.
+-    Z(Arc<Vec<u8>>, u32),
++    /// A raw deflate stream (#112: in chunks) and the length of the text it gives.
++    Z(Arc<ZStream>, u32),
+ }
+ 
+ impl Cons {
+@@ -291,7 +367,19 @@ impl Cons {
+                 s.push_str(&t);
+                 Some(s)
+             }
+-            ConsNow::Z(z, raw) => String::from_utf8(inflate(&z, raw as usize).ok()?).ok(),
++            ConsNow::Z(z, raw) => {
++                // #112: inflated across the chunks into one exact, fallible vector.
++                let mut out: Vec<u8> = Vec::new();
++                out.try_reserve_exact(raw as usize).ok()?;
++                out.resize(raw as usize, 0);
++                let mut rd = ZReader { z, ch: 0, pos: 0, st: InflateState::new_boxed(DataFormat::Raw), done: false };
++                io::Read::read_exact(&mut rd, &mut out).ok()?;
++                let mut extra = [0u8; 1];
++                if !matches!(io::Read::read(&mut rd, &mut extra), Ok(0)) {
++                    return None;
++                }
++                String::from_utf8(out).ok()
++            }
+         }
+     }
+     /// The text as a reader: a second reference to the raw text, or an inflater
+@@ -303,7 +391,7 @@ impl Cons {
+             ConsNow::Raw(t) => Box::new(io::Cursor::new(RawBytes(t))),
+             ConsNow::Z(z, raw) => Box::new(io::BufReader::with_capacity(
+                 8 * 1024,
+-                io::Read::take(ZReader { z, pos: 0, st: InflateState::new_boxed(DataFormat::Raw), done: false }, u64::from(raw) + 1),
++                io::Read::take(ZReader { z, ch: 0, pos: 0, st: InflateState::new_boxed(DataFormat::Raw), done: false }, u64::from(raw) + 1),
+             )),
+         })
+     }
+@@ -313,7 +401,7 @@ impl Cons {
+             _ => return,
+         };
+         // Deflated without the lock held: readers keep reading the raw text meanwhile.
+-        match deflate(c, text.as_bytes()) {
++        match deflate_chunked(c, text.as_bytes()) {
+             Some(z) => {
+                 RAW_IN.fetch_add(text.len(), Relaxed);
+                 Z_OUT.fetch_add(z.len(), Relaxed);
+@@ -337,7 +425,9 @@ impl AsRef<[u8]> for RawBytes {
+ 
+ /// Inflates a raw deflate stream held in RAM, piece by piece.
+ struct ZReader {
+-    z: Arc<Vec<u8>>,
++    z: Arc<ZStream>,
++    /// #112: the chunk read now and the position in it.
++    ch: usize,
+     pos: usize,
+     st: Box<InflateState>,
+     done: bool,
+@@ -348,7 +438,12 @@ impl io::Read for ZReader {
+             return Ok(0);
+         }
+         loop {
+-            let input = self.z.get(self.pos..).unwrap_or(&[]);
++            // #112: the next chunk once this one is consumed.
++            while self.z.0.get(self.ch).is_some_and(|c| self.pos >= c.len()) {
++                self.ch += 1;
++                self.pos = 0;
++            }
++            let input = self.z.0.get(self.ch).and_then(|c| c.get(self.pos..)).unwrap_or(&[]);
+             let r = stream_inflate(&mut self.st, input, out, MZFlush::None);
+             self.pos += r.bytes_consumed;
+             match r.status {
+@@ -524,9 +619,31 @@ mod test {
+         assert_eq!(back, t);
+     }
+ 
++    #[test]
++    fn chunked_deflate_round_trips() {
++        // #112: more than one chunk, each at most ZCHUNK; the stream (not byte-equal
++        // to the one-vector deflate: miniz flushes by the room it gets) inflates back.
++        let t = text(1_500_000, 11);
++        let mut c1 = Box::<CompressorOxide>::default();
++        let mut c2 = Box::<CompressorOxide>::default();
++        let one = deflate(&mut c1, t.as_bytes()).unwrap();
++        let z = deflate_chunked(&mut c2, t.as_bytes()).unwrap();
++        assert!(z.0.len() > 1 || one.len() <= ZCHUNK);
++        assert!(z.0.iter().all(|c| c.capacity() <= ZCHUNK));
++        // The stream inflates to the text, whole and through the chunk reader.
++        assert_eq!(inflate(&z.concat(), t.len()).unwrap(), t.as_bytes());
++        assert_eq!(inflate(&one, t.len()).unwrap(), t.as_bytes());
++        eprintln!("chunked {} bytes in {} chunks, one vector {} bytes, same bytes: {}", z.len(), z.0.len(), one.len(), z.concat() == one);
++        let c = Cons { st: Mutex::new(ConsState::Z { z: Arc::new(z), raw: t.len() as u32 }), raw: t.len() as u32 };
++        assert_eq!(c.text().unwrap(), t);
++        let mut back = String::new();
++        io::Read::read_to_string(&mut c.reader().unwrap(), &mut back).unwrap();
++        assert_eq!(back, t);
++    }
++
+     #[test]
+     fn bad_stream_reads_as_missing() {
+-        let c = Cons { st: Mutex::new(ConsState::Z { z: Arc::new(vec![0xff; 64]), raw: 100 }), raw: 100 };
++        let c = Cons { st: Mutex::new(ConsState::Z { z: Arc::new(ZStream(vec![vec![0xff; 64]])), raw: 100 }), raw: 100 };
+         assert!(c.text().is_none());
+         let mut v = Vec::new();
+         assert!(io::Read::read_to_end(&mut c.reader().unwrap(), &mut v).is_err());
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index f79b971..6b7372b 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -182,3 +182,100 @@ pub fn marks() -> Vec<(&'static str, std::time::Duration)> {
+     let now = Instant::now();
+     (0..M).filter_map(|i| a.marks[i].map(|t| (MARKS[i], now.duration_since(t)))).collect()
+ }
++
++/// #112: long CPU loops of the directory work call `tick` often; when this
++/// thread has run `YIELD_EVERY` since it last gave up the CPU, it sleeps one
++/// tick of the scheduler (the idle task and lower priorities run; on the board
++/// a `yield_now` would not let a lower priority run). The longest stretch
++/// between two yields of any thread is kept (`longest_stretch_ms`).
++pub mod yielding {
++    use std::cell::Cell;
++    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++    use std::time::{Duration, Instant};
++
++    /// Run at most this long between yields.
++    pub const YIELD_EVERY: Duration = Duration::from_millis(200);
++    static LONGEST_MS: AtomicU32 = AtomicU32::new(0);
++    static YIELDS: AtomicU32 = AtomicU32::new(0);
++    std::thread_local! {
++        static LAST: Cell<Option<Instant>> = const { Cell::new(None) };
++        static CALLS: Cell<u32> = const { Cell::new(0) };
++    }
++
++    std::thread_local! {
++        /// Inside a `busy` scope (a long loop that does not block): stretches count.
++        static BUSY: Cell<u32> = const { Cell::new(0) };
++        /// The thread's CPU time (us) at its last yield, when a CPU clock is set.
++        static CPU_LAST: Cell<Option<u64>> = const { Cell::new(None) };
++    }
++    /// #112: the calling thread's own CPU time in us (FreeRTOS run-time
++    /// stats on the desk board), or 0 where there is none: then stretches are
++    /// wall time (which also counts time the thread was preempted).
++    static CPU_CLOCK: std::sync::OnceLock<fn() -> u64> = std::sync::OnceLock::new();
++    pub fn set_cpu_clock(f: fn() -> u64) { let _ = CPU_CLOCK.set(f); }
++    fn cpu_now() -> Option<u64> { CPU_CLOCK.get().map(|f| f()).filter(|&t| t != 0) }
++    /// Stretches measured in CPU time (true) or wall time (false).
++    pub fn cpu_measured() -> bool { cpu_now().is_some() }
++
++    /// A long CPU loop runs while this lives: the stretch between yields is
++    /// measured from here (time the thread spent blocked before is not).
++    pub struct Busy(());
++    pub fn busy() -> Busy {
++        BUSY.with(|b| b.set(b.get() + 1));
++        LAST.with(|l| l.set(Some(Instant::now())));
++        CPU_LAST.with(|c| c.set(cpu_now()));
++        Busy(())
++    }
++    impl Drop for Busy {
++        fn drop(&mut self) {
++            tick_now();
++            BUSY.with(|b| b.set(b.get().saturating_sub(1)));
++        }
++    }
++
++    /// A point in a long loop: yields if this thread ran too long.
++    #[inline]
++    pub fn tick() {
++        // The clock is read every 64th call only.
++        let n = CALLS.with(|c| { let n = c.get().wrapping_add(1); c.set(n); n });
++        if n % 64 != 0 { return; }
++        tick_now();
++    }
++
++    /// As `tick`, reading the clock at once (for loops with few, long steps).
++    pub fn tick_now() {
++        let now = Instant::now();
++        let last = LAST.with(|l| l.get());
++        let Some(last) = last else {
++            LAST.with(|l| l.set(Some(now)));
++            return;
++        };
++        let ran = now.saturating_duration_since(last);
++        // Measured only inside a busy scope (outside it, the time since the
++        // last tick may be time the thread spent blocked).
++        if BUSY.with(|b| b.get()) > 0 {
++            let ms = match (cpu_now(), CPU_LAST.with(|c| c.get())) {
++                // A 32-bit counter wraps after 71 min: that one stretch is not counted.
++                (Some(now), Some(then)) => (now.checked_sub(then).unwrap_or(0) / 1000).min(u64::from(u32::MAX)) as u32,
++                _ => ran.as_millis().min(u128::from(u32::MAX)) as u32,
++            };
++            LONGEST_MS.fetch_max(ms, Relaxed);
++        }
++        if ran >= YIELD_EVERY {
++            YIELDS.fetch_add(1, Relaxed);
++            std::thread::sleep(Duration::from_millis(1));
++            LAST.with(|l| l.set(Some(Instant::now())));
++            CPU_LAST.with(|c| c.set(cpu_now()));
++        }
++    }
++
++    /// A loop of this thread starts or ends: the stretch restarts here.
++    pub fn reset() {
++        LAST.with(|l| l.set(Some(Instant::now())));
++    }
++
++    /// The longest stretch between two yields measured (ms), and the yields made.
++    pub fn longest_stretch_ms() -> (u32, u32) {
++        (LONGEST_MS.load(Relaxed), YIELDS.load(Relaxed))
++    }
++}
+diff --git a/crates/tor-netdoc/src/parse2/lex.rs b/crates/tor-netdoc/src/parse2/lex.rs
+index 0b47ad1..cbbdf4d 100644
+--- a/crates/tor-netdoc/src/parse2/lex.rs
++++ b/crates/tor-netdoc/src/parse2/lex.rs
+@@ -315,6 +315,9 @@ impl<'s> ItemStream<'s> {
+     /// Yield the next item.
+     #[allow(clippy::string_slice)] // TODO
+     pub fn next_item(&mut self) -> Result<Option<UnparsedItem<'s>>, EP> {
++        // #112: a yield point of the long parses (a consensus has about
++        // 50,000 items; the derived parsers call this, not `next`).
++        tor_llcrypto::lab_prof::yielding::tick();
+         self.peek_internal()?;
+         let peeked = match self.peeked {
+             PeekState::None { .. } => return Ok(None),
+diff --git a/crates/tor-netdoc/src/parse2/multiplicity.rs b/crates/tor-netdoc/src/parse2/multiplicity.rs
+index ddc97b6..56109d4 100644
+--- a/crates/tor-netdoc/src/parse2/multiplicity.rs
++++ b/crates/tor-netdoc/src/parse2/multiplicity.rs
+@@ -230,6 +230,13 @@ impl<T> ItemSetMethods for MultiplicitySelector<Vec<T>> {
+                 let _ = v.try_reserve_exact(hint - v.len());
+             }
+         }
++        // #112: growth is fallible. A list that cannot get room (a fragmented
++        // heap) ends this parse with an error instead of an abort; the
++        // caller's start then stops with BLOCKED (memory). Nothing is skipped:
++        // the document is not accepted.
++        if v.len() == v.capacity() && v.try_reserve(1).is_err() {
++            return Err(EP::Internal("out of memory for a list of items"));
++        }
+         v.push(item);
+         Ok(())
+     }
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index e34b3a3..885eb5d 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -159,6 +159,74 @@ pub fn ceiling() -> (usize, usize) {
+     (CEILING.load(Relaxed), CEILING_HIT.load(Relaxed))
+ }
+ 
++/// #112: a request of at least `CONTIG` bytes is tried only if the largest
++/// free PSRAM block holds it (`lab_largest_free`); else it is refused (null)
++/// and recorded here. Every site that makes such a block asks fallibly
++/// (`try_reserve*`), so a refusal is an error the caller returns, and the
++/// session stops the start with BLOCKED (memory) instead of an abort.
++pub const CONTIG: usize = 1 << 20;
++static SHORT_COUNT: AtomicUsize = AtomicUsize::new(0);
++static SHORT_SIZE: AtomicUsize = AtomicUsize::new(0);
++static SHORT_LARGEST: AtomicUsize = AtomicUsize::new(0);
++static SHORT_STEP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++/// #112: the largest single request seen, and whether it was granted.
++static BIGGEST: AtomicUsize = AtomicUsize::new(0);
++/// #112 (host twin): a pretended largest free block (0: none).
++static SIM_LARGEST: AtomicUsize = AtomicUsize::new(0);
++
++#[cfg(target_os = "espidf")]
++unsafe extern "C" {
++    /// #112: the largest free block of the heap Tor's blocks come from.
++    fn lab_largest_free() -> usize;
++    /// #112: `heap_caps_realloc` in that heap (null: the old block is kept).
++    fn lab_realloc(p: *mut u8, bytes: usize) -> *mut u8;
++}
++
++/// #112: the largest free block now (host: `usize::MAX` unless pretended).
++pub fn largest_free() -> usize {
++    let sim = SIM_LARGEST.load(Relaxed);
++    #[cfg(target_os = "espidf")]
++    let real = unsafe { lab_largest_free() };
++    #[cfg(not(target_os = "espidf"))]
++    let real = usize::MAX;
++    if sim != 0 { sim.min(real) } else { real }
++}
++
++/// #112 (host twin, tests): pretend the largest free block is `n` (0: off).
++pub fn set_sim_largest(n: usize) { SIM_LARGEST.store(n, Relaxed); }
++
++/// Room for one block of `size` (the TLSF header and alignment included).
++fn fits(size: usize) -> bool {
++    BIGGEST.fetch_max(size, Relaxed);
++    if size < CONTIG { return true; }
++    let largest = largest_free();
++    if largest >= size.saturating_add(64) { return true; }
++    SHORT_SIZE.store(size, Relaxed);
++    SHORT_LARGEST.store(largest, Relaxed);
++    SHORT_STEP.store(STEP.load(Relaxed), Relaxed);
++    SHORT_COUNT.fetch_add(1, Relaxed);
++    false
++}
++
++/// #112: refusals so far: (count, size of the last, largest free block then, session step then).
++pub fn short() -> (usize, usize, usize, u8) {
++    (SHORT_COUNT.load(Relaxed), SHORT_SIZE.load(Relaxed), SHORT_LARGEST.load(Relaxed), SHORT_STEP.load(Relaxed))
++}
++
++/// #112: the largest single request seen (granted or not).
++pub fn biggest() -> usize { BIGGEST.load(Relaxed) }
++
++/// #112: a start stops with BLOCKED (memory) when its ceiling was crossed or
++/// a large block was refused since `since` (a `short().0` taken at its start).
++pub fn memory_stop_since(since: usize) -> bool {
++    CEILING_HIT.load(Relaxed) != 0 || SHORT_COUNT.load(Relaxed) > since
++}
++static START_SHORT: AtomicUsize = AtomicUsize::new(0);
++/// #112: a start begins: refusals before it do not stop it.
++pub fn start_mark() { START_SHORT.store(SHORT_COUNT.load(Relaxed), Relaxed); }
++/// #112: `memory_stop_since` the last `start_mark`.
++pub fn memory_stop() -> bool { memory_stop_since(START_SHORT.load(Relaxed)) }
++
+ /// #102: the session step new blocks are counted under.
+ pub fn set_step(s: u8) { STEP.store(s, Relaxed); }
+ 
+@@ -241,6 +309,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(l.size());
++        if !fits(l.size()) { return std::ptr::null_mut(); }
+         let p = unsafe { self.0.alloc(l) };
+         if !p.is_null() {
+             live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in();
+@@ -252,6 +321,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(l.size());
++        if !fits(l.size()) { return std::ptr::null_mut(); }
+         let p = unsafe { self.0.alloc_zeroed(l) };
+         if !p.is_null() {
+             live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in();
+@@ -271,6 +341,15 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(new);
++        if new > l.size() && !fits(new) { return std::ptr::null_mut(); }
++        // #112: on the board the heap's own realloc (in place when it can be:
++        // always for a shrink), not GlobalAlloc's default, which makes a second
++        // block of the new size and copies (a 3.6 MB text's `shrink_to_fit`
++        // needed a second 3.6 MB block, and aborted on the Phone). Natural
++        // alignment only; others as before.
++        #[cfg(target_os = "espidf")]
++        let q = if l.align() <= 4 { unsafe { lab_realloc(p, new) } } else { unsafe { self.0.realloc(p, l, new) } };
++        #[cfg(not(target_os = "espidf"))]
+         let q = unsafe { self.0.realloc(p, l, new) };
+         if !q.is_null() {
+             live_remove(p as usize, l.size()); live_add(q as usize, new); note(new, new, l.size());
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index ef7325d..f0cec85 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -44,6 +44,9 @@ fn main() -> anyhow::Result<()> {
+         let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+         arti_client::lab_observe::dir::set_consensus_floor(now_s);
+     }
++    // #112: P4TOR_LARGEST=BYTES pretends the largest free block is BYTES (a
++    // fragmented heap): larger requests of 1 MiB or more are refused.
++    if let Some(n) = std::env::var("P4TOR_LARGEST").ok().and_then(|v| v.parse::<usize>().ok()) { alloc::set_sim_largest(n); }
+     // #103: P4TOR_BIG_SITES=1 records where blocks of at least 1 MiB are made.
+     if std::env::var_os("P4TOR_BIG_SITES").is_some() { alloc::sites::on(); }
+     // #110: P4TOR_SITE_MIN=BYTES: record the site of every block of at least BYTES (default 1 MiB).
+@@ -194,6 +197,9 @@ fn main() -> anyhow::Result<()> {
+             let (top, level, _) = alloc::peak_top();
+             println!("PEAKTOP_END level {level} {top:?}");
+             for (size, at) in alloc::sites::take() { println!("SITE_END {size} {at}"); }
++            // #112: refused large blocks (count, last size, largest free then, step), the largest request, yields.
++            println!("SHORT_END {:?} biggest {} yield {:?}", alloc::short(), alloc::biggest(),
++                     arti_client::lab_observe::prof::yielding::longest_stretch_ms());
+             for (size, at) in alloc::sites::peak_live() { println!("PEAKLIVE {size} {at}"); }
+         }
+         // #099: requests and events, counts and times only.
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 0cf396b..83a9241 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -43,6 +43,12 @@ unsafe extern "C" {
+     fn state_stats(used: *mut usize, free: *mut usize) -> i32;
+     fn tor_wdt_events() -> u32;
+     pub(crate) fn tor_lower_priority();
++    /// #112: the next thread this thread spawns gets `name`, the Kconfig
++    /// priority and core of Tor's threads, and `stack` bytes in PSRAM; threads
++    /// it spawns in turn inherit that (esp_pthread_set_cfg).
++    fn sgtor_thread_next(name: *const core::ffi::c_char, stack: usize);
++    /// #112: the calling task's CPU time in us (0 without run-time stats).
++    fn sgtor_thread_cpu_us() -> u64;
+     /// #098: set the calling task's FreeRTOS priority.
+     pub(crate) fn tor_task_priority(p: u32);
+     /// #088: lwIP counters of the whole board (netcount.c): TCP connects, UDP
+@@ -116,7 +122,8 @@ const SAVE_MIN_PSRAM: i64 = 5 * 1024 * 1024;
+ 
+ pub(crate) struct Board { pub(crate) wire: Arc<wire::Counters>, pub(crate) link: Arc<wire::Link>, pub(crate) start: Instant }
+ impl client::Sink for Board {
+-    fn emit(&self, row: Value) { println!("SG82 {row}"); }
++    // #112: dropped, not a panic, when the console fails.
++    fn emit(&self, row: Value) { crate::sgtor::lossy::line(format_args!("SG82 {row}")); }
+     fn resources(&self) -> Value {
+         let mut r = [0i64; 10];
+         let n = unsafe { tor_resources(r.as_mut_ptr(), r.len()) };
+@@ -632,3 +639,15 @@ fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counter
+     let _ = SystemTime::now();
+     result
+ }
++
++/// #112: name, priority and core of the next thread spawned by this thread.
++pub(crate) fn thread_next(name: &'static core::ffi::CStr, stack: usize) {
++    unsafe { sgtor_thread_next(name.as_ptr(), stack) }
++}
++
++/// #112: the yield points measure their stretches in the thread's own CPU time
++/// where the image keeps FreeRTOS run-time stats.
++pub(crate) fn register_cpu_clock() {
++    fn cpu() -> u64 { unsafe { sgtor_thread_cpu_us() } }
++    arti_client::lab_observe::prof::yielding::set_cpu_clock(cpu);
++}
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 39bb701..ae43547 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -445,7 +445,12 @@ fn inflate_exact(flash: &dyn Flash, off: u32, len: u32, raw: u32) -> io::Result<
+     let mut v: Vec<u8> = Vec::new();
+     v.try_reserve_exact(raw as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+     v.resize(raw as usize, 0);
+-    d.read_exact(&mut v)?;
++    // #112: in pieces of 64 KiB with a yield point between them.
++    let _busy = arti_client::lab_observe::prof::yielding::busy();
++    for piece in v.chunks_mut(64 * 1024) {
++        d.read_exact(piece)?;
++        arti_client::lab_observe::prof::yielding::tick_now();
++    }
+     let mut extra = [0u8; 1];
+     if d.read(&mut extra)? != 0 {
+         return Err(bad("consensus is longer than recorded"));
+@@ -801,6 +806,8 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+         }).collect();
+         dir_pre::microdescs_begin(list.len());
+         let f = dir.clone();
++        #[cfg(feature = "board")]
++        crate::board::thread_next(c"tor-mdahead", 64 * 1024);
+         let spawned = std::thread::Builder::new().name("mdahead".into()).stack_size(64 * 1024)
+             .spawn(move || {
+                 // #097: below the device's own start-up work (as the loader).
+@@ -1000,7 +1007,10 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+                 // #109: a stream deflated in RAM is copied as it is; a text the
+                 // worker has not reached yet is deflated here, as from RAM.
+                 ConsNow::Z(z, raw) => {
+-                    w.write_all(&z)?;
++                    // #112: the stream's chunks, in order (the same bytes).
++                    for ch in z.chunks() {
++                        w.write_all(ch)?;
++                    }
+                     packed += u64::from(raw);
+                     raw
+                 }
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index cfdb672..c86ff69 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -24,9 +24,25 @@ use tor_rtcompat::Runtime;
+ /// Key of the stored lower time bound (Unix seconds).
+ pub const FLOOR_KEY: &str = "clock_floor";
+ 
++/// #112: this boot provisioned the Guard state.
++static PROVISIONED_THIS_BOOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
+ /// Open the durable state. `provision` creates it and refuses an existing one.
++///
++/// #112: a second provisioning in the same boot (the Phone: start cold, stop,
++/// start cold again) found the state the first one had written (or still
++/// held) and failed with "IO error while storing persistent data". It now
++/// opens that state, with all of `open_existing`'s checks. A state that was
++/// there before this boot is still refused, as before.
+ pub fn open_state(provision: bool) -> anyhow::Result<DurableStateMgr> {
+-    let r = if provision { DurableStateMgr::provision() } else { DurableStateMgr::open_existing() };
++    use std::sync::atomic::Ordering::Relaxed;
++    let r = if provision {
++        match DurableStateMgr::provision() {
++            Ok(m) => { PROVISIONED_THIS_BOOT.store(true, Relaxed); Ok(m) }
++            Err(e) if PROVISIONED_THIS_BOOT.load(Relaxed) => DurableStateMgr::open_existing().map_err(|_| e),
++            Err(e) => Err(e),
++        }
++    } else { DurableStateMgr::open_existing() };
+     r.map_err(|e| anyhow!("Guard state {}: {e}; refusing to start (no new Guards are picked without explicit provisioning)",
+         if provision { "provisioning failed" } else { "is absent or unreadable" }))
+ }
+diff --git a/p4-tor/tests/lzma_window_112.rs b/p4-tor/tests/lzma_window_112.rs
+new file mode 100644
+index 0000000..9ead23b
+--- /dev/null
++++ b/p4-tor/tests/lzma_window_112.rs
+@@ -0,0 +1,25 @@
++//! #112: the stock LZMA decoder's window in 64 KiB pages (vendored lzma-rs):
++//! the same output as the input for texts across many pages and at page
++//! boundaries.
++fn text(n: usize) -> Vec<u8> {
++    let mut v = Vec::new();
++    let mut i = 0u64;
++    while v.len() < n {
++        v.extend_from_slice(format!("m {i:x} {:x}\n", i.wrapping_mul(0x9e3779b97f4a7c15)).as_bytes());
++        i += 1;
++    }
++    v.truncate(n);
++    v
++}
++
++#[test]
++fn paged_window_round_trips() {
++    for n in [0usize, 1, 65_535, 65_536, 65_537, 200_000, 1_500_000] {
++        let t = text(n);
++        let mut z = Vec::new();
++        lzma_rs::lzma_compress(&mut &t[..], &mut z).unwrap();
++        let mut back = Vec::new();
++        lzma_rs::lzma_decompress(&mut &z[..], &mut back).unwrap();
++        assert_eq!(back, t, "length {n}");
++    }
++}
+diff --git a/p4-tor/tests/provision_112.rs b/p4-tor/tests/provision_112.rs
+new file mode 100644
+index 0000000..188a821
+--- /dev/null
++++ b/p4-tor/tests/provision_112.rs
+@@ -0,0 +1,40 @@
++//! #112: a second Guard state provisioning in one boot (the Phone: start cold,
++//! stop, start cold again) failed with "IO error while storing persistent
++//! data"; a state from before the boot is still refused.
++use p4_tor::warm;
++use tor_persist::DurableStateMgr;
++
++fn dir(name: &str) -> std::path::PathBuf {
++    let d = std::env::temp_dir().join(format!("p4tor-provision-112-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    d
++}
++
++#[test]
++fn second_provisioning_in_one_boot() {
++    // A state that was there before this boot: provisioning is refused.
++    let before = dir("before");
++    // SAFETY: this test binary runs this one test.
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", &before) };
++    drop(DurableStateMgr::provision().expect("first provisioning of the old state"));
++    let e = warm::open_state(true).expect_err("an existing state is not replaced");
++    eprintln!("old state, provisioning: {e:#}");
++
++    // The Phone's sequence in a fresh boot: provision, stop, provision again.
++    let fresh = dir("fresh");
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", &fresh) };
++    let first = warm::open_state(true).expect("first provisioning in this boot");
++    drop(first);
++    // Without the fix (Arti's own call): the error the Phone saw.
++    let e = DurableStateMgr::provision().expect_err("stock: refused");
++    eprintln!("stock second provisioning: {e}");
++    assert!(e.to_string().contains("storing"), "{e}");
++    // With the fix: the state this boot provisioned is opened.
++    let second = warm::open_state(true).expect("second provisioning in the same boot");
++    // And while a session still holds it (a stop that timed out).
++    let third = warm::open_state(true).expect("third, the state still held");
++    drop((second, third));
++    let _ = std::fs::remove_dir_all(&before);
++    let _ = std::fs::remove_dir_all(&fresh);
++}

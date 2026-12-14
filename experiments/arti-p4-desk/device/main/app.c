@@ -267,6 +267,20 @@ static RTC_NOINIT_ATTR uint32_t ceil_mb_flag;
 #define FIT_COLD_MAGIC 0x53473137u
 #define FIT_MARGIN_KB 1536u
 static RTC_NOINIT_ATTR uint32_t fit_kb_flag;
+/* #112 lab: "torphone warm|cold KB" restarts with the Phone's fragmented
+ * PSRAM (about 16.5 MB free, no free block above 2 MB) and the start ceiling KB. */
+#define PHONE_WARM_MAGIC 0x53473138u
+#define PHONE_COLD_MAGIC 0x53473139u
+#define PHONE_FREE_BYTES 16500000u
+#define PHONE_MAX_BLOCK 2000000u
+static RTC_NOINIT_ATTR uint32_t phone_kb_flag;
+static uint32_t phone_kb_boot;
+extern void lab_phone_heap(size_t target, size_t max_block);
+extern void lab_phone_heap_release(void);
+extern int lab_stderr_fail(void);
+extern void lab_idle_gaps_start(void);
+extern void lab_idle_gaps_row(const char *tag);
+extern unsigned sgtor_lab_stderr_probe(void);
 static RTC_NOINIT_ATTR uint32_t fit_margin_flag;
 static uint32_t fit_kb_boot, fit_margin_boot;
 /* #109 lab: "torpack off|on|N" chooses whether Tor deflates its directory
@@ -293,9 +307,16 @@ static void rtc_capture(void)
     fit_kb_boot = (cold_dir_flag == FIT_WARM_MAGIC || cold_dir_flag == FIT_COLD_MAGIC) && fit_kb_flag >= 1024 && fit_kb_flag <= 30720 ? fit_kb_flag : 0;
     fit_margin_boot = fit_kb_boot && fit_margin_flag >= 512 && fit_margin_flag <= 8192 ? fit_margin_flag : FIT_MARGIN_KB;
     if (cold_dir_flag == FIT_COLD_MAGIC) cold_dir_boot = true;
+    phone_kb_boot = (cold_dir_flag == PHONE_WARM_MAGIC || cold_dir_flag == PHONE_COLD_MAGIC) && phone_kb_flag >= 1024 && phone_kb_flag <= 30720 ? phone_kb_flag : 0;
+#if defined(DESK_PHONE_HEAP_KB) && DESK_PHONE_HEAP_KB > 0
+    /* #112 lab image: a power-on or external reset boots with the Phone's heap
+     * (a panic or watchdog restart does not: no boot loop). */
+    if (reason == ESP_RST_POWERON || reason == ESP_RST_EXT) phone_kb_boot = DESK_PHONE_HEAP_KB;
+#endif
+    if (cold_dir_flag == PHONE_COLD_MAGIC) cold_dir_boot = true;
     probe_fail_boot = cold_dir_flag == PROBE_FAIL_MAGIC;
     cold_dir_flag = 0;
-    rtc_ms_at_boot = soft && !cold_dir_boot && !probe_fail_boot && !store_sd_boot && !ceil_mb_boot && !fit_kb_boot && ms >= BUILD_FLOOR_MS ? ms : 0;
+    rtc_ms_at_boot = soft && !cold_dir_boot && !probe_fail_boot && !store_sd_boot && !ceil_mb_boot && !fit_kb_boot && !phone_kb_boot && ms >= BUILD_FLOOR_MS ? ms : 0;
     printf("SG92 {\"event\":\"rtc\",\"reset_reason\":%d,\"kept\":%s,\"cold_dir\":%s,\"probe_fail\":%s}\n", reason,
            rtc_ms_at_boot ? "true" : "false", cold_dir_boot ? "true" : "false", probe_fail_boot ? "true" : "false");
 }
@@ -554,6 +575,19 @@ static unsigned ceil_pending_mb; static bool ceil_pending_cold;
 static void torceil(void) { ceil_mb_flag = ceil_pending_mb; tor_restart_with(ceil_pending_cold ? CEIL_COLD_MAGIC : CEIL_WARM_MAGIC); }
 static uint32_t fit_pending_kb, fit_pending_margin; static bool fit_pending_cold;
 static void torfit(void) { fit_kb_flag = fit_pending_kb; fit_margin_flag = fit_pending_margin; tor_restart_with(fit_pending_cold ? FIT_COLD_MAGIC : FIT_WARM_MAGIC); }
+static uint32_t phone_pending_kb; static bool phone_pending_cold;
+static void torphone(void) { phone_kb_flag = phone_pending_kb; tor_restart_with(phone_pending_cold ? PHONE_COLD_MAGIC : PHONE_WARM_MAGIC); }
+/* #112 lab: stop Tor and start it again in the same boot (no restart). */
+static void torrestart(void)
+{
+    int64_t t = esp_timer_get_time();
+    int stop = simplego_tor_stop(15000);
+    int64_t stopped = esp_timer_get_time();
+    vTaskDelay(pdMS_TO_TICKS(500));
+    int start = simplego_tor_start();
+    printf("SG112 {\"event\":\"torrestart\",\"stop_rc\":%d,\"stop_ms\":%" PRId64 ",\"start_rc\":%d}\n", stop,
+           (stopped - t) / 1000, start);
+}
 /* #107: cancel the start that runs, MS after boot, and say
  * when Arti has stopped and Tor's heap is back. */
 static uint32_t cancel_at_ms;
@@ -611,6 +645,13 @@ static void tor_job_task(void *arg)
         else if (job == 19 && !store_sd_boot) sd_seed();
         else if (job == 20) sd_slots();
         else if (job == 25) torfit();
+        else if (job == 30) torphone();
+        else if (job == 31) torrestart();
+        else if (job == 32) {
+            int fd = lab_stderr_fail();
+            unsigned r = fd == 2 ? sgtor_lab_stderr_probe() : 0;
+            printf("SG112 {\"event\":\"stderr_test\",\"fd\":%d,\"probe_returned\":%u}\n", fd, r);
+        }
         else if (job == 26) torcancel();
         else if (job == 24) printf("SG105 {\"event\":\"tornewcirc\",\"rc\":%d,\"ms\":%lld}\n", sgtor_new_circuits(),
                                     (long long)(esp_timer_get_time() / 1000));
@@ -674,6 +715,17 @@ static void console_line(char *line)
         if (fit_pending_kb >= 1024 && fit_pending_kb <= 30720) tor_job(25);
         else puts("SG106 {\"event\":\"torfit_refused\"}");
     }
+    else if (strcmp(line, "torphone release") == 0) lab_phone_heap_release();
+    else if (strncmp(line, "torphone ", 9) == 0) {
+        /* "torphone warm 15872" or "torphone cold 15872": the start ceiling in KB */
+        phone_pending_cold = strncmp(line + 9, "cold ", 5) == 0;
+        phone_pending_kb = (uint32_t)atoi(line + 14);
+        if ((phone_pending_cold || strncmp(line + 9, "warm ", 5) == 0) && phone_pending_kb >= 1024 && phone_pending_kb <= 30720) tor_job(30);
+        else puts("SG112 {\"event\":\"torphone_refused\"}");
+    }
+    else if (strcmp(line, "torrestart") == 0) tor_job(31);
+    else if (strcmp(line, "torstderr") == 0) tor_job(32);
+    else if (strcmp(line, "toryield") == 0) lab_idle_gaps_row("asked");
     else if (strcmp(line, "torphases") == 0) sgtor_status_history_print();
     else if (strcmp(line, "torprof") == 0) tor_job(9);
     else if (strcmp(line, "torhw") == 0) tor_job(10);
@@ -835,6 +887,13 @@ void app_main(void)
                (unsigned)reserved, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
                cold_dir_boot ? "true" : "false");
     }
+    /* #112: the Phone's fragmented PSRAM (torphone) and its start ceiling. */
+    if (phone_kb_boot) {
+        lab_phone_heap(PHONE_FREE_BYTES, PHONE_MAX_BLOCK);
+        sgtor_set_start_ceiling(phone_kb_boot * 1024u);
+        printf("SG112 {\"event\":\"phone\",\"kb\":%u,\"cold\":%s}\n", (unsigned)phone_kb_boot, cold_dir_boot ? "true" : "false");
+    }
+    lab_idle_gaps_start();
     /* #109: the packing chosen with "torpack" (default: on, level 1). */
     if ((pack_flag & 0xffff0000u) == PACK_MAGIC && (pack_flag & 0xffffu) <= 9) {
         sgtor_lab_pack((uint8_t)(pack_flag & 0xffu));

@@ -32,9 +32,14 @@
 # #110: with WHICH 110, write lab110.patch, the lab against its #109 state
 # (commit "lab109 state (start of #110)"): the previous directory for the
 # download loop, the wait for the consensus deflate, the sharded store index.
+# #112: with WHICH 112, write lab112.patch, the lab against its #110 state
+# (commit "lab110 state (start of #112)", the working tree of lab110.patch):
+# large blocks checked and fallible, chunked deflate, parse-ahead batches,
+# realloc in place, yield points, thread names, the second provisioning; and
+# lzma-rs-lab112.patch beside it (the paged LZMA window of the vendored lzma-rs).
 # components/simplego_tor/rust is copied into p4-tor/src/sgtor (and tests.rs
 # into p4-tor/tests/sgtor.rs) by hand or build-desk.ps1 and is not part of a
-# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100|101|102|103|105|106|107|108|109|110]
+# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100|101|102|103|105|106|107|108|109|110|112]
 set -e
 lab=$1; out=$2; which=${3:-092}
 case "$which" in
@@ -66,7 +71,8 @@ case "$which" in
     109) from='^lab108 state (start of #109)'
          new="crates/tor-dirmgr/src/storage/lab_pack.rs p4-tor/tests/pack_109.rs p4-tor/tests/stop_load_107.rs p4-tor/tests/stop_106.rs p4-tor/tests/store_103.rs p4-tor/tests/xz_099.rs p4-tor/tests/sha3_098.rs crates/tor-llcrypto/src/lab_prof.rs crates/tor-llcrypto/src/lab_hw.rs crates/tor-llcrypto/src/lab_hw_kat.rs crates/tor-llcrypto/src/lab_hw_kat_rsa.rs crates/tor-dirmgr/src/lab_pre.rs" ;;
     110) from='^lab109 state (start of #110)'; new="" ;;
-    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105, 106, 107, 108, 109 or 110" >&2; exit 2 ;;
+    112) from='^lab110 state (start of #112)'; new="p4-tor/tests/provision_112.rs p4-tor/tests/lzma_window_112.rs" ;;
+    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105, 106, 107, 108, 109, 110 or 112" >&2; exit 2 ;;
 esac
 base=$(git -C "$lab" log --format=%H --grep="$from" -1)
 test -n "$base"
@@ -79,6 +85,10 @@ if [ -n "$new" ]; then git -C "$lab" reset -q $new; fi
 if [ "$which" = 109 ]; then
     git -C "$lab" diff --ignore-cr-at-eol "$base" -- p4-deps/lzma-rs-0.3.0 > "$out/lzma-rs-lab109.patch"
     wc -l "$out/lzma-rs-lab109.patch"
+fi
+if [ "$which" = 112 ]; then
+    git -C "$lab" diff --ignore-cr-at-eol "$base" -- p4-deps/lzma-rs-0.3.0 > "$out/lzma-rs-lab112.patch"
+    wc -l "$out/lzma-rs-lab112.patch"
 fi
 echo "base $base"
 wc -l "$out/lab$which.patch"

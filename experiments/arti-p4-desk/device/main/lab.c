@@ -29,6 +29,10 @@ void lab_alloc_failed(size_t bytes, uint32_t requested, const char *function)
 
 /* #080: every Rust allocation goes to PSRAM. */
 void *lab_alloc(size_t bytes, size_t alignment) { return heap_caps_aligned_alloc(alignment, bytes, caps[1]); }
+/* #112: the heap's own realloc (in place for a shrink), and the largest free
+ * block a request of 1 MiB or more must fit before it is tried. */
+void *lab_realloc(void *p, size_t bytes) { return heap_caps_realloc(p, bytes, caps[1]); }
+size_t lab_largest_free(void) { return heap_caps_get_largest_free_block(caps[1]); }
 /* #082/#088: the C libraries inside the Tor archive (zstd, SQLite, ring),
  * renamed by the archive build, allocate from PSRAM and are counted. A pointer
  * that did not come from here may still reach tor_c_free; the counter is
@@ -121,7 +125,8 @@ unsigned tor_wdt_events(void) { return atomic_load(&wdt_events); }
 void tor_lower_priority(void) { vTaskPrioritySet(NULL, tskIDLE_PRIORITY); }
 /* #098: the stored consensus's parse at the main task's priority (1), the
  * microdescriptors' at idle: the consensus is needed first. */
-void tor_task_priority(unsigned p) { vTaskPrioritySet(NULL, p); }
+extern unsigned sgtor_task_priority_cap(unsigned p);
+void tor_task_priority(unsigned p) { vTaskPrioritySet(NULL, sgtor_task_priority_cap(p)); }
 
 extern unsigned network_epoch(void);
 size_t tor_resources(int64_t *out, size_t n)

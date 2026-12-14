@@ -210,3 +210,25 @@ exists. The estimate comes from measured phase times of desk board starts (the m
   fragmentation to matter more than the total.
 - **Still open: a warm start with a stale stored directory** fetched a new consensus during the start
   and peaked at 16.35 MB (t109i), above 15.5 MB, while the new directory replaced the old one.
+
+## 13. After #112
+
+- **Fragmented PSRAM ends in BLOCKED, not an abort.** Archive 0.112.0 tries a request of 1 MiB or more
+  only if the largest free PSRAM block holds it; otherwise the start stops with BLOCKED reason 6 (memory)
+  and `simplego_tor_start` again is the retry. On the desk board with the Phone's fragmentation (16.5 MB
+  free, no block above 2 MB) a warm start ends BLOCKED at 4.6 s; with the memory back, the retry in the
+  same boot reaches READY.
+- **What must be one block.** The consensus text, about 3.63 MB, read from the store, decoded from a
+  download (first reservation 4 MiB) or built from a diff; the router list, about 1.2 MB. Keep a free
+  block of about 4.2 MB for Tor's start and its hourly refresh, or expect BLOCKED (memory). The block of
+  1.97 MB and the second 3.6 MB block that aborted in the first integration are gone (router list growth
+  fallible, `realloc` in place).
+- **Console.** A failed write to stdout or stderr (the USB console without a host) is dropped; no Tor
+  thread panics on it.
+- **Threads.** Tor's threads are named `tor-*`. `SIMPLEGO_TOR_TASK_PRIORITY` (default 3) and
+  `SIMPLEGO_TOR_TASK_CORE` (default -1, no affinity) set their priority and core; long directory loops yield
+  at least every 200 ms (measured longest: 733 ms of CPU on the desk board).
+- **Guard state.** `simplego_tor_start_cold` twice in one boot (start, stop, start) works; a state that
+  was there before the boot is still not replaced.
+- **Integration.** One more C file in the component (`sg_tor_threads.c`, built by its CMake list). A
+  device with its own platform layer must also provide `lab_realloc` and `lab_largest_free`.

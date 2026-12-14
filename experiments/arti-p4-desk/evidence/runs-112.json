@@ -1,0 +1,579 @@
+{
+ "assignment": "112",
+ "images": {
+  "r112a": {
+   "what": "first #112 image (r110a settings: XIP off, exit path off, the home relay's onion)"
+  },
+  "r112b": {
+   "what": "r112a + yield stretches measured inside long loops only, idle gaps with times"
+  },
+  "r112c": {
+   "what": "r112b + stretches in each thread's CPU time (FreeRTOS run-time stats, lab sdkconfig), gap attribution"
+  },
+  "r112d": {
+   "what": "r112c + the parser's yield point in next_item, one idle watcher per core; lab build -PhoneHeapKB 15872: every power-on or external reset boots with the Phone-like heap"
+  }
+ },
+ "runs": {
+  "t112i": {
+   "run": "t112i",
+   "result": "READY",
+   "t_first_circuit_s": 15.3,
+   "t_ready_s": 43.8,
+   "tor_ready_since_start_ms": 12070,
+   "bootstrap_ms": 7640,
+   "start_peak": 10276568,
+   "heap_peak_mem_tor": 14630100,
+   "lowest_largest_free_psram": 15728640,
+   "lowest_largest_free_psram_at_s": 65,
+   "psram_free_at_that_sample": 20333912,
+   "mem_samples": 4,
+   "largest_live_block_seen": 3632137,
+   "peak_top3": [
+    3632137,
+    1284096,
+    1212840
+   ],
+   "first_save": {
+    "heap": {
+     "after": 8165548,
+     "before": 10499634,
+     "peak": 11278427
+    },
+    "ms": 28155,
+    "readback_ms": 8624,
+    "written": 2488965,
+    "freed": 1059388,
+    "packed": 3643781
+   },
+   "phase_peaks": {
+    "consensus_fetch_decompress": null,
+    "consensus_parse_verify": null,
+    "microdescriptors": 10276568,
+    "first_circuits": 8415684
+   },
+   "abort_lines": [],
+   "wdt_lines": 0,
+   "panic": false,
+   "boots_in_capture": 1,
+   "image": "r112a",
+   "kind": "warm (install boot), normal heap"
+  },
+  "t112j": {
+   "run": "t112j",
+   "result": "READY",
+   "t_first_circuit_s": 15.6,
+   "t_ready_s": 26.4,
+   "tor_ready_since_start_ms": 11410,
+   "bootstrap_ms": 7831,
+   "start_peak": 10299058,
+   "heap_peak_mem_tor": 10299058,
+   "lowest_largest_free_psram": 19922944,
+   "lowest_largest_free_psram_at_s": 35,
+   "psram_free_at_that_sample": 22570556,
+   "mem_samples": 3,
+   "largest_live_block_seen": 3632137,
+   "peak_top3": [
+    1212840,
+    606212,
+    606212
+   ],
+   "phase_peaks": {
+    "consensus_fetch_decompress": null,
+    "consensus_parse_verify": null,
+    "microdescriptors": 10299058,
+    "first_circuits": 9040191
+   },
+   "abort_lines": [],
+   "wdt_lines": 0,
+   "panic": false,
+   "boots_in_capture": 1,
+   "image": "r112b",
+   "kind": "warm (install boot), normal heap"
+  },
+  "t112k": {
+   "run": "t112k",
+   "result": "READY",
+   "t_first_circuit_s": 15.9,
+   "t_ready_s": 27.0,
+   "tor_ready_since_start_ms": 11811,
+   "bootstrap_ms": 8067,
+   "start_peak": 10293995,
+   "heap_peak_mem_tor": 10293995,
+   "lowest_largest_free_psram": 19922944,
+   "lowest_largest_free_psram_at_s": 35,
+   "psram_free_at_that_sample": 22571132,
+   "mem_samples": 3,
+   "largest_live_block_seen": 3632137,
+   "peak_top3": [
+    1212840,
+    606212,
+    606212
+   ],
+   "phase_peaks": {
+    "consensus_fetch_decompress": null,
+    "consensus_parse_verify": null,
+    "microdescriptors": 10293995,
+    "first_circuits": 9037600
+   },
+   "abort_lines": [],
+   "wdt_lines": 0,
+   "panic": false,
+   "boots_in_capture": 1,
+   "image": "r112c",
+   "kind": "warm (install boot), normal heap"
+  },
+  "t112c": {
+   "run": "t112c",
+   "result": "READY",
+   "t_first_circuit_s": 77.6,
+   "t_ready_s": 91.3,
+   "tor_ready_since_start_ms": 74115,
+   "bootstrap_ms": 69793,
+   "start_peak": 11080162,
+   "heap_peak_mem_tor": 12756451,
+   "lowest_largest_free_psram": 15990784,
+   "lowest_largest_free_psram_at_s": 95,
+   "psram_free_at_that_sample": 18514792,
+   "mem_samples": 6,
+   "largest_live_block_seen": 3634420,
+   "peak_top3": [
+    1263616,
+    1213680,
+    606212
+   ],
+   "first_save": {
+    "heap": {
+     "after": 8585360,
+     "before": 11683978,
+     "peak": 12756451
+    },
+    "ms": 27254,
+    "readback_ms": 8345,
+    "written": 2470681,
+    "freed": 5881233,
+    "packed": 8466781
+   },
+   "phase_peaks": {
+    "consensus_fetch_decompress": 6234664,
+    "consensus_parse_verify": 6950702,
+    "microdescriptors": 11080162,
+    "first_circuits": 10855120
+   },
+   "abort_lines": [],
+   "wdt_lines": 0,
+   "panic": false,
+   "boots_in_capture": 1,
+   "image": "r112c",
+   "kind": "cold (torcolddir), normal heap"
+  },
+  "t112pw": {
+   "run": "t112pw",
+   "result": "BLOCKED",
+   "blocked_reason": 6,
+   "t_blocked_s": 4.6,
+   "start_peak": null,
+   "heap_peak_mem_tor": 3073798,
+   "lowest_largest_free_psram": 1835008,
+   "lowest_largest_free_psram_at_s": 5,
+   "psram_free_at_that_sample": 15331804,
+   "mem_samples": 3,
+   "largest_live_block_seen": 655360,
+   "peak_top3": [
+    655360,
+    221184,
+    221184
+   ],
+   "stopped": {
+    "at": "runtime",
+    "ceiling": 16252928,
+    "heap_seen": 0,
+    "heap_now": 2204831,
+    "refused": 1,
+    "refused_size": 3634420,
+    "refused_largest_free": 1835008,
+    "refused_step": 2,
+    "biggest_request": 3634420
+   },
+   "phone_heap": {
+    "target": 16500000,
+    "hole": 1833280,
+    "freed": 9,
+    "psram_free_after": 16515444,
+    "largest_after": 1835008
+   },
+   "ceiling_kb": 15872,
+   "abort_lines": [],
+   "wdt_lines": 0,
+   "panic": false,
+   "boots_in_capture": 1,
+   "image": "r112d",
+   "kind": "warm (install boot), Phone-like heap, ceiling 15,872 KiB"
+  },
+  "t112pc": {
+   "run": "t112pc",
+   "result": "BLOCKED",
+   "blocked_reason": 6,
+   "t_blocked_s": 4.5,
+   "start_peak": null,
+   "heap_peak_mem_tor": 1737037,
+   "lowest_largest_free_psram": 1835008,
+   "lowest_largest_free_psram_at_s": 5,
+   "psram_free_at_that_sample": 15441488,
+   "mem_samples": 3,
+   "largest_live_block_seen": 647296,
+   "peak_top3": [
+    647296,
+    66564,
+    66564
+   ],
+   "phone_heap": {
+    "target": 16500000,
+    "hole": 1833280,
+    "freed": 9,
+    "psram_free_after": 16515444,
+    "largest_after": 1835008
+   },
+   "ceiling_kb": 15872,
+   "abort_lines": [],
+   "wdt_lines": 0,
+   "panic": false,
+   "boots_in_capture": 1,
+   "image": "r112d",
+   "kind": "cold (torphone cold 15872), Phone-like heap, ceiling 15,872 KiB"
+  }
+ },
+ "same_boot": {
+  "t112i_restart": {
+   "what": "torrestart on the running board (stop, start, no reboot)",
+   "rows": [
+    {
+     "event": "torrestart",
+     "stop_rc": 0,
+     "stop_ms": 1319,
+     "start_rc": 0,
+     "phase": null,
+     "ms": null,
+     "bootstrap_ms": null
+    },
+    {
+     "event": "tor_ready",
+     "stop_rc": null,
+     "stop_ms": null,
+     "start_rc": null,
+     "phase": null,
+     "ms": null,
+     "bootstrap_ms": 5202
+    },
+    {
+     "event": "phase",
+     "phase": "off",
+     "ms": 385482
+    },
+    {
+     "event": "phase",
+     "phase": "ready",
+     "ms": 412646
+    }
+   ]
+  },
+  "t112i_stderr": {
+   "what": "torstderr: fd 2 on a file system whose writes fail with EIO, then every Rust print path; then torrestart with fd 2 still failing",
+   "rows": [
+    {
+     "event": "stderr_failing",
+     "fd": 2,
+     "write": -1,
+     "errno": 5
+    },
+    {
+     "event": "stderr_probe",
+     "returned": true,
+     "dropped_rust": 0,
+     "dropped_libc": 130
+    },
+    {
+     "event": "stderr_test",
+     "fd": 2,
+     "probe_returned": 1
+    },
+    {
+     "event": "torrestart",
+     "stop_rc": 0,
+     "stop_ms": 784,
+     "start_rc": 0
+    },
+    {
+     "event": "phase",
+     "phase": "ready",
+     "ms": 559504
+    }
+   ]
+  },
+  "t112pw_retry": {
+   "what": "after the BLOCKED start: torphone release, then torstart (no reboot)",
+   "rows": [
+    {
+     "event": "phone_heap_released",
+     "blocks": 29,
+     "psram_free": 32018528,
+     "largest": 16777216
+    },
+    {
+     "event": "phase",
+     "phase": "guards_load",
+     "ms": 84575
+    },
+    {
+     "event": "phase",
+     "phase": "ready",
+     "ms": 111215
+    }
+   ]
+  }
+ },
+ "yield": {
+  "t112i_r112a": [
+   {
+    "event": "yield",
+    "tag": "asked",
+    "s": 329,
+    "idle_gap_ms": [
+     2501,
+     1234
+    ],
+    "idle_gap_boot_ms": [
+     2501,
+     1234
+    ],
+    "tor_longest_stretch_ms": 29751,
+    "tor_yields": 119
+   }
+  ],
+  "t112j_r112b": [
+   {
+    "event": "yield",
+    "tag": "asked",
+    "s": 92,
+    "idle_gap_ms": [
+     2304,
+     1796
+    ],
+    "idle_gap_boot_ms": [
+     2304,
+     1796
+    ],
+    "tor_longest_stretch_ms": 3245,
+    "tor_yields": 24
+   },
+   {
+    "event": "idle_gaps",
+    "tag": "asked",
+    "count": 5,
+    "gaps": [
+     [
+      1,
+      3137,
+      1195
+     ],
+     [
+      0,
+      3377,
+      477
+     ],
+     [
+      1,
+      4940,
+      1796
+     ],
+     [
+      0,
+      6386,
+      2304
+     ],
+     [
+      0,
+      22684,
+      1237
+     ]
+    ]
+   }
+  ],
+  "t112k_r112c": [
+   {
+    "event": "yield",
+    "tag": "asked",
+    "s": 92,
+    "idle_gap_ms": [
+     2414,
+     1915
+    ],
+    "idle_gap_boot_ms": [
+     2414,
+     1915
+    ],
+    "tor_longest_stretch_ms": 2579,
+    "tor_yields": 21,
+    "cpu_time": true
+   },
+   {
+    "event": "idle_gaps",
+    "tag": "asked",
+    "count": 6,
+    "gaps": [
+     [
+      0,
+      2157,
+      311,
+      "",
+      0,
+      "",
+      0
+     ],
+     [
+      1,
+      3117,
+      1162,
+      "tor-dirpre",
+      52,
+      "tor-mdahead",
+      6
+     ],
+     [
+      0,
+      3357,
+      481,
+      "",
+      0,
+      "",
+      0
+     ],
+     [
+      1,
+      5037,
+      1915,
+      "tor-dirpre",
+      65,
+      "tor-mdahead",
+      24
+     ],
+     [
+      0,
+      6247,
+      2414,
+      "",
+      0,
+      "",
+      0
+     ],
+     [
+      0,
+      23051,
+      1250,
+      "",
+      0,
+      "",
+      0
+     ]
+    ]
+   }
+  ],
+  "t112pw_r112d_after_retry": [
+   {
+    "event": "yield",
+    "tag": "asked",
+    "s": 193,
+    "idle_gap_ms": [
+     1629,
+     453
+    ],
+    "idle_gap_boot_ms": [
+     1629,
+     453
+    ],
+    "tor_longest_stretch_ms": 733,
+    "tor_yields": 31,
+    "cpu_time": true
+   },
+   {
+    "event": "idle_gaps",
+    "tag": "asked",
+    "count": 8,
+    "gaps": [
+     [
+      0,
+      6252,
+      1629,
+      "pq_crypto",
+      48,
+      "main",
+      31
+     ],
+     [
+      0,
+      86575,
+      309,
+      "tor-mdahead",
+      8,
+      "tor-dirpre",
+      7
+     ],
+     [
+      0,
+      87175,
+      593,
+      "tor-mdahead",
+      17,
+      "tor-dirpre",
+      12
+     ],
+     [
+      1,
+      87513,
+      453,
+      "tor-mdahead",
+      15,
+      "tor-dirpre",
+      7
+     ],
+     [
+      0,
+      88195,
+      901,
+      "tor-dirpre",
+      34,
+      "tor-mdahead",
+      10
+     ],
+     [
+      1,
+      88393,
+      388,
+      "tor-mdahead",
+      11,
+      "tor-dirpre",
+      8
+     ],
+     [
+      0,
+      88995,
+      788,
+      "tor-mdahead",
+      24,
+      "tor-dirpre",
+      15
+     ],
+     [
+      0,
+      106339,
+      1258,
+      "main",
+      62,
+      "",
+      0
+     ]
+    ]
+   }
+  ]
+ }
+}

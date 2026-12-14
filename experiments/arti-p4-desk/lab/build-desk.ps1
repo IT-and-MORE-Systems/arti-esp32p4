@@ -4,7 +4,10 @@
 # The relay of the core's queues comes from a private sdkconfig fragment, by path only.
 param([string]$Lab = 'D:/t82', [string]$Out = 'D:/t92/desk', [string]$SimpleGo = 'D:/t86/simplego',
       [string]$Core = '5232f3f', [string]$Private = 'C:/Projects/SimpleGo-private/092', [switch]$SkipRust,
-      [string]$Relay = 'relay-dns.defaults', [switch]$ExitOff, [switch]$NoXip)
+      [string]$Relay = 'relay-dns.defaults', [switch]$ExitOff, [switch]$NoXip, [int]$PhoneHeapKB = 0)
+# #112: -PhoneHeapKB KB (LAB ONLY): every power-on or external reset boots with the
+# Phone's fragmented PSRAM and the start ceiling KB, as "torphone warm KB" would
+# (a panic or watchdog restart boots without it: no loop). Use a new -Out.
 # #094: -Relay names the private fragment (relay-onion.defaults: the core's queues on
 # our onion relay by its onion address); -ExitOff builds the Tor side with the exit
 # path off from the start (SGTOR_EXIT_OFF). Use a new -Out for another fragment: an
@@ -27,7 +30,7 @@ if (git -C $SimpleGo status --porcelain --untracked-files=no) { throw 'SimpleGo 
 $repo = (Resolve-Path "$PSScriptRoot/../../..").Path.Replace('\','/')
 $torDir = "$repo/components/simplego_tor"
 # The transport's Rust side is built inside the lab's p4-tor crate.
-foreach ($f in 'arti.rs','board_smp.rs','mod.rs','status.rs','tokens.rs','transport.rs') {
+foreach ($f in 'arti.rs','board_smp.rs','lossy.rs','mod.rs','status.rs','tokens.rs','transport.rs') {
     Copy-Item "$torDir/rust/$f" "$Lab/p4-tor/src/sgtor/$f" -Force
 }
 # The device project is built from a copy outside the repository (the component
@@ -48,7 +51,7 @@ if ($NoXip) {
     Copy-Item "$PSScriptRoot/../device/sdkconfig.noxip" $dev -Force
     $defaults += ";$dev/sdkconfig.noxip"
 }
-$idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$defaults", '-D', "DESK_XIP_OFF=$([int][bool]$NoXip)",
+$idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$defaults", '-D', "DESK_XIP_OFF=$([int][bool]$NoXip)", '-D', "DESK_PHONE_HEAP_KB=$PhoneHeapKB",
              '-D', 'IDF_TARGET=esp32p4', '-D', "SIMPLEGO_DIR=$SimpleGo", '-D', "SIMPLEGO_TOR_DIR=$torDir")
 if (-not $SkipRust) {
     # 1. Configure without the archive: the Rust build needs the toolchain flags and config.
@@ -68,13 +71,16 @@ if (-not $SkipRust) {
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
     } finally { Pop-Location }
     Copy-Item "$env:CARGO_TARGET_DIR/riscv32imafc-esp-espidf/release/libp4_tor.a" $archive -Force
+    # #112: every libc write() of the archive goes through sgtor_stdio_write
+    # (sg_tor_threads.c): a failed console write is dropped, never a Rust panic.
     # 2. The archive's C allocator goes to the counted PSRAM allocator of lab.c; its
     # entropy to the SimpleGo core (simplego_tor_* in sg_transport_tor.c, fail closed);
     # its zstd gets the prefix sgtor_ so the core's zstd stays apart.
     riscv32-esp-elf-objcopy --redefine-sym malloc=tor_c_malloc --redefine-sym calloc=tor_c_calloc `
         --redefine-sym realloc=tor_c_realloc --redefine-sym free=tor_c_free `
         --redefine-sym esp_fill_random=simplego_tor_fill_random --redefine-sym esp_random=simplego_tor_random `
-        --redefine-sym getrandom=simplego_tor_getrandom $archive
+        --redefine-sym getrandom=simplego_tor_getrandom `
+    --redefine-sym write=sgtor_stdio_write $archive
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $nm = (Get-Command riscv32-esp-elf-nm).Source
     python "$repo/experiments/arti-p4-smp/lab/zstd_rename.py" $archive $nm "$Out/zstd.syms"

@@ -23,7 +23,7 @@ $env:IDF_PYTHON_ENV_PATH = 'D:/SimpleGo/espressif/python_env/idf6.1_py3.13_env'
 if ((git -C $env:IDF_PATH rev-parse HEAD) -ne '051e4c4eb20346e043cdd47bc388fde75ff8af63') { throw 'Unexpected IDF revision' }
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path.Replace('\','/')
 $torDir = "$repo/components/simplego_tor"
-foreach ($f in 'arti.rs','board_smp.rs','mod.rs','status.rs','tokens.rs','transport.rs') {
+foreach ($f in 'arti.rs','board_smp.rs','lossy.rs','mod.rs','status.rs','tokens.rs','transport.rs') {
     Copy-Item "$torDir/rust/$f" "$Lab/p4-tor/src/sgtor/$f" -Force
 }
 $proj = "$PSScriptRoot/link-check"
@@ -52,10 +52,13 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $archive = "$Out/libsimplego_tor.a"
 Copy-Item "$env:CARGO_TARGET_DIR/riscv32imafc-esp-espidf/release/libp4_tor.a" $archive -Force
 # 3. As the desk build: the archive's C allocator, entropy and zstd names.
+# #112: every libc write() of the archive goes through sgtor_stdio_write
+# (sg_tor_threads.c): a failed console write is dropped, never a Rust panic.
 riscv32-esp-elf-objcopy --redefine-sym malloc=tor_c_malloc --redefine-sym calloc=tor_c_calloc `
     --redefine-sym realloc=tor_c_realloc --redefine-sym free=tor_c_free `
     --redefine-sym esp_fill_random=simplego_tor_fill_random --redefine-sym esp_random=simplego_tor_random `
-    --redefine-sym getrandom=simplego_tor_getrandom $archive
+    --redefine-sym getrandom=simplego_tor_getrandom `
+    --redefine-sym write=sgtor_stdio_write $archive
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $nm = (Get-Command riscv32-esp-elf-nm).Source
 python "$repo/experiments/arti-p4-smp/lab/zstd_rename.py" $archive $nm "$Out/zstd.syms"
