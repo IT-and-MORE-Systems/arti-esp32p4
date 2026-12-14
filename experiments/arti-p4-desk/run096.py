@@ -75,7 +75,9 @@ async def one_start(root, label, run_label, kind, folder):
     threading.Thread(target=dev.reader, daemon=True).start()
     rec = {"label": label, "run": run_label, "kind": kind, "started": time.strftime("%Y-%m-%d %H:%M")}
     try:
-        if kind in ("install", "sdgo"):  # sdgo: the held start of the installed image
+        # sdgo: the held start of the installed image; #112 phoneinstall: the boot
+        # after installing an image built with -PhoneHeapKB (it may end BLOCKED).
+        if kind in ("install", "sdgo", "phoneinstall"):
             rec["attempt"] = "booked by install"
         else:
             rec["attempt"] = r92.reserve(root, run_label)
@@ -89,6 +91,10 @@ async def one_start(root, label, run_label, kind, folder):
             # #106: a restart with the Phone's PSRAM for Tor (MB[0] KB) and that ceiling.
             dev.expect_boot = True
             dev.write(f"torfit {'cold' if kind == 'fitcold' else 'warm'} {MB[0]} {MARGIN[0]}")
+        elif kind in ("phonewarm", "phonecold"):
+            # #112: a restart with the Phone's fragmented PSRAM and the start ceiling MB[0] KB.
+            dev.expect_boot = True
+            dev.write(f"torphone {'cold' if kind == 'phonecold' else 'warm'} {MB[0]}")
         elif kind == "sdgo":
             # #104: the held start goes on with the directory slots on the card.
             dev.expect_boot = False
@@ -110,7 +116,7 @@ async def one_start(root, label, run_label, kind, folder):
             dev.expect_boot = True
             dev.write("torprobefail")
         # #103: a start under a ceiling may end BLOCKED instead (the ceiling crossed).
-        ends = ("ready", "blocked") if kind.startswith("ceil") or kind.startswith("fit") else ("ready",)
+        ends = ("ready", "blocked") if kind.startswith(("ceil", "fit", "phone")) else ("ready",)
         ready = await dev.wait(lambda r: r.get("_p") == "SG96" and r.get("event") == "phase" and r.get("phase") in ends, 15 * 60, t0)
         rec["ended_in"] = ready.get("phase") if ready else None
         rec["ready_seen"] = ready is not None
@@ -231,6 +237,51 @@ def ask_cmd(root, label, run_label, lines):
     print(json.dumps([{k: r.get(k) for k in ("event", "tag", "kat_pass", "kat_fail", "kat_skipped", "sha_on", "sha_min", "rsa_on")} for r in rows]))
 
 
+async def listen(root, label, folder, lines, secs):
+    """#112: console lines to the running board (no reset), then listen SECS
+    seconds; the capture stays in FOLDER."""
+    ids = r92.read(root / "matched" / label / "identity.json")
+    dev = r92.Device(folder, ids)
+    dev.expect_boot = False
+    threading.Thread(target=dev.reader, daemon=True).start()
+    try:
+        t1 = dev.now()
+        for line in lines:
+            dev.write("")
+            await asyncio.sleep(0.5)
+            dev.write(line)
+            await asyncio.sleep(1.5)
+        await asyncio.sleep(secs)
+        keep = ("yield", "idle_gaps", "stacks", "stderr_failing", "stderr_probe", "stderr_test", "torrestart", "phone_heap_released",
+                "phase", "tor_ready", "tor_failed", "start_ceiling_exceeded", "tor_thread_end", "tor_stopping", "torstart")
+        await asyncio.sleep(0.3)
+        dev.out.flush()
+        # Parsed from the capture itself (every row prefix).
+        import cold109
+        rows = [r for _, r in cold109.rows(folder / "device.uart") if r.get("event") in keep]
+        return rows, dev.panic, dev.unexplained
+    finally:
+        dev.stop = True
+        await asyncio.sleep(0.3)
+        if dev.port:
+            dev.port.close()
+        dev.out.close()
+
+
+def listen_cmd(root, label, run_label, lines, secs):
+    folder = root / "runs" / run_label
+    n = len(list(folder.glob("listen*")))
+    sub = folder / f"listen{n}"
+    sub.mkdir(parents=True)
+    rows, panic, unexplained = asyncio.run(listen(root, label, sub, lines, secs))
+    r92.save(sub / "rows.json", {"lines": lines, "rows": rows, "panic": panic, "unexplained_restart": unexplained})
+    for r in rows:
+        if r.get("event") == "stacks":
+            r = {"event": "stacks", "tor": [t for t in r.get("tasks", []) if str(t[0]).startswith(("tor", "dir", "md", "sha", "pthread"))]}
+        print(json.dumps(r)[:400])
+    print(json.dumps({"panic": panic, "unexplained_restart": unexplained, "capture": str(sub.name)}))
+
+
 MB = [0]
 MARGIN = [1536]
 
@@ -279,7 +330,7 @@ def main():
     s = sub.add_parser("time")
     s.add_argument("label")
     s.add_argument("run_label")
-    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest", "storesd", "ceilwarm", "ceilcold", "sdgo", "fitwarm", "fitcold"])
+    s.add_argument("kind", choices=["install", "warm", "cold", "probefail", "staletest", "storesd", "ceilwarm", "ceilcold", "sdgo", "fitwarm", "fitcold", "phonewarm", "phonecold", "phoneinstall"])
     s.add_argument("--mb", type=int, default=0, help="#103: the start ceiling for ceilwarm and ceilcold (MB)")
     s.add_argument("--margin", type=int, default=1536, help="#107: KB kept free beyond the ceiling in a fit run")
     s = sub.add_parser("fetch", help="the history of the running board (no reset) into RUN's receipt")
@@ -293,6 +344,11 @@ def main():
     s.add_argument("label")
     s.add_argument("run_label")
     s.add_argument("lines", nargs="+")
+    s = sub.add_parser("listen", help="#112: console lines to the running board (no reset), then listen")
+    s.add_argument("label")
+    s.add_argument("run_label")
+    s.add_argument("secs", type=int)
+    s.add_argument("lines", nargs="*")
     s = sub.add_parser("table")
     s.add_argument("runs", nargs="+")
     a = p.parse_args()
@@ -304,6 +360,8 @@ def main():
         fetch_cmd(a.root, a.label, a.run_label)
     elif a.cmd == "card":
         card_cmd(a.root, a.label, a.run_label, a.line)
+    elif a.cmd == "listen":
+        listen_cmd(a.root, a.label, a.run_label, a.lines, a.secs)
     elif a.cmd == "ask":
         ask_cmd(a.root, a.label, a.run_label, a.lines)
     else:

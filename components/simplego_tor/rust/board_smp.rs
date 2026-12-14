@@ -254,10 +254,14 @@ fn ceiling_stop(sink: &Arc<dyn client::Sink>, at: &str) -> anyhow::Error {
     dirflash::stop_load_and_wait();
     let (ceil, hit) = crate::alloc::ceiling();
     st::update(|x| x.arti_blocked = st::BLOCKED_MEMORY);
-    sink.emit(json!({"event":"start_ceiling_exceeded","at":at,"ceiling":ceil,"heap_seen":hit,"heap_now":crate::alloc::heap().current}));
-    t::set_status(t::STATE_FAILED, 0, "the start exceeded its memory ceiling");
+    // #112: or a block of 1 MiB or more did not fit the largest free block.
+    let (n, size, largest, step) = crate::alloc::short();
+    sink.emit(json!({"event":"start_ceiling_exceeded","at":at,"ceiling":ceil,"heap_seen":hit,"heap_now":crate::alloc::heap().current,
+        "refused":n,"refused_size":size,"refused_largest_free":largest,"refused_step":step,"biggest_request":crate::alloc::biggest()}));
+    let why = if hit != 0 { "the start exceeded its memory ceiling" } else { "the start needs a larger free memory block" };
+    t::set_status(t::STATE_FAILED, 0, why);
     sgtor_release_start_memory();
-    anyhow::anyhow!("the start exceeded its memory ceiling")
+    anyhow::anyhow!(why)
 }
 
 /// #097: the stored directory's load, started at boot (`sgtor_service_preload`).
@@ -277,6 +281,9 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     use arti_client::lab_observe::dir_snapshot;
     let mut slot = lock(&PRELOAD);
     if slot.is_some() { return 0; }
+    board::register_cpu_clock();
+    // #112: the start begins with this load (refusals before it do not count).
+    crate::alloc::start_mark();
     let ignore = IGNORE_DIR.load(Relaxed);
     dirflash::STOP_LOAD.store(false, Relaxed);
     dirflash::PARSE_AHEAD.store(!ignore, Relaxed);
@@ -286,6 +293,8 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     // priority too, so that it keeps up with the downloads.
     arti_client::lab_observe::dir_pack::set_thread_hook(|| unsafe { board::tor_task_priority(1) });
     dir_snapshot::preload_begin();
+    // #112: its own name, the Kconfig priority and core (FreeRTOS).
+    board::thread_next(c"tor-dirpre", 48 * 1024);
     let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(48 * 1024).spawn(move || {
         /// Ends the preload for every waiter, even after a panic.
         struct End;
@@ -429,6 +438,8 @@ fn start(provision: bool) -> i32 {
     let stop2 = stop.clone();
     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
+    // #112: its own name, the Kconfig priority and core (FreeRTOS).
+    board::thread_next(c"tor-main", 48 * 1024);
     let thread = std::thread::Builder::new().name("tor".into()).stack_size(48 * 1024).spawn(move || {
         let sink = svc().sink.clone();
         let rc = match session(stop2, provision) {
@@ -642,8 +653,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let (mut rtc_ms, mut lab_ms) = (0i64, 0i64);
     unsafe { desk_start_readings(&mut rtc_ms, &mut lab_ms) };
     alloc::register_stage_probe();
+    // #112: log lines through a writer that drops them when the console
+    // fails (the Phone's USB console returns EIO without a host), and no
+    // report of that on stderr (tracing-subscriber's own eprintln! panicked).
     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false)
-        .without_time().with_target(true).try_init();
+        .without_time().with_target(true).with_writer(|| crate::sgtor::lossy::Lossy::stdout())
+        .log_internal_errors(false).try_init();
     // #092: no time from the PC or the core. The platform clock stays unset
     // (Arti's trusted wall clock reads as the epoch) until the rule accepts.
     let platform = Arc::new(PlatformTime::cold(false));
@@ -670,9 +685,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     // checked; its end is joined after the clock. Without a preload, the load
     // runs here as before #097.
     let preloaded = lock(&PRELOAD).take();
+    // #112: without a preload the start begins here.
+    if preloaded.is_none() { crate::alloc::start_mark(); }
     let (early, dir_load) = match preloaded {
         Some(h) => (dirflash::early_wait(), Err(h)),
         None => {
+            board::thread_next(c"tor-dirload", 48 * 1024);
             let r: DirLoad = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
                 .spawn(|| { unsafe { board::tor_lower_priority() }; dirflash::load(slots()) })?
                 .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
@@ -701,7 +719,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     // t106fw aborted here, "OS can't spawn worker thread"), BLOCKED (memory).
     if crate::alloc::ceiling().0 != 0 {
         let (free, _, largest, _) = board::psram();
-        if crate::alloc::ceiling().1 != 0 || free < RUNTIME_ROOM || largest < RUNTIME_STACK as i64 {
+        if crate::alloc::memory_stop() || free < RUNTIME_ROOM || largest < RUNTIME_STACK as i64 {
             sink.emit(json!({"event":"start_room","psram_free":free,"psram_largest":largest,"needed":RUNTIME_ROOM}));
             // #107: the load at boot may still run: stop it and wait for it, so
             // what it holds is released with the rest.
@@ -710,6 +728,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             return Err(ceiling_stop(&sink, "runtime"));
         }
     }
+    // #112: the runtime's workers (and the blocking threads they start) are "tor-rt".
+    board::thread_next(c"tor-rt", RUNTIME_STACK);
     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2).max_blocking_threads(2).thread_stack_size(RUNTIME_STACK)
         .on_thread_start(|| unsafe { board::tor_lower_priority() })
@@ -816,7 +836,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                          "discarded":PRELOAD_DISCARDED.load(Relaxed),"preloaded":preloaded,"store":DIR_STORE.load(Relaxed),
                          "res":sink.resources()}));
         // #103: the preload may already have crossed the start ceiling.
-        if crate::alloc::ceiling().1 != 0 { return Err(ceiling_stop(&sink, "preload")); }
+        if crate::alloc::memory_stop() { return Err(ceiling_stop(&sink, "preload")); }
         st::update(|x| x.clock_blocked = st::BLOCKED_NONE);
         publish_clock(&platform, &tc)?;
         CONNECTS_AT_SET.store(counters.connects.load(Relaxed), Relaxed);
@@ -869,7 +889,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let ceiling_watch = async {
             loop {
                 tokio::time::sleep(Duration::from_millis(100)).await;
-                if crate::alloc::ceiling().1 != 0 { return; }
+                if crate::alloc::memory_stop() { return; }
             }
         };
         // #106: and at once on a stop (the cancel of a reclaim): Arti's bootstrap
@@ -893,7 +913,21 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // 3. Ready only inside a verified consensus window (no floor is stored here).
         loop {
             if stop_task.load(Relaxed) { return Ok(()); }
-            match timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)).await {
+            // #112: the wait for a consensus inside its window (an expired
+            // stored one: the new one is downloaded now) stops as the bootstrap
+            // does when a block does not fit, instead of retrying until the
+            // directory expires.
+            let mem_watch = async {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    if crate::alloc::memory_stop() { return; }
+                }
+            };
+            let waited = tokio::select! {
+                w = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)) => w,
+                () = mem_watch => { progress.abort(); return Err(ceiling_stop(&sink, "consensus")); }
+            };
+            match waited {
                 Ok(_) => {
                     st::update(|x| x.clock_blocked = st::BLOCKED_NONE);
                     // #100: a floor raised by this consensus applies to Arti's next downloads.
@@ -943,6 +977,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let snap_stop = Arc::new(AtomicBool::new(false));
         let snap = {
             let (snap_stop, policy, owner, sink, dirs) = (snap_stop.clone(), policy.clone(), owner.clone(), sink.clone(), dirs.clone());
+            // #112: its own name, the Kconfig priority and core (FreeRTOS).
+            board::thread_next(c"tor-dirsnap", 48 * 1024);
             std::thread::Builder::new().name("dirsnap".into()).stack_size(48 * 1024).spawn(move || {
                 unsafe { board::tor_lower_priority() };
                 let pause = || std::thread::sleep(Duration::from_millis(20));
@@ -1040,4 +1076,17 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     drop(state);
     board::stacks(13);
     result
+}
+
+/// #112 LAB: the longest stretch a Tor thread ran between two yields (ms) and
+/// the yields made, from the directory work's yield points.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_yield(out: *mut u32, n: usize) -> usize {
+    let (ms, yields) = arti_client::lab_observe::prof::yielding::longest_stretch_ms();
+    if out.is_null() || n < 2 { return 0; }
+    // SAFETY: the caller gives room for n values.
+    unsafe { *out = ms; *out.add(1) = yields; }
+    if n >= 3 { unsafe { *out.add(2) = u32::from(arti_client::lab_observe::prof::yielding::cpu_measured()); } }
+    n.min(3)
 }

@@ -70,3 +70,6 @@ CONFIG_SIMPLEGO_RX_DEAD_SEC=60
 # is for devices without one. The directory slots on the SD card (as the Phone).
 CONFIG_SIMPLEGO_TOR_PLATFORM=n
 CONFIG_SIMPLEGO_TOR_DIR_STORE_SDCARD=y
+
+# #112 (lab): per-task CPU time, for the yield points' stretch measure.
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

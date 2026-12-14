@@ -1,0 +1,100 @@
+diff --git a/p4-deps/lzma-rs-0.3.0/src/decode/lzbuffer.rs b/p4-deps/lzma-rs-0.3.0/src/decode/lzbuffer.rs
+index e5aacb7..ea69993 100644
+--- a/p4-deps/lzma-rs-0.3.0/src/decode/lzbuffer.rs
++++ b/p4-deps/lzma-rs-0.3.0/src/decode/lzbuffer.rs
+@@ -160,7 +160,11 @@ where
+     W: io::Write,
+ {
+     stream: W,        // Output sink
+-    buf: Vec<u8>,     // Circular buffer
++    // #112 (lab): the circular buffer in pages of `PAGE` bytes, each made when
++    // first written (fallible), instead of one vector of up to the dictionary
++    // size (4 MiB for a consensus) grown by reallocation. No block is larger
++    // than a page; the bytes and their order are the same.
++    buf: Vec<Box<[u8]>>, // Circular buffer
+     dict_size: usize, // Length of the buffer
+     memlimit: usize,  // Buffer memory limit
+     cursor: usize,    // Current position
+@@ -184,27 +188,55 @@ where
+     }
+ 
+     fn get(&self, index: usize) -> u8 {
+-        *self.buf.get(index).unwrap_or(&0)
++        self.buf
++            .get(index >> PAGE_BITS)
++            .and_then(|p| p.get(index & (PAGE - 1)))
++            .copied()
++            .unwrap_or(0)
+     }
+ 
+     fn set(&mut self, index: usize, value: u8) -> error::Result<()> {
+-        let new_len = index + 1;
+-
+-        if self.buf.len() < new_len {
+-            if new_len <= self.memlimit {
+-                self.buf.resize(new_len, 0);
+-            } else {
++        let page = index >> PAGE_BITS;
++        while self.buf.len() <= page {
++            // The pages cover at most the dictionary; the memory limit counts
++            // the bytes up to the index written, as before.
++            if index + 1 > self.memlimit {
+                 return Err(error::Error::LzmaError(format!(
+                     "exceeded memory limit of {}",
+                     self.memlimit
+                 )));
+             }
++            let mut v: Vec<u8> = Vec::new();
++            if v.try_reserve_exact(PAGE).is_err() || self.buf.try_reserve(1).is_err() {
++                return Err(error::Error::LzmaError(format!(
++                    "out of memory for a dictionary page of {} bytes",
++                    PAGE
++                )));
++            }
++            v.resize(PAGE, 0);
++            self.buf.push(v.into_boxed_slice());
++        }
++        self.buf[page][index & (PAGE - 1)] = value;
++        Ok(())
++    }
++
++    /// #112: write the bytes `0..end` of the window to the output, page by page.
++    fn write_window(&mut self, end: usize) -> io::Result<()> {
++        let mut at = 0;
++        while at < end {
++            let page = &self.buf[at >> PAGE_BITS];
++            let n = (end - at).min(PAGE);
++            self.stream.write_all(&page[..n])?;
++            at += n;
+         }
+-        self.buf[index] = value;
+         Ok(())
+     }
+ }
+ 
++/// #112 (lab): page size of the circular buffer (64 KiB).
++const PAGE_BITS: usize = 16;
++const PAGE: usize = 1 << PAGE_BITS;
++
+ impl<W> LzBuffer<W> for LzCircularBuffer<W>
+ where
+     W: io::Write,
+@@ -249,7 +281,7 @@ where
+ 
+         // Flush the circular buffer to the output
+         if self.cursor == self.dict_size {
+-            self.stream.write_all(self.buf.as_slice())?;
++            self.write_window(self.dict_size)?;
+             self.cursor = 0;
+         }
+ 
+@@ -297,7 +329,8 @@ where
+     // Consumes this buffer and flushes any data
+     fn finish(mut self) -> io::Result<W> {
+         if self.cursor > 0 {
+-            self.stream.write_all(&self.buf[0..self.cursor])?;
++            let end = self.cursor;
++            self.write_window(end)?;
+             self.stream.flush()?;
+         }
+         Ok(self.stream)

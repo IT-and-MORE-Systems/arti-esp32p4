@@ -295,3 +295,19 @@ no-reset`, at least 3 hours): one warm start from the then old stored directory,
 READY and until the refresh has replaced it. It tries `torfit` for the start ceiling only if the
 first boot cannot have asked for directory documents yet; otherwise it measures that boot as it is.
 Results: [#111](../../docs/engineering/111-overnight-warm-results.md).
+
+## #112: a fragmented heap, a failing console, thread names
+
+`lab112.patch` and `lzma-rs-lab112.patch` (against "lab110 state (start of #112)"): requests of 1 MiB or
+more are checked against the largest free PSRAM block and refused (the start ends BLOCKED, memory), the
+allocator's `realloc` is the heap's own (a shrink stays in place), the router list grows fallibly, the
+parse ahead runs in batches, the deflated consensus is held in 128 KiB chunks, the stock LZMA window in
+64 KiB pages, long directory loops yield every 200 ms, Tor's threads are named, and a second provisioning
+in one boot opens the state it made. Lab (desk app, `lab112.c`): `torphone warm|cold KB` (the Phone's
+fragmented PSRAM: 16.5 MB free, no block above 2 MB, and the start ceiling), `torphone release`,
+`build-desk.ps1 -PhoneHeapKB KB` (every power-on or external reset pinned), `torstderr` (fd 2 fails with
+EIO, then every Rust print path), `toryield` (idle gaps per core with the task that held the core, the
+Tor side's longest stretch), `torrestart` (stop and start without a reboot). Runner:
+`run096.py time LABEL RUN phonewarm|phonecold --mb KB`, `phoneinstall`, `run096.py listen LABEL RUN SECS
+[LINES]`; `sum112.py PRIVATE/runs/RUN`. Host twin: `P4TOR_LARGEST=BYTES`. Results:
+[#112](../../docs/engineering/112-phone-robust-results.md).

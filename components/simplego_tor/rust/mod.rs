@@ -3,6 +3,8 @@ pub mod transport;
 pub mod tokens;
 pub mod arti;
 pub mod status;
+// #112: console output that never panics.
+pub mod lossy;
 #[cfg(feature = "board")]
 pub mod board_smp;
 #[cfg(feature = "board")]
