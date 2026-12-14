@@ -287,3 +287,11 @@ and after the quiet minute it prints the refresh's stage log (`STAGES_END`), its
 `attach110.py PRIVATE LABEL RUN MINUTES [--nudge-after S]` listens to the running board until its
 directory watcher reports an update (`update` row), sending `torupdate` once after S seconds if none
 came by then.
+
+## #111: the overnight warm start on the board
+
+`warm111.py PRIVATE LABEL RUN`, run right after a bootloader hold (`esptool chip-id --after
+no-reset`, at least 3 hours): one warm start from the then old stored directory, captured until
+READY and until the refresh has replaced it. It tries `torfit` for the start ceiling only if the
+first boot cannot have asked for directory documents yet; otherwise it measures that boot as it is.
+Results: [#111](../../docs/engineering/111-overnight-warm-results.md).

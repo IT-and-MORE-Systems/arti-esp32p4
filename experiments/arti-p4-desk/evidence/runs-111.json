@@ -1,0 +1,194 @@
+{
+ "assignment": 111, 
+ "image": "r110a", 
+ "hold": {
+  "start_utc": "2026-12-14T08:42:51Z", 
+  "end_utc": "2026-12-14T11:43:58Z", 
+  "duration_s": 10867, 
+  "method": "esptool chip-id --after no-reset (read only)"
+ }, 
+ "run": "t111w", 
+ "reset_utc": "2026-12-14T11:44:06Z", 
+ "boots": 1, 
+ "ledger_after": 93, 
+ "path": "no ceiling", 
+ "torfit": {
+  "sent_utc": "2026-12-14T11:44:13Z", 
+  "accepted": false, 
+  "board_row": "unknown_line len 23", 
+  "command_bytes": 22, 
+  "directory_rows_when_sent": []
+ }, 
+ "result": "READY", 
+ "stored_consensus": {
+  "valid_after_unix": 1797235200, 
+  "age_at_load_s_approx": 13483
+ }, 
+ "saved_consensus_valid_after_unix": 1797246000, 
+ "times_s": {
+  "t_dir_certs_s": 10.0, 
+  "t_dir_microdescs_s": 14.3, 
+  "t_first_circuit_s": 14.7, 
+  "t_ready_s": 58.8, 
+  "arti_bootstrap_ms": 7257, 
+  "tor_ready_since_tor_start_ms": 46043, 
+  "waited_for_current_consensus_ms": 34581
+ }, 
+ "tor_heap_bytes": {
+  "start_peak": 14318376, 
+  "load_peak": 11567780, 
+  "first_save_peak": 11293747
+ }, 
+ "refresh": {
+  "kind": "full", 
+  "bytes": 3641173, 
+  "requests": 1, 
+  "failed_downloads": 0, 
+  "start_ms": 10590, 
+  "dur_ms": 34102, 
+  "window_peak": 14318376, 
+  "heap_before": 7647325, 
+  "heap_after": 8101273, 
+  "alloc_failed": 0, 
+  "largest_before": 18874368, 
+  "largest_after": 18350080, 
+  "lowest_sampled": 18122676
+ }, 
+ "refresh_stages_name_heap_peakbefore_ms": [
+  [
+   "request", 
+   8231187, 
+   8756018, 
+   0
+  ], 
+  [
+   "response", 
+   11377007, 
+   13501255, 
+   24665
+  ], 
+  [
+   "expanded", 
+   11376511, 
+   11377671, 
+   24730
+  ], 
+  [
+   "parsed", 
+   12785046, 
+   12959836, 
+   30205
+  ], 
+  [
+   "stored", 
+   13104456, 
+   13104520, 
+   30214
+  ], 
+  [
+   "added", 
+   13104456, 
+   13104456, 
+   30214
+  ], 
+  [
+   "packed", 
+   10195292, 
+   14318376, 
+   30941
+  ], 
+  [
+   "verified", 
+   10317690, 
+   10477806, 
+   33187
+  ], 
+  [
+   "partial", 
+   11690013, 
+   12107011, 
+   34335
+  ], 
+  [
+   "replaced", 
+   8924253, 
+   11705431, 
+   34416
+  ], 
+  [
+   "complete", 
+   9081719, 
+   9641677, 
+   35695
+  ]
+ ], 
+ "psram_samples_s_free_minever_largest": [
+  [
+   14.6, 
+   23699240, 
+   23609096, 
+   23068672
+  ], 
+  [
+   15.1, 
+   22692236, 
+   22130080, 
+   22020096
+  ], 
+  [
+   45.2, 
+   18497132, 
+   18442964, 
+   14942208
+  ], 
+  [
+   75.3, 
+   21820060, 
+   14766484, 
+   16777216
+  ], 
+  [
+   105.4, 
+   20292404, 
+   14766484, 
+   15728640
+  ], 
+  [
+   135.5, 
+   22994828, 
+   14766484, 
+   18350080
+  ], 
+  [
+   165.7, 
+   22994856, 
+   14766484, 
+   18350080
+  ], 
+  [
+   195.7, 
+   23009208, 
+   14766484, 
+   18350080
+  ], 
+  [
+   225.9, 
+   23009236, 
+   14766484, 
+   18350080
+  ], 
+  [
+   246.2, 
+   23009240, 
+   14766484, 
+   18350080
+  ]
+ ], 
+ "first_save": {
+  "ms": 27754, 
+  "readback_ms": 8670, 
+  "written": 2479697
+ }, 
+ "panic": false, 
+ "unexplained_boot": false
+}
