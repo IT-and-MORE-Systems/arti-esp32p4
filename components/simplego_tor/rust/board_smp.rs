@@ -282,6 +282,9 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     dirflash::PARSE_AHEAD.store(!ignore, Relaxed);
     dirflash::early_reset();
     arti_client::lab_observe::dir_pre::set_thread_hook(|| unsafe { board::tor_task_priority(1) });
+    // #109: the thread deflating the store's texts runs at the main task's
+    // priority too, so that it keeps up with the downloads.
+    arti_client::lab_observe::dir_pack::set_thread_hook(|| unsafe { board::tor_task_priority(1) });
     dir_snapshot::preload_begin();
     let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(48 * 1024).spawn(move || {
         /// Ends the preload for every waiter, even after a panic.
@@ -304,6 +307,16 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
         Ok(h) => { *slot = Some(h); 0 }
         Err(_) => { dir_snapshot::preload_end(); -1 }
     }
+}
+
+/// #109 lab: deflate the store's texts in RAM (level 1 to 9) or not (0) from
+/// now on. On by default, level 1.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_pack(level: u8) {
+    use arti_client::lab_observe::dir_pack;
+    dir_pack::set_on(level != 0);
+    if level != 0 { dir_pack::set_level(level); }
 }
 
 /// #100 lab: the next warm-start clock probe counts the first stored Guard as
@@ -918,6 +931,11 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // #103: the ceiling is for the start only; what the start alone needed goes.
         let (ceil, _) = crate::alloc::ceiling();
         sink.emit(json!({"event":"start_peak","heap_peak":crate::alloc::heap().peak,"ceiling":ceil}));
+        // #109 lab: the directory stages of the start with the heap peak before
+        // each, the peak since the last one, and the deflated texts.
+        #[cfg(feature = "lab")]
+        sink.emit(json!({"event":"start_stages","stages":board::stage_log(),"peak_since_last":crate::alloc::stage_take(),
+            "pack":arti_client::lab_observe::dir_pack::stats(),"ms":boot_ms()}));
         crate::alloc::set_ceiling(0);
         sgtor_release_start_memory();
 

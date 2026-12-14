@@ -101,6 +101,7 @@ extern void sd_info(void), sd_format(void), sd_speed(void), sd_seed(void), sd_sl
 #define SD_MARKER "/sdcard/tor104.go"
 #define SD_HOLD_S 900
 extern void sgtor_lab_dir_store(uint8_t kind);
+extern void sgtor_lab_pack(uint8_t level);
 extern void sgtor_set_start_ceiling(uint32_t bytes);
 extern uint32_t sgtor_release_start_memory(void);
 extern void sgtor_service_hw_row(void);
@@ -268,6 +269,11 @@ static RTC_NOINIT_ATTR uint32_t ceil_mb_flag;
 static RTC_NOINIT_ATTR uint32_t fit_kb_flag;
 static RTC_NOINIT_ATTR uint32_t fit_margin_flag;
 static uint32_t fit_kb_boot, fit_margin_boot;
+/* #109 lab: "torpack off|on|N" chooses whether Tor deflates its directory
+ * texts in RAM (N: level 1..9; on: 1) from the next boot on. Kept across
+ * software restarts until changed; a power-on reset means the default (on). */
+#define PACK_MAGIC 0x53470000u
+static RTC_NOINIT_ATTR uint32_t pack_flag;
 static RTC_NOINIT_ATTR uint32_t cold_dir_flag;
 static bool cold_dir_boot, probe_fail_boot, stale_test_boot, store_sd_boot;
 static uint32_t ceil_mb_boot;
@@ -651,6 +657,13 @@ static void console_line(char *line)
     else if (strcmp(line, "sdseed") == 0) tor_job(19);
     else if (strcmp(line, "sdls") == 0) tor_job(20);
     else if (strcmp(line, "torstart") == 0) tor_job(23);
+    else if (strncmp(line, "torpack ", 8) == 0) {
+        int level = strcmp(line + 8, "off") == 0 ? 0 : strcmp(line + 8, "on") == 0 ? 1 : atoi(line + 8);
+        if (level >= 0 && level <= 9) {
+            pack_flag = PACK_MAGIC | (uint32_t)level;
+            printf("SG109 {\"event\":\"torpack_set\",\"level\":%d}\n", level);
+        } else puts("SG109 {\"event\":\"torpack_refused\"}");
+    }
     else if (strcmp(line, "tornewcirc") == 0) tor_job(24);
     else if (strncmp(line, "torfit ", 7) == 0) {
         /* "torfit warm 8550" or "torfit cold 8550": KB for Tor's heap (1024..30720) */
@@ -821,6 +834,13 @@ void app_main(void)
                "\"psram_free_after\":%u,\"cold\":%s}\n", (unsigned)fit_kb_boot, (unsigned)fit_margin_boot, (unsigned)before,
                (unsigned)reserved, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
                cold_dir_boot ? "true" : "false");
+    }
+    /* #109: the packing chosen with "torpack" (default: on, level 1). */
+    if ((pack_flag & 0xffff0000u) == PACK_MAGIC && (pack_flag & 0xffffu) <= 9) {
+        sgtor_lab_pack((uint8_t)(pack_flag & 0xffu));
+        printf("SG109 {\"event\":\"pack\",\"level\":%u}\n", (unsigned)(pack_flag & 0xffu));
+    } else {
+        printf("SG109 {\"event\":\"pack\",\"level\":1,\"default\":true}\n");
     }
     lab_event("tor_preload", sgtor_lab_preload());
     int rc = simplego_core_init();

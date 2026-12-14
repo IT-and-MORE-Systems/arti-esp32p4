@@ -192,3 +192,21 @@ exists. The estimate comes from measured phase times of desk board starts (the m
   fits with about 3.9 MB to spare after Tor's stacks; a cold start is stopped at 43 s, about 1.4 MB
   short. Plan the ceiling about 1.2 MB below the PSRAM Tor may use.
 
+## 12. After #109
+
+- **Cold start fits.** Archive 0.109.0 keeps the directory texts the store holds until the first save
+  deflated in RAM. On the desk board with XIP off, a cold start (no stored directory, Guard state
+  kept) under a 15.5 MB start ceiling reaches READY with a Tor heap peak of 11.1 to 11.6 MB (before:
+  BLOCKED at 16.8 MB; 17.0 MB peak when allowed to finish). The heap at rest before the first save falls
+  from about 17.6 to about 10.3 MB, and the first save peaks at 11.5 MB (#106: 18.0 MB). No API change: the exports are those of 0.108.0.
+- **Static data.** Tor's `.data` and `.bss` (about 20 KB) are in internal RAM; with XIP off its code and
+  read-only data are in flash. Tor adds no static PSRAM, so the ceiling stays 15.5 MB. With XIP on its
+  code and read-only data (4.3 MB) would be in PSRAM.
+- **One more thread.** During the start a worker (`dirpack`) deflates the texts: 96 KiB of PSRAM stack
+  while it runs, not Tor heap. Count it with Tor's thread stacks.
+- **Contiguous blocks.** The start makes single allocations of about 1.1 to 1.2 MB (the microdescriptor
+  index, the parsed router list). On the desk board an XIP-off run aborted when free PSRAM was 2.3 MB but
+  the largest block only 1.28 MB (t109c1). Keep PSRAM headroom beyond the ceiling, and expect
+  fragmentation to matter more than the total.
+- **Still open: a warm start with a stale stored directory** fetched a new consensus during the start
+  and peaked at 16.35 MB (t109i), above 15.5 MB, while the new directory replaced the old one.

@@ -26,6 +26,7 @@ transport), #088 (Ethernet) and #090 (clock).
 | `lab/lab098.patch` | #098: on top of `lab097.patch` (commit "lab097 state (start of #098)"): the stored consensus's SHA3 on a second thread during its parse (host test `p4-tor/tests/sha3_098.rs`), thread priorities of the parse ahead. |
 | `lab/lab099.patch` | #099: on top of `lab098.patch` (commit "lab098 state (start of #099)"): request and round timing (`lab_prof::req`, `event`), directory responses applied as they arrive (`set_stream_apply`), LZMA decoded while it arrives (`set_stream_xz`; host test `p4-tor/tests/xz_099.rs`). |
 | `lab/lab100.patch` | #100: on top of `lab099.patch` (commit "lab099 state (start of #100)"): the device's floor for Arti's downloads (`set_consensus_floor`, bounded refusals, tor-dirmgr state tests), the Guard round with immediate fallback replacements (`timesync::guard_round`), tor-circmgr builds without onion-service paths. |
+| `lab/lab109.patch`, `lab/lzma-rs-lab109.patch` | #109: on top of `lab108.patch` (commit "lab108 state (start of #109)"): the store's texts deflated in RAM; the `.xz` dictionary limit in the vendored lzma-rs. |
 | `lab/build-desk.ps1`, `lab/export-patch.sh` | Build the Tor archive and the image; write the patches (`export-patch.sh LAB OUT 096` to `100`). |
 | `device/` | The headless app (ESP-IDF 6.1.1): Ethernet, the core, the serial console, memory rows, lwIP counters (`netcount.c`), the flash owner, the resolver guard. |
 | `run096.py` | #096: phase timing of one start (`install`, `warm`, `cold`) and the table; #097: `ask` sends console lines to the running board. |
@@ -254,3 +255,19 @@ Opening COM8 right after a flash resets the board once more: count two boots for
 above is history). `lendagain` is now `torstart`. `lab108.patch` removes the lent-block arena, the
 download buffer hook, the host twin's `P4TOR_LEND` and `lend_105`.
 
+## #109: the store's texts deflated in RAM
+
+`lab109.patch` (against "lab108 state (start of #109)"): `tor-dirmgr` `storage/lab_pack.rs` keeps the
+texts the store holds until the first save deflated in RAM. Microdescriptors go into blocks of at most
+64 KiB raw, which a worker thread (`dirpack`, 96 KiB stack while it runs) deflates once full; the
+consensus is deflated as one stream. Readers get the inflated text and the usual checks; the slot
+writer copies a deflated consensus stream as it is. On by default. Lab switch `sgtor_lab_pack(level)`
+(0 off, 1 to 9), desk console `torpack off|on|N` (from the next boot on; kept across software
+restarts), host twin `P4TOR_PACK=0|N`; `P4TOR_MD_PAR=N` sets the microdescriptor requests in flight
+(measurement only). The resource rows carry `pack` (raw in, deflated out, jobs, worker ms, waiting,
+waiting peak, left raw, threads); `start_stages` at ready carries the directory stage log of the start.
+`lzma-rs-lab109.patch` (the vendored lzma-rs in `p4-deps`, which the lab patches leave out): the `.xz`
+branch's dictionary limit. Runner: the fit runs as before (`run096.py time LABEL RUN fitcold --mb KB
+--margin KB`); the XIP-off image needs `--margin 6144` (t109c1 aborted with 3072).
+`cold109.py PRIVATE/runs/RUN` sums a start (result, phase peaks, pack counters, first save);
+`attach109.py PRIVATE LABEL RUN MINUTES` listens to the running board until its next directory save.

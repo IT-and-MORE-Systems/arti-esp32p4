@@ -1,0 +1,1309 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 8fdfc0c..d0f331a 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -7753,6 +7753,7 @@ dependencies = [
+  "humantime-serde",
+  "itertools 0.15.0",
+  "memmap2",
++ "miniz_oxide",
+  "oneshot-fused-workaround",
+  "paste",
+  "postage",
+diff --git a/crates/arti-client/src/lib.rs b/crates/arti-client/src/lib.rs
+index ffb8a00..626e724 100644
+--- a/crates/arti-client/src/lib.rs
++++ b/crates/arti-client/src/lib.rs
+@@ -95,6 +95,9 @@ pub mod lab_observe {
+     /// Flash snapshot of the compact directory store.
+     #[cfg(feature = "lab-live")]
+     pub use tor_dirmgr::lab_snapshot as dir_snapshot;
++    /// #109: the compact store's texts deflated in RAM.
++    #[cfg(feature = "lab-live")]
++    pub use tor_dirmgr::lab_pack as dir_pack;
+     /// Onion-service connection phases.
+     #[cfg(feature = "onion-service-client")]
+     pub use tor_hsclient::lab as hs;
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 403a027..c294038 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -1004,7 +1004,9 @@ pub mod lab {
+                         fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+                     }
+                     let mut w = Limited(out, maxlen);
+-                    return match lzma_rs::xz_decompress(&mut &src[..], &mut w) {
++                    // #109: with stock Arti's dictionary memory limit (16 MiB): a
++                    // block that would need more is refused before it is decoded.
++                    return match lzma_rs::lab::xz_decompress_with_dict_limit(&mut &src[..], &mut w, super::LZMA_DICT_MEM_LIMIT) {
+                         Ok(()) => Ok(()),
+                         Err(lzma_rs::error::Error::IoError(e)) if e.kind() == std::io::ErrorKind::FileTooLarge =>
+                             Err(RequestError::ResponseTooLong(maxlen.saturating_add(1))),
+diff --git a/crates/tor-dirmgr/Cargo.toml b/crates/tor-dirmgr/Cargo.toml
+index 1dbf823..4a042db 100644
+--- a/crates/tor-dirmgr/Cargo.toml
++++ b/crates/tor-dirmgr/Cargo.toml
+@@ -16,7 +16,7 @@ all-features = true
+ 
+ [features]
+ lab-private-cache = []
+-lab-compact-cache = []
++lab-compact-cache = ["dep:miniz_oxide"]
+ default = ["mmap", "compression"]
+ full = [
+     "routerdesc",
+@@ -68,6 +68,8 @@ __is_nonadditive = []
+ __is_experimental = []
+ 
+ [dependencies]
++# #109: texts of the compact store deflated in RAM (lab-compact-cache).
++miniz_oxide = { version = "0.9", optional = true }
+ async-trait = "0.1.92"
+ base64ct = "1.8.3"
+ derive_builder = { version = "0.11.2", package = "derive_builder_fork_arti" }
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index df399b2..2fe98d3 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -932,7 +932,9 @@ pub(crate) async fn download<R: Runtime>(
+ 
+     'next_state: loop {
+         let retry_config = state.dl_config();
+-        let parallelism = retry_config.parallelism();
++        // #109 lab measurement: another parallelism for the microdescriptor
++        // downloads (the only schedule above 1); 0 keeps Arti's.
++        let parallelism = crate::lab::md_parallelism_for(retry_config.parallelism());
+ 
+         // In theory this could be inside the loop below maybe?  If we
+         // want to drop the restriction that the missing() members of a
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 871d588..19f0230 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -114,6 +114,9 @@ pub use storage::DocumentText;
+ /// #082 laboratory: flash snapshot of the compact store.
+ #[cfg(feature = "lab-compact-cache")]
+ pub use storage::lab_snapshot;
++/// #109 laboratory: the store's texts deflated in RAM.
++#[cfg(feature = "lab-compact-cache")]
++pub use storage::lab_pack;
+ pub use tor_dircommon::fallback::{FallbackDir, FallbackDirBuilder};
+ pub use tor_netdir::Timeliness;
+ 
+@@ -1947,6 +1950,21 @@ pub mod lab {
+         STREAM_APPLY.store(on, Relaxed);
+     }
+ 
++    /// #109 lab measurement: requests in flight for microdescriptors (0:
++    /// Arti's own schedule). Only the microdescriptor schedule asks for more
++    /// than one at a time, so a parallelism above 1 is replaced.
++    static MD_PARALLELISM: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++    pub fn set_md_parallelism(n: u8) {
++        MD_PARALLELISM.store(n, Relaxed);
++    }
++    pub(crate) fn md_parallelism_for(stock: u8) -> u8 {
++        match MD_PARALLELISM.load(Relaxed) {
++            0 => stock,
++            n if stock > 1 => n,
++            _ => stock,
++        }
++    }
++
+     /// #099: whether the streamed apply is on.
+     pub fn stream_apply() -> bool {
+         STREAM_APPLY.load(Relaxed)
+diff --git a/crates/tor-dirmgr/src/storage.rs b/crates/tor-dirmgr/src/storage.rs
+index abbb8f5..092fb66 100644
+--- a/crates/tor-dirmgr/src/storage.rs
++++ b/crates/tor-dirmgr/src/storage.rs
+@@ -31,6 +31,8 @@ pub(crate) mod sqlite;
+ pub(crate) mod ram;
+ #[cfg(feature = "lab-compact-cache")]
+ pub mod lab_snapshot;
++#[cfg(feature = "lab-compact-cache")]
++pub mod lab_pack;
+ 
+ pub(crate) use sqlite::SqliteStore;
+ 
+diff --git a/crates/tor-dirmgr/src/storage/lab_pack.rs b/crates/tor-dirmgr/src/storage/lab_pack.rs
+new file mode 100644
+index 0000000..aebe0f9
+--- /dev/null
++++ b/crates/tor-dirmgr/src/storage/lab_pack.rs
+@@ -0,0 +1,536 @@
++//! #109: document texts of the compact store kept deflated in RAM.
++//!
++//! A cold start holds every downloaded text until the first snapshot is
++//! written: on the board about 3.6 MB of consensus and 4.7 MB of
++//! microdescriptors, half of the start's peak. With packing on, the store
++//! keeps them deflated instead:
++//!
++//! - microdescriptors go into blocks of at most [`BLOCK`] raw bytes (a text
++//!   never spans two blocks); a full block is handed to a worker thread,
++//!   which deflates it in place;
++//! - the consensus is handed to the same worker and deflated as one stream,
++//!   the raw text is dropped once the stream is complete.
++//!
++//! Until the worker has reached a block or the consensus, it is read raw.
++//! Packing changes where the bytes are, nothing else: every reader gets the
++//! inflated text, and the checks that apply to a text from flash apply to it
++//! (the consensus's SHA3 against its metadata; each microdescriptor's SHA-256
++//! against the digest it is filed under when the cache is read). A block or
++//! stream that cannot be inflated reads as missing (Arti fetches it again).
++#![forbid(unsafe_code)]
++
++use miniz_oxide::deflate::core::{compress, CompressorOxide, TDEFLFlush, TDEFLStatus};
++use miniz_oxide::inflate::stream::{inflate as stream_inflate, InflateState};
++use miniz_oxide::{DataFormat, MZFlush, MZStatus};
++use std::collections::VecDeque;
++use std::io;
++use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
++use std::sync::{Arc, Condvar, Mutex};
++
++/// Raw bytes per microdescriptor block (as a v4 slot block).
++pub const BLOCK: usize = 64 * 1024;
++/// The worker's stack: the compressor's state is built on it before it is
++/// boxed (about 70 KiB, `size_of::<CompressorOxide>()`).
++const STACK: usize = 96 * 1024;
++/// Output grows in steps of this many bytes (no doubling).
++const STEP: usize = 64 * 1024;
++
++static ON: AtomicBool = AtomicBool::new(true);
++static LEVEL: AtomicU32 = AtomicU32::new(1);
++static HOOK: Mutex<Option<fn()>> = Mutex::new(None);
++
++/// Lab switch: pack texts stored from now on (default on). Texts stored
++/// while it is off stay raw for their lifetime.
++pub fn set_on(on: bool) {
++    ON.store(on, Relaxed);
++}
++/// Whether packing is on.
++pub fn on() -> bool {
++    ON.load(Relaxed)
++}
++/// Lab switch: the deflate level of the worker (1 to 9, default 1).
++pub fn set_level(level: u8) {
++    LEVEL.store(u32::from(level.clamp(1, 9)), Relaxed);
++}
++/// Run `f` at the start of every worker thread (the board sets its priority).
++pub fn set_thread_hook(f: fn()) {
++    if let Ok(mut h) = HOOK.lock() {
++        *h = Some(f);
++    }
++}
++
++/// Counters: raw bytes packed, deflated bytes made, jobs done, time in the
++/// worker (ms), raw bytes waiting now and at most, jobs that were left raw
++/// (no memory, or no gain), worker threads started.
++pub static RAW_IN: AtomicUsize = AtomicUsize::new(0);
++pub static Z_OUT: AtomicUsize = AtomicUsize::new(0);
++pub static JOBS: AtomicU32 = AtomicU32::new(0);
++pub static WORK_MS: AtomicU32 = AtomicU32::new(0);
++pub static WAITING: AtomicUsize = AtomicUsize::new(0);
++pub static WAITING_PEAK: AtomicUsize = AtomicUsize::new(0);
++pub static LEFT_RAW: AtomicU32 = AtomicU32::new(0);
++pub static THREADS: AtomicU32 = AtomicU32::new(0);
++
++/// The counters as one array (see the statics above).
++pub fn stats() -> [u64; 8] {
++    [
++        RAW_IN.load(Relaxed) as u64,
++        Z_OUT.load(Relaxed) as u64,
++        u64::from(JOBS.load(Relaxed)),
++        u64::from(WORK_MS.load(Relaxed)),
++        WAITING.load(Relaxed) as u64,
++        WAITING_PEAK.load(Relaxed) as u64,
++        u64::from(LEFT_RAW.load(Relaxed)),
++        u64::from(THREADS.load(Relaxed)),
++    ]
++}
++
++fn bad(what: &'static str) -> io::Error {
++    io::Error::new(io::ErrorKind::InvalidData, what)
++}
++
++/// Deflate `input` (raw deflate, as the slots hold it). `None` if memory runs
++/// out or the stream would not be smaller than the input.
++fn deflate(c: &mut CompressorOxide, input: &[u8]) -> Option<Vec<u8>> {
++    c.reset();
++    c.set_format_and_level(DataFormat::Raw, LEVEL.load(Relaxed) as u8);
++    // A stream as long as the input is no gain: stop there.
++    let limit = input.len();
++    let mut out: Vec<u8> = Vec::new();
++    let first = (limit / 3).max(1024);
++    out.try_reserve_exact(first).ok()?;
++    out.resize(first, 0);
++    let (mut rest, mut pos) = (input, 0usize);
++    loop {
++        let (status, used, made) = compress(c, rest, &mut out[pos..], TDEFLFlush::Finish);
++        pos += made;
++        rest = rest.get(used..)?;
++        match status {
++            TDEFLStatus::Done => {
++                out.truncate(pos);
++                out.shrink_to_fit();
++                return (pos < limit).then_some(out);
++            }
++            TDEFLStatus::Okay => {
++                if out.len() - pos < 1024 || (used == 0 && made == 0) {
++                    if out.len() >= limit {
++                        return None;
++                    }
++                    let more = STEP.min(limit + 1024 - out.len());
++                    out.try_reserve_exact(more).ok()?;
++                    out.resize(out.len() + more, 0);
++                }
++            }
++            _ => return None,
++        }
++    }
++}
++
++/// Inflate a raw deflate stream that must give exactly `raw` bytes.
++fn inflate(z: &[u8], raw: usize) -> io::Result<Vec<u8>> {
++    let out = miniz_oxide::inflate::decompress_to_vec_with_limit(z, raw).map_err(|_| bad("packed text inflate"))?;
++    if out.len() != raw {
++        return Err(bad("packed text size"));
++    }
++    Ok(out)
++}
++
++enum BlockState {
++    Raw(Vec<u8>),
++    Z { z: Vec<u8>, raw: u32 },
++}
++
++/// A block of microdescriptor texts, raw while it fills, deflated afterwards.
++pub struct Block {
++    st: Mutex<BlockState>,
++}
++
++impl std::fmt::Debug for Block {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("Block")
++    }
++}
++
++impl Block {
++    /// An empty block with room for [`BLOCK`] raw bytes.
++    pub fn new() -> Option<Arc<Block>> {
++        let mut v = Vec::new();
++        v.try_reserve_exact(BLOCK).ok()?;
++        Some(Arc::new(Block { st: Mutex::new(BlockState::Raw(v)) }))
++    }
++    /// Append `t` if it fits; its offset in the block.
++    pub fn push(&self, t: &[u8]) -> Option<u32> {
++        let mut st = self.st.lock().ok()?;
++        match &mut *st {
++            BlockState::Raw(v) if v.len() + t.len() <= BLOCK => {
++                let off = v.len() as u32;
++                v.extend_from_slice(t);
++                Some(off)
++            }
++            _ => None,
++        }
++    }
++    /// Bytes this block holds in RAM now.
++    pub fn ram_bytes(&self) -> usize {
++        match self.st.lock().as_deref() {
++            Ok(BlockState::Raw(v)) => v.capacity(),
++            Ok(BlockState::Z { z, .. }) => z.capacity(),
++            Err(_) => 0,
++        }
++    }
++    /// The block's raw bytes (a copy, inflated if it is deflated).
++    pub fn raw(&self) -> io::Result<Vec<u8>> {
++        let st = self.st.lock().map_err(|_| bad("block lock"))?;
++        match &*st {
++            BlockState::Raw(v) => {
++                let mut out = Vec::new();
++                out.try_reserve_exact(v.len()).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++                out.extend_from_slice(v);
++                Ok(out)
++            }
++            BlockState::Z { z, raw } => inflate(z, *raw as usize),
++        }
++    }
++    fn pack(&self, c: &mut CompressorOxide) {
++        let Ok(mut st) = self.st.lock() else { return };
++        let BlockState::Raw(v) = &*st else { return };
++        let n = v.len();
++        match deflate(c, v) {
++            Some(z) => {
++                RAW_IN.fetch_add(n, Relaxed);
++                Z_OUT.fetch_add(z.len(), Relaxed);
++                *st = BlockState::Z { z, raw: n as u32 };
++            }
++            None => {
++                LEFT_RAW.fetch_add(1, Relaxed);
++                if let BlockState::Raw(v) = &mut *st {
++                    v.shrink_to_fit();
++                }
++            }
++        }
++    }
++}
++
++/// Reads texts of blocks in turn, inflating each block once.
++#[derive(Default)]
++pub struct Reader {
++    cur: Option<(Arc<Block>, Vec<u8>)>,
++}
++
++impl Reader {
++    /// `len` bytes at `off` of `blk`.
++    pub fn get(&mut self, blk: &Arc<Block>, off: u32, len: u32) -> io::Result<&[u8]> {
++        if !self.cur.as_ref().is_some_and(|(b, _)| Arc::ptr_eq(b, blk)) {
++            self.cur = None;
++            self.cur = Some((Arc::clone(blk), blk.raw()?));
++        }
++        let raw = &self.cur.as_ref().ok_or_else(|| bad("reader"))?.1;
++        raw.get(off as usize..off as usize + len as usize).ok_or_else(|| bad("packed text range"))
++    }
++}
++
++enum ConsState {
++    Raw(Arc<String>),
++    Z { z: Arc<Vec<u8>>, raw: u32 },
++}
++
++/// A consensus text, raw until the worker has deflated it.
++pub struct Cons {
++    st: Mutex<ConsState>,
++    raw: u32,
++}
++
++impl std::fmt::Debug for Cons {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("Cons")
++    }
++}
++
++/// What a consensus is at this moment, for a reader or the snapshot writer.
++pub enum ConsNow {
++    /// The raw text.
++    Raw(Arc<String>),
++    /// A raw deflate stream and the length of the text it gives.
++    Z(Arc<Vec<u8>>, u32),
++}
++
++impl Cons {
++    /// Keep `text`; the worker deflates it.
++    pub fn new(text: Arc<String>) -> Arc<Cons> {
++        let raw = text.len() as u32;
++        let c = Arc::new(Cons { st: Mutex::new(ConsState::Raw(text)), raw });
++        enqueue(Job::Cons(Arc::clone(&c)), raw as usize);
++        c
++    }
++    /// Length of the text.
++    pub fn len(&self) -> u32 {
++        self.raw
++    }
++    /// Bytes held in RAM now.
++    pub fn ram_bytes(&self) -> usize {
++        match self.st.lock().as_deref() {
++            Ok(ConsState::Raw(t)) => t.len(),
++            Ok(ConsState::Z { z, .. }) => z.capacity(),
++            Err(_) => 0,
++        }
++    }
++    /// The current form (a second reference, no copy).
++    pub fn now(&self) -> Option<ConsNow> {
++        match &*self.st.lock().ok()? {
++            ConsState::Raw(t) => Some(ConsNow::Raw(Arc::clone(t))),
++            ConsState::Z { z, raw } => Some(ConsNow::Z(Arc::clone(z), *raw)),
++        }
++    }
++    /// The text (a copy, inflated if it is deflated). `None` if memory runs
++    /// out or the stream is bad.
++    pub fn text(&self) -> Option<String> {
++        match self.now()? {
++            ConsNow::Raw(t) => {
++                let mut s = String::new();
++                s.try_reserve_exact(t.len()).ok()?;
++                s.push_str(&t);
++                Some(s)
++            }
++            ConsNow::Z(z, raw) => String::from_utf8(inflate(&z, raw as usize).ok()?).ok(),
++        }
++    }
++    /// The text as a reader: a second reference to the raw text, or an inflater
++    /// over the stream (the text never whole in RAM). At most one byte more
++    /// than the length can be read, so a longer stream fails the caller's
++    /// digest check.
++    pub fn reader(&self) -> Option<Box<dyn io::BufRead + Send>> {
++        Some(match self.now()? {
++            ConsNow::Raw(t) => Box::new(io::Cursor::new(RawBytes(t))),
++            ConsNow::Z(z, raw) => Box::new(io::BufReader::with_capacity(
++                8 * 1024,
++                io::Read::take(ZReader { z, pos: 0, st: InflateState::new_boxed(DataFormat::Raw), done: false }, u64::from(raw) + 1),
++            )),
++        })
++    }
++    fn pack(&self, c: &mut CompressorOxide) {
++        let text = match self.st.lock().as_deref() {
++            Ok(ConsState::Raw(t)) => Arc::clone(t),
++            _ => return,
++        };
++        // Deflated without the lock held: readers keep reading the raw text meanwhile.
++        match deflate(c, text.as_bytes()) {
++            Some(z) => {
++                RAW_IN.fetch_add(text.len(), Relaxed);
++                Z_OUT.fetch_add(z.len(), Relaxed);
++                if let Ok(mut st) = self.st.lock() {
++                    *st = ConsState::Z { z: Arc::new(z), raw: self.raw };
++                }
++            }
++            None => {
++                LEFT_RAW.fetch_add(1, Relaxed);
++            }
++        }
++    }
++}
++
++struct RawBytes(Arc<String>);
++impl AsRef<[u8]> for RawBytes {
++    fn as_ref(&self) -> &[u8] {
++        self.0.as_bytes()
++    }
++}
++
++/// Inflates a raw deflate stream held in RAM, piece by piece.
++struct ZReader {
++    z: Arc<Vec<u8>>,
++    pos: usize,
++    st: Box<InflateState>,
++    done: bool,
++}
++impl io::Read for ZReader {
++    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
++        if self.done || out.is_empty() {
++            return Ok(0);
++        }
++        loop {
++            let input = self.z.get(self.pos..).unwrap_or(&[]);
++            let r = stream_inflate(&mut self.st, input, out, MZFlush::None);
++            self.pos += r.bytes_consumed;
++            match r.status {
++                Ok(MZStatus::StreamEnd) => {
++                    self.done = true;
++                    return Ok(r.bytes_written);
++                }
++                Ok(_) if r.bytes_written > 0 => return Ok(r.bytes_written),
++                Ok(_) if r.bytes_consumed > 0 => continue,
++                // No progress: the stream ends early or is bad.
++                _ => return Err(bad("packed consensus inflate")),
++            }
++        }
++    }
++}
++
++/// A full block for the worker.
++pub fn seal(blk: Arc<Block>) {
++    let n = match blk.st.lock().as_deref() {
++        Ok(BlockState::Raw(v)) => v.len(),
++        _ => 0,
++    };
++    enqueue(Job::Md(blk), n);
++}
++
++enum Job {
++    Md(Arc<Block>),
++    Cons(Arc<Cons>),
++}
++
++struct Queue {
++    jobs: VecDeque<(Job, usize)>,
++    running: bool,
++}
++static QUEUE: Mutex<Queue> = Mutex::new(Queue { jobs: VecDeque::new(), running: false });
++static IDLE: Condvar = Condvar::new();
++
++fn enqueue(job: Job, raw: usize) {
++    let Ok(mut q) = QUEUE.lock() else { return };
++    q.jobs.push_back((job, raw));
++    let w = WAITING.fetch_add(raw, Relaxed) + raw;
++    WAITING_PEAK.fetch_max(w, Relaxed);
++    if q.running {
++        return;
++    }
++    q.running = true;
++    let spawned = std::thread::Builder::new().name("dirpack".into()).stack_size(STACK).spawn(worker);
++    if spawned.is_ok() {
++        THREADS.fetch_add(1, Relaxed);
++    } else {
++        // No thread: the texts stay raw (as with packing off).
++        q.running = false;
++        for (_, n) in q.jobs.drain(..) {
++            WAITING.fetch_sub(n, Relaxed);
++            LEFT_RAW.fetch_add(1, Relaxed);
++        }
++    }
++}
++
++fn worker() {
++    if let Some(f) = HOOK.lock().ok().and_then(|h| *h) {
++        f();
++    }
++    let mut c: Box<CompressorOxide> = Box::default();
++    loop {
++        let next = {
++            let Ok(mut q) = QUEUE.lock() else { return };
++            match q.jobs.pop_front() {
++                Some(j) => j,
++                None => {
++                    q.running = false;
++                    IDLE.notify_all();
++                    return;
++                }
++            }
++        };
++        let t = std::time::Instant::now();
++        match &next.0 {
++            Job::Md(b) => b.pack(&mut c),
++            Job::Cons(x) => x.pack(&mut c),
++        }
++        WAITING.fetch_sub(next.1, Relaxed);
++        JOBS.fetch_add(1, Relaxed);
++        WORK_MS.fetch_add(t.elapsed().as_millis() as u32, Relaxed);
++    }
++}
++
++/// Drop the jobs not started (their texts stay raw) and wait until the worker
++/// has ended, so that it allocates nothing more (a stopped start).
++pub fn stop_and_wait() {
++    let Ok(mut q) = QUEUE.lock() else { return };
++    for (_, n) in q.jobs.drain(..) {
++        WAITING.fetch_sub(n, Relaxed);
++    }
++    while q.running {
++        q = match IDLE.wait(q) {
++            Ok(q) => q,
++            Err(_) => return,
++        };
++    }
++}
++
++/// Wait until the worker has nothing left (tests and measurements).
++pub fn wait_idle() {
++    let Ok(mut q) = QUEUE.lock() else { return };
++    while q.running {
++        q = match IDLE.wait(q) {
++            Ok(q) => q,
++            Err(_) => return,
++        };
++    }
++}
++
++#[cfg(test)]
++mod test {
++    use super::*;
++
++    fn text(n: usize, seed: u32) -> String {
++        let mut s = String::new();
++        let mut x = seed;
++        while s.len() < n {
++            x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
++            s.push_str(&format!("onion-key\nntor-onion-key {:08x}{:08x}\nid ed25519 {x}\n", x >> 3, x ^ 0xa5a5));
++        }
++        s.truncate(n);
++        s
++    }
++
++    #[test]
++    fn block_round_trip() {
++        let b = Block::new().unwrap();
++        let mut offs = Vec::new();
++        let texts: Vec<String> = (0..50).map(|i| text(700 + i * 13, i as u32)).collect();
++        for t in &texts {
++            offs.push(b.push(t.as_bytes()).unwrap());
++        }
++        let mut r = Reader::default();
++        for (t, &o) in texts.iter().zip(&offs) {
++            assert_eq!(r.get(&b, o, t.len() as u32).unwrap(), t.as_bytes());
++        }
++        let mut c: Box<CompressorOxide> = Box::default();
++        b.pack(&mut c);
++        assert!(matches!(&*b.st.lock().unwrap(), BlockState::Z { .. }));
++        let mut r = Reader::default();
++        for (t, &o) in texts.iter().zip(&offs) {
++            assert_eq!(r.get(&b, o, t.len() as u32).unwrap(), t.as_bytes());
++        }
++        assert!(r.get(&b, offs[49], 1_000_000).is_err());
++    }
++
++    #[test]
++    fn sizes() {
++        println!("SIZE CompressorOxide {}", std::mem::size_of::<CompressorOxide>());
++    }
++
++    #[test]
++    fn block_is_bounded() {
++        let b = Block::new().unwrap();
++        assert!(b.push(&vec![b'a'; BLOCK]).is_some());
++        assert!(b.push(b"x").is_none());
++    }
++
++    #[test]
++    fn cons_round_trip() {
++        let t = text(300_000, 7);
++        let c = Cons::new(Arc::new(t.clone()));
++        wait_idle();
++        assert!(matches!(c.now(), Some(ConsNow::Z(..))));
++        assert_eq!(c.text().unwrap(), t);
++        assert!(c.ram_bytes() < t.len() / 2);
++        let mut back = String::new();
++        io::Read::read_to_string(&mut c.reader().unwrap(), &mut back).unwrap();
++        assert_eq!(back, t);
++    }
++
++    #[test]
++    fn bad_stream_reads_as_missing() {
++        let c = Cons { st: Mutex::new(ConsState::Z { z: Arc::new(vec![0xff; 64]), raw: 100 }), raw: 100 };
++        assert!(c.text().is_none());
++        let mut v = Vec::new();
++        assert!(io::Read::read_to_end(&mut c.reader().unwrap(), &mut v).is_err());
++        let b = Block { st: Mutex::new(BlockState::Z { z: vec![0xff; 64], raw: 100 }) };
++        assert!(b.raw().is_err());
++    }
++}
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 91c723c..baabedc 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -41,6 +41,8 @@ pub enum DocText {
+     Ram(Arc<str>),
+     /// In flash slot generation `gn`, `len` bytes at slot offset `off`.
+     Flash { gn: u32, off: u32, len: u32 },
++    /// #109: in PSRAM, `len` bytes at `off` of a block that is deflated once full.
++    Packed { blk: Arc<super::lab_pack::Block>, off: u32, len: u32 },
+ }
+ 
+ /// Where the text of a consensus is.
+@@ -50,6 +52,8 @@ pub enum ConsText {
+     Ram(Arc<String>),
+     /// A deflate stream of `len` bytes at slot offset `off` that inflates to `raw` bytes.
+     Flash { gn: u32, off: u32, len: u32, raw: u32 },
++    /// #109: in PSRAM, raw until it is deflated.
++    Packed(Arc<super::lab_pack::Cons>),
+ }
+ 
+ /// Read access to the committed flash slots (installed by the board).
+@@ -138,8 +142,11 @@ pub struct Summary {
+     pub microdescs: u32,
+     /// Bytes of document text.
+     pub text_bytes: u64,
+-    /// Of those, bytes held in PSRAM.
++    /// Of those, bytes held in PSRAM as text.
+     pub ram_bytes: u64,
++    /// #109: text bytes in packed form, and the PSRAM those forms take now.
++    pub packed_text: u64,
++    pub packed_ram: u64,
+     /// valid-after of the newest usable (not pending) consensus, Unix seconds.
+     pub newest_usable_valid_after: u64,
+ }
+@@ -209,14 +216,15 @@ impl Snapshot {
+             .collect();
+         microdescs.sort_by_key(|m| match m.text {
+             DocText::Flash { off, .. } => (0u8, u64::from(off)),
+-            DocText::Ram(_) => (1u8, u64::from(m.seq)),
++            DocText::Ram(_) | DocText::Packed { .. } => (1u8, u64::from(m.seq)),
+         });
+         Snapshot { consensuses, certs, protocols, microdescs }
+     }
+ 
+     /// Counts and sizes.
+     pub fn summary(&self) -> Summary {
+-        let (mut text, mut ram) = (0u64, 0u64);
++        let (mut text, mut ram, mut packed_text, mut packed_ram) = (0u64, 0u64, 0u64, 0u64);
++        let mut blocks: std::collections::HashSet<usize> = std::collections::HashSet::new();
+         for c in &self.consensuses {
+             match &c.text {
+                 ConsText::Ram(a) => {
+@@ -224,6 +232,11 @@ impl Snapshot {
+                     ram += a.len() as u64;
+                 }
+                 ConsText::Flash { raw, .. } => text += u64::from(*raw),
++                ConsText::Packed(p) => {
++                    text += u64::from(p.len());
++                    packed_text += u64::from(p.len());
++                    packed_ram += p.ram_bytes() as u64;
++                }
+             }
+         }
+         for c in &self.certs {
+@@ -237,6 +250,13 @@ impl Snapshot {
+                     ram += a.len() as u64;
+                 }
+                 DocText::Flash { len, .. } => text += u64::from(*len),
++                DocText::Packed { blk, len, .. } => {
++                    text += u64::from(*len);
++                    packed_text += u64::from(*len);
++                    if blocks.insert(Arc::as_ptr(blk) as usize) {
++                        packed_ram += blk.ram_bytes() as u64;
++                    }
++                }
+             }
+         }
+         Summary {
+@@ -245,6 +265,8 @@ impl Snapshot {
+             microdescs: self.microdescs.len() as u32,
+             text_bytes: text,
+             ram_bytes: ram,
++            packed_text,
++            packed_ram,
+             newest_usable_valid_after: self
+                 .consensuses
+                 .iter()
+@@ -494,7 +516,9 @@ pub struct Placement {
+ 
+ /// After a snapshot is committed and verified: replace the RAM text of the
+ /// documents it holds by locators. Documents that arrived after the snapshot
+-/// was taken keep their text. Returns the number of RAM bytes released.
++/// was taken keep their text. Returns the number of RAM bytes released (#109:
++/// a packed consensus counts its deflated bytes, packed microdescriptors
++/// their raw bytes).
+ pub fn commit(snap: &Snapshot, at: &Placement) -> u64 {
+     let Some(store) = LIVE.lock().ok().and_then(|l| l.as_ref().and_then(Weak::upgrade)) else { return 0 };
+     let Ok(mut guard) = store.lock() else { return 0 };
+@@ -506,8 +530,10 @@ impl RamStore {
+         let mut freed = 0u64;
+         for (c, &(off, len, raw)) in snap.consensuses.iter().zip(&at.consensuses) {
+             if let Some(x) = self.consensuses.iter_mut().find(|x| *x.meta.sha3_256_of_whole() == c.whole) {
+-                if let ConsText::Ram(a) = &x.text {
+-                    freed += a.len() as u64;
++                match &x.text {
++                    ConsText::Ram(a) => freed += a.len() as u64,
++                    ConsText::Packed(p) => freed += p.ram_bytes() as u64,
++                    ConsText::Flash { .. } => {}
+                 }
+                 x.text = ConsText::Flash { gn: at.gn, off, len, raw };
+                 if let Ok(mut w) = x.warm.lock() {
+@@ -519,8 +545,12 @@ impl RamStore {
+         }
+         for (m, &(off, len)) in snap.microdescs.iter().zip(&at.microdescs) {
+             if let Some(x) = self.microdescs.get_mut(&m.digest) {
+-                if let DocText::Ram(a) = &x.text {
+-                    freed += a.len() as u64;
++                match &x.text {
++                    DocText::Ram(a) => freed += a.len() as u64,
++                    // #109: the block goes when its last text is re-pointed;
++                    // counted here as the texts' raw bytes.
++                    DocText::Packed { len, .. } => freed += u64::from(*len),
++                    DocText::Flash { .. } => {}
+                 }
+                 x.text = DocText::Flash { gn: at.gn, off, len };
+             }
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index f9784ee..e9855eb 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -52,6 +52,8 @@ pub(crate) struct RamStore {
+     /// Microdescriptor locators by digest.
+     pub(crate) microdescs: HashMap<MdDigest, MdSlot>,
+     pub(crate) next_seq: u32,
++    /// #109: the microdescriptor block being filled (packing on).
++    pub(crate) open: Option<Arc<super::lab_pack::Block>>,
+ }
+ 
+ /// #088: the bytes of a shared consensus text, for a reader.
+@@ -72,11 +74,13 @@ impl RamStore {
+     pub(crate) fn text_bytes(&self) -> usize {
+         self.consensuses.iter().map(|c| match &c.text {
+             ConsText::Ram(a) => a.len(),
++            ConsText::Packed(p) => p.ram_bytes(),
+             ConsText::Flash { .. } => 0,
+         } + c.warm.lock().map_or(0, |w| w.as_ref().map_or(0, String::len))).sum::<usize>()
+             + self.authcerts.values().map(|(_, t)| t.len()).sum::<usize>()
+             + self.microdescs.values().map(|m| match &m.text {
+                 DocText::Ram(a) => a.len(),
++                DocText::Packed { len, .. } => *len as usize,
+                 DocText::Flash { .. } => 0,
+             }).sum::<usize>()
+     }
+@@ -84,7 +88,7 @@ impl RamStore {
+     /// Whether the text of `c` can be read now.
+     fn available(c: &Consensus) -> bool {
+         match &c.text {
+-            ConsText::Ram(_) => true,
++            ConsText::Ram(_) | ConsText::Packed(_) => true,
+             ConsText::Flash { gn, .. } => {
+                 c.warm.lock().is_ok_and(|w| w.is_some()) || backing().is_some_and(|b| b.has(*gn))
+             }
+@@ -107,6 +111,12 @@ impl RamStore {
+         }
+         match &c.text {
+             ConsText::Ram(a) => try_string(a),
++            ConsText::Packed(p) => {
++                // #109: the same check as for a text from flash.
++                let s = p.text()?;
++                let (_, whole) = super::lab_snapshot::consensus_digests(&s)?;
++                (&whole == c.meta.sha3_256_of_whole()).then_some(s)
++            }
+             ConsText::Flash { gn, off, len, raw } => {
+                 let s = backing()?.read_consensus(*gn, *off, *len, *raw).ok()?;
+                 // The base must match the metadata in use.
+@@ -116,6 +126,27 @@ impl RamStore {
+         }
+     }
+ 
++    /// #109: put `text` into the open block (a full block goes to the worker and
++    /// a new one is opened). `None`: keep it as it is (too long, no memory).
++    fn pack_md(&mut self, text: &str) -> Option<DocText> {
++        if text.len() > super::lab_pack::BLOCK {
++            return None;
++        }
++        for _ in 0..2 {
++            if self.open.is_none() {
++                self.open = Some(super::lab_pack::Block::new()?);
++            }
++            let blk = self.open.as_ref()?;
++            if let Some(off) = blk.push(text.as_bytes()) {
++                return Some(DocText::Packed { blk: Arc::clone(blk), off, len: text.len() as u32 });
++            }
++            if let Some(full) = self.open.take() {
++                super::lab_pack::seal(full);
++            }
++        }
++        None
++    }
++
+     /// Keep at most the newest usable consensus per flavor plus the newest pending
+     /// one that is newer than it.
+     fn prune(&mut self) {
+@@ -189,7 +220,9 @@ impl Store for RamStore {
+             Some(a) => a,
+             None => Arc::new(try_string(contents).ok_or(crate::Error::Unwanted("not enough memory to keep the consensus"))?),
+         };
+-        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text: ConsText::Ram(text), warm: Mutex::new(None) });
++        // #109: with packing on, deflated in RAM by the worker.
++        let text = if super::lab_pack::on() { ConsText::Packed(super::lab_pack::Cons::new(text)) } else { ConsText::Ram(text) };
++        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text, warm: Mutex::new(None) });
+         self.prune();
+         Ok(())
+     }
+@@ -200,6 +233,10 @@ impl Store for RamStore {
+         let reader: Box<dyn std::io::BufRead + Send> = match &c.text {
+             // Text in RAM: read through a second reference, no copy.
+             ConsText::Ram(a) => Box::new(std::io::Cursor::new(ArcBytes(Arc::clone(a)))),
++            ConsText::Packed(p) => match p.reader() {
++                Some(r) => r,
++                None => return Ok(None),
++            },
+             ConsText::Flash { gn, off, len, raw } => {
+                 let Some(b) = backing() else { return Ok(None) };
+                 match b.consensus_reader(*gn, *off, *len, *raw) {
+@@ -208,7 +245,11 @@ impl Store for RamStore {
+                 }
+             }
+         };
+-        let len = match &c.text { ConsText::Ram(a) => a.len(), ConsText::Flash { raw, .. } => *raw as usize };
++        let len = match &c.text {
++            ConsText::Ram(a) => a.len(),
++            ConsText::Packed(p) => p.len() as usize,
++            ConsText::Flash { raw, .. } => *raw as usize,
++        };
+         Ok(Some((reader, c.meta.clone(), len)))
+     }
+ 
+@@ -257,13 +298,25 @@ impl Store for RamStore {
+     fn microdescs(&self, digests: &[MdDigest]) -> Result<HashMap<MdDigest, String>> {
+         let mut out = HashMap::with_capacity(digests.len());
+         let mut flash: Vec<(u32, u32, u32, MdDigest)> = Vec::new();
++        let mut packed: Vec<(&Arc<super::lab_pack::Block>, u32, u32, MdDigest)> = Vec::new();
+         for d in digests {
+             match self.microdescs.get(d).map(|m| &m.text) {
+                 Some(DocText::Ram(t)) => { out.insert(*d, t.to_string()); }
+                 Some(DocText::Flash { gn, off, len }) => flash.push((*gn, *off, *len, *d)),
++                Some(DocText::Packed { blk, off, len }) => packed.push((blk, *off, *len, *d)),
+                 None => {}
+             }
+         }
++        if !packed.is_empty() {
++            // #109: each block inflated once; a text that cannot be read is missing.
++            packed.sort_unstable_by_key(|&(b, o, _, _)| (Arc::as_ptr(b) as usize, o));
++            let mut rd = super::lab_pack::Reader::default();
++            for (b, off, len, d) in packed {
++                if let Some(t) = rd.get(b, off, len).ok().and_then(|x| std::str::from_utf8(x).ok()) {
++                    out.insert(d, t.to_string());
++                }
++            }
++        }
+         if !flash.is_empty() {
+             // Neighbouring texts are read together. A text that cannot be read is
+             // simply missing: Arti downloads it again.
+@@ -299,10 +352,12 @@ impl Store for RamStore {
+         Ok(out)
+     }
+     fn store_microdescs(&mut self, digests: &[(&str, &MdDigest)], when: SystemTime) -> Result<()> {
++        let pack = super::lab_pack::on();
+         for (text, d) in digests {
+             let seq = self.next_seq;
+             self.next_seq = self.next_seq.wrapping_add(1);
+-            self.microdescs.insert(**d, MdSlot { listed: super::lab_snapshot::secs(when), seq, text: DocText::Ram(Arc::from(*text)) });
++            let text = if pack { self.pack_md(text) } else { None }.unwrap_or_else(|| DocText::Ram(Arc::from(*text)));
++            self.microdescs.insert(**d, MdSlot { listed: super::lab_snapshot::secs(when), seq, text });
+         }
+         Ok(())
+     }
+@@ -349,3 +404,87 @@ impl Store for RamStore {
+         Ok(self.protocols.clone())
+     }
+ }
++
++#[cfg(test)]
++mod test {
++    //! #109: the store reads back what it stored, packed or not.
++    use super::*;
++    use std::time::Duration;
++    use tor_netdoc::doc::netstatus::Lifetime;
++
++    fn consensus() -> (String, ConsensusMeta) {
++        let mut t = String::from("network-status-version 3 microdesc\n");
++        for i in 0..3000 {
++            t += &format!("r relay{i} AAAA{i:05} 2026-12-12 00:00:00 192.0.2.{} 9001 0\nm sha{i}\ns Fast Running\n", i % 250);
++        }
++        t += "directory-signature 0000 1111\n-----BEGIN SIGNATURE-----\nAAAA\n-----END SIGNATURE-----\n";
++        let (signed, whole) = super::super::lab_snapshot::consensus_digests(&t).unwrap();
++        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
++        let l = Lifetime::new(t0, t0 + Duration::from_secs(3600), t0 + Duration::from_secs(10800)).unwrap();
++        (t, ConsensusMeta::new(l, signed, whole))
++    }
++
++    fn mds(n: usize) -> Vec<(String, MdDigest)> {
++        (0..n).map(|i| {
++            let t = format!("onion-key\nntor-onion-key {i:08x}{:08x}\nid ed25519 {i}\n{}", i * 7, "family $abc\n".repeat(i % 9));
++            let mut d = [0u8; 32];
++            d[..8].copy_from_slice(&(i as u64).to_le_bytes());
++            (t, d)
++        }).collect()
++    }
++
++    /// The packing switch is global: these tests run one at a time.
++    static SERIAL: Mutex<()> = Mutex::new(());
++
++    fn round_trip(pack: bool) {
++        super::super::lab_pack::set_on(pack);
++        let mut s = RamStore::default();
++        let (text, meta) = consensus();
++        s.store_consensus(&meta, ConsensusFlavor::Microdesc, false, &text).unwrap();
++        let all = mds(3000);
++        let refs: Vec<(&str, &MdDigest)> = all.iter().map(|(t, d)| (t.as_str(), d)).collect();
++        for chunk in refs.chunks(500) {
++            s.store_microdescs(chunk, SystemTime::UNIX_EPOCH).unwrap();
++        }
++        super::super::lab_pack::wait_idle();
++        let packed = s.microdescs.values().filter(|m| matches!(m.text, DocText::Packed { .. })).count();
++        assert_eq!(packed > 0, pack);
++        let digests: Vec<MdDigest> = all.iter().map(|(_, d)| *d).collect();
++        let back = s.microdescs(&digests).unwrap();
++        assert_eq!(back.len(), all.len());
++        for (t, d) in &all {
++            assert_eq!(&back[d], t);
++        }
++        let c = s.latest_consensus(ConsensusFlavor::Microdesc, Some(false)).unwrap().unwrap();
++        assert_eq!(c.as_str().unwrap(), text);
++        let (mut r, _, len) = s.lab_consensus_reader(meta.sha3_256_of_signed()).unwrap().unwrap();
++        assert_eq!(len, text.len());
++        let mut v = String::new();
++        std::io::Read::read_to_string(&mut r, &mut v).unwrap();
++        assert_eq!(v, text);
++        if pack {
++            assert!(matches!(&s.consensuses[0].text, ConsText::Packed(p) if p.ram_bytes() < text.len() / 2));
++        }
++        super::super::lab_pack::set_on(true);
++    }
++
++    #[test]
++    fn store_reads_back_packed_and_raw() {
++        let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
++        round_trip(true);
++        round_trip(false);
++    }
++
++    #[test]
++    fn packed_consensus_with_wrong_digest_is_not_served() {
++        let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
++        super::super::lab_pack::set_on(true);
++        let mut s = RamStore::default();
++        let (text, meta) = consensus();
++        let other = text.replace("relay7 ", "relay8 ");
++        // Stored under the metadata of a different text: the read-back check refuses it.
++        s.store_consensus(&meta, ConsensusFlavor::Microdesc, false, &other).unwrap();
++        super::super::lab_pack::wait_idle();
++        assert!(s.latest_consensus(ConsensusFlavor::Microdesc, Some(false)).unwrap().is_none());
++    }
++}
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index ef97b51..25ca0a1 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -20,7 +20,7 @@ impl client::Sink for Host {
+     fn emit(&self, row: Value) { println!("P4TOR {row}"); }
+     fn resources(&self) -> Value {
+         let h = alloc::heap();
+-        json!({"flash_reads":dirflash::READS.load(Relaxed),"flash_read_bytes":dirflash::READ_BYTES.load(Relaxed),"t_ms":self.start.elapsed().as_millis() as u64,"heap":h.current,"heap_peak":h.peak,
++        json!({"pack":arti_client::lab_observe::dir_pack::stats(),"flash_reads":dirflash::READS.load(Relaxed),"flash_read_bytes":dirflash::READ_BYTES.load(Relaxed),"t_ms":self.start.elapsed().as_millis() as u64,"heap":h.current,"heap_peak":h.peak,
+                "rx":self.wire.rx.load(Relaxed),"tx":self.wire.tx.load(Relaxed),"connects":self.wire.connects.load(Relaxed)})
+     }
+ }
+@@ -50,6 +50,16 @@ fn main() -> anyhow::Result<()> {
+     // #106: P4TOR_SECOND_LOAD=1: as Arti did before #106 (the consensus loaded
+     // and parsed a second time by the download loop).
+     if std::env::var_os("P4TOR_SECOND_LOAD").is_some() { arti_client::lab_observe::dir::set_continue_after_load(false); }
++    // #109: P4TOR_PACK=0 keeps the store's texts raw (as before #109); P4TOR_PACK=N deflates at level N.
++    if let Some(l) = std::env::var("P4TOR_PACK").ok().and_then(|v| v.parse::<u8>().ok()) {
++        arti_client::lab_observe::dir_pack::set_on(l != 0);
++        if l != 0 { arti_client::lab_observe::dir_pack::set_level(l); }
++    }
++    alloc::register_stage_probe();
++    // #109: P4TOR_MD_PAR=N microdescriptor requests in flight (lab measurement).
++    if let Some(n) = std::env::var("P4TOR_MD_PAR").ok().and_then(|v| v.parse::<u8>().ok()) {
++        arti_client::lab_observe::dir::set_md_parallelism(n);
++    }
+     if std::env::var_os("P4TOR_STREAM").is_some() {
+         dirflash::PARSE_AHEAD.store(true, std::sync::atomic::Ordering::Relaxed);
+         arti_client::lab_observe::dir::set_stream_apply(true);
+@@ -159,6 +169,9 @@ fn main() -> anyhow::Result<()> {
+             let (top, level, _) = alloc::peak_top();
+             println!("PEAKTOP level {level} {top:?}");
+             println!("HEAP_AT_READY {}", alloc::heap().current);
++            println!("STAGES {}", Value::Array(arti_client::lab_observe::dir::stages().into_iter().map(|(i, cur, peak, ms)| json!([
++                arti_client::lab_observe::dir::STAGE_NAMES.get(i as usize).copied().unwrap_or("?"), cur, peak, ms])).collect()));
++            println!("PEAK_SINCE_LAST_STAGE {}", alloc::stage_take());
+             // #105: what the start freed before ready, and what lives at ready.
+             for (size, at) in alloc::sites::freed() { println!("FREED {size} {at}"); }
+             for (size, at) in alloc::sites::live() { println!("READYLIVE {size} {at}"); }
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 783f730..0cf396b 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -86,11 +86,18 @@ pub(crate) fn d4_row<R: tor_rtcompat::Runtime>(client: &Arc<arti_client::TorClie
+            "other":other,"netdir":netdir.is_some()})
+ }
+ 
++/// #109: the stage log of the last consensus fetch (stage, heap at it, the
++/// peak since the stage before, ms since the request).
++pub(crate) fn stage_log() -> Value {
++    use arti_client::lab_observe::dir as d;
++    Value::Array(d::stages().into_iter().map(|(i, cur, peak, ms)| json!({
++        "stage":d::STAGE_NAMES.get(i as usize).copied().unwrap_or("?"),"heap":cur,"peak_before":peak,"ms":ms})).collect())
++}
++
+ /// #088: the stage log of the last update and the one-shot decodes, with names.
+ fn update_detail() -> Value {
+     use arti_client::lab_observe::dir as d;
+-    let stages: Vec<Value> = d::stages().into_iter().map(|(i, cur, peak, ms)| json!({
+-        "stage":d::STAGE_NAMES.get(i as usize).copied().unwrap_or("?"),"heap":cur,"peak_before":peak,"ms":ms})).collect();
++    let stages = stage_log();
+     let dec: Vec<Value> = d::dirclient::last_decodes().iter().map(|x| json!({"encoding":x.encoding,"in":x.input,"out":x.output,
+         "heap_before":x.heap_before,"heap_peak":x.heap_peak,"heap_after":x.heap_after,"c_before":x.c_before,"c_peak":x.c_peak,
+         "ms":x.ms,"consensus":x.consensus,"ok":x.ok})).collect();
+@@ -122,7 +129,8 @@ impl client::Sink for Board {
+                "connects":self.wire.connects.load(Relaxed),"failed":self.wire.failed.load(Relaxed),
+                "open":self.wire.open.load(Relaxed),"open_peak":self.wire.open_peak.load(Relaxed),
+                "link_up":self.link.is_up(),"link_waited":self.link.waited.load(Relaxed),
+-               "link_refused":self.link.refused.load(Relaxed),"wdt":unsafe { tor_wdt_events() }})
++               "link_refused":self.link.refused.load(Relaxed),"wdt":unsafe { tor_wdt_events() },
++               "pack":arti_client::lab_observe::dir_pack::stats()})
+     }
+ }
+ 
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index a839c0e..39bb701 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -25,6 +25,7 @@
+ use arti_client::lab_observe::dir_snapshot::{
+     self, Backing, ConsText, DocText, Placement, SnapCert, SnapCons, SnapMd, Snapshot, Summary,
+ };
++use arti_client::lab_observe::dir_pack::{ConsNow, Reader as PackReader};
+ use ring::digest::{Context, SHA256};
+ use serde::Serialize;
+ use std::io::{self, Read, Write};
+@@ -433,6 +434,8 @@ pub fn stop_load_and_wait() {
+     if let Some(h) = h {
+         let _ = h.join();
+     }
++    // #109: the worker deflating texts drops what it has not started and ends.
++    arti_client::lab_observe::dir_pack::stop_and_wait();
+ }
+ 
+ /// Inflate a deflate stream of `len` bytes at flash offset `off` into a string of exactly `raw` bytes.
+@@ -954,6 +957,8 @@ pub struct Saved {
+     /// Text bytes copied from the old slot, and bytes taken from PSRAM.
+     pub copied_bytes: u64,
+     pub ram_bytes: u64,
++    /// #109: text bytes taken from packed forms in PSRAM (raw bytes).
++    pub packed_bytes: u64,
+     /// PSRAM text released by pointing the store at the new slot.
+     pub freed_bytes: u64,
+     pub ms: u64,
+@@ -977,7 +982,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     flash.erase(base, 4096)?;
+     let mut w = SlotWriter { flash, base, off: HEAD, buf: Vec::with_capacity(CHUNK), sha: Context::new(&SHA256), chunks: 0, pause };
+     let mut at = Placement { gn: generation, ..Placement::default() };
+-    let (mut copied, mut ram) = (0u64, 0u64);
++    let (mut copied, mut ram, mut packed) = (0u64, 0u64, 0u64);
+ 
+     // 1. consensus streams
+     let cons_off = w.pos();
+@@ -991,6 +996,22 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+                 ram += text.len() as u64;
+                 text.len() as u32
+             }
++            ConsText::Packed(p) => match p.now().ok_or_else(|| bad("packed consensus"))? {
++                // #109: a stream deflated in RAM is copied as it is; a text the
++                // worker has not reached yet is deflated here, as from RAM.
++                ConsNow::Z(z, raw) => {
++                    w.write_all(&z)?;
++                    packed += u64::from(raw);
++                    raw
++                }
++                ConsNow::Raw(text) => {
++                    let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
++                    enc.write_all(text.as_bytes())?;
++                    enc.finish()?;
++                    packed += text.len() as u64;
++                    text.len() as u32
++                }
++            },
+             ConsText::Flash { gn, off, len, raw } => {
+                 // The stored stream is copied as it is.
+                 let mut rd = OldReader { dir, gn: *gn, win_off: 0, win: Vec::new() };
+@@ -1013,6 +1034,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let compress = COMPRESS_MD.load(std::sync::atomic::Ordering::Relaxed);
+     let md_off = w.pos();
+     let mut old: Option<OldReader> = None;
++    let mut pk = PackReader::default();
+     let mut blk: Vec<u8> = Vec::new();
+     let mut table: Vec<(u32, u32)> = Vec::new();
+     let mut raw_pos: u32 = 0;
+@@ -1045,6 +1067,10 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+                 copied += u64::from(*len);
+                 match old.as_mut() { Some(o) => o.get(*off, *len)?, None => &[] }
+             }
++            DocText::Packed { blk: b, off, len } => {
++                packed += u64::from(*len);
++                pk.get(b, *off, *len)?
++            }
+         };
+         if compress {
+             let mut d = text;
+@@ -1070,6 +1096,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     drop(blk);
+     let md_len = w.pos() - md_off;
+     drop(old);
++    drop(pk);
+     // #103: the block table follows the blocks.
+     let table_off = w.pos();
+     if compress {
+@@ -1159,7 +1186,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     Ok(Saved {
+         slot, generation, written: end - HEAD, consensus_bytes: cons_len, md_bytes: md_len,
+         md_raw: if compress { raw_pos } else { md_len }, format: if compress { 4 } else { 3 }, index_bytes: index_len,
+-        chunks, newest_va, summary: Some(summary), copied_bytes: copied, ram_bytes: ram, freed_bytes: freed,
++        chunks, newest_va, summary: Some(summary), copied_bytes: copied, ram_bytes: ram, packed_bytes: packed, freed_bytes: freed,
+         ms: t.elapsed().as_millis() as u64, readback_ms,
+     })
+ }
+diff --git a/p4-tor/tests/pack_109.rs b/p4-tor/tests/pack_109.rs
+new file mode 100644
+index 0000000..6e9edcd
+--- /dev/null
++++ b/p4-tor/tests/pack_109.rs
+@@ -0,0 +1,81 @@
++//! #109: texts packed in RAM are written into a slot and read back exactly:
++//! deflated microdescriptor blocks, the block still being filled, a consensus
++//! deflated in RAM (its stream copied as it is) and one not yet deflated.
++use arti_client::lab_observe::dir_pack::{self, Block, Cons};
++use arti_client::lab_observe::dir_snapshot::{Backing, ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::sync::Arc;
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let p = std::env::temp_dir().join(format!("p4tor-pack109-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    p
++}
++
++fn texts() -> (String, Vec<String>) {
++    let mut x: u64 = 0x2545_f491_4f6c_dd1d;
++    let mut rnd = || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x };
++    let mut cons = String::from("network-status-version 3 microdesc\n");
++    for i in 0..4000 { cons += &format!("r relay{i} AAAA{} 2026-12-12 00:00:00 192.0.2.{} 9001 0\nm sha{}\ns Fast Running\n", rnd() % 997, i % 250, rnd() % 99); }
++    let mds = (0..2500u32).map(|i| {
++        let n = 200 + (rnd() % 700) as usize;
++        let mut t = format!("onion-key\nntor-onion-key {:x}\nid ed25519 {i}\nfamily", rnd());
++        while t.len() < n { t += &format!(" ${:06x}", rnd() % 4096); }
++        t.push('\n');
++        t
++    }).collect();
++    (cons, mds)
++}
++
++fn snapshot(cons: &str, mds: &[String], deflate_cons: bool) -> Snapshot {
++    let mut s = Snapshot::default();
++    let c = Cons::new(Arc::new(cons.to_string()));
++    if deflate_cons { dir_pack::wait_idle(); }
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Packed(c), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    let mut blk = Block::new().unwrap();
++    for (i, t) in mds.iter().enumerate() {
++        let off = match blk.push(t.as_bytes()) {
++            Some(o) => o,
++            None => {
++                dir_pack::seal(blk);
++                blk = Block::new().unwrap();
++                blk.push(t.as_bytes()).unwrap()
++            }
++        };
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&(i as u32).to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i as u32,
++                                   text: DocText::Packed { blk: blk.clone(), off, len: t.len() as u32 } });
++    }
++    // The last block stays open (raw); the others are deflated.
++    dir_pack::wait_idle();
++    s
++}
++
++#[test]
++fn packed_texts_save_and_read_back() {
++    let (cons, mds) = texts();
++    for deflate_cons in [true, false] {
++        let snap = snapshot(&cons, &mds, deflate_cons);
++        let folder = tmp(&format!("{deflate_cons}"));
++        let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++        let saved = dirflash::save_for_test(&dirflash::open_dir(flash.clone()), &snap).expect("save");
++        let raw: usize = mds.iter().map(String::len).sum();
++        assert_eq!(saved.packed_bytes as usize, raw + cons.len());
++        assert_eq!(saved.md_raw as usize, raw);
++        let (dir, gn, back, fmt) = dirflash::inspect(flash.clone()).expect("a valid slot");
++        assert_eq!((gn, fmt), (1, 4));
++        for (i, m) in back.microdescs.iter().enumerate() {
++            let DocText::Flash { gn, off, len } = m.text else { panic!("flash locator") };
++            let mut buf = vec![0u8; len as usize];
++            dir.read(gn, off, &mut buf).unwrap();
++            assert_eq!(std::str::from_utf8(&buf).unwrap(), mds[i], "microdescriptor {i}");
++        }
++        let ConsText::Flash { gn, off, len, raw } = back.consensuses[0].text else { panic!("flash consensus") };
++        assert_eq!(dir.read_consensus(gn, off, len, raw).unwrap(), cons);
++        drop(flash);
++        let _ = std::fs::remove_dir_all(&folder);
++    }
++}
+diff --git a/p4-tor/tests/store_103.rs b/p4-tor/tests/store_103.rs
+index 307edc3..dc49006 100644
+--- a/p4-tor/tests/store_103.rs
++++ b/p4-tor/tests/store_103.rs
+@@ -38,7 +38,7 @@ fn snapshot() -> Snapshot {
+ }
+ 
+ fn text_of(m: &SnapMd) -> String {
+-    match &m.text { DocText::Ram(t) => t.to_string(), DocText::Flash { .. } => unreachable!() }
++    match &m.text { DocText::Ram(t) => t.to_string(), DocText::Flash { .. } | DocText::Packed { .. } => unreachable!() }
+ }
+ 
+ /// Every microdescriptor of `orig` reads back through the newest slot of `flash`.

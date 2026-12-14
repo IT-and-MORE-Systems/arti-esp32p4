@@ -1,0 +1,1213 @@
+{
+ "archive": {
+  "bytes": 63421100,
+  "sha256": "6d8b7cbf288d9b6d797b8dbb3ac94e7f173e241ac53c3440a0825f787b23fadc",
+  "version": "0.109.0"
+ },
+ "assignment": "109",
+ "core": "2b814e1",
+ "first_save_attach": {
+  "copied": 0,
+  "freed": 5796006,
+  "ms": 24115,
+  "packed": 8346096,
+  "panic": false,
+  "ram": 0,
+  "readback_ms": 8279,
+  "run": "t109s5",
+  "save_heap": {
+   "after": 8099013,
+   "before": 10765608,
+   "peak": 11538707
+  },
+  "saved": true,
+  "unexplained_boot": false,
+  "written": 2435981
+ },
+ "host_twin": {
+  "md_par1": {
+   "bootstrap_ms": 11800,
+   "first_save_heap": {
+    "after": 10505425,
+    "before": 13249502,
+    "peak": 14122638
+   },
+   "pack": [
+    8281978,
+    2022172,
+    73,
+    15,
+    0,
+    3584402,
+    0,
+    23
+   ],
+   "peak_after_load": 11886512,
+   "stages": [
+    [
+     "request",
+     513065,
+     16786729,
+     0
+    ],
+    [
+     "response",
+     4309293,
+     6509397,
+     2532
+    ],
+    [
+     "expanded",
+     4309325,
+     4309981,
+     2532
+    ],
+    [
+     "parsed",
+     6014151,
+     6017847,
+     2579
+    ],
+    [
+     "stored",
+     6015023,
+     6015055,
+     2579
+    ],
+    [
+     "added",
+     6015023,
+     6015023,
+     2579
+    ],
+    [
+     "verified",
+     3520567,
+     7560256,
+     2722
+    ],
+    [
+     "partial",
+     5462435,
+     5473483,
+     2728
+    ],
+    [
+     "replaced",
+     11397835,
+     11886512,
+     11800
+    ]
+   ]
+  },
+  "md_par2_a": {
+   "bootstrap_ms": 6078,
+   "first_save_heap": {
+    "after": 10509668,
+    "before": 13252890,
+    "peak": 14125498
+   },
+   "pack": [
+    8278077,
+    2022109,
+    73,
+    12,
+    0,
+    3580145,
+    0,
+    23
+   ],
+   "peak_after_load": 12127045,
+   "stages": [
+    [
+     "request",
+     513089,
+     16786729,
+     0
+    ],
+    [
+     "response",
+     4380052,
+     6583803,
+     2548
+    ],
+    [
+     "expanded",
+     4380084,
+     4380740,
+     2548
+    ],
+    [
+     "parsed",
+     6082918,
+     6086614,
+     2585
+    ],
+    [
+     "stored",
+     6083790,
+     6083822,
+     2585
+    ],
+    [
+     "added",
+     6083790,
+     6083790,
+     2585
+    ],
+    [
+     "verified",
+     3591600,
+     7627604,
+     2717
+    ],
+    [
+     "partial",
+     5533356,
+     5544404,
+     2723
+    ],
+    [
+     "replaced",
+     11640221,
+     12127045,
+     6077
+    ]
+   ]
+  },
+  "md_par2_b": {
+   "bootstrap_ms": 5304,
+   "first_save_heap": {
+    "after": 10443894,
+    "before": 13187386,
+    "peak": 14059994
+   },
+   "pack": [
+    8279703,
+    2022507,
+    73,
+    14,
+    0,
+    3580145,
+    0,
+    23
+   ],
+   "peak_after_load": 11972345,
+   "stages": [
+    [
+     "request",
+     512735,
+     16786729,
+     0
+    ],
+    [
+     "response",
+     4314288,
+     6518039,
+     2574
+    ],
+    [
+     "expanded",
+     4314320,
+     4314976,
+     2575
+    ],
+    [
+     "parsed",
+     6017154,
+     6020850,
+     2625
+    ],
+    [
+     "stored",
+     6018026,
+     6018058,
+     2625
+    ],
+    [
+     "added",
+     6018026,
+     6018026,
+     2625
+    ],
+    [
+     "verified",
+     3525836,
+     7561840,
+     2786
+    ],
+    [
+     "partial",
+     5467592,
+     5478640,
+     2796
+    ],
+    [
+     "replaced",
+     11485256,
+     11972345,
+     5293
+    ]
+   ]
+  },
+  "md_par4_a": {
+   "bootstrap_ms": 4888,
+   "first_save_heap": {
+    "after": 10387518,
+    "before": 13131694,
+    "peak": 14007434
+   },
+   "pack": [
+    8284666,
+    2025003,
+    73,
+    15,
+    0,
+    3584402,
+    0,
+    24
+   ],
+   "peak_after_load": 12698376,
+   "stages": [
+    [
+     "request",
+     511857,
+     16786729,
+     0
+    ],
+    [
+     "response",
+     4309885,
+     6509989,
+     2563
+    ],
+    [
+     "expanded",
+     4309917,
+     4310573,
+     2563
+    ],
+    [
+     "parsed",
+     6014743,
+     6018439,
+     2603
+    ],
+    [
+     "stored",
+     6015615,
+     6015647,
+     2603
+    ],
+    [
+     "added",
+     6015615,
+     6015615,
+     2603
+    ],
+    [
+     "verified",
+     3529101,
+     7566242,
+     2783
+    ],
+    [
+     "partial",
+     5470993,
+     5482041,
+     2792
+    ],
+    [
+     "replaced",
+     11858860,
+     12409070,
+     4887
+    ]
+   ]
+  },
+  "md_par4_b": {
+   "bootstrap_ms": 6882,
+   "first_save_heap": {
+    "after": 10704321,
+    "before": 13446841,
+    "peak": 14322581
+   },
+   "pack": [
+    8281630,
+    2023347,
+    73,
+    12,
+    0,
+    3584402,
+    0,
+    24
+   ],
+   "peak_after_load": 12808429,
+   "stages": [
+    [
+     "request",
+     513089,
+     16786729,
+     0
+    ],
+    [
+     "response",
+     4376259,
+     6576363,
+     3528
+    ],
+    [
+     "expanded",
+     4376291,
+     4376947,
+     3528
+    ],
+    [
+     "parsed",
+     6081117,
+     6084813,
+     3563
+    ],
+    [
+     "stored",
+     6081989,
+     6082021,
+     3563
+    ],
+    [
+     "added",
+     6081989,
+     6081989,
+     3563
+    ],
+    [
+     "verified",
+     3595475,
+     7632616,
+     4124
+    ],
+    [
+     "partial",
+     5537319,
+     5548367,
+     4132
+    ],
+    [
+     "replaced",
+     11863887,
+     12287420,
+     6881
+    ]
+   ]
+  },
+  "pack_level1": {
+   "bootstrap_ms": 7273,
+   "first_save_heap": {
+    "after": 10508385,
+    "before": 13248216,
+    "peak": 14123092
+   },
+   "pack": [
+    8277569,
+    2021954,
+    73,
+    13,
+    0,
+    3577748,
+    0,
+    24
+   ],
+   "peak_after_load": 12458371,
+   "stages": [
+    [
+     "request",
+     512621,
+     16786725,
+     0
+    ],
+    [
+     "response",
+     4310973,
+     6516459,
+     3418
+    ],
+    [
+     "expanded",
+     4311005,
+     4311661,
+     3418
+    ],
+    [
+     "parsed",
+     6012743,
+     6016439,
+     3463
+    ],
+    [
+     "stored",
+     6013615,
+     6013647,
+     3463
+    ],
+    [
+     "added",
+     6013615,
+     6013615,
+     3463
+    ],
+    [
+     "verified",
+     3530986,
+     7562024,
+     4138
+    ],
+    [
+     "partial",
+     5472686,
+     5483734,
+     4145
+    ],
+    [
+     "replaced",
+     11702159,
+     12122951,
+     7266
+    ]
+   ]
+  },
+  "pack_level4": {
+   "bootstrap_ms": 4472,
+   "first_save_heap": {
+    "after": 10664642,
+    "before": 13158303,
+    "peak": 14033179
+   },
+   "pack": [
+    8282691,
+    1775784,
+    73,
+    43,
+    0,
+    3577748,
+    0,
+    24
+   ],
+   "peak_after_load": 12459236,
+   "stages": [
+    [
+     "request",
+     513087,
+     16786725,
+     0
+    ],
+    [
+     "response",
+     4377673,
+     6583159,
+     2505
+    ],
+    [
+     "expanded",
+     4377705,
+     4378361,
+     2505
+    ],
+    [
+     "parsed",
+     6079443,
+     6083139,
+     2553
+    ],
+    [
+     "stored",
+     6080315,
+     6080347,
+     2553
+    ],
+    [
+     "added",
+     6080315,
+     6080315,
+     2553
+    ],
+    [
+     "verified",
+     3444640,
+     7623330,
+     2683
+    ],
+    [
+     "partial",
+     5386340,
+     5397388,
+     2691
+    ],
+    [
+     "replaced",
+     11602955,
+     12080753,
+     4471
+    ]
+   ]
+  },
+  "pack_off": {
+   "bootstrap_ms": 7334,
+   "first_save_heap": {
+    "after": 10596581,
+    "before": 19805606,
+    "peak": 20680482
+   },
+   "pack": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "peak_after_load": 18400892,
+   "stages": [
+    [
+     "request",
+     513087,
+     16786725,
+     0
+    ],
+    [
+     "response",
+     4369477,
+     6574963,
+     3793
+    ],
+    [
+     "expanded",
+     4369509,
+     4370165,
+     3793
+    ],
+    [
+     "parsed",
+     6071247,
+     6074943,
+     3839
+    ],
+    [
+     "stored",
+     6071855,
+     6071887,
+     3839
+    ],
+    [
+     "added",
+     6071855,
+     6071855,
+     3839
+    ],
+    [
+     "verified",
+     6128336,
+     6215202,
+     4183
+    ],
+    [
+     "partial",
+     8070036,
+     8081084,
+     4191
+    ],
+    [
+     "replaced",
+     17585664,
+     18013681,
+     7333
+    ]
+   ]
+  }
+ },
+ "image": {
+  "app_bytes": 5734144,
+  "app_sha256": "808e2af5a429297fb1cbcf4b4d5719c9b62d0713cc73e1dfa2c86cba6b8a9018",
+  "elf_sha256": "822a2896d5f130aaa95c1a581ab8bf9c4afabe4cb08cc295d58139fe95750315",
+  "label": "r109a",
+  "xip": "off"
+ },
+ "ledger": [
+  {
+   "label": "install-r109a-boot",
+   "n": 79
+  },
+  {
+   "label": "t109i-reset-on-port-open (warm, pack 1 default)",
+   "n": 80
+  },
+  {
+   "label": "t109c1",
+   "n": 81
+  },
+  {
+   "label": "t109c1-crash-restart (abort: PSRAM out at 15.0 MB Tor heap, margin 3072 too small for XIP off; booted warm to READY)",
+   "n": 82
+  },
+  {
+   "label": "t109c2",
+   "n": 83
+  },
+  {
+   "label": "t109c3",
+   "n": 84
+  },
+  {
+   "label": "t109c4",
+   "n": 85
+  },
+  {
+   "label": "t109c5",
+   "n": 86
+  },
+  {
+   "label": "t109w1",
+   "n": 87
+  }
+ ],
+ "runs": {
+  "t109c1": {
+   "boots_in_capture": 2,
+   "heap_peak_bootstrap_rows": 9838179,
+   "pack_level": 0,
+   "pack_waiting_peak": 0,
+   "panic": false,
+   "peak_top3": [
+    3580145,
+    2249424,
+    1195800
+   ],
+   "peak_top_level": 9838179,
+   "result": "no end seen",
+   "run": "t109c1",
+   "start_peak": null
+  },
+  "t109c2": {
+   "blocked_reason": 6,
+   "boots_in_capture": 1,
+   "ceiling_exceeded": {
+    "at": "bootstrap",
+    "ceiling": 15500288,
+    "heap_now": 16451603,
+    "heap_seen": 16779157
+   },
+   "cold": true,
+   "fit_kb": 15137,
+   "heap_peak_bootstrap_rows": 16442888,
+   "margin_kb": 6144,
+   "pack_level": 0,
+   "pack_waiting_peak": 0,
+   "panic": false,
+   "peak_top3": [
+    3580145,
+    1195800,
+    1064964
+   ],
+   "peak_top_level": 16740466,
+   "result": "BLOCKED",
+   "run": "t109c2",
+   "start_peak": null,
+   "t_blocked_s": 74.4,
+   "t_dir_certs_s": 33.1,
+   "t_dir_consensus_s": 6.2,
+   "t_dir_microdescs_s": 37.7
+  },
+  "t109c3": {
+   "boots_in_capture": 1,
+   "bootstrap_ms": 71402,
+   "cold": true,
+   "fit_kb": 15137,
+   "heap_peak_bootstrap_rows": 11546940,
+   "last_stage": "replaced",
+   "margin_kb": 6144,
+   "pack": {
+    "jobs": 73,
+    "left_raw": 0,
+    "raw_in": 8278888,
+    "threads": 23,
+    "waiting": 0,
+    "waiting_peak": 3580145,
+    "work_ms": 1795,
+    "z_out": 2021617
+   },
+   "pack_level": 1,
+   "pack_waiting_peak": 3580145,
+   "panic": false,
+   "peak_top3": [
+    1195800,
+    1064964,
+    1031466
+   ],
+   "peak_top_level": 11546940,
+   "phase_peaks": {
+    "consensus_fetch_decompress": 6285416,
+    "consensus_parse_verify": 6960393,
+    "first_circuits": 11396826,
+    "microdescriptors": 11546940
+   },
+   "result": "READY",
+   "run": "t109c3",
+   "stages": [
+    [
+     "request",
+     258928,
+     5367893,
+     0
+    ],
+    [
+     "response",
+     4065458,
+     6285416,
+     22063
+    ],
+    [
+     "expanded",
+     4065498,
+     4066122,
+     22138
+    ],
+    [
+     "parsed",
+     5446045,
+     5449513,
+     26814
+    ],
+    [
+     "stored",
+     5766063,
+     5766095,
+     26820
+    ],
+    [
+     "added",
+     5766063,
+     5766063,
+     26820
+    ],
+    [
+     "verified",
+     2958271,
+     6960393,
+     30521
+    ],
+    [
+     "partial",
+     4598063,
+     4598533,
+     30883
+    ],
+    [
+     "replaced",
+     10566491,
+     11546940,
+     71317
+    ]
+   ],
+   "start_peak": 11546940,
+   "t_dir_certs_s": 33.9,
+   "t_dir_consensus_s": 6.2,
+   "t_dir_microdescs_s": 39.5,
+   "t_first_circuit_s": 78.4,
+   "t_ready_s": 94.2,
+   "tor_ready_since_start_ms": 74673
+  },
+  "t109c4": {
+   "boots_in_capture": 1,
+   "bootstrap_ms": 69938,
+   "cold": true,
+   "fit_kb": 20000,
+   "heap_peak_bootstrap_rows": 17032240,
+   "last_stage": "complete",
+   "margin_kb": 6144,
+   "pack": {
+    "jobs": 0,
+    "left_raw": 0,
+    "raw_in": 0,
+    "threads": 0,
+    "waiting": 0,
+    "waiting_peak": 0,
+    "work_ms": 0,
+    "z_out": 0
+   },
+   "pack_level": 0,
+   "pack_waiting_peak": 0,
+   "panic": false,
+   "peak_top3": [
+    3580145,
+    1195800,
+    1064964
+   ],
+   "peak_top_level": 17586977,
+   "phase_peaks": {
+    "consensus_fetch_decompress": 6224277,
+    "consensus_parse_verify": 5524241,
+    "first_circuits": 16402590,
+    "microdescriptors": 17032240
+   },
+   "result": "READY",
+   "run": "t109c4",
+   "stages": [
+    [
+     "request",
+     263377,
+     5367896,
+     0
+    ],
+    [
+     "response",
+     4004319,
+     6224277,
+     21781
+    ],
+    [
+     "expanded",
+     4004359,
+     4004983,
+     21843
+    ],
+    [
+     "parsed",
+     5384906,
+     5388374,
+     26515
+    ],
+    [
+     "stored",
+     5385514,
+     5385546,
+     26515
+    ],
+    [
+     "added",
+     5385514,
+     5385514,
+     26515
+    ],
+    [
+     "verified",
+     5441051,
+     5524241,
+     28538
+    ],
+    [
+     "partial",
+     7080843,
+     7083389,
+     28947
+    ],
+    [
+     "replaced",
+     16453514,
+     16934970,
+     69856
+    ],
+    [
+     "complete",
+     16256921,
+     17032240,
+     70582
+    ]
+   ],
+   "start_peak": 17032240,
+   "t_dir_certs_s": 32.9,
+   "t_dir_consensus_s": 6.1,
+   "t_dir_microdescs_s": 37.6,
+   "t_first_circuit_s": 77.0,
+   "t_ready_s": 87.8,
+   "tor_ready_since_start_ms": 73243
+  },
+  "t109c5": {
+   "boots_in_capture": 1,
+   "bootstrap_ms": 76628,
+   "cold": true,
+   "fit_kb": 15137,
+   "heap_peak_bootstrap_rows": 11143527,
+   "last_stage": "replaced",
+   "margin_kb": 6144,
+   "pack": {
+    "jobs": 69,
+    "left_raw": 0,
+    "raw_in": 8018934,
+    "threads": 23,
+    "waiting": 65420,
+    "waiting_peak": 3580145,
+    "work_ms": 1761,
+    "z_out": 1966488
+   },
+   "pack_level": 1,
+   "pack_waiting_peak": 3580145,
+   "panic": false,
+   "peak_top3": [
+    1195800,
+    1064964,
+    1031466
+   ],
+   "peak_top_level": 11143491,
+   "phase_peaks": {
+    "consensus_fetch_decompress": 6144395,
+    "consensus_parse_verify": 6818923,
+    "first_circuits": 11106491,
+    "microdescriptors": 11143527
+   },
+   "result": "READY",
+   "run": "t109c5",
+   "stages": [
+    [
+     "request",
+     263122,
+     5367493,
+     0
+    ],
+    [
+     "response",
+     3924913,
+     6144395,
+     19342
+    ],
+    [
+     "expanded",
+     3924953,
+     3925577,
+     19406
+    ],
+    [
+     "parsed",
+     5305500,
+     5308968,
+     24051
+    ],
+    [
+     "stored",
+     6818899,
+     6818923,
+     24757
+    ],
+    [
+     "added",
+     6818899,
+     6818899,
+     24758
+    ],
+    [
+     "verified",
+     2812854,
+     6818899,
+     26966
+    ],
+    [
+     "partial",
+     4452646,
+     4452673,
+     27312
+    ],
+    [
+     "replaced",
+     10328286,
+     11143527,
+     76546
+    ]
+   ],
+   "start_peak": 11143527,
+   "t_dir_certs_s": 31.2,
+   "t_dir_consensus_s": 6.2,
+   "t_dir_microdescs_s": 36.0,
+   "t_first_circuit_s": 83.7,
+   "t_ready_s": 99.0,
+   "tor_ready_since_start_ms": 79878
+  },
+  "t109i": {
+   "boots_in_capture": 1,
+   "bootstrap_ms": 7304,
+   "first_save": {
+    "freed": 1266137,
+    "heap": {
+     "after": 8691298,
+     "before": 10243135,
+     "peak": 11211985
+    },
+    "ms": 29739,
+    "packed": 3814816,
+    "readback_ms": 8484,
+    "written": 2486593
+   },
+   "heap_peak_bootstrap_rows": 11701570,
+   "last_stage": "replaced",
+   "pack": {
+    "jobs": 1,
+    "left_raw": 0,
+    "raw_in": 3580145,
+    "threads": 1,
+    "waiting": 0,
+    "waiting_peak": 3580145,
+    "work_ms": 709,
+    "z_out": 1031466
+   },
+   "pack_level": 1,
+   "pack_waiting_peak": 0,
+   "panic": false,
+   "peak_top3": [
+    1195800,
+    1192440,
+    1064964
+   ],
+   "peak_top_level": 16297602,
+   "phase_peaks": {
+    "consensus_fetch_decompress": 13470552,
+    "consensus_parse_verify": 14237516,
+    "first_circuits": 9365856,
+    "microdescriptors": 16354867
+   },
+   "result": "READY",
+   "run": "t109i",
+   "stages": [
+    [
+     "request",
+     7525429,
+     7572147,
+     0
+    ],
+    [
+     "response",
+     11302557,
+     13470552,
+     22821
+    ],
+    [
+     "expanded",
+     11302300,
+     11303201,
+     22890
+    ],
+    [
+     "parsed",
+     12724615,
+     12848772,
+     28311
+    ],
+    [
+     "stored",
+     13044025,
+     13044089,
+     28318
+    ],
+    [
+     "added",
+     13044025,
+     13044025,
+     28318
+    ],
+    [
+     "verified",
+     10208862,
+     14237516,
+     30680
+    ],
+    [
+     "partial",
+     11848529,
+     11848553,
+     30982
+    ],
+    [
+     "replaced",
+     9285919,
+     16354867,
+     50200
+    ]
+   ],
+   "start_peak": 16354867,
+   "t_dir_certs_s": 10.3,
+   "t_dir_microdescs_s": 14.1,
+   "t_first_circuit_s": 14.6,
+   "t_ready_s": 81.6,
+   "tor_ready_since_start_ms": 64731
+  },
+  "t109w1": {
+   "boots_in_capture": 1,
+   "bootstrap_ms": 7375,
+   "heap_peak_bootstrap_rows": 11730923,
+   "last_stage": "complete",
+   "pack": {
+    "jobs": 0,
+    "left_raw": 0,
+    "raw_in": 0,
+    "threads": 0,
+    "waiting": 0,
+    "waiting_peak": 0,
+    "work_ms": 0,
+    "z_out": 0
+   },
+   "pack_level": 1,
+   "pack_waiting_peak": 0,
+   "panic": false,
+   "peak_top3": [
+    2163672,
+    1196760,
+    1064964
+   ],
+   "peak_top_level": 11667947,
+   "phase_peaks": {
+    "consensus_fetch_decompress": null,
+    "consensus_parse_verify": null,
+    "first_circuits": 8881843,
+    "microdescriptors": 11730923
+   },
+   "result": "READY",
+   "run": "t109w1",
+   "stages": [
+    [
+     "verified",
+     6728964,
+     9815093,
+     0
+    ],
+    [
+     "partial",
+     7672157,
+     7672481,
+     0
+    ],
+    [
+     "replaced",
+     7937765,
+     11730923,
+     0
+    ],
+    [
+     "complete",
+     8717493,
+     8717629,
+     0
+    ]
+   ],
+   "start_peak": 11730923,
+   "t_dir_certs_s": 11.2,
+   "t_dir_microdescs_s": 14.4,
+   "t_first_circuit_s": 15.1,
+   "t_ready_s": 32.4,
+   "tor_ready_since_start_ms": 11001
+  }
+ },
+ "static_psram": {
+  "archive_0.108.0": {
+   "bss": 11777,
+   "data": 8171,
+   "psram_xip_off": 0,
+   "rodata": 699070,
+   "text": 3579136
+  },
+  "archive_0.109.0": {
+   "bss": 11826,
+   "data": 8208,
+   "psram_xip_off": 0,
+   "rodata": 699582,
+   "text": 3598644
+  }
+ }
+}
