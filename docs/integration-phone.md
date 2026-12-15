@@ -343,3 +343,17 @@ sgtor_set_start_ceiling(11927552);   /* 11,648 KiB: Tor's normal heap only */
   `text_peak`, `list_peak`, `busy_refused` (appended; `largest_free` is now the largest free place);
   the smallest accepted region is two list places plus 2 MiB (4,980,736 B). The archive imports one
   more function, `sgtor_arena_text_min`, from `sg_tor_arena.c`, which no longer uses `multi_heap`.
+
+### 15.1 Archive 0.114.1: the save cannot abort (#114 follow-up)
+
+0.114.1 replaces 0.114.0 (same API, same sizes, same rule). The save's one large block, the
+snapshot vector (64 B per stored microdescriptor, 0.73 MB now), is asked for **fallibly**, and the
+snapshot is sorted **in place** (the stable sort's scratch copy of the same size is gone; the keys are
+unique, so the order is the same). If the block cannot be had, the save is **deferred** to the snapshot
+thread's next check (every 60 s, or right after a directory update) and Tor keeps running; the 2 MiB /
+768 KiB rule stays as the first filter. Nothing changes for the Phone's code. Details and board proof:
+[#114 results, addendum](engineering/114-arena-layout-results.md#addendum-114-follow-up-the-save-cannot-abort-archive-01141).
+
+| | |
+| --- | --- |
+| Archive 0.114.1 | 63,755,454 B, SHA-256 `6c80b9286f79e60dd60e52791b4548b609cc3cb2cddc5aad07d026bec2e0745d`; Phone link check **PASS** (build only) |

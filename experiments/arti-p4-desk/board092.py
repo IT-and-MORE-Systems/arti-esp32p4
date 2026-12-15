@@ -85,6 +85,8 @@ def main():
     p.add_argument("--dir", action="store_true", help="erase: tor_dir")
     p.add_argument("--tag", help="backup: only the core's NVS, as core-nvs-TAG.bin; dirsave: the copy's name")
     p.add_argument("--from", dest="source", type=Path, help="dirrestore: the stored directory copy")
+    p.add_argument("--hold", action="store_true",
+                   help="#114 follow-up: no reset at the end (the board stays in the ROM loader, no app boot)")
     a = p.parse_args()
     a.private.mkdir(parents=True, exist_ok=True)
     mac = re.search(r"(?mi)^MAC:\s*([0-9a-f:]+)", a.identity_log.read_text())
@@ -156,7 +158,7 @@ def main():
             require(after == regions, "nvs_keep/phy_init changed")
             require(esp.flash_md5sum(*CORE_NVS) == core_ref, "core NVS changed")
             require(esp.flash_md5sum(*STATE) == state_ref, "tor_state changed")
-            if a.step != "dirsave":
+            if a.step != "dirsave" and not a.hold:
                 esp.hard_reset()
         finally:
             esp._port.close()

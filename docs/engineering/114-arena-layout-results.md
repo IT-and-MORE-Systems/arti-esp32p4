@@ -235,3 +235,85 @@ COM8 is left on **r113a** (main, normal heap, no region); tor_dir holds the card
   30 s and the later boots' `arena_set` (rc 0, 7,340,032 B) show the same region.
 
 Time: 23:52 to 01:24 (1 h 32 min) of the 3 hours.
+
+## Addendum (#114 follow-up): the save cannot abort, archive 0.114.1
+
+Asked after the report: make both large blocks of the save fallible (defer on failure, retry at the
+next check, never abort; an in-place sort if it is safe), prove it on COM8 (one save on the
+Phone-like heap; one forced failure by a lab switch that defers, then a save at a later check),
+ship as **0.114.1**, 60 minutes, at most 2 warm boots and 1 cold start. Everything above stays as
+measured, the FAIL of t114c included.
+
+**Process error in step 7 (recorded):** archive **0.114.0 was built twice** under the same version with
+different contents (`c6fd6b56...` first, then `80063b3d...` after the save rule's fix). Only the second
+was pinned, but a version must never get a second build once a SHA-256 for it exists: the fix should
+have shipped as a new version. This follow-up ships as 0.114.1; 0.114.0 stays as pinned before.
+
+### What changed
+
+- **The snapshot vector is fallible** (`tor-dirmgr` `lab_snapshot.rs`, `Snapshot::try_of`): its one large
+  block (64 B per stored microdescriptor) is asked for with `try_reserve_exact`; out of memory gives
+  `Err(NoMemory)`, not an abort. `try_current()` tells it apart from "no store"; `current()` is unchanged.
+- **The scratch copy is gone:** the snapshot is sorted **in place** (`sort_unstable_by_key`) instead of
+  the stable sort, which asked for a scratch copy of the whole vector (the second 64 B per
+  microdescriptor block, infallibly). No risk to the order: the keys are unique (a flash offset belongs
+  to one document, `seq` is the store's own counter), and the digest is added as the last key, so the
+  unstable sort gives exactly the stable sort's order. A host test checks that order against #113's
+  stable sort on 5,000 entries.
+- **The save defers** (`p4-tor` `warm::maybe_save`): on `NoMemory` it emits `dir_save_deferred` (bytes
+  asked for, `forced`, count) and leaves the policy untouched, so the snapshot thread's next check (every
+  60 s, and right after each directory update) tries again. New counter `DirPolicy::deferred_no_memory`.
+  The 2 MiB / 768 KiB rule stays as the first filter.
+- **Lab switch:** `sgtor_lab_save_fail(n)` (the next `n` snapshots fail as out of memory), only with
+  p4-tor feature `lab`; desk console command `savefail N`. Not in the production archive (checked: no
+  `sgtor_lab_*` symbol in 0.114.1).
+- `board092.py install --hold`: no reset at the end (the board stays in the ROM loader; no app boot).
+- Lab: `lab114.1.patch` against "lab114 state (start of #114 follow-up)" (lab commit `01c950b`).
+- No change to the public headers, the transport API, request code or any check.
+
+Host tests: tor-dirmgr `storage::ram` 4 pass (new `snapshot_fails_softly_and_keeps_its_order`); p4-tor
+`store_103`, `pack_109`, `stop_load_107` pass.
+
+### Board proofs (image r114c, COM8, Phone-like heap outside the 7 MiB region)
+
+Numbers: [`evidence/runs-114.1.json`](../../experiments/arti-p4-desk/evidence/runs-114.1.json).
+
+| Step | What happened |
+| --- | --- |
+| Boot (install's COM-open boot, warm) | `savefail 1` sent at the start; card store (the 06:00 consensus, saved by r113a overnight, still valid): no download; **READY 26.5 s** |
+| **Forced failure** (36.6 s since boot) | `dir_save_deferred`: "no memory for the snapshot", `forced: true`, 658,368 B asked for (10,287 microdescriptors x 64 B), `deferred_no_memory: 1`; **no abort**, Tor kept running (PSRAM outside the region then 7,041,844 B free, largest block 983,040 B) |
+| Next check (about 97 s) | nothing newer to save (the policy's normal answer, no row) |
+| `torupdate` (89 s; console reattached, no reset) | a **diff** of 35,009 B (06:00 to 07:00) applied while READY; region peak 6,099,869 B, 0 refused, 0 busy |
+| **Save at a later check** (right after the update) | `dir_saved` **generation 5**, the 07:00 consensus, 28.6 s; before it 6,092,376 B free outside the region, largest block 983,040 B |
+
+- **The save that succeeds on the Phone-like heap** is the same `dir_saved` (generation 5).
+- **What a save needs now:** 1,383,220 B above Tor's heap before the snapshot (`save_heap` peak minus
+  `pre_snapshot`); #114 measured 1,561,852 and 1,595,103 B with the scratch copy. These are different
+  moments, so the difference is not exactly the scratch block.
+- Normal-heap peak in the boot 9,877,838 B (below the 11,648 KiB ceiling); no panic, no abort, no
+  boot without a reason in either capture.
+
+### Archive 0.114.1
+
+- **0.114.1**: 63,755,454 B, SHA-256 `6c80b9286f79e60dd60e52791b4548b609cc3cb2cddc5aad07d026bec2e0745d`,
+  pinned in `components/simplego_tor/prebuilt/archive.cmake`. Production profile (`board`, no `lab`), no
+  `sgtor_lab_*` symbol, the deferral in it. Built once.
+- **Phone link check (build only): PASS** ("pinned archive 0.114.1 (SHA-256 checked)", build complete).
+
+### Boots (follow-up budget 2 warm, 1 cold)
+
+| Ledger | What | Booked |
+| --- | --- | --- |
+| 125, 126 | install r114c, its COM-open reset (the proofs, one boot) | warm 1, 2 |
+
+**2 of 2 warm, 0 of 1 cold.** The console's reattach (t114g) was not a boot. **COM8:** r113a (main,
+normal heap, no region) is written and verified with `--hold`. To stay within the boot budget it was
+**not reset into**: the board waits in the ROM loader and runs r113a at its next reset or power-on.
+tor_dir and the card are as the proof left them (the card holds generation 5, the 07:00 consensus).
+
+**Also an error of mine:** the first build pair of this follow-up was started with the change in the
+lab's copy of `board_smp.rs`, which the build scripts overwrite from `components/simplego_tor/rust`.
+Both builds were stopped and run again from the repo file (about 2 minutes lost); no image or
+archive came from it. The archive build was also restarted once to gate the lab switch behind `lab`.
+
+Time: 08:24 to 09:00 (36 min) of the 60 minutes.

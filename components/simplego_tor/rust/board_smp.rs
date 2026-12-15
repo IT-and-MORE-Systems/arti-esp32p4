@@ -140,7 +140,10 @@ const DIR_INTERVAL: Duration = Duration::from_secs(600);
 /// 1.6 MB above Tor's heap before the check; the largest of them is the
 /// snapshot vector. The save then frees the texts that waited for it. Room
 /// for that plus 0.4 MB for the rest of the system meanwhile, and the largest
-/// free block must hold the snapshot vector with room to spare.
+/// free block must hold the snapshot vector with room to spare. (#114 follow-up:
+/// this is a first filter only; the vector is asked for fallibly and its sort
+/// needs no second block, so a heap that passes the rule but has no such hole
+/// defers the save to the next check instead of aborting.)
 const SAVE_NEED_FREE: i64 = 2 * 1024 * 1024;
 const SAVE_NEED_LARGEST: i64 = 768 * 1024;
 const RES_INTERVAL: Duration = Duration::from_secs(60);
@@ -356,6 +359,12 @@ static STALE_TEST: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_lab_stale_test() { STALE_TEST.store(true, Relaxed); }
+
+/// #114 follow-up (lab): the next `n` directory snapshots fail as out of memory
+/// (the save is deferred to a later check). Not in the production archive.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_save_fail(n: u32) { arti_client::lab_observe::dir_snapshot::lab_fail_snapshots(n); }
 
 /// #098 lab: the home relay the core will open first (host, port, its keyHash
 /// as the isolation's relay id), set by the device after the core loaded.
@@ -725,7 +734,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     sink.emit(json!({"event":"clock_start","stored_floor":floor,"snapshot_va":snap_va,"build_floor":clock::BUILD_FLOOR_S,
         "floor_above_snapshot_s":floor.saturating_sub(snap_va),"clock":timesync::status(&tc)}));
     let policy = Arc::new(Mutex::new(warm::DirPolicy {
-        interval: DIR_INTERVAL, last_va: snap_va, last_save: None, saves: 0, failures: 0 }));
+        interval: DIR_INTERVAL, last_va: snap_va, last_save: None, saves: 0, failures: 0, deferred_no_memory: 0 }));
 
     // #106: with a start ceiling, the start never ends in an abort where it can
     // see it coming: if the ceiling is crossed already (the load at boot) or

@@ -91,6 +91,7 @@ extern int sgtor_lab_preload(void);
 extern int sgtor_new_circuits(void);
 extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t *relay_id);
 extern void sgtor_lab_probe_fail_first(void);
+extern void sgtor_lab_save_fail(uint32_t n);   /* #114 follow-up (lab) */
 extern void sgtor_lab_stale_test(void);
 extern int sd_mount(void);
 extern bool sd_mounted(void);
@@ -723,6 +724,12 @@ static void console_line(char *line)
     else if (strcmp(line, "sdspeed") == 0) tor_job(18);
     else if (strcmp(line, "sdseed") == 0) tor_job(19);
     else if (strcmp(line, "sdtodir") == 0) tor_job(27);
+    else if (strncmp(line, "savefail ", 9) == 0) {
+        /* #114 follow-up (lab): the next n directory snapshots fail as out of memory */
+        int n = atoi(line + 9);
+        if (n >= 0 && n <= 10) { sgtor_lab_save_fail((uint32_t)n); printf("SG114 {\"event\":\"savefail_set\",\"n\":%d}\n", n); }
+        else puts("SG114 {\"event\":\"savefail_refused\"}");
+    }
     else if (strcmp(line, "sdls") == 0) tor_job(20);
     else if (strcmp(line, "torstart") == 0) tor_job(23);
     else if (strncmp(line, "torpack ", 8) == 0) {
