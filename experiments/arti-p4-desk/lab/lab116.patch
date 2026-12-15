@@ -1,0 +1,969 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index d0f331a..0e37bb5 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4781,12 +4781,15 @@ dependencies = [
+  "arti-client",
+  "async-trait",
+  "dhat",
++ "digest 0.11.3",
+  "flate2",
+  "futures",
+  "futures-rustls",
+  "lzma-rs",
+  "miniz_oxide",
+  "pin-project",
++ "rand 0.10.3",
++ "rand_chacha 0.10.0",
+  "ring",
+  "serde",
+  "serde_json",
+@@ -4796,11 +4799,15 @@ dependencies = [
+  "tor-chanmgr",
+  "tor-error",
+  "tor-general-addr",
++ "tor-hscrypto",
+  "tor-linkspec",
++ "tor-llcrypto",
+  "tor-memquota",
+  "tor-netdir",
++ "tor-netdoc",
+  "tor-persist",
+  "tor-proto",
++ "tor-protover",
+  "tor-rtcompat",
+  "tracing",
+  "tracing-subscriber",
+diff --git a/lab116/fetch116.py b/lab116/fetch116.py
+new file mode 100644
+index 0000000..47e4042
+--- /dev/null
++++ b/lab116/fetch116.py
+@@ -0,0 +1,38 @@
++"""#116 (lab): fetch today's microdesc consensus and a diff from one directory
++authority's DirPort with the request bytes Arti sends (HTTP/1.0, lowercase
++accept-encoding, no other header), plus single-encoding variants for comparison.
++Usage: fetch116.py OUTDIR AUTHORITY_HOST:PORT BASE_CONSENSUS_FILE
++Writes only into OUTDIR (private lab area)."""
++import hashlib, json, socket, sys, time
++out, auth, basef = sys.argv[1], sys.argv[2], sys.argv[3]
++host, port = auth.rsplit(":", 1)
++ARTI = "deflate, identity, x-tor-lzma, x-zstd"
++base = open(basef, "rb").read()
++cut = base.index(b"\ndirectory-signature ") + len(b"\ndirectory-signature ")
++digest = hashlib.sha3_256(base[:cut]).hexdigest()
++def get(enc, diff):
++    req = "GET /tor/status-vote/current/consensus-microdesc HTTP/1.0\r\naccept-encoding: %s\r\n" % enc
++    if diff:
++        req += "x-or-diff-from-consensus: %s\r\n" % digest
++    req += "\r\n"
++    s = socket.create_connection((host, int(port)), timeout=120)
++    s.sendall(req.encode())
++    data = b""
++    while True:
++        b = s.recv(65536)
++        if not b: break
++        data += b
++    s.close()
++    head, body = data.split(b"\r\n\r\n", 1)
++    lines = head.decode("latin-1").split("\r\n")
++    ce = [l.split(":", 1)[1].strip() for l in lines[1:] if l.lower().startswith("content-encoding:")]
++    return lines[0], (ce[0] if ce else None), body
++meta = {"request_header": ARTI}
++for name, enc, diff in [("full.arti", ARTI, False), ("full.zstd", "x-zstd", False), ("full.deflate", "deflate", False),
++                        ("diff.arti", ARTI, True), ("diff.zstd", "x-zstd", True)]:
++    st, ce, body = get(enc, diff)
++    open(f"{out}/{name}", "wb").write(body)
++    meta[name] = {"status": st, "content_encoding": ce, "bytes": len(body)}
++    time.sleep(2)
++json.dump(meta, open(f"{out}/fetch-meta.json", "w"), indent=1)
++print(json.dumps(meta))
+diff --git a/lab116/lzdist116.py b/lab116/lzdist116.py
+new file mode 100644
+index 0000000..65edf74
+--- /dev/null
++++ b/lab116/lzdist116.py
+@@ -0,0 +1,103 @@
++"""#116 (lab): LZMA-alone decoder (after the LZMA specification's reference
++decoder) that records every match's distance, to see how much of a stream an
++in-RAM window of a given size would miss. Checks its output against liblzma.
++Usage: lzdist116.py FILE"""
++import json, lzma, sys
++data = open(sys.argv[1], "rb").read()
++p = data[0]; lc = p % 9; p //= 9; lp = p % 5; pb = p // 5
++class RC:
++    def __init__(s, d, pos):
++        s.d = d; s.p = pos + 5; s.range = 0xFFFFFFFF; s.code = int.from_bytes(d[pos + 1:pos + 5], "big")
++    def bit(s, pr, i):
++        b = (s.range >> 11) * pr[i]
++        if s.code < b:
++            s.range = b; pr[i] += (2048 - pr[i]) >> 5; r = 0
++        else:
++            s.range -= b; s.code -= b; pr[i] -= pr[i] >> 5; r = 1
++        if s.range < 0x1000000:
++            s.range = (s.range << 8) & 0xFFFFFFFF; s.code = ((s.code << 8) | s.d[s.p]) & 0xFFFFFFFF; s.p += 1
++        return r
++    def direct(s, n):
++        r = 0
++        for _ in range(n):
++            s.range >>= 1
++            if s.code >= s.range: s.code -= s.range; b = 1
++            else: b = 0
++            r = (r << 1) | b
++            if s.range < 0x1000000:
++                s.range = (s.range << 8) & 0xFFFFFFFF; s.code = ((s.code << 8) | s.d[s.p]) & 0xFFFFFFFF; s.p += 1
++        return r
++rc = RC(data, 13)
++P = lambda n: [1024] * n
++lit = P(0x300 << (lc + lp)); is_match = P(192); is_rep = P(12); g0 = P(12); g1 = P(12); g2 = P(12); rep0long = P(192)
++slot = [P(64) for _ in range(4)]; posd = P(115); align = P(16)
++def lendec():
++    return {"c": P(1), "c2": P(1), "low": [P(8) for _ in range(16)], "mid": [P(8) for _ in range(16)], "high": P(256)}
++LEN, REPLEN = lendec(), lendec()
++def tree(pr, n, base=0):
++    m = 1
++    for _ in range(n): m = (m << 1) + rc.bit(pr, base + m)
++    return m - (1 << n)
++def rtree(pr, n, base=0):
++    m = 1; s = 0
++    for i in range(n):
++        b = rc.bit(pr, base + m); m = (m << 1) + b; s |= b << i
++    return s
++def length(L, ps):
++    if rc.bit(L["c"], 0) == 0: return tree(L["low"][ps], 3)
++    if rc.bit(L["c2"], 0) == 0: return 8 + tree(L["mid"][ps], 3)
++    return 16 + tree(L["high"], 8)
++out = bytearray(); state = 0; r0 = r1 = r2 = r3 = 0
++matches = []  # (distance, length)
++pbm = (1 << pb) - 1; lpm = (1 << lp) - 1
++while True:
++    ps = len(out) & pbm
++    if rc.bit(is_match, (state << 4) + ps) == 0:
++        prev = out[-1] if out else 0
++        base = 0x300 * (((len(out) & lpm) << lc) + (prev >> (8 - lc)))
++        sym = 1
++        if state >= 7:
++            mb = out[-(r0 + 1)]
++            while sym < 0x100:
++                mbit = (mb >> 7) & 1; mb <<= 1
++                b = rc.bit(lit, base + ((1 + mbit) << 8) + sym); sym = (sym << 1) | b
++                if mbit != b: break
++        while sym < 0x100: sym = (sym << 1) | rc.bit(lit, base + sym)
++        out.append(sym - 0x100)
++        state = 0 if state < 4 else (state - 3 if state < 10 else state - 6)
++        continue
++    if rc.bit(is_rep, state):
++        if rc.bit(g0, state) == 0:
++            if rc.bit(rep0long, (state << 4) + ps) == 0:
++                state = 9 if state < 7 else 11
++                out.append(out[-(r0 + 1)]); matches.append((r0 + 1, 1)); continue
++        else:
++            if rc.bit(g1, state) == 0: d = r1
++            else:
++                if rc.bit(g2, state) == 0: d = r2
++                else: d = r3; r3 = r2
++                r2 = r1
++            r1 = r0; r0 = d
++        n = length(REPLEN, ps); state = 8 if state < 7 else 11
++    else:
++        r3, r2, r1 = r2, r1, r0
++        n = length(LEN, ps); state = 7 if state < 7 else 10
++        ls = min(n, 3); s = tree(slot[ls], 6)
++        if s < 4: d = s
++        else:
++            nd = (s >> 1) - 1; d = (2 | (s & 1)) << nd
++            if s < 14: d += rtree(posd, nd, d - s)
++            else: d += rc.direct(nd - 4) << 4; d += rtree(align, 4)
++        if d == 0xFFFFFFFF: break
++        r0 = d
++    n += 2
++    dist = r0 + 1
++    matches.append((dist, n))
++    for _ in range(n): out.append(out[-dist])
++ref = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(data)
++res = {"decoded": len(out), "equal_to_liblzma": bytes(out) == ref, "matches": len(matches),
++       "match_bytes": sum(n for _, n in matches), "max_distance": max(d for d, _ in matches)}
++for W in (32768, 65536, 131072, 262144, 524288, 1048576, 2097152):
++    far = [(d, n) for d, n in matches if d > W]
++    res[f"beyond_{W}"] = {"matches": len(far), "bytes": sum(n for _, n in far)}
++print(json.dumps(res))
+diff --git a/lab116/window116.py b/lab116/window116.py
+new file mode 100644
+index 0000000..1b9677d
+--- /dev/null
++++ b/lab116/window116.py
+@@ -0,0 +1,42 @@
++"""#116 (lab): the decoder window a stream actually needs.
++x-tor-lzma (LZMA-alone): the smallest dictionary with which liblzma decodes the
++stream (liblzma refuses a match beyond its dictionary), found by bisection.
++x-zstd: the frame's declared window (a conforming decoder must provide it).
++deflate: 32 KiB by format. Usage: window116.py DIR"""
++import json, lzma, struct, sys, zlib, hashlib
++d = sys.argv[1]
++res = {}
++def lz_ok(body, W):
++    p = body[0]; lc = p % 9; p //= 9; lp = p % 5; pb = p // 5
++    dec = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=[{"id": lzma.FILTER_LZMA1, "dict_size": W, "lc": lc, "lp": lp, "pb": pb}])
++    try:
++        out = dec.decompress(body[13:])
++        return out
++    except lzma.LZMAError:
++        return None
++body = open(f"{d}/full.arti", "rb").read()
++declared = struct.unpack("<I", body[1:5])[0]
++size = struct.unpack("<q", body[5:13])[0]
++full = lz_ok(body, declared)
++lo, hi = 4096, declared
++while hi - lo > 1024:
++    mid = (lo + hi) // 2
++    o = lz_ok(body, mid)
++    if o is not None and o == full: hi = mid
++    else: lo = mid
++res["xz"] = {"compressed": len(body), "decoded": len(full), "props": body[0], "declared_dict": declared,
++             "declared_size": size, "min_dict_that_decodes": hi, "fails_at": lo,
++             "sha256": hashlib.sha256(full).hexdigest()[:16]}
++z = open(f"{d}/full.zstd", "rb").read()
++assert struct.unpack("<I", z[:4])[0] == 0xFD2FB528
++fhd = z[4]; single = (fhd >> 5) & 1
++if not single:
++    wd = z[5]; e = wd >> 3; m = wd & 7; base = 1 << (10 + e); win = base + (base // 8) * m
++else:
++    win = None
++res["zstd"] = {"compressed": len(z), "single_segment": single, "declared_window": win, "fcs_flag": fhd >> 6}
++df = open(f"{d}/full.deflate", "rb").read()
++dec = zlib.decompress(df)
++res["deflate"] = {"compressed": len(df), "decoded": len(dec), "window": 32768, "same_text_as_xz": dec == full,
++                  "zlib_header_cinfo": df[0] >> 4}
++print(json.dumps(res))
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index 462c313..f4ea9a9 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -1,81 +1,94 @@
+-[package]
+-name = "p4-tor"
+-version = "0.1.0"
+-edition = "2024"
+-publish = false
+-
+-[lib]
+-crate-type = ["rlib", "staticlib"]
+-
+-[features]
+-# Host measurement binary: real Tokio + rustls runtime from tor-rtcompat.
+-host = ["tokio/rt-multi-thread", "tokio/net", "dep:tracing-subscriber", "tracing-subscriber/env-filter", "arti-client/compression"]
+-# RAM guard state and the compact RAM directory store (the device storage design).
+-lab-live = ["arti-client/lab-live"]
+-# #082: durable Guard and timeout state, Guards committed before use.
+-durable = ["lab-live", "arti-client/lab-durable"]
+-# Board entry point (ESP-IDF target).
+-# D3: heap profile by call site (dhat) on the host twin only.
+-profile = ["host", "durable", "dep:dhat"]
+-board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
+-# #105: the lab hooks of the desk image (console rows, lab switches). The
+-# production archive (the Phone package) is built without it.
+-lab = ["board"]
+-
+-[dependencies]
+-anyhow = "1"
+-async-trait = "0.1"
+-futures = "0.3"
+-pin-project = "1"
+-serde_json = "1.0.154"
+-serde = { version = "1", features = ["derive"] }
+-flate2 = "1.1.10"
+-# #103: block inflate without a 32 KiB window on the stack.
+-miniz_oxide = "0.9"
+-ring = "=0.17.14"
+-tor-linkspec = { path = "../crates/tor-linkspec" }
+-tor-netdir = { path = "../crates/tor-netdir" }
+-tor-chanmgr = { path = "../crates/tor-chanmgr" }
+-tor-memquota = { path = "../crates/tor-memquota", default-features = false }
+-tor-error = { path = "../crates/tor-error" }
+-tor-persist = { path = "../crates/tor-persist" }
+-socket2 = "0.6"
+-tracing = "0.1"
+-tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros"] }
+-tracing-subscriber = { version = "0.3", optional = true, default-features = false, features = ["fmt", "std"] }
+-tor-rtcompat = { path = "../crates/tor-rtcompat", default-features = false, features = ["tokio", "rustls", "lab-offline"] }
+-tor-general-addr = { path = "../crates/tor-general-addr" }
+-tor-proto = { path = "../crates/tor-proto", features = ["stream-ctrl"] }
+-futures-rustls = { version = "=0.26.0", default-features = false, features = ["ring", "tls12"] }
+-webpki-roots = "=1.0.11"
+-arti-client = { path = "../crates/arti-client", default-features = false, features = ["tokio", "rustls", "onion-service-client", "static-sqlite", "vanguards", "compression"] }
+-
+-dhat = { version = "0.3", optional = true }
+-
+-[dev-dependencies]
+-tokio-util = { version = "0.7.20", features = ["compat"] }
+-lzma-rs = "0.3.0"
+-zstd = { version = "0.14.3", default-features = false }
+-
+-[target.'cfg(target_os = "espidf")'.dependencies]
+-ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
+-
+-[[bin]]
+-name = "host-measure"
+-required-features = ["host"]
+-
+-[[bin]]
+-name = "host-warm"
+-required-features = ["host", "durable"]
+-
+-[[bin]]
+-name = "host-smp"
+-required-features = ["host", "durable"]
+-
+-[[bin]]
+-name = "host-time"
+-required-features = ["host", "durable"]
+-
+-[[bin]]
+-name = "host-update"
+-required-features = ["host", "durable"]
++[package]
++name = "p4-tor"
++version = "0.1.0"
++edition = "2024"
++publish = false
++
++[lib]
++crate-type = ["rlib", "staticlib"]
++
++[features]
++# Host measurement binary: real Tokio + rustls runtime from tor-rtcompat.
++host = ["tokio/rt-multi-thread", "tokio/net", "dep:tracing-subscriber", "tracing-subscriber/env-filter", "arti-client/compression"]
++# #116: the compact directory study (host only): raw document access.
++host-compact = ["host", "durable", "dep:tor-netdoc", "dep:tor-llcrypto", "dep:tor-protover", "dep:tor-hscrypto", "dep:rand", "dep:rand_chacha", "dep:digest", "tor-netdir/experimental-api"]
++# RAM guard state and the compact RAM directory store (the device storage design).
++lab-live = ["arti-client/lab-live"]
++# #082: durable Guard and timeout state, Guards committed before use.
++durable = ["lab-live", "arti-client/lab-durable"]
++# Board entry point (ESP-IDF target).
++# D3: heap profile by call site (dhat) on the host twin only.
++profile = ["host", "durable", "dep:dhat"]
++board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
++# #105: the lab hooks of the desk image (console rows, lab switches). The
++# production archive (the Phone package) is built without it.
++lab = ["board"]
++
++[dependencies]
++anyhow = "1"
++async-trait = "0.1"
++futures = "0.3"
++pin-project = "1"
++serde_json = "1.0.154"
++serde = { version = "1", features = ["derive"] }
++flate2 = "1.1.10"
++# #103: block inflate without a 32 KiB window on the stack.
++miniz_oxide = "0.9"
++ring = "=0.17.14"
++tor-linkspec = { path = "../crates/tor-linkspec" }
++tor-netdir = { path = "../crates/tor-netdir" }
++tor-netdoc = { path = "../crates/tor-netdoc", optional = true }
++tor-llcrypto = { path = "../crates/tor-llcrypto", optional = true }
++tor-protover = { path = "../crates/tor-protover", optional = true }
++tor-hscrypto = { path = "../crates/tor-hscrypto", optional = true }
++rand = { version = "0.10.3", optional = true }
++rand_chacha = { version = "0.10.0", optional = true }
++digest = { version = "0.11.3", optional = true }
++tor-chanmgr = { path = "../crates/tor-chanmgr" }
++tor-memquota = { path = "../crates/tor-memquota", default-features = false }
++tor-error = { path = "../crates/tor-error" }
++tor-persist = { path = "../crates/tor-persist" }
++socket2 = "0.6"
++tracing = "0.1"
++tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros"] }
++tracing-subscriber = { version = "0.3", optional = true, default-features = false, features = ["fmt", "std"] }
++tor-rtcompat = { path = "../crates/tor-rtcompat", default-features = false, features = ["tokio", "rustls", "lab-offline"] }
++tor-general-addr = { path = "../crates/tor-general-addr" }
++tor-proto = { path = "../crates/tor-proto", features = ["stream-ctrl"] }
++futures-rustls = { version = "=0.26.0", default-features = false, features = ["ring", "tls12"] }
++webpki-roots = "=1.0.11"
++arti-client = { path = "../crates/arti-client", default-features = false, features = ["tokio", "rustls", "onion-service-client", "static-sqlite", "vanguards", "compression"] }
++
++dhat = { version = "0.3", optional = true }
++
++[dev-dependencies]
++tokio-util = { version = "0.7.20", features = ["compat"] }
++lzma-rs = "0.3.0"
++zstd = { version = "0.14.3", default-features = false }
++
++[target.'cfg(target_os = "espidf")'.dependencies]
++ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
++
++[[bin]]
++name = "host-compact"
++required-features = ["host-compact"]
++
++[[bin]]
++name = "host-measure"
++required-features = ["host"]
++
++[[bin]]
++name = "host-warm"
++required-features = ["host", "durable"]
++
++[[bin]]
++name = "host-smp"
++required-features = ["host", "durable"]
++
++[[bin]]
++name = "host-time"
++required-features = ["host", "durable"]
++
++[[bin]]
++name = "host-update"
++required-features = ["host", "durable"]
+diff --git a/p4-tor/src/bin/host-compact.rs b/p4-tor/src/bin/host-compact.rs
+new file mode 100644
+index 0000000..183b036
+--- /dev/null
++++ b/p4-tor/src/bin/host-compact.rs
+@@ -0,0 +1,495 @@
++//! #116 (host only, lab): the compact directory study.
++#![allow(deprecated)]
++//!
++//! Usage: host-compact SLOTFILE OUTDIR
++//!   SLOTFILE: a 16 MiB copy of the directory store (private lab area only).
++//!   OUTDIR:   private lab folder; the newest slot's texts are written there
++//!             (consensus-md.txt, microdescs.txt) once, then read from there.
++//!
++//! Measures with a counting allocator (heap, not estimated):
++//!   1. stock Arti: the parsed microdescriptor consensus, the PartialNetDir,
++//!      every microdescriptor added, the NetDir (HSDir rings computed);
++//!   2. the compact form (one fixed record per relay, deduplicated side
++//!      tables, indexes) built from the same directory;
++//!   3. a first differential check: every accessor of every relay of the
++//!      stock NetDir against the compact view, the lookups by id, and the
++//!      inputs of the weighted selection.
++//! Prints one JSON object per line ("P4TOR {...}").
++use p4_tor::{alloc, dirflash};
++use serde_json::json;
++use std::collections::HashMap;
++use std::sync::Arc;
++use tor_linkspec::{CircTarget, HasAddrs, HasRelayIds, RelayIdType};
++use tor_netdir::{MdReceiver, NetDir, PartialNetDir, WeightRole};
++use tor_netdoc::doc::microdesc::{MicrodescReader};
++use tor_netdoc::doc::netstatus::{md::NetworkStatus as MdConsensus, RelayWeight as RsWeight};
++use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++use tor_netdoc::AllowAnnotations;
++
++#[global_allocator]
++static HEAP: alloc::Counting<std::alloc::System> = alloc::Counting(std::alloc::System);
++
++fn cur() -> usize { alloc::heap().current }
++
++/// One relay, fixed layout (140 B).
++#[repr(C)]
++#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
++struct Rec {
++    rsa: [u8; 20],
++    ed: [u8; 32],
++    md: [u8; 32],
++    ntor: [u8; 32],
++    ip4: [u8; 4],
++    or_port: u16,
++    flags: u16,
++    /// Consensus bandwidth (full u32; measured or not: `state` bit 2).
++    bw: u32,
++    proto: u16,
++    family: u16,
++    pol4: u16,
++    pol6: u16,
++    /// First entry in the extra-address table (every further `a` line, in
++    /// order), or NONE.
++    v6: u16,
++    /// Bit 0: microdescriptor present. Bit 1: ed25519 id usable. Bit 2: measured.
++    /// Bits 8..15: number of extra addresses.
++    state: u16,
++}
++const NONE: u16 = u16::MAX;
++
++/// Interning side table: index of each distinct value, values in first-seen order.
++struct Side<T: std::hash::Hash + Eq + Clone> { idx: HashMap<T, u16>, vals: Vec<T> }
++impl<T: std::hash::Hash + Eq + Clone> Side<T> {
++    fn new() -> Self { Side { idx: HashMap::new(), vals: Vec::new() } }
++    fn put(&mut self, v: T) -> u16 {
++        if let Some(&i) = self.idx.get(&v) { return i; }
++        let i = self.vals.len() as u16;
++        self.vals.push(v.clone());
++        self.idx.insert(v, i);
++        i
++    }
++}
++
++/// The compact directory (what the design keeps in RAM).
++struct Compact {
++    recs: Vec<Rec>,
++    /// Sorted by ed25519 id: indexes into recs.
++    by_ed: Vec<u16>,
++    /// Sorted by microdescriptor digest: indexes into recs.
++    by_md: Vec<u16>,
++    v6: Vec<([u8; 16], u16)>,
++    /// Encoded side tables (canonical text, as the compact form would store
++    /// them; byte counts are their lengths).
++    protos: Vec<String>,
++    families: Vec<String>,
++    policies: Vec<String>,
++    /// HSDir ring members (index into recs), current and secondary ring, with
++    /// their 32-byte ring position.
++    ring_members: usize,
++}
++
++fn flag_bits(rs: &tor_netdoc::doc::netstatus::MdRouterStatus) -> u16 {
++    rs.flags().as_u16()
++}
++
++fn build_compact(nd: &NetDir, cons: &MdConsensus) -> (Compact, HashMap<String, usize>) {
++    let mut protos = Side::new();
++    let mut fams = Side::new();
++    let mut pols = Side::new();
++    let mut v6 = Vec::new();
++    let mut recs = Vec::with_capacity(cons.routers.len());
++    // By rsa id from the consensus order (the consensus is sorted by rsa id).
++    let mut mds: HashMap<[u8; 32], tor_netdir::Relay<'_>> = HashMap::new();
++    for r in nd.relays() {
++        mds.insert(*r.md().digest(), r);
++    }
++    let mut missing = 0usize;
++    for rs in cons.routers.iter() {
++        let mut rec = Rec::default();
++        rec.rsa.copy_from_slice(rs.rsa_identity().as_bytes());
++        rec.md = *rs.md_digest();
++        let a: Vec<std::net::SocketAddr> = rs.addrs().collect();
++        if let Some(std::net::SocketAddr::V4(s)) = a.first() {
++            rec.ip4 = s.ip().octets();
++            rec.or_port = s.port();
++        }
++        rec.v6 = NONE;
++        let mut extra = 0u16;
++        for s in a.iter().skip(1) {
++            let (ip, port) = match s {
++                std::net::SocketAddr::V6(s6) => (s6.ip().octets(), s6.port()),
++                std::net::SocketAddr::V4(s4) => (s4.ip().to_ipv6_mapped().octets(), s4.port()),
++            };
++            if rec.v6 == NONE { rec.v6 = v6.len() as u16; }
++            v6.push((ip, port));
++            extra += 1;
++        }
++        rec.flags = flag_bits(rs);
++        let measured = match rs.weight() {
++            RsWeight::Measured(x) => { rec.bw = *x; 4 }
++            RsWeight::Unmeasured(x) => { rec.bw = *x; 0 }
++            _ => 0,
++        };
++        rec.proto = protos.put(rs.protovers().to_string());
++        rec.state = (if rs.ed25519_id_is_usable() { 2 } else { 0 }) | measured | (extra << 8);
++        if let Some(r) = mds.get(&rec.md) {
++            let md = r.md();
++            rec.ed.copy_from_slice(md.ed25519_id().as_bytes());
++            rec.ntor.copy_from_slice(md.ntor_key().as_bytes());
++            let mut ids: Vec<String> = md.family_ids().iter().map(|f| f.to_string()).collect();
++            ids.sort();
++            rec.family = if ids.is_empty() { NONE } else { fams.put(ids.join(" ")) };
++            let p4: &tor_netdoc::types::policy::PortPolicy = md.ipv4_policy().as_ref();
++            let p6: &tor_netdoc::types::policy::PortPolicy = md.ipv6_policy().as_ref();
++            rec.pol4 = pols.put(p4.to_string());
++            rec.pol6 = pols.put(p6.to_string());
++            rec.state |= 1;
++        } else {
++            missing += 1;
++            rec.family = NONE;
++            rec.pol4 = NONE;
++            rec.pol6 = NONE;
++        }
++        recs.push(rec);
++    }
++    let n = recs.len();
++    let mut by_ed: Vec<u16> = (0..n as u16).filter(|&i| recs[i as usize].state & 1 == 1).collect();
++    by_ed.sort_by(|a, b| recs[*a as usize].ed.cmp(&recs[*b as usize].ed));
++    let mut by_md: Vec<u16> = (0..n as u16).collect();
++    by_md.sort_by(|a, b| recs[*a as usize].md.cmp(&recs[*b as usize].md));
++    let ring_members = nd.relays().filter(|r| r.rs().is_flagged_hsdir()).count();
++    let mut stats = HashMap::new();
++    stats.insert("missing_md".into(), missing);
++    (Compact { recs, by_ed, by_md, v6, protos: protos.vals, families: fams.vals, policies: pols.vals, ring_members }, stats)
++}
++
++impl Compact {
++    fn by_rsa(&self, rsa: &[u8; 20]) -> Option<&Rec> {
++        self.recs.binary_search_by(|r| r.rsa.cmp(rsa)).ok().map(|i| &self.recs[i])
++    }
++    fn by_ed(&self, ed: &[u8; 32]) -> Option<&Rec> {
++        self.by_ed.binary_search_by(|&i| self.recs[i as usize].ed.cmp(ed)).ok().map(|j| &self.recs[self.by_ed[j] as usize])
++    }
++    fn by_md(&self, md: &[u8; 32]) -> Option<&Rec> {
++        self.by_md.binary_search_by(|&i| self.recs[i as usize].md.cmp(md)).ok().map(|j| &self.recs[self.by_md[j] as usize])
++    }
++    /// Bytes the compact form needs (exact, from its parts).
++    fn bytes(&self) -> serde_json::Value {
++        let rec = self.recs.len() * std::mem::size_of::<Rec>();
++        let idx = 2 * (self.by_ed.len() + self.by_md.len());
++        let v6 = self.v6.len() * 18;
++        let side = |v: &Vec<String>| v.iter().map(|s| s.len() + 2).sum::<usize>();
++        let (p, f, o) = (side(&self.protos), side(&self.families), side(&self.policies));
++        // Two rings (current and secondary period): 32-byte position + 2-byte index.
++        let rings = 2 * self.ring_members * 34;
++        json!({"relays":self.recs.len(),"rec_size":std::mem::size_of::<Rec>(),"records":rec,"indexes":idx,
++               "ipv6":{"n":self.v6.len(),"bytes":v6},
++               "protocols":{"n":self.protos.len(),"bytes":p},
++               "families":{"n":self.families.len(),"bytes":f},
++               "policies":{"n":self.policies.len(),"bytes":o},
++               "hsdir_rings":{"members":self.ring_members,"bytes":rings},
++               "total":rec+idx+v6+p+f+o+rings})
++    }
++}
++
++fn main() -> anyhow::Result<()> {
++    let args: Vec<String> = std::env::args().skip(1).collect();
++    let slotfile = std::path::PathBuf::from(&args[0]);
++    let out = std::path::PathBuf::from(&args[1]);
++    let cpath = out.join("consensus-md.txt");
++    let mpath = out.join("microdescs.txt");
++    if !cpath.exists() || !mpath.exists() {
++        // Read-only copy of the slot file: FileFlash opens read/write, so work on a copy.
++        let flash: Arc<dyn dirflash::Flash> = Arc::new(dirflash::FileFlash::open(&slotfile)?);
++        let (gn, cons, mds) = dirflash::export_texts(flash)?;
++        let flavors: Vec<u8> = cons.iter().map(|c| c.0).collect();
++        let text = cons.into_iter().find(|c| c.1.contains("\nflavor microdesc") || c.1.starts_with("network-status-version 3 microdesc"))
++            .map(|c| c.1).ok_or_else(|| anyhow::anyhow!("no microdesc consensus ({flavors:?})"))?;
++        std::fs::write(&cpath, &text)?;
++        let mut all = String::new();
++        for (_, t) in &mds { all.push_str(t); }
++        std::fs::write(&mpath, &all)?;
++        println!("P4TOR {}", json!({"event":"exported","generation":gn,"flavors":flavors,"consensus":text.len(),"microdescs":mds.len(),"md_bytes":all.len()}));
++    }
++    let ctext = std::fs::read_to_string(&cpath)?;
++    let mtext = std::fs::read_to_string(&mpath)?;
++
++    // 1. Stock Arti.
++    let h0 = cur();
++    let b0 = alloc::heap().blocks;
++    alloc::new_phase();
++    parse2::multiplicity::lab_set_list_hint(ctext.as_bytes().windows(3).filter(|w| w == b"\nr ").count());
++    let parsed = parse2::parse_netdoc::<tor_netdoc::doc::netstatus::md::NetworkStatusUnverified>(&ParseInput::new(&ctext, "consensus"))?;
++    let consensus: MdConsensus = parsed.unwrap_unverified().0;
++    let n_rs = consensus.routers.len();
++    let h_cons = cur();
++    let cons_copy = consensus.clone(); // for the compact build (outside the measured span below)
++    let h_copy = cur();
++    let mut pd = PartialNetDir::new(consensus, None);
++    let h_pd = cur();
++    let mut added = 0usize;
++    let mut md_parsed = 0usize;
++    for a in MicrodescReader::new(&mtext, &AllowAnnotations::AnnotationsNotAllowed)? {
++        let md = a?.into_microdesc();
++        md_parsed += 1;
++        if pd.add_microdesc(md) { added += 1; }
++    }
++    let h_mds = cur();
++    let missing = pd.n_missing();
++    let nd = match pd.unwrap_if_sufficient() {
++        Ok(nd) => nd,
++        Err(_) => anyhow::bail!("not enough microdescriptors"),
++    };
++    let h_nd = cur();
++    let b_nd = alloc::heap().blocks;
++    let stock_peak = alloc::heap().phase_peak;
++    let stock = (h_nd - h0) - (h_copy - h_cons);
++    println!("P4TOR {}", json!({"event":"stock","relays":n_rs,"md_parsed":md_parsed,"md_added":added,"md_missing":missing,
++        "consensus_parsed":h_cons - h0,"partial_netdir":h_pd - h_copy,"after_mds":h_mds - h_copy,
++        "netdir":stock,"blocks_incl_copy":b_nd - b0,"copy_for_compact":h_copy - h_cons,"usable":nd.relays().count(),"phase_peak_above_start":stock_peak - h0,
++        "consensus_text":ctext.len(),"md_text":mtext.len()}));
++
++    // 2. Compact.
++    let hc0 = cur();
++    let bc0 = alloc::heap().blocks;
++    let (compact, stats) = build_compact(&nd, &cons_copy);
++    let hc1 = cur();
++    // Heap of the compact form alone: the records, indexes and tables (the
++    // HashMaps of the builder are gone; the side tables are Strings here).
++    println!("P4TOR {}", json!({"event":"compact","heap":hc1 - hc0,"blocks":alloc::heap().blocks - bc0,"exact":compact.bytes(),"stats":stats}));
++
++    // 3. Differential check v1.
++    let mut fails: Vec<String> = Vec::new();
++    let mut checked = 0usize;
++    let roles = [WeightRole::Guard, WeightRole::Middle, WeightRole::Exit, WeightRole::BeginDir, WeightRole::HsIntro, WeightRole::HsRend, WeightRole::Unweighted];
++    for r in nd.relays() {
++        checked += 1;
++        let rsa: [u8; 20] = r.rsa_id().as_bytes().try_into()?;
++        let Some(c) = compact.by_rsa(&rsa) else { fails.push(format!("by_rsa {}", checked)); continue };
++        let ed: [u8; 32] = r.id().as_bytes().try_into()?;
++        if c.ed != ed { fails.push("ed".into()); }
++        if compact.by_ed(&ed).map(|x| x.rsa) != Some(rsa) { fails.push("by_ed".into()); }
++        if compact.by_md(r.md().digest()).map(|x| x.rsa) != Some(rsa) { fails.push("by_md".into()); }
++        if nd.by_id(r.id()).map(|x| *x.rsa_id().as_bytes() == rsa) != Some(true) { fails.push("stock by_id".into()); }
++        if c.ntor != *r.ntor_onion_key().as_bytes() { fails.push("ntor".into()); }
++        // Addresses as the stock Relay hands them out.
++        let mut ca = vec![std::net::SocketAddr::from((c.ip4, c.or_port))];
++        for k in 0..(c.state >> 8) {
++            let (ip, p) = compact.v6[(c.v6 + k) as usize];
++            let ip6 = std::net::Ipv6Addr::from(ip);
++            ca.push(match ip6.to_ipv4_mapped() { Some(v4) => std::net::SocketAddr::from((v4, p)), None => std::net::SocketAddr::from((ip6, p)) });
++        }
++        let sa: Vec<_> = r.addrs().collect();
++        if ca != sa { fails.push(format!("addrs {sa:?} vs {ca:?}")); }
++        if c.flags != flag_bits(r.rs()) { fails.push("flags".into()); }
++        if compact.protos[c.proto as usize] != r.protovers().to_string() { fails.push("protovers".into()); }
++        let d = r.low_level_details();
++        let p4 = compact.policies[c.pol4 as usize].clone();
++        let p6 = compact.policies[c.pol6 as usize].clone();
++        let stock4 = d.ipv4_declared_policy().to_string();
++        let stock6 = d.ipv6_declared_policy().to_string();
++        if p4 != stock4 || p6 != stock6 { fails.push("policies".into()); }
++        let fam = if c.family == NONE { String::new() } else { compact.families[c.family as usize].clone() };
++        let mut ids: Vec<String> = r.md().family_ids().iter().map(|f| f.to_string()).collect();
++        ids.sort();
++        if fam != ids.join(" ") { fails.push("family".into()); }
++        let (bw, m) = match r.rs().weight() { RsWeight::Measured(x) => (*x, 4), RsWeight::Unmeasured(x) => (*x, 0), _ => (0, 0) };
++        if c.bw != bw || c.state & 4 != m { fails.push("bw".into()); }
++        if c.state & 2 != if r.rs().ed25519_id_is_usable() { 2 } else { 0 } { fails.push("ed usable".into()); }
++        // Every relay id type the linkspec layer asks for.
++        for t in [RelayIdType::Ed25519, RelayIdType::Rsa] {
++            let want = r.identity(t).map(|x| x.to_owned());
++            let got = match t { RelayIdType::Ed25519 => Some(tor_linkspec::RelayId::from(tor_llcrypto::pk::ed25519::Ed25519Identity::new(c.ed))),
++                                RelayIdType::Rsa => Some(tor_linkspec::RelayId::from(tor_llcrypto::pk::rsa::RsaIdentity::from(c.rsa))), _ => None };
++            if want != got { fails.push(format!("identity {t:?}")); }
++        }
++        let _ = roles.iter().map(|&role| nd.relay_weight(&r, role)).count();
++    }
++    // The weighted selection's inputs: per role the weight of every relay as
++    // stock computes it, summed, to pin this directory's numbers in the report.
++    let tot: Vec<(String, f64)> = roles.iter().map(|&role| {
++        let t = nd.total_weight(role, |_| true);
++        (format!("{role:?}"), t.checked_div(tor_netdir::RelayWeight::from(1u64)).unwrap_or(0.0))
++    }).collect();
++    fails.truncate(40);
++    println!("P4TOR {}", json!({"event":"diff_v1","relays_checked":checked,"fails":fails,"total_weights":tot}));
++    let trials: u64 = std::env::var("P4TOR_TRIALS").ok().and_then(|s| s.parse().ok()).unwrap_or(2000);
++    println!("P4TOR {}", diff_v2(&nd, &cons_copy, &compact, trials)?);
++    println!("P4TOR {}", json!({"event":"largest","sizes":alloc::largest().into_iter().take(12).collect::<Vec<_>>()}));
++    drop(nd);
++    Ok(())
++}
++
++// ---------------------------------------------------------------------------
++// Differential check v2: the weighted selection and the HSDir ring, computed
++// from the compact records alone (no stock object read), against stock Arti.
++
++use rand::seq::{IndexedRandom, SliceRandom};
++use rand::SeedableRng;
++use tor_netdoc::types::relay_flags::{RelayFlag, RelayFlags};
++
++/// Stock Arti's `WeightSet` (weight.rs), computed from the compact records.
++struct CWeights { bwfn: u8, shift: u32, w: [[u32; 4]; 8] }
++
++fn has(flags: u16, f: RelayFlag) -> bool { RelayFlags::from_u16_truncated(flags).contains(f) }
++
++impl CWeights {
++    fn new(recs: &[Rec], bw: &tor_netdoc::doc::netstatus::ParamValues<i32>, scale: u32) -> Self {
++        let measured = |r: &Rec| r.state & 4 != 0;
++        let has_measured = recs.iter().any(measured);
++        let has_nonzero = recs.iter().any(|r| r.bw != 0);
++        let has_nonzero_measured = recs.iter().any(|r| measured(r) && r.bw != 0);
++        let bwfn = if !has_nonzero { 0 } else if !has_measured { 1 } else if has_nonzero_measured { 2 } else { 0 };
++        let wp = |k: &str| -> u32 { if k == "---" { 0 } else { let v = *bw.get(k).unwrap_or(&1); if v < 0 { 0 } else { v as u32 } } };
++        let single = |g: &str, m: &str, e: &str, d: &str| [wp(g), wp(m), wp(e), wp(d)];
++        let scale = scale.max(1);
++        let none = single("Wgm", "Wmm", "Wem", "Wbm");
++        let guard = single("Wgg", "Wmg", "Weg", "Wbg");
++        let exit = single("---", "Wme", "Wee", "Wbe");
++        let both = single("Wgd", "Wmd", "Wed", "Wbd");
++        let mul = |a: [u32; 4], k: u32| a.map(|x| x * k / scale);
++        let w = [none, guard, exit, both, mul(none, wp("Wmb")), mul(guard, wp("Wgb")), mul(exit, wp("Web")), mul(both, wp("Wdb"))];
++        let mut s = CWeights { bwfn, shift: 0, w };
++        let total: u64 = recs.iter().map(|r| u64::from(s.bw(r))).sum();
++        let wmax = u64::from(w.iter().flat_map(|x| x.iter()).copied().max().unwrap_or(0));
++        let lg = |n: u64| 64 - n.leading_zeros();
++        s.shift = (lg(total) + lg(wmax)).saturating_sub(64);
++        s
++    }
++    fn bw(&self, r: &Rec) -> u32 {
++        match (self.bwfn, r.state & 4 != 0) { (0, _) => 1, (1, _) => r.bw, (2, true) => r.bw, (2, false) => 0, _ => 0 }
++    }
++    fn weight(&self, r: &Rec, role: WeightRole) -> u64 {
++        let kind = usize::from(has(r.flags, RelayFlag::Guard)) | usize::from(has(r.flags, RelayFlag::Exit)) << 1
++            | usize::from(has(r.flags, RelayFlag::V2Dir)) << 2;
++        let ws = self.w[kind];
++        let f = match role { WeightRole::Guard => ws[0], WeightRole::Middle | WeightRole::HsIntro | WeightRole::HsRend => ws[1],
++            WeightRole::Exit => ws[2], WeightRole::BeginDir => ws[3], _ => 1 };
++        (u64::from(self.bw(r)) * u64::from(f)) >> self.shift
++    }
++}
++
++fn diff_v2(nd: &NetDir, cons: &MdConsensus, c: &Compact, trials: u64) -> anyhow::Result<serde_json::Value> {
++    use tor_netdoc::types::policy::PortPolicy;
++    use tor_protover::Protocols;
++    let ws = CWeights::new(&c.recs, &cons.footer.consensus.bandwidth_weights, nd.params().bw_weight_scale.get() as u32);
++    // Side tables decoded back from the compact encoding (tests losslessness too).
++    let pols: Vec<PortPolicy> = c.policies.iter().map(|s| s.parse()).collect::<Result<_, _>>().map_err(|e| anyhow::anyhow!("{e:?}"))?;
++    let protos: Vec<Protocols> = c.protos.iter().map(|s| s.parse()).collect::<Result<_, _>>().map_err(|e| anyhow::anyhow!("{e:?}"))?;
++    let usable = |r: &Rec| r.state & 1 != 0 && !has(r.flags, RelayFlag::NoEdConsensus);
++    let bad_exit = |r: &Rec| has(r.flags, RelayFlag::BadExit);
++    // The predicates tor-relay-selection applies per role (usage.rs), from the record.
++    let cpred = |role: WeightRole, r: &Rec| -> bool {
++        let f = |x| has(r.flags, x);
++        match role {
++            WeightRole::Guard => f(RelayFlag::Guard) && f(RelayFlag::Fast) && f(RelayFlag::Stable),
++            WeightRole::Exit => !bad_exit(r) && (pols[r.pol4 as usize].allows_some_port() || pols[r.pol6 as usize].allows_some_port()),
++            WeightRole::BeginDir => f(RelayFlag::V2Dir) && protos[r.proto as usize].supports_named_subver(tor_protover::named::DIRCACHE_CONSDIFF),
++            WeightRole::HsIntro | WeightRole::HsRend => f(RelayFlag::Fast) && f(RelayFlag::Stable) && !f(RelayFlag::MiddleOnly),
++            _ => true,
++        }
++    };
++    let spred = |role: WeightRole, r: &tor_netdir::Relay<'_>| -> bool {
++        let d = r.low_level_details();
++        match role {
++            WeightRole::Guard => d.is_suitable_as_guard(),
++            WeightRole::Exit => d.policies_allow_some_port(),
++            WeightRole::BeginDir => d.is_dir_cache(),
++            WeightRole::HsIntro => d.is_hs_intro_point(),
++            WeightRole::HsRend => d.is_hs_rend_point(),
++            _ => true,
++        }
++    };
++    let roles = [WeightRole::Guard, WeightRole::Middle, WeightRole::Exit, WeightRole::BeginDir, WeightRole::HsIntro, WeightRole::HsRend, WeightRole::Unweighted];
++    let mut out = serde_json::Map::new();
++    // (a) every relay's weight for every role, and the candidate order.
++    let stock_order: Vec<[u8; 20]> = nd.relays().map(|r| <[u8; 20]>::try_from(r.rsa_id().as_bytes()).unwrap()).collect();
++    let comp_order: Vec<[u8; 20]> = c.recs.iter().filter(|r| usable(r)).map(|r| r.rsa).collect();
++    out.insert("order_equal".into(), json!(stock_order == comp_order));
++    let mut wfail = 0usize;
++    let mut pfail = 0usize;
++    for r in nd.relays() {
++        let rec = c.by_rsa(r.rsa_id().as_bytes().try_into()?).ok_or_else(|| anyhow::anyhow!("missing"))?;
++        for &role in &roles {
++            if nd.relay_weight(&r, role) != tor_netdir::RelayWeight::from(ws.weight(rec, role)) { wfail += 1; }
++            if spred(role, &r) != cpred(role, rec) { pfail += 1; }
++        }
++    }
++    out.insert("weight_mismatches".into(), json!(wfail));
++    out.insert("predicate_mismatches".into(), json!(pfail));
++    out.insert("weights_x_relays".into(), json!(roles.len() * stock_order.len()));
++    // (b) pick_relay and pick_n_relays with the same seeded RNG.
++    let mut picks = serde_json::Map::new();
++    for &role in &roles {
++        let (mut same1, mut samen) = (0u64, 0u64);
++        for seed in 0..trials {
++            let mut rs = rand_chacha::ChaCha12Rng::seed_from_u64(seed);
++            let mut rc = rand_chacha::ChaCha12Rng::seed_from_u64(seed);
++            let s = nd.pick_relay(&mut rs, role, |r| spred(role, r)).map(|r| r.rsa_id().as_bytes().to_vec());
++            let cand: Vec<&Rec> = c.recs.iter().filter(|r| usable(r) && cpred(role, r)).collect();
++            let p = cand.choose_weighted(&mut rc, |r| ws.weight(r, role)).ok().map(|r| r.rsa);
++            if s == p.map(|x| x.to_vec()) { same1 += 1; }
++            // pick_n_relays(n = 3): rand's sample_weighted over (item, weight as f64).
++            let mut rs = rand_chacha::ChaCha12Rng::seed_from_u64(seed ^ 0x5555);
++            let mut rc = rand_chacha::ChaCha12Rng::seed_from_u64(seed ^ 0x5555);
++            let s: Vec<Vec<u8>> = nd.pick_n_relays(&mut rs, 3, role, |r| spred(role, r)).iter().map(|r| r.rsa_id().as_bytes().to_vec()).collect();
++            let items: Vec<(&Rec, u64)> = cand.iter().map(|r| (*r, ws.weight(r, role))).collect();
++            let mut p: Vec<Vec<u8>> = items[..].sample_weighted(&mut rc, 3, |(_, w)| *w as f64).map(|it| it.map(|(r, _)| r.rsa.to_vec()).collect()).unwrap_or_default();
++            p.shuffle(&mut rc);
++            if s == p { samen += 1; }
++        }
++        picks.insert(format!("{role:?}"), json!({"pick_relay_same":same1,"pick_n3_same":samen,"trials":trials}));
++    }
++    out.insert("picks".into(), serde_json::Value::Object(picks));
++    // (c) HSDir: the ring from the compact records (ed id, HSDir flag), the
++    // shared random value from the consensus header, and hs_dirs_download.
++    let tp = nd.hs_time_period();
++    let n_rep = nd.params().hsdir_n_replicas.get() as u8;
++    let spread = nd.params().hsdir_spread_fetch.get() as usize;
++    let sr = &cons.preamble.shared_rand;
++    let srvs: Vec<(&str, [u8; 32])> = [("current", &sr.shared_rand_current_value), ("previous", &sr.shared_rand_previous_value)]
++        .into_iter().filter_map(|(n, v)| v.as_ref().map(|s| (n, <[u8; 32]>::try_from(&s.value.as_ref()[..]).unwrap()))).collect();
++    use digest::Digest;
++    let mins = u64::from(tp.length().as_minutes());
++    let node_idx = |ed: &[u8; 32], srv: &[u8; 32]| -> [u8; 32] {
++        let mut h = tor_llcrypto::d::Sha3_256::new();
++        h.update(b"node-idx"); h.update(ed); h.update(srv); h.update(tp.interval_num().to_be_bytes()); h.update(mins.to_be_bytes());
++        h.finalize().into()
++    };
++    let store_idx = |id: &[u8; 32], rep: u8| -> [u8; 32] {
++        let mut h = tor_llcrypto::d::Sha3_256::new();
++        h.update(b"store-at-idx"); h.update(id); h.update(u64::from(rep).to_be_bytes()); h.update(mins.to_be_bytes()); h.update(tp.interval_num().to_be_bytes());
++        h.finalize().into()
++    };
++    let mut hs = serde_json::Map::new();
++    for (name, srv) in srvs {
++        let mut ring: Vec<([u8; 32], u16)> = c.recs.iter().enumerate()
++            .filter(|(_, r)| has(r.flags, RelayFlag::HSDir) && usable(r)).map(|(i, r)| (node_idx(&r.ed, &srv), i as u16)).collect();
++        ring.sort_by_key(|x| x.0);
++        let mut same = 0u64;
++        for seed in 0..trials.min(500) {
++            let mut rng = rand_chacha::ChaCha12Rng::seed_from_u64(seed);
++            let mut id = [0u8; 32];
++            rand::RngExt::fill(&mut rng, &mut id[..]);
++            let mut rs = rand_chacha::ChaCha12Rng::seed_from_u64(seed + 1_000_000);
++            let mut rc = rand_chacha::ChaCha12Rng::seed_from_u64(seed + 1_000_000);
++            let s: Vec<Vec<u8>> = nd.hs_dirs_download(tor_hscrypto::pk::HsBlindId::from(id), tp, &mut rs)
++                .map_err(|e| anyhow::anyhow!("{e}"))?.iter().map(|r| r.rsa_id().as_bytes().to_vec()).collect();
++            let mut sel = std::collections::HashSet::new();
++            let mut got: Vec<&Rec> = Vec::new();
++            for rep in 1..=n_rep {
++                let h = store_idx(&id, rep);
++                let pos = ring.binary_search_by_key(&h, |x| x.0).unwrap_or_else(|p| p);
++                let chosen: Vec<u16> = ring[pos..].iter().chain(&ring[..pos]).filter(|x| sel.insert(x.0)).take(spread).map(|x| x.1).collect();
++                got.extend(chosen.iter().map(|&i| &c.recs[i as usize]));
++            }
++            got.shuffle(&mut rc);
++            let p: Vec<Vec<u8>> = got.iter().map(|r| r.rsa.to_vec()).collect();
++            if s == p { same += 1; }
++        }
++        hs.insert(name.into(), json!({"ring_members":ring.len(),"same":same,"trials":trials.min(500)}));
++    }
++    out.insert("hs_dirs_download".into(), serde_json::Value::Object(hs));
++    out.insert("event".into(), json!("diff_v2"));
++    Ok(serde_json::Value::Object(out))
++}
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index c51b281..69d3b4c 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -1399,3 +1399,46 @@ pub fn current() -> Option<Snapshot> {
+ pub fn try_current() -> Result<Option<Snapshot>, dir_snapshot::NoMemory> {
+     dir_snapshot::try_current()
+ }
++
++/// #116 (host only, lab): the newest valid slot's texts: every stored consensus
++/// (flavor, text) and every microdescriptor text in stored order. For the
++/// compact-directory measurement; reads only.
++#[cfg(feature = "host")]
++pub fn export_texts(flash: Arc<dyn Flash>) -> io::Result<(u32, Vec<(u8, String)>, Vec<([u8; 32], String)>)> {
++    let dir = Dir::new(flash.clone());
++    let mut slots: Vec<(u32, Header)> = (0..2).filter_map(|s| header(&*flash, s).map(|h| (s, h))).collect();
++    slots.sort_by_key(|(_, h)| std::cmp::Reverse(h.generation()));
++    let (slot, h) = slots.into_iter().next().ok_or_else(|| bad("no valid slot"))?;
++    let base = slot * SLOT;
++    let gn = h.generation();
++    let (md, index_off, index_len, index_sha) = match h {
++        Header::V4(h4) => {
++            dir.set_table(slot, Some(Arc::new(read_table(&*flash, base, &h4).map_err(bad)?)));
++            (MdRange { base: VBASE, len: h4.md_raw }, h4.index_off, h4.index_len, h4.index_sha)
++        }
++        Header::V3(h3) => (MdRange { base: h3.md_off, len: h3.md_len }, h3.index_off, h3.index_len, h3.index_sha),
++        Header::V2(_) => return Err(bad("legacy slot")),
++    };
++    dir.set(slot, Some(gn));
++    let mut idx = vec![0u8; index_len as usize];
++    flash.read(base + index_off, &mut idx)?;
++    if ring::digest::digest(&SHA256, &idx).as_ref() != index_sha {
++        return Err(bad("index sha256 mismatch"));
++    }
++    let snap = parse_index(md, gn, &idx)?;
++    let mut cons = Vec::new();
++    for c in &snap.consensuses {
++        if let ConsText::Flash { off, len, raw, .. } = c.text.clone() {
++            cons.push((c.flavor, inflate_exact(&*flash, base + off, len, raw)?));
++        }
++    }
++    let mut mds = Vec::with_capacity(snap.microdescs.len());
++    for m in &snap.microdescs {
++        if let DocText::Flash { off, len, .. } = m.text {
++            let mut b = vec![0u8; len as usize];
++            dir.read_slot(slot, off, &mut b)?;
++            mds.push((m.digest, String::from_utf8(b).map_err(|_| bad("md utf8"))?));
++        }
++    }
++    Ok((gn, cons, mds))
++}
