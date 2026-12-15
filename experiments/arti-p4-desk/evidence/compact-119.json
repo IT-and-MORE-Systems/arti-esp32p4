@@ -1,0 +1,390 @@
+{
+ "assignment": "#119",
+ "date": "2026-12-15/16",
+ "board": "COM8 desk (ESP32-P4 v1.3); images r117a (app 89962fad... as staged in #117), r119a (976f5b539c418bbb2da18b8ccc8fb166b127424bff90d8f2833aad25f1f47525), r119b (e1a82cbe8b4a7436b2f840c2e34b1d1d1861c615452482f7d427ca4ff047becf), r119d (448ff5632a38badc8e55cbd6b2397eb3686dab4260a9b833ae851cada0fb1faa); r119c (d1c01ec13aaf8efbc00f98c75265a26967458049097bab1a07d2c1391e412dc3) staged, never installed",
+ "lab": {
+  "base": "05cced6",
+  "r119a": [
+   "120a166",
+   "28c1a0b"
+  ],
+  "r119b": "673569f",
+  "r119d": "cc6a7db"
+ },
+ "mac": {
+  "algorithm": "HMAC-SHA256",
+  "key_bytes": 32,
+  "key_source": "esp_fill_random (ring SystemRandom)",
+  "key_store": "Tor durable state entry compact_mac_key (tor_state NVS), flushed before use",
+  "header": "SGTCMP19",
+  "covers": "magic, slot, generation, payload length, block count, index SHA-256, every block SHA-256, payload SHA-256, CRC",
+  "checked": "at the reader's first read, before any byte",
+  "refusals": [
+   "compact: mac",
+   "compact: no key",
+   "compact: old format"
+  ]
+ },
+ "host_tests": {
+  "compact_119": "pass",
+  "compact_118": "pass",
+  "store_103": "pass",
+  "provision_112": "pass"
+ },
+ "side_by_side": {
+  "runs": 2,
+  "private_directory": {
+   "checks": 6021679,
+   "compact_checks": 3812234,
+   "differences": 0
+  },
+  "testnet_default": {
+   "checks": 125880,
+   "differences": 0
+  },
+  "testnet_edge_cases": {
+   "checks": 121056,
+   "differences": 0
+  },
+  "testnet_zero_weights": {
+   "checks": 125862,
+   "differences": 0
+  },
+  "stream_again_identical": true
+ },
+ "board_proofs": [
+  {
+   "run": "t119b",
+   "boot": "first of r119a",
+   "compact": "compact: missing",
+   "key_made": true,
+   "written": {
+    "rows": 10091,
+    "bytes": 1377953,
+    "ms": 15236,
+    "readback_ms": 5092
+   },
+   "ready_ms": 20502
+  },
+  {
+   "run": "t119w",
+   "boot": "first of r119b",
+   "mac": "verified",
+   "taken": 8593,
+   "from_texts": 1500,
+   "import_ms": 2287,
+   "ready_ms": 20443
+  },
+  {
+   "run": "t119w",
+   "boot": "second of r119b",
+   "tamper": "returned -1 (FAIL of the switch: slot files held open); file intact",
+   "taken": 8593,
+   "from_texts": 1500,
+   "ready_ms": 21487
+  },
+  {
+   "run": "t119d",
+   "boot": "first of r119d",
+   "mac": "verified",
+   "taken": 8593,
+   "from_texts": 1500,
+   "import_ms": 2281,
+   "ready_ms": 17976
+  },
+  {
+   "run": "t119d",
+   "boot": "second of r119d",
+   "tamper": {
+    "payload_offset": 1178978,
+    "what": "last row's ntor key, block digest, payload digest and CRC recomputed, MAC kept"
+   },
+   "error": "compact: mac",
+   "taken": 0,
+   "from_texts": 10093,
+   "refused_after_ms": 148,
+   "ready_ms": 31232
+  }
+ ],
+ "cold_ab": {
+  "t117c": {
+   "image": "r117a",
+   "torgo_ms": 39434,
+   "ready_after_torgo_ms": 262253,
+   "first_circuit_after_torgo_ms": 203677,
+   "consensus_phase_ms": 89285,
+   "microdescs_phase_ms": 95111,
+   "cpu_microdescs_permille": {
+    "rt": 400,
+    "dec": 0,
+    "tor": 75,
+    "load": 432,
+    "idle": 2,
+    "other": 50,
+    "sampler": 39,
+    "rows": 43,
+    "fps10": 168,
+    "wnd0": "20/43"
+   },
+   "cpu_start_permille": {
+    "rt": 311,
+    "dec": 22,
+    "tor": 81,
+    "load": 483,
+    "idle": 11,
+    "other": 53,
+    "sampler": 35,
+    "rows": 120,
+    "fps10": 205,
+    "wnd0": "64/120"
+   },
+   "task_wdt_reports": 10
+  },
+  "t118c": {
+   "image": "r118a",
+   "torgo_ms": 39361,
+   "ready_after_torgo_ms": 334258,
+   "first_circuit_after_torgo_ms": 298537,
+   "consensus_phase_ms": 88382,
+   "microdescs_phase_ms": 190119,
+   "cpu_microdescs_permille": {
+    "rt": 307,
+    "dec": 0,
+    "tor": 71,
+    "load": 490,
+    "idle": 54,
+    "other": 40,
+    "sampler": 35,
+    "rows": 87,
+    "fps10": 211,
+    "wnd0": "43/87"
+   },
+   "cpu_start_permille": {
+    "rt": 287,
+    "dec": 17,
+    "tor": 78,
+    "load": 497,
+    "idle": 39,
+    "other": 45,
+    "sampler": 34,
+    "rows": 155,
+    "fps10": 219,
+    "wnd0": "84/155"
+   },
+   "task_wdt_reports": 8
+  },
+  "t119a2": {
+   "image": "r117a",
+   "torgo_ms": 39481,
+   "ready_after_torgo_ms": 239513,
+   "first_circuit_after_torgo_ms": 192629,
+   "consensus_phase_ms": 87092,
+   "microdescs_phase_ms": 85030,
+   "cpu_microdescs_permille": {
+    "rt": 406,
+    "dec": 0,
+    "tor": 76,
+    "load": 428,
+    "idle": 7,
+    "other": 42,
+    "sampler": 38,
+    "rows": 40,
+    "fps10": 172,
+    "wnd0": "17/40"
+   },
+   "cpu_start_permille": {
+    "rt": 323,
+    "dec": 21,
+    "tor": 85,
+    "load": 476,
+    "idle": 12,
+    "other": 45,
+    "sampler": 35,
+    "rows": 111,
+    "fps10": 206,
+    "wnd0": "40/111"
+   },
+   "task_wdt_reports": 8
+  },
+  "t119b": {
+   "image": "r119a",
+   "torgo_ms": 39362,
+   "ready_after_torgo_ms": 415383,
+   "first_circuit_after_torgo_ms": 362076,
+   "consensus_phase_ms": 90046,
+   "microdescs_phase_ms": 252077,
+   "cpu_microdescs_permille": {
+    "rt": 357,
+    "dec": 0,
+    "tor": 71,
+    "load": 470,
+    "idle": 27,
+    "other": 39,
+    "sampler": 34,
+    "rows": 117,
+    "fps10": 200,
+    "wnd0": "74/117"
+   },
+   "cpu_start_permille": {
+    "rt": 324,
+    "dec": 14,
+    "tor": 77,
+    "load": 481,
+    "idle": 23,
+    "other": 44,
+    "sampler": 34,
+    "rows": 194,
+    "fps10": 210,
+    "wnd0": "113/194"
+   },
+   "task_wdt_reports": 9,
+   "back_to_certificates_ms": 333024
+  },
+  "t119d": {
+   "image": "r119d (status stack internal, frame copy off)",
+   "torgo_ms": 39661,
+   "ready_after_torgo_ms": 343743,
+   "first_circuit_after_torgo_ms": 259286,
+   "consensus_phase_ms": 86831,
+   "microdescs_phase_ms": 153186,
+   "cpu_microdescs_permille": {
+    "rt": 368,
+    "dec": 0,
+    "tor": 74,
+    "load": 451,
+    "idle": 23,
+    "other": 44,
+    "sampler": 37,
+    "rows": 71,
+    "fps10": 189,
+    "wnd0": "36/71"
+   },
+   "cpu_start_permille": {
+    "rt": 322,
+    "dec": 16,
+    "tor": 80,
+    "load": 470,
+    "idle": 17,
+    "other": 57,
+    "sampler": 35,
+    "rows": 160,
+    "fps10": 212,
+    "wnd0": "72/160"
+   },
+   "task_wdt_reports": 6
+  }
+ },
+ "cold_ab_conclusion": "slowdown reproduced in the same hour (r117a 239.5 s, r119a 415.4 s after torgo); cause INCONCLUSIVE (r119d with the status stack internal and the frame copy off: 343.7 s)",
+ "trim": [
+  {
+   "run": "t119b catch-up",
+   "image": "r119a (unused entries only)",
+   "rows": 10091,
+   "families": [
+    343,
+    343
+   ],
+   "policies": [
+    14713,
+    14713
+   ],
+   "table_bytes": [
+    288109,
+    288109
+   ],
+   "file_bytes": [
+    1377953,
+    1377953
+   ]
+  },
+  {
+   "run": "t119b cold save",
+   "image": "r119a",
+   "rows": 8593,
+   "families": [
+    328,
+    328
+   ],
+   "policies": [
+    12523,
+    12523
+   ],
+   "table_bytes": [
+    250966,
+    250966
+   ],
+   "file_bytes": [
+    1179026,
+    1179026
+   ]
+  },
+  {
+   "run": "t119d save after the altered start",
+   "image": "r119d",
+   "rows": 10060,
+   "families": [
+    341,
+    341
+   ],
+   "policies": [
+    14713,
+    185
+   ],
+   "table_bytes": [
+    287995,
+    55547
+   ],
+   "file_bytes": [
+    1374491,
+    1142043
+   ]
+  },
+  {
+   "run": "t119d cold save",
+   "image": "r119d",
+   "rows": 8591,
+   "families": [
+    332,
+    332
+   ],
+   "policies": [
+    12567,
+    168
+   ],
+   "table_bytes": [
+    250147,
+    51763
+   ],
+   "file_bytes": [
+    1177991,
+    979607
+   ]
+  }
+ ],
+ "rx_psram_fail": 0,
+ "archive": {
+  "version": "0.119.0",
+  "bytes": 64098264,
+  "sha256": "9c1e9cc36a6284232fa821222a4dd02e17ac4c03899957d1463cbfd4dd82b32b",
+  "link_check": "PASS (build only)"
+ },
+ "boots": {
+  "ledger": [
+   150,
+   151,
+   152,
+   153,
+   154,
+   155,
+   156,
+   157,
+   158,
+   159
+  ],
+  "no_start": [
+   150
+  ],
+  "warm": 6,
+  "cold": 3
+ }
+}

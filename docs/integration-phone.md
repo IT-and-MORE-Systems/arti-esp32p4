@@ -490,3 +490,42 @@ same thread stacks, same save rule. Details: [#118 results](engineering/118-comp
 | | |
 | --- | --- |
 | Archive 0.118.0 | 64,033,762 B, SHA-256 `2a375a203313c07fbe1acede5635320a901e441ba1775da040abbd8b9a047480`; Phone link check **PASS** (build only) |
+
+## 19. The compact file and its key (#119)
+
+Archive 0.119.0 replaces 0.118.0: same API, same region (7 MiB, fixed layout of section 15), same start ceiling,
+same thread stacks, same save rule, same card layout (`compact0.bin` / `compact1.bin` next to the slots).
+Details: [#119 results](engineering/119-compact-mac-results.md).
+
+- **Why:** the compact file of #118 was protected by SHA-256 digests only. Anyone who can write the card could
+  replace a row (for example a relay's ntor key or its family) and recompute the digests; stock Arti instead
+  re-hashes every stored microdescriptor against the digest in the signed consensus. The compact file now carries
+  a **keyed MAC** (HMAC-SHA256) under a key that never leaves the device.
+- **The key:** 32 bytes from the hardware RNG (`esp_fill_random`), made by Tor at the first compact save of a
+  device and stored **only in Tor's durable state** (the `tor_state` NVS partition in internal flash, next to the
+  Guards), committed before the first file is signed with it. It is never written to the card, never printed in a
+  row or log (the `guards_loaded` row says only whether a key is present). Nothing to configure.
+- **What the MAC covers:** the whole header (magic, slot, slot generation, the slot's index digest, payload length,
+  the SHA-256 of every 64 KiB block and of the whole payload, the CRC), so every byte of every block. It is checked
+  before the first row is used; a file that fails (`compact: mac`), was made under another key, belongs to #118's
+  unkeyed format (`compact: old format`) or is read while the state has no key (`compact: no key`) is ignored: the
+  warm start takes the stored texts, which are checked as in stock Arti (each against the signed consensus), and
+  the file is overwritten once per session by a new one.
+- **Removing Tor, or resetting its Guard state, removes the key** (it is one entry of that state). Erase the
+  `tor_state` partition as you do for a Guard state reset; nothing on the card needs to be deleted for safety: the
+  old compact files are refused without the key and rewritten under the new one after the next start.
+- **First start after the update:** the card's 0.118.0 files are refused (`compact: old format`), that start
+  parses the stored texts (as 0.117.0 did), and Tor writes the keyed file after READY. From the next start on the rows are taken again.
+- **Smaller files:** the file now carries only the family lists and exit policies its rows use, each value
+  once: about 1.14 MB instead of 1.37 MB for a full directory (about 3 MB of card space for Tor's folder is still
+  a safe plan).
+- **Measured on the desk board** (r119d, Phone-like heap, 7 MiB region): a warm start with a good file took all
+  its rows and reached READY 18.0 s after boot; a start with a file whose row was altered and whose unkeyed
+  digests were recomputed refused it (`compact: mac`), parsed all stored texts and reached READY 31.2 s after
+  boot.
+- **Cold starts on the desk are still slower than 0.117.0's** (same hour: 415 s after `torgo` against 240 s);
+  the cause is not established. Read the cold-start times of 0.118.0 and later with that spread.
+
+| | |
+| --- | --- |
+| Archive 0.119.0 | 64,098,264 B, SHA-256 `9c1e9cc36a6284232fa821222a4dd02e17ac4c03899957d1463cbfd4dd82b32b`; Phone link check **PASS** (build only) |

@@ -367,6 +367,26 @@ static STALE_TEST: AtomicBool = AtomicBool::new(false);
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_lab_stale_test() { STALE_TEST.store(true, Relaxed); }
 
+/// #119 lab: what a card writer without the key can do: one byte of a row in the
+/// newest slot's compact file flipped, its block digest, the payload digest and the
+/// header CRC recomputed, the MAC left as it was, in every compact file of the card
+/// store (by path: the stopped session may still hold the slot files open). Returns
+/// the offset of the last file altered (or -1; each refusal is printed).
+/// The next start must refuse the file (`compact: mac`) and use the stored texts.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_compact_tamper() -> i64 {
+    let mut last = -1;
+    for slot in 0..2 {
+        let path = std::path::Path::new(SD_FOLDER).join(format!("compact{slot}.bin"));
+        match dirflash::lab_tamper_compact_file(&path, None) {
+            Ok(off) => { println!("SG119 {{\"event\":\"compact_tamper_file\",\"slot\":{slot},\"offset\":{off}}}"); last = i64::from(off); }
+            Err(e) => println!("SG119 {{\"event\":\"compact_tamper_file\",\"slot\":{slot},\"error\":{:?}}}", e),
+        }
+    }
+    last
+}
+
 /// #114 follow-up (lab): the next `n` directory snapshots fail as out of memory
 /// (the save is deferred to a later check). Not in the production archive.
 #[cfg(feature = "lab")]
@@ -735,7 +755,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     step("state_open");
     let floor = warm::stored_floor(&state)?;
     let guards = warm::guard_fingerprint(&state)?;
+    // #119: the compact files' MAC key, from the durable state (presence only in rows).
+    let compact_key = warm::load_compact_key(&state);
     sink.emit(json!({"event":"guards_loaded","floor":floor,"present":guards.is_some(),
+        "compact_key":compact_key.as_ref().is_ok_and(|k| *k),"compact_key_error":compact_key.err(),
         "sample":guards.as_ref().map(|g| g.0),"confirmed":guards.as_ref().map(|g| g.1),"hash":guards.as_ref().map(|g| g.2.clone())}));
     let tl = Instant::now();
     step("dir_load_start");

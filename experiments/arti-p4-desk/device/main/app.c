@@ -92,6 +92,7 @@ extern int sgtor_new_circuits(void);
 extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t *relay_id);
 extern void sgtor_lab_probe_fail_first(void);
 extern void sgtor_lab_save_fail(uint32_t n);   /* #114 follow-up (lab) */
+extern int64_t sgtor_lab_compact_tamper(void);   /* #119 (lab) */
 extern void sgtor_lab_stale_test(void);
 /* #115 (lab115.c): display-like load, CPU/stack/TCP sampler, Tor priorities. */
 extern void lab115_dispload(const char *arg), lab115_cpusample(bool on), lab115_stacks(bool reset), lab115_torprio(const char *arg);
@@ -705,6 +706,8 @@ static void tor_job_task(void *arg)
         else if (job == 19 && !store_sd_boot) sd_seed();
         else if (job == 20) sd_slots();
         else if (job == 27) sd_todir();   /* #114 lab: card store -> tor_dir */
+        /* #119 lab: a card writer without the key (one row byte, unkeyed digests recomputed). */
+        else if (job == 34) printf("SG119 {\"event\":\"compact_tamper\",\"offset\":%lld}\n", (long long)sgtor_lab_compact_tamper());
         else if (job == 25) torfit();
         else if (job == 30) torphone();
         else if (job == 31) torrestart();
@@ -759,6 +762,7 @@ static void console_line(char *line)
     else if (strcmp(line, "sdspeed") == 0) tor_job(18);
     else if (strcmp(line, "sdseed") == 0) tor_job(19);
     else if (strcmp(line, "sdtodir") == 0) tor_job(27);
+    else if (strcmp(line, "compacttamper") == 0) tor_job(34);
     else if (strncmp(line, "savefail ", 9) == 0) {
         /* #114 follow-up (lab): the next n directory snapshots fail as out of memory */
         int n = atoi(line + 9);

@@ -375,3 +375,22 @@ frames are copied into PSRAM (`app.c` `eth_rx_psram`, as the Phone's esp_hosted 
 (`CONFIG_SIMPLEGO_TOR_STATUS_STACK_PSRAM=y`, component default off). Upstream tests in the lab:
 `cargo test --release -p tor-circmgr --features "hs-common hs-client hs-service vanguards testing" --lib`,
 `cargo test --release -p tor-dirmgr --features "lab-compact-cache rusqlite/bundled" --lib`.
+
+## #119: the compact file's keyed MAC
+
+`lab119.patch` (against "lab118 state (end of #118)", lab commits "lab119 state (r119a)" to "lab119 state
+(r119d)"): every compact file carries an HMAC-SHA256 under a 32-byte device key (header `SGTCMP19`; the MAC
+covers the header with the digest of every block). The key is made from the RNG at the first compact save
+(`warm::ensure_compact_key`), stored only in Tor's durable state (`compact_mac_key`, flushed before use) and
+loaded after the state opens (`warm::load_compact_key`; row `guards_loaded.compact_key`, presence only). The MAC
+is checked at the reader's first read (the load at boot runs before the state is open). Refusals:
+`compact: mac`, `compact: no key`, `compact: old format`. The export writes only the table values rows use, each
+once (row `dir_saved.compact.tables`: families all / written, policies all / written, table bytes untrimmed /
+written). Lab console `compacttamper` (`sgtor_lab_compact_tamper`): flips one byte of a row in each compact
+file on the card and recomputes the block digest, payload digest and CRC (the MAC stays); run it with Tor
+stopped (`torcancelat 0`), then restart. Host test: `cargo test --release -p p4-tor --features host,durable
+--test compact_119`. `console114.py` step `comreset` (first step): after an install with `--hold` the board
+waits in the ROM loader and opening the port does not start it; `comreset` books the boot and pulses EN.
+`sum119.py PRIVATE/runs/RUN...`: one start's phases and CPU shares (microdescriptor phase, whole start).
+Numbers: [`evidence/compact-119.json`](evidence/compact-119.json). Results:
+[#119](../../docs/engineering/119-compact-mac-results.md).

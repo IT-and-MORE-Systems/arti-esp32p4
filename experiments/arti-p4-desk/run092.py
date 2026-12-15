@@ -70,7 +70,7 @@ from board092 import ELF, FILES, layout  # noqa: E402
 # #109: 8 cold and 6 warm starts (ledger at 78 when #109 started); every boot
 # counts, the two of an install (its reset and the reset on port open) as warm.
 # #110: 4 warm and 2 cold starts (ledger at 87 when #110 started).
-LIMIT = 153  # #113: 103 after #112, plus 4 cold and 10 warm starts; #114: 116 after #113, plus 4 + 10; #114 follow-up: 124 after #114, plus 1 cold and 2 warm; #115: 126 after #114 follow-up, plus 4 cold and 8 warm; #117: 138 after #115, plus 3 cold and 8 warm; #118: 142 after #117, plus 3 cold and 8 warm
+LIMIT = 159  # #113: 103 after #112, plus 4 cold and 10 warm starts; #114: 116 after #113, plus 4 + 10; #114 follow-up: 124 after #114, plus 1 cold and 2 warm; #115: 126 after #114 follow-up, plus 4 cold and 8 warm; #117: 138 after #115, plus 3 cold and 8 warm; #118: 142 after #117, plus 3 cold and 8 warm; #119: 149 after #118, plus 3 cold and 6 warm (+1: entry 150 was booked with the board held in the ROM loader, no start)
 CLI_EXE = "D:/SimpleGo/tools/simplex-chat-7.1.5/simplex-chat.exe"
 # C2's CLI: Tor Expert Bundle 16.0.4 for Windows (signature checked in #086), client only.
 TOR_EXE = "D:/t86/torbundle/bundle/tor/tor.exe"
