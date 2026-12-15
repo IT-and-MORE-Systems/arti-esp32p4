@@ -316,4 +316,4 @@ lab's copy of `board_smp.rs`, which the build scripts overwrite from `components
 Both builds were stopped and run again from the repo file (about 2 minutes lost); no image or
 archive came from it. The archive build was also restarted once to gate the lab switch behind `lab`.
 
-Time: 08:24 to 09:00 (36 min) of the 60 minutes.
+Time: 08:24 to 08:57 (33 min) of the 60 minutes.
