@@ -93,6 +93,8 @@ extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t 
 extern void sgtor_lab_probe_fail_first(void);
 extern void sgtor_lab_save_fail(uint32_t n);   /* #114 follow-up (lab) */
 extern void sgtor_lab_stale_test(void);
+/* #115 (lab115.c): display-like load, CPU/stack/TCP sampler, Tor priorities. */
+extern void lab115_dispload(const char *arg), lab115_cpusample(bool on), lab115_stacks(bool reset), lab115_torprio(const char *arg);
 extern int sd_mount(void);
 extern bool sd_mounted(void);
 /* #104 lab: the card commands (sdcard.c); each prints its own row. */
@@ -758,6 +760,12 @@ static void console_line(char *line)
         else puts("SG112 {\"event\":\"torphone_refused\"}");
     }
     else if (strcmp(line, "torrestart") == 0) tor_job(31);
+    else if (strncmp(line, "dispload ", 9) == 0) lab115_dispload(line + 9);
+    else if (strcmp(line, "cpusample on") == 0) lab115_cpusample(true);
+    else if (strcmp(line, "cpusample off") == 0) lab115_cpusample(false);
+    else if (strcmp(line, "torstk") == 0) lab115_stacks(false);
+    else if (strcmp(line, "torstk reset") == 0) lab115_stacks(true);
+    else if (strncmp(line, "torprio ", 8) == 0) lab115_torprio(line + 8);
     else if (strcmp(line, "torarenastop") == 0) tor_job(33);
     else if (strcmp(line, "torarena") == 0) { lab_arena_row("ask"); lab_arena_history("ask"); }
     else if (strcmp(line, "torstderr") == 0) tor_job(32);
@@ -841,6 +849,10 @@ static bool sd_hold(void)
         else if (strcmp(line, "sdls") == 0) sd_slots();
         else if (strcmp(line, "torgo") == 0) break;
         else if (strcmp(line, "torgo sd") == 0) { to_sd = true; break; }
+        /* #115 (lab): set before Tor starts */
+        else if (strncmp(line, "dispload ", 9) == 0) lab115_dispload(line + 9);
+        else if (strcmp(line, "cpusample on") == 0) lab115_cpusample(true);
+        else if (strncmp(line, "torprio ", 8) == 0) lab115_torprio(line + 8);
     }
     FILE *m = fopen(SD_MARKER, "w");
     if (m) fclose(m);

@@ -357,3 +357,56 @@ thread's next check (every 60 s, or right after a directory update) and Tor keep
 | | |
 | --- | --- |
 | Archive 0.114.1 | 63,755,454 B, SHA-256 `6c80b9286f79e60dd60e52791b4548b609cc3cb2cddc5aad07d026bec2e0745d`; Phone link check **PASS** (build only) |
+
+## 16. Tor's runtime at the Tor priority, the progress-based timeout (#115)
+
+Archive 0.115.0 replaces 0.114.1 (same API, same region, same sizes, same save rule, same thread
+stacks). Details: [#115 results](engineering/115-load-download-results.md).
+
+- **Why a busy screen stopped the cold start:** Tor's runtime workers (TLS, cells, circuits, the
+  directory downloads) set themselves to the **idle priority** at thread start, so
+  `SIMPLEGO_TOR_TASK_PRIORITY` never reached them (that is why 19u failed at priority 2 and at 5 alike).
+  Under a display-like load on the desk board they got 8 % of the CPU, the TCP window stayed nearly closed
+  and the consensus came at 3.5 KiB/s: each try was cut at 60 s, BLOCKED 2. The decoder was not the cause
+  (it waited for input half the time; the reader never waits on it).
+- **Now** the runtime's workers and the consensus decoder run at their own Kconfig priorities, both
+  capped at `SIMPLEGO_TOR_TASK_PRIORITY`:
+
+| Kconfig | Default | What runs there |
+| --- | --- | --- |
+| `SIMPLEGO_TOR_RUNTIME_PRIORITY` (new) | 3 | the runtime's workers and their blocking threads; 0 = idle (as before) |
+| `SIMPLEGO_TOR_DECODE_PRIORITY` (new) | 3 | the LZMA decoder of a consensus while it arrives; 0 = idle (as before) |
+
+  With the Phone's `SIMPLEGO_TOR_TASK_PRIORITY=3` both run at 3, beside LVGL's draw units (3) and below
+  LVGL (4). Under the desk's load (heavier than the start screen) the same cold start then reached READY;
+  consensus 19.2 KiB/s instead of 3.5. The long directory work (stored directory, parse ahead, the save)
+  stays at 1 or idle; long loops yield every 200 ms, no watchdog event was seen. Nothing to change in the
+  Phone's code; the two new options appear in menuconfig with their defaults.
+- **Progress-based body timeout:** a directory body is no longer cut after a fixed 60 s (stock Arti's
+  timer in `tor-dirclient`). It is cut when **less than 16 KiB arrive in a 20 s window** (a stall times out
+  after 20 to 40 s) and after **300 s in all**. Request headers are byte-identical; only the client's read
+  loop changed.
+- **Thread stacks: unchanged.** A reduction from FreeRTOS's high-water marks failed on the desk board
+  (`tor-dirpre` hit the stack guard at 16 KiB); the marks count touched bytes, not depth. The measure
+  showed threads that section 15 did not count: the store's deflate (`dirpack`, 96 KiB, at a cold start
+  and at each save) and two 12 KiB threads. **All of Tor's thread stacks: 1,253,376 B** (section 15 counted
+  1,130,496 B).
+- **Total budget** against the Phone's 18,830,000 B free after its own use:
+
+| Case | Region | Normal heap, peak | C heap, peak | Thread stacks | Total | Spare (+) / gap (-) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold start, with its first save | 7,340,032 | 10,887,052 | 96,528 | 1,253,376 | **19,576,988** | **-746,988** |
+| Cold start, to READY | 7,340,032 | 10,810,046 | 96,528 | 1,253,376 | **19,499,982** | **-669,982** |
+| Warm start | 7,340,032 | 9,239,657 | 368 | 1,253,376 | **17,833,433** | **+996,567** |
+| Refresh (a diff while READY, with its save) | 7,340,032 | 10,079,714 | 96,112 | 1,073,152 | **18,589,010** | **+240,990** |
+| At rest after READY | 7,340,032 | 7,636,326 | 368 | 942,080 | **15,918,806** | **+2,911,194** |
+
+  A cold start does not fit yet: about 0.75 MB short with its first save. On a busy screen the save runs
+  minutes after READY (it is background work at the idle priority); until then Tor's normal heap stays
+  near its start peak.
+- **Start ceiling:** unchanged, 11,648 KiB (11,927,552 B); the highest start peak to READY measured in
+  #115 was 10,445,564 B.
+
+| | |
+| --- | --- |
+| Archive 0.115.0 | 63,782,034 B, SHA-256 `b6fc3d1cfc463f89894677050e7a471dbb6442fcecef45f45e84ecf98de23eba`; Phone link check **PASS** (build only) |

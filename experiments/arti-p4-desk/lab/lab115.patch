@@ -1,0 +1,296 @@
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 3fc8747..e81fe83 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -336,6 +336,7 @@ where
+     let consensus = req.uri().path().contains("consensus");
+     if consensus {
+         lab::note_consensus_encoding(header.encoding.as_deref());
++        lab::trace::begin();
+     }
+     let mut result = Vec::new();
+     // #088 lab: xz and zstd (on a direct request, as before) are read whole,
+@@ -556,9 +557,21 @@ where
+     let mut pieces: Vec<Vec<u8>> = Vec::new();
+     let mut fill = PIECE; // bytes used in the last piece
+     let mut written_total: usize = 0;
+-    let read_timeout = Duration::from_secs(60);
+-    let timer = runtime.sleep(read_timeout).fuse();
+-    futures::pin_mut!(timer);
++    // #115: a body is cut when it stops making progress, not after a fixed
++    // 60 s (stock Arti's `read_timeout` here): at least STALL_MIN bytes must
++    // arrive in every STALL_WINDOW, and the whole body may take at most
++    // BODY_MAX. A stalled download times out after 20 to 40 s; a slow one that
++    // keeps coming is no longer cut and retried from the start.
++    // (Lab switch `lab::set_fixed_timeout`: stock Arti's fixed 60 s.)
++    const STALL_WINDOW: Duration = Duration::from_secs(20);
++    const STALL_MIN: usize = 16 * 1024;
++    const BODY_MAX: Duration = Duration::from_secs(300);
++    let fixed = lab::fixed_timeout();
++    let mut timer = Box::pin(runtime.sleep(if fixed { Duration::from_secs(60) } else { STALL_WINDOW }).fuse());
++    let mut window_bytes: usize = 0;
++    let mut windows: u32 = 0;
++    let max_windows = (BODY_MAX.as_secs() / STALL_WINDOW.as_secs()) as u32;
++    let mut tr = lab::trace::Rec::start(fixed);
+ 
+     let status: RequestResult<()> = loop {
+         if fill == PIECE {
+@@ -573,16 +586,29 @@ where
+         let Some(last) = pieces.last_mut() else { break Err(oom()) };
+         let buf: &mut [u8] = &mut last[fill..];
+ 
++        let t_wait = std::time::Instant::now();
+         let status = futures::select! {
+             status = stream.read(buf).fuse() => status,
+-            _ = timer => break Err(RequestError::DirTimeout),
++            _ = timer => {
++                tr.wait(t_wait);
++                if fixed { tr.outcome(3); break Err(RequestError::DirTimeout); }
++                windows += 1;
++                if window_bytes < STALL_MIN { tr.outcome(1); break Err(RequestError::DirTimeout); }
++                if windows >= max_windows { tr.outcome(2); break Err(RequestError::DirTimeout); }
++                window_bytes = 0;
++                timer.set(runtime.sleep(STALL_WINDOW).fuse());
++                continue;
++            }
+         };
++        tr.wait(t_wait);
+         let written_in_this_loop = match status {
+             Ok(n) => n,
+-            Err(other) => break Err(other.into()),
++            Err(other) => { tr.outcome(4); break Err(other.into()) }
+         };
+         fill += written_in_this_loop;
+         written_total += written_in_this_loop;
++        window_bytes += written_in_this_loop;
++        tr.bytes(written_in_this_loop);
+ 
+         // exit conditions below
+ 
+@@ -601,6 +627,7 @@ where
+         }
+     };
+ 
++    tr.finish();
+     // Join the pieces: one block of exactly the received size (or the part
+     // up to maxlen), freeing each piece as it is copied.
+     let keep = written_total.min(maxlen);
+@@ -621,6 +648,115 @@ where
+ 
+ /// #084 laboratory switches.
+ pub mod lab {
++    /// #115: stock Arti's fixed 60 s body timeout instead of the progress rule (lab only).
++    static FIXED_TIMEOUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    /// #115: use stock Arti's fixed 60 s body timeout (`true`) or the progress rule.
++    pub fn set_fixed_timeout(on: bool) { FIXED_TIMEOUT.store(on, std::sync::atomic::Ordering::Relaxed); }
++    pub(crate) fn fixed_timeout() -> bool { FIXED_TIMEOUT.load(std::sync::atomic::Ordering::Relaxed) }
++
++    /// #115: a consensus download's timeline (lab measurement; counts only).
++    pub mod trace {
++        use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
++        use std::sync::Mutex;
++        use std::time::Instant;
++        /// Width of one bucket of the timeline.
++        pub const BUCKET_MS: u32 = 2000;
++        /// Recording is on (the lab image only; off: nothing is recorded).
++        pub static ENABLED: AtomicBool = AtomicBool::new(false);
++        /// The next body read is a consensus (set by `send_request`).
++        pub(crate) static NEXT_IS_CONSENSUS: AtomicBool = AtomicBool::new(false);
++        /// Bytes handed to the streamed decoder, and taken by it.
++        pub(crate) static SENT: AtomicUsize = AtomicUsize::new(0);
++        pub(crate) static CONSUMED: AtomicUsize = AtomicUsize::new(0);
++        /// Microseconds: the decoder blocked waiting for input; the reader in its send.
++        pub(crate) static DEC_WAIT_US: AtomicU32 = AtomicU32::new(0);
++        pub(crate) static SEND_US: AtomicU32 = AtomicU32::new(0);
++        /// Microseconds the decoder thread lived (set when it ends).
++        pub(crate) static DEC_LIFE_US: AtomicU32 = AtomicU32::new(0);
++        static DONE: Mutex<Vec<Trace>> = Mutex::new(Vec::new());
++
++        /// One body's timeline.
++        #[derive(Clone, Debug, Default)]
++        pub struct Trace {
++            /// Bytes received per bucket.
++            pub wire: Vec<u32>,
++            /// Decoder backlog (handed to it, not yet taken) at each bucket's end.
++            pub backlog: Vec<u32>,
++            /// Most backlog seen.
++            pub backlog_max: u32,
++            /// Total bytes and duration of the body.
++            pub total: u32,
++            pub ms: u32,
++            /// Milliseconds the reader waited for the stream.
++            pub read_wait_ms: u32,
++            /// Milliseconds the reader spent handing chunks to the decoder.
++            pub send_ms: u32,
++            /// Milliseconds the decoder waited for input, and its life so far.
++            pub dec_wait_ms: u32,
++            pub dec_life_ms: u32,
++            /// 0 complete, 1 stalled, 2 the total bound, 3 the fixed 60 s, 4 a read error.
++            pub outcome: u8,
++            /// Stock Arti's fixed timeout was in force.
++            pub fixed: bool,
++        }
++
++        /// The recorder of one body (inactive unless it is a consensus).
++        pub(crate) struct Rec { t: Option<(Instant, Instant)>, cur: u32, wait_us: u64, tr: Trace }
++        impl Rec {
++            pub(crate) fn start(fixed: bool) -> Rec {
++                if !NEXT_IS_CONSENSUS.swap(false, Relaxed) { return Rec { t: None, cur: 0, wait_us: 0, tr: Trace::default() }; }
++                let now = Instant::now();
++                Rec { t: Some((now, now)), cur: 0, wait_us: 0, tr: Trace { fixed, ..Trace::default() } }
++            }
++            fn roll(&mut self) {
++                let Some((_, b)) = self.t.as_mut() else { return };
++                while b.elapsed().as_millis() as u32 >= BUCKET_MS {
++                    *b += std::time::Duration::from_millis(u64::from(BUCKET_MS));
++                    self.tr.wire.push(self.cur);
++                    let backlog = SENT.load(Relaxed).saturating_sub(CONSUMED.load(Relaxed)) as u32;
++                    self.tr.backlog.push(backlog);
++                    self.cur = 0;
++                    if self.tr.wire.len() > 400 { self.tr.wire.remove(0); self.tr.backlog.remove(0); }
++                }
++            }
++            pub(crate) fn wait(&mut self, since: Instant) {
++                if self.t.is_none() { return; }
++                self.wait_us += since.elapsed().as_micros() as u64;
++                self.roll();
++            }
++            pub(crate) fn bytes(&mut self, n: usize) {
++                if self.t.is_none() { return; }
++                self.cur = self.cur.saturating_add(n as u32);
++                self.tr.total = self.tr.total.saturating_add(n as u32);
++                let backlog = SENT.load(Relaxed).saturating_sub(CONSUMED.load(Relaxed)) as u32;
++                self.tr.backlog_max = self.tr.backlog_max.max(backlog);
++            }
++            pub(crate) fn outcome(&mut self, o: u8) { self.tr.outcome = o; }
++            pub(crate) fn finish(&mut self) {
++                let Some((a, _)) = self.t.take() else { return };
++                if self.cur > 0 { self.tr.wire.push(self.cur); self.tr.backlog.push(SENT.load(Relaxed).saturating_sub(CONSUMED.load(Relaxed)) as u32); }
++                self.tr.ms = a.elapsed().as_millis() as u32;
++                self.tr.read_wait_ms = (self.wait_us / 1000) as u32;
++                self.tr.send_ms = SEND_US.load(Relaxed) / 1000;
++                self.tr.dec_wait_ms = DEC_WAIT_US.load(Relaxed) / 1000;
++                self.tr.dec_life_ms = DEC_LIFE_US.load(Relaxed) / 1000;
++                if let Ok(mut d) = DONE.lock() { if d.len() < 8 { d.push(std::mem::take(&mut self.tr)); } }
++            }
++        }
++        /// Reset the shared counters at the start of a consensus body.
++        pub(crate) fn begin() {
++            if !ENABLED.load(Relaxed) { return; }
++            for a in [&SENT, &CONSUMED] { a.store(0, Relaxed); }
++            for a in [&DEC_WAIT_US, &SEND_US, &DEC_LIFE_US] { a.store(0, Relaxed); }
++            NEXT_IS_CONSENSUS.store(true, Relaxed);
++        }
++        /// The finished timelines since the last call.
++        pub fn take() -> Vec<Trace> { DONE.lock().map(|mut d| std::mem::take(&mut *d)).unwrap_or_default() }
++        /// Live: bytes received by the current consensus body and the decoder's backlog.
++        pub fn live() -> (usize, usize) {
++            let s = SENT.load(Relaxed); (s, s.saturating_sub(CONSUMED.load(Relaxed)))
++        }
++    }
+     /// #099: decode LZMA bodies while they arrive (`XzThread`). Off: as before.
+     static STREAM_XZ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+     /// #099: a function the decoder thread calls first (the board lowers its priority).
+@@ -661,10 +797,13 @@ pub mod lab {
+             let r = std::pin::Pin::new(&mut *this.inner).poll_read(cx, buf);
+             if let std::task::Poll::Ready(Ok(n)) = &r {
+                 if *n > 0 {
++                    let t = std::time::Instant::now();
+                     // A decoder that has stopped (an error) no longer listens.
+                     if this.tx.as_ref().is_some_and(|tx| tx.send(buf[..*n].to_vec()).is_err()) {
+                         this.tx = None;
+                     }
++                    trace::SENT.fetch_add(*n, std::sync::atomic::Ordering::Relaxed);
++                    trace::SEND_US.fetch_add(t.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
+                 }
+             }
+             r
+@@ -700,7 +839,10 @@ pub mod lab {
+             // #112: a yield point of the LZMA decode (per piece of input).
+             tor_llcrypto::lab_prof::yielding::tick();
+             while self.pos >= self.cur.len() {
+-                match self.rx.recv() {
++                let t = std::time::Instant::now();
++                let r = self.rx.recv();
++                trace::DEC_WAIT_US.fetch_add(t.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
++                match r {
+                     Ok(c) => { self.cur = c; self.pos = 0; }
+                     Err(_) => return Ok(&[]),
+                 }
+@@ -709,6 +851,7 @@ pub mod lab {
+         }
+         fn consume(&mut self, n: usize) {
+             self.pos += n;
++            trace::CONSUMED.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+         }
+     }
+ 
+@@ -769,6 +912,7 @@ pub mod lab {
+                     if r.is_err() { DECODE_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+                     Ok(r)
+                 })();
++                trace::DEC_LIFE_US.store(t.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
+                 if let Ok(r) = r {
+                     let _ = dtx.send((r, t.elapsed()));
+                 }
+@@ -1436,6 +1580,60 @@ mod test {
+         })
+     }
+ 
++    /// #115: the body timeout follows progress (at least 16 KiB in every 20 s,
++    /// 300 s in all); the lab switch restores stock Arti's fixed 60 s.
++    #[test]
++    fn progress_timeout_115() {
++        use futures::TryStreamExt as _;
++        use tor_rtcompat::SleepProvider as _;
++        // `chunk` bytes every `every`, `count` times (None: for ever), then EOF.
++        // `stall_after`: after that many chunks the stream never yields again.
++        fn body<R: tor_rtcompat::SleepProvider>(rt: R, chunk: usize, every: Duration, count: Option<usize>, stall_after: Option<usize>)
++            -> impl futures::io::AsyncRead + Unpin {
++            Box::pin(futures::stream::unfold(0usize, move |i| {
++                let rt = rt.clone();
++                async move {
++                    if count.is_some_and(|c| i >= c) { return None; }
++                    if stall_after.is_some_and(|s| i >= s) { futures::future::pending::<()>().await; }
++                    rt.sleep(every).await;
++                    Some((Ok::<Vec<u8>, std::io::Error>(vec![b'x'; chunk]), i + 1))
++                }
++            })).into_async_read()
++        }
++        async fn run(rt: &tor_rtmock::MockRuntime, fixed: bool, s: impl futures::io::AsyncRead + Unpin) -> (RequestResult<()>, usize, u64) {
++            lab::set_fixed_timeout(fixed);
++            let t = rt.now();
++            let mut out = Vec::new();
++            let r = {
++                let fut = read_and_decompress(rt, s, 64 << 20, &mut out).fuse();
++                // Mock time moves only when told: 100 ms at a time.
++                let driver = async { loop { rt.advance_by(Duration::from_millis(100)).await; } }.fuse();
++                futures::pin_mut!(fut, driver);
++                futures::select! { r = fut => r, _ = driver => unreachable!() }
++            };
++            (r, out.len(), rt.now().saturating_duration_since(t).as_secs())
++        }
++        tor_rtmock::MockRuntime::test_with_various(|rt| async move {
++            let sec = Duration::from_secs(1);
++            // Slow but steady: 1 KiB/s for 150 s (20 KiB per window): complete.
++            let (r, n, s) = run(&rt, false, body(rt.clone(), 1024, sec, Some(150), None)).await;
++            assert!(r.is_ok(), "{r:?}"); assert_eq!(n, 150 * 1024); assert!(s >= 150, "{s}");
++            // The same body under stock Arti's fixed 60 s: cut at 60 s.
++            let (r, n, s) = run(&rt, true, body(rt.clone(), 1024, sec, Some(150), None)).await;
++            assert!(matches!(r, Err(RequestError::DirTimeout))); assert_eq!(s, 60); assert!(n < 61 * 1024, "{n}");
++            // Stalled after 100 KiB: cut within 40 s.
++            let (r, _, s) = run(&rt, false, body(rt.clone(), 10 * 1024, Duration::from_millis(100), None, Some(10))).await;
++            assert!(matches!(r, Err(RequestError::DirTimeout))); assert!(s <= 40, "{s}");
++            // Too slow: 512 B/s is 10 KiB per window: cut at the first window, 20 s.
++            let (r, _, s) = run(&rt, false, body(rt.clone(), 512, sec, None, None)).await;
++            assert!(matches!(r, Err(RequestError::DirTimeout))); assert_eq!(s, 20);
++            // Endless at 2 KiB/s: cut by the total bound, 300 s.
++            let (r, _, s) = run(&rt, false, body(rt.clone(), 2048, sec, None, None)).await;
++            assert!(matches!(r, Err(RequestError::DirTimeout))); assert_eq!(s, 300);
++            lab::set_fixed_timeout(false);
++        });
++    }
++
+     #[test]
+     fn test_send_request() -> RequestResult<()> {
+         let req: request::MicrodescRequest = vec![[9; 32]].into_iter().collect();

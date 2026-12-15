@@ -311,3 +311,17 @@ Tor side's longest stretch), `torrestart` (stop and start without a reboot). Run
 `run096.py time LABEL RUN phonewarm|phonecold --mb KB`, `phoneinstall`, `run096.py listen LABEL RUN SECS
 [LINES]`; `sum112.py PRIVATE/runs/RUN`. Host twin: `P4TOR_LARGEST=BYTES`. Results:
 [#112](../../docs/engineering/112-phone-robust-results.md).
+
+## #115: the download under a display-like load
+
+`lab115.patch` (against "lab114.1 state (start of #115)"): the progress-based body timeout in
+tor-dirclient (`read_and_decompress`: at least 16 KiB per 20 s, 300 s in all; lab switch
+`set_fixed_timeout` for stock Arti's 60 s), a consensus body's timeline (`lab::trace`, recorded only in the
+lab image), and the host test `progress_timeout_115`. In the component: the runtime's workers and the
+decoder at `SIMPLEGO_TOR_RUNTIME_PRIORITY` / `SIMPLEGO_TOR_DECODE_PRIORITY` (`sg_tor_threads.c`; they ran at
+the idle priority before). Desk app only (`lab115.c`): `dispload on LV_US DRAW_US | off` (tasks at priority 4
+and 3 drawing a 480 x 800 frame through PSRAM), `cpusample on|off` (CPU per task group, Tor's runtime
+priority, stack high-water marks, the busiest TCP connection's receive window: `SG115 cpu` rows),
+`torstk` (the stack table), `torprio RT DEC FIXED` (also in the boot's hold: priorities and the timeout for
+the next start; 255 = Kconfig, 0 = idle). Rows `dl_trace`, `dl_live` (SG82). Summaries:
+`sum115.py PRIVATE/runs/RUN`, `budget114.py`. Results: [#115](../../docs/engineering/115-load-download-results.md).
