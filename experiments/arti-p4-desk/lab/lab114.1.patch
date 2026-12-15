@@ -1,0 +1,256 @@
+diff --git a/crates/tor-dirmgr/src/storage.rs b/crates/tor-dirmgr/src/storage.rs
+index 092fb66..1d4386f 100644
+--- a/crates/tor-dirmgr/src/storage.rs
++++ b/crates/tor-dirmgr/src/storage.rs
+@@ -246,7 +246,7 @@ pub(crate) trait Store: Send + 'static {
+ 
+     /// #082: a cheap (reference-counted) view of the documents for a flash snapshot.
+     #[cfg(feature = "lab-compact-cache")]
+-    fn lab_export(&self) -> Option<lab_snapshot::Snapshot> {
++    fn lab_export(&self) -> Option<std::result::Result<lab_snapshot::Snapshot, lab_snapshot::NoMemory>> {
+         None
+     }
+ 
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 394f7e0..31ddefe 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -176,8 +176,29 @@ fn dummy_lifetime() -> Lifetime {
+     Lifetime::new(time(1), time(2), time(3)).expect("ordered times are a valid lifetime")
+ }
+ 
++/// #114 follow-up (lab switch): the next `n` snapshots fail as if their block
++/// could not be had. Set only by the desk's console; 0 in every default path.
++static LAB_FAIL_SNAPSHOTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
++/// #114 follow-up (lab): make the next `n` snapshots fail (out of memory).
++pub fn lab_fail_snapshots(n: u32) {
++    LAB_FAIL_SNAPSHOTS.store(n, std::sync::atomic::Ordering::Relaxed);
++}
++
++/// #114 follow-up: a snapshot's block could not be had (the save is deferred).
++#[derive(Clone, Copy, Debug)]
++pub struct NoMemory {
++    /// Bytes asked for.
++    pub bytes: usize,
++    /// The lab switch made this failure.
++    pub forced: bool,
++}
++
+ impl Snapshot {
+-    pub(crate) fn of(store: &RamStore) -> Self {
++    /// #114 follow-up: as before, but the one large block (64 B per
++    /// microdescriptor) is asked for fallibly, and the sort needs no second
++    /// block. Out of memory gives `Err`, never an abort.
++    pub(crate) fn try_of(store: &RamStore) -> Result<Self, NoMemory> {
+         let consensuses = store
+             .consensuses
+             .iter()
+@@ -214,18 +235,32 @@ impl Snapshot {
+         // (on the board 19,808 entries = 1,267,712 B for about 10,000
+         // microdescriptors, made at every save check): now one block of the
+         // count (about 0.64 MB), the same entries in the same order.
+-        let mut microdescs: Vec<SnapMd> = Vec::with_capacity(store.microdescs.len());
++        let n = store.microdescs.len();
++        let bytes = n.saturating_mul(std::mem::size_of::<SnapMd>());
++        let forced = LAB_FAIL_SNAPSHOTS
++            .fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |k| k.checked_sub(1))
++            .is_ok();
++        if forced {
++            return Err(NoMemory { bytes, forced: true });
++        }
++        let mut microdescs: Vec<SnapMd> = Vec::new();
++        microdescs.try_reserve_exact(n).map_err(|_| NoMemory { bytes, forced: false })?;
+         microdescs.extend(
+             store
+                 .microdescs
+                 .iter()
+                 .map(|(d, m)| SnapMd { digest: *d, listed: m.listed, seq: m.seq, text: m.text.clone() }),
+         );
+-        microdescs.sort_by_key(|m| match m.text {
+-            DocText::Flash { off, .. } => (0u8, u64::from(off)),
+-            DocText::Ram(_) | DocText::Packed { .. } => (1u8, u64::from(m.seq)),
++        // #114 follow-up: sorted in place. The stable sort asked for a scratch
++        // copy of the whole vector (a second block of 64 B per microdescriptor,
++        // infallibly); the unstable sort asks for none. The keys are unique (a
++        // flash offset belongs to one document, `seq` is the store's counter,
++        // the digest breaks any tie), so both sorts give the same order.
++        microdescs.sort_unstable_by_key(|m| match m.text {
++            DocText::Flash { off, .. } => (0u8, u64::from(off), m.digest),
++            DocText::Ram(_) | DocText::Packed { .. } => (1u8, u64::from(m.seq), m.digest),
+         });
+-        Snapshot { consensuses, certs, protocols, microdescs }
++        Ok(Snapshot { consensuses, certs, protocols, microdescs })
+     }
+ 
+     /// Counts and sizes.
+@@ -506,9 +541,14 @@ pub(crate) fn register(store: &Arc<Mutex<DynStore>>) {
+ 
+ /// A view of the live compact store, if one exists.
+ pub fn current() -> Option<Snapshot> {
+-    let store = LIVE.lock().ok()?.as_ref()?.upgrade()?;
+-    let guard = store.lock().ok()?;
+-    guard.lab_export()
++    try_current().ok().flatten()
++}
++
++/// #114 follow-up: as [`current`], with out of memory told apart from "no store".
++pub fn try_current() -> Result<Option<Snapshot>, NoMemory> {
++    let Some(store) = LIVE.lock().ok().and_then(|l| l.as_ref().and_then(Weak::upgrade)) else { return Ok(None) };
++    let Ok(guard) = store.lock() else { return Ok(None) };
++    guard.lab_export().transpose()
+ }
+ 
+ /// Where a snapshot's documents were written (parallel to its vectors).
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index e205d4e..2235ac1 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -398,8 +398,8 @@ impl Store for RamStore {
+     }
+ 
+     #[cfg(feature = "lab-compact-cache")]
+-    fn lab_export(&self) -> Option<super::lab_snapshot::Snapshot> {
+-        Some(super::lab_snapshot::Snapshot::of(self))
++    fn lab_export(&self) -> Option<std::result::Result<super::lab_snapshot::Snapshot, super::lab_snapshot::NoMemory>> {
++        Some(super::lab_snapshot::Snapshot::try_of(self))
+     }
+ 
+     #[cfg(feature = "lab-compact-cache")]
+@@ -536,4 +536,36 @@ mod test {
+         assert!(ix.0.iter().all(|m| m.capacity() < 2_000));
+     }
+ 
++    /// #114 follow-up: a snapshot that cannot have its block fails softly (the
++    /// lab switch stands in for out of memory), the next one succeeds, and the
++    /// in-place sort gives the order the stable sort gave.
++    #[test]
++    fn snapshot_fails_softly_and_keeps_its_order() {
++        use super::super::lab_snapshot::{lab_fail_snapshots, Snapshot};
++        let mut s = RamStore::default();
++        for i in 0..5_000u32 {
++            let d = tor_llcrypto::lab_hw::sha256(&[&i.to_le_bytes()]);
++            // Every third in flash (offsets descending, so the sort has work), the rest in RAM.
++            let text = if i % 3 == 0 {
++                DocText::Flash { gn: 1, off: 1_000_000 - i * 64, len: 64 }
++            } else {
++                DocText::Ram(Arc::from("x"))
++            };
++            s.microdescs.insert(d, MdSlot { listed: 1, seq: 7_000 - i, text });
++        }
++        lab_fail_snapshots(1);
++        let e = Snapshot::try_of(&s).err().expect("forced failure");
++        assert!(e.forced && e.bytes >= 5_000 * 64);
++        let snap = Snapshot::try_of(&s).expect("the next snapshot succeeds");
++        assert_eq!(snap.microdescs.len(), 5_000);
++        // The order of #113 (stable sort on the old key).
++        let mut want: Vec<_> = s.microdescs.iter().map(|(d, m)| (*d, m.seq, m.text.clone())).collect();
++        want.sort_by_key(|(_, seq, t)| match t {
++            DocText::Flash { off, .. } => (0u8, u64::from(*off)),
++            _ => (1u8, u64::from(*seq)),
++        });
++        assert!(snap.microdescs.iter().zip(&want).all(|(a, b)| a.digest == b.0));
++        assert!(snap.microdescs.capacity() == 5_000);
++    }
++
+ }
+diff --git a/p4-tor/src/bin/host-time.rs b/p4-tor/src/bin/host-time.rs
+index 9e76bb3..70680ac 100644
+--- a/p4-tor/src/bin/host-time.rs
++++ b/p4-tor/src/bin/host-time.rs
+@@ -79,7 +79,7 @@ fn main() -> anyhow::Result<()> {
+         "build_floor":clock::BUILD_FLOOR_S,"lab_start_offset_s":start_offset_s,"probe":{"per_round":probe.per_round,"rounds":probe.rounds,
+         "liars_s":probe.liars_ms.iter().map(|m| m / 1000).collect::<Vec<_>>()},"clock":timesync::status(&tc)}));
+     let policy = Mutex::new(warm::DirPolicy { interval: Duration::from_secs(600),
+-        last_va: snap_va, last_save: None, saves: 0, failures: 0 });
++        last_va: snap_va, last_save: None, saves: 0, failures: 0, deferred_no_memory: 0 });
+ 
+     use tor_rtcompat::tokio::{PlatformTime, Source};
+     let platform = Arc::new(PlatformTime::cold(false));
+diff --git a/p4-tor/src/bin/host-update.rs b/p4-tor/src/bin/host-update.rs
+index e8e405e..6056144 100644
+--- a/p4-tor/src/bin/host-update.rs
++++ b/p4-tor/src/bin/host-update.rs
+@@ -71,7 +71,7 @@ fn main() -> anyhow::Result<()> {
+     alloc::register_stage_probe();
+     arti_client::lab_observe::dir::HOLD.store(hold, Relaxed);
+     let policy = Mutex::new(warm::DirPolicy { interval: Duration::from_secs(600),
+-        last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 }, last_save: None, saves: 0, failures: 0 });
++        last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 }, last_save: None, saves: 0, failures: 0, deferred_no_memory: 0 });
+     use tor_rtcompat::tokio::{PlatformTime, Source};
+     let clock = Arc::new(PlatformTime::cold(true));
+     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
+diff --git a/p4-tor/src/bin/host-warm.rs b/p4-tor/src/bin/host-warm.rs
+index f0cec85..758a5a5 100644
+--- a/p4-tor/src/bin/host-warm.rs
++++ b/p4-tor/src/bin/host-warm.rs
+@@ -100,7 +100,7 @@ fn main() -> anyhow::Result<()> {
+     #[cfg(feature = "profile")]
+     let profiler = dhat::Profiler::builder().trim_backtraces(None).file_name(dir.join("dhat-heap.json")).build();
+     let policy = Mutex::new(warm::DirPolicy { interval: Duration::from_secs(600),
+-        last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 }, last_save: None, saves: 0, failures: 0 });
++        last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 }, last_save: None, saves: 0, failures: 0, deferred_no_memory: 0 });
+     use tor_rtcompat::tokio::{PlatformTime, Source};
+     let clock = Arc::new(PlatformTime::cold(true));
+     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 83a9241..0eb6f61 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -328,7 +328,7 @@ fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counter
+         "rtc":rtc_ms > 0,"lab_start":lab_ms > 0,"clock":timesync::status(&tc)}));
+     let policy = Arc::new(Mutex::new(warm::DirPolicy {
+         interval: DIR_INTERVAL, last_va: if loaded.slot.is_some() { loaded.newest_va } else { 0 },
+-        last_save: None, saves: 0, failures: 0 }));
++        last_save: None, saves: 0, failures: 0, deferred_no_memory: 0 }));
+ 
+     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
+         .worker_threads(2).max_blocking_threads(2).thread_stack_size(200 * 1024)
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index ae43547..c51b281 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -1393,3 +1393,9 @@ pub fn open_dir(flash: Arc<dyn Flash>) -> Arc<Dir> {
+ pub fn current() -> Option<Snapshot> {
+     dir_snapshot::current()
+ }
++
++/// #114 follow-up: as [`current`]; `Err` when the snapshot's block could not be
++/// had (the caller defers the save to its next check).
++pub fn try_current() -> Result<Option<Snapshot>, dir_snapshot::NoMemory> {
++    dir_snapshot::try_current()
++}
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index af08c02..e1fe85a 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -101,6 +101,8 @@ pub struct DirPolicy {
+     pub last_save: Option<Instant>,
+     pub saves: u32,
+     pub failures: u32,
++    /// #114 follow-up: checks deferred because the snapshot's block could not be had.
++    pub deferred_no_memory: u32,
+ }
+ 
+ /// Write a snapshot if the policy says so (or `force`). Returns the report row.
+@@ -108,7 +110,19 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+                   force: bool, pause: &dyn Fn()) -> Option<Value> {
+     // #114: Tor's heap before the snapshot is taken (its vector is part of the save's need).
+     let heap_pre_snapshot = crate::alloc::heap().current;
+-    let snap = dirflash::current()?;
++    // #114 follow-up: out of memory for the snapshot defers the save (the policy
++    // is untouched, so the next check tries again); never an abort.
++    let snap = match dirflash::try_current() {
++        Ok(Some(s)) => s,
++        Ok(None) => return None,
++        Err(e) => {
++            let mut p = policy.lock().ok()?;
++            p.deferred_no_memory += 1;
++            return Some(json!({"event":"dir_save_deferred","reason":"no memory for the snapshot","bytes":e.bytes,
++                               "forced":e.forced,"deferred_no_memory":p.deferred_no_memory,
++                               "heap":crate::alloc::heap().current}));
++        }
++    };
+     let summary = snap.summary();
+     {
+         // #092: every newer consensus is saved, the one fetched at bootstrap too

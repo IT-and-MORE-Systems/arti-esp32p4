@@ -76,8 +76,11 @@ pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
     let (n, bytes) = crate::alloc::live_large();
     let (top, level, lost) = crate::alloc::peak_top();
     let top: Vec<Value> = top.iter().map(|(sz, st)| json!([sz, STEP_TAGS.get(*st as usize).copied().unwrap_or("?")])).collect();
+    // #113: Tor's heap outside the region (now, peak since the start) and the region's (live, refused).
+    let (nn, np, al, ar) = crate::alloc::normal();
     svc().sink.emit(json!({"event":"mem_tor","tag":tag,"ms":boot_ms(),"heap":[h.current,h.peak],"blocks":[h.blocks,h.blocks_peak],
-        "c_heap":[c.0,c.1],"live_large":[n,bytes],"peak_top":top,"peak_top_level":level,"large_untracked":lost}));
+        "c_heap":[c.0,c.1],"live_large":[n,bytes],"peak_top":top,"peak_top_level":level,"large_untracked":lost,
+        "normal":[nn,np],"arena":[al,ar]}));
 }
 
 /// #102 lab: a directory update now: an ordinary one (a diff when possible)
@@ -124,12 +127,32 @@ const SOCKET_SLOTS: usize = 8;
 /// #106: the stack of each of the runtime's threads (PSRAM), and the PSRAM the
 /// runtime needs free to start: two workers, two blocking threads, a margin.
 const RUNTIME_STACK: usize = 200 * 1024;
+// #115: the thread stacks stay as they were. Sized from FreeRTOS's high-water
+// marks (touched bytes) they failed: tor-dirpre at 16 KiB hit the stack guard
+// (its stack pointer went past 17.8 KB while only 6,804 B had been touched), so
+// those marks understate the need. See 115-load-download-results.md.
+const STACK_MAIN: usize = 48 * 1024;
+const STACK_DIRPRE: usize = 48 * 1024;
+const STACK_DIRSNAP: usize = 48 * 1024;
 const RUNTIME_ROOM: i64 = (4 * RUNTIME_STACK + 512 * 1024) as i64;
 const MEMORY_MAX: usize = 8 * 1024 * 1024;
 /// Shortest time between two snapshot saves of one session (#084: flash wear).
 /// A new consensus comes about once an hour.
 const DIR_INTERVAL: Duration = Duration::from_secs(600);
-const SAVE_MIN_PSRAM: i64 = 5 * 1024 * 1024;
+/// #114: what a directory save needs free in PSRAM outside Tor's region (the
+/// fixed 5 MiB of #088 kept the first save after a cold start from ever
+/// running on the Phone's heap). Measured on the desk board (#113, #114): the
+/// save's own blocks (snapshot vector about 0.65 MB, the index about 0.55 MB,
+/// the 64 KiB chunk and block buffers, the deflate state) peak at about
+/// 1.6 MB above Tor's heap before the check; the largest of them is the
+/// snapshot vector. The save then frees the texts that waited for it. Room
+/// for that plus 0.4 MB for the rest of the system meanwhile, and the largest
+/// free block must hold the snapshot vector with room to spare. (#114 follow-up:
+/// this is a first filter only; the vector is asked for fallibly and its sort
+/// needs no second block, so a heap that passes the rule but has no such hole
+/// defers the save to the next check instead of aborting.)
+const SAVE_NEED_FREE: i64 = 2 * 1024 * 1024;
+const SAVE_NEED_LARGEST: i64 = 768 * 1024;
 const RES_INTERVAL: Duration = Duration::from_secs(60);
 /// #092: the clock is re-estimated from Arti's channels this often.
 const REESTIMATE: Duration = Duration::from_secs(3 * 3600);
@@ -257,7 +280,8 @@ fn ceiling_stop(sink: &Arc<dyn client::Sink>, at: &str) -> anyhow::Error {
     // #112: or a block of 1 MiB or more did not fit the largest free block.
     let (n, size, largest, step) = crate::alloc::short();
     sink.emit(json!({"event":"start_ceiling_exceeded","at":at,"ceiling":ceil,"heap_seen":hit,"heap_now":crate::alloc::heap().current,
-        "refused":n,"refused_size":size,"refused_largest_free":largest,"refused_step":step,"biggest_request":crate::alloc::biggest()}));
+        "refused":n,"refused_size":size,"refused_largest_free":largest,"refused_step":step,"biggest_request":crate::alloc::biggest(),
+        "arena_refused":crate::alloc::normal().3}));
     let why = if hit != 0 { "the start exceeded its memory ceiling" } else { "the start needs a larger free memory block" };
     t::set_status(t::STATE_FAILED, 0, why);
     sgtor_release_start_memory();
@@ -294,8 +318,8 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     arti_client::lab_observe::dir_pack::set_thread_hook(|| unsafe { board::tor_task_priority(1) });
     dir_snapshot::preload_begin();
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
-    board::thread_next(c"tor-dirpre", 48 * 1024);
-    let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(48 * 1024).spawn(move || {
+    board::thread_next(c"tor-dirpre", STACK_DIRPRE);
+    let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(STACK_DIRPRE).spawn(move || {
         /// Ends the preload for every waiter, even after a panic.
         struct End;
         impl Drop for End { fn drop(&mut self) { arti_client::lab_observe::dir_snapshot::preload_end(); } }
@@ -342,6 +366,42 @@ static STALE_TEST: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_lab_stale_test() { STALE_TEST.store(true, Relaxed); }
+
+/// #114 follow-up (lab): the next `n` directory snapshots fail as out of memory
+/// (the save is deferred to a later check). Not in the production archive.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_save_fail(n: u32) { arti_client::lab_observe::dir_snapshot::lab_fail_snapshots(n); }
+
+/// #115: the priority of the runtime's workers (0) and of the streamed LZMA
+/// decoder (1): the Kconfig values (sg_tor_threads.c); 0 is the idle priority.
+/// Before 0.115.0 both ran at the idle priority, whatever the Tor priority.
+unsafe extern "C" {
+    fn sgtor_runtime_priority() -> u32;
+    fn sgtor_decode_priority() -> u32;
+}
+#[cfg(feature = "lab")]
+static LAB_PRIO: [std::sync::atomic::AtomicU32; 2] =
+    [std::sync::atomic::AtomicU32::new(u32::MAX), std::sync::atomic::AtomicU32::new(u32::MAX)];
+fn set_priority(kind: usize) {
+    #[cfg(feature = "lab")]
+    let lab = LAB_PRIO[kind].load(Relaxed);
+    #[cfg(not(feature = "lab"))]
+    let lab = u32::MAX;
+    let p = if lab != u32::MAX { lab } else if kind == 0 { unsafe { sgtor_runtime_priority() } } else { unsafe { sgtor_decode_priority() } };
+    if p == 0 { unsafe { board::tor_lower_priority() } } else { unsafe { board::tor_task_priority(p) } }
+}
+/// #115 (lab): the runtime's and the decoder's priority for the next start
+/// (u32::MAX: the Kconfig value; 0: idle, as before 0.115.0), stock Arti's fixed
+/// 60 s body timeout (1) or the progress rule (0), and the download timeline.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_prio(rt: u32, dec: u32, fixed_timeout: u32) {
+    LAB_PRIO[0].store(rt, Relaxed);
+    LAB_PRIO[1].store(dec, Relaxed);
+    arti_client::lab_observe::dir::dirclient::set_fixed_timeout(fixed_timeout == 1);
+    arti_client::lab_observe::dir::dirclient::trace::ENABLED.store(true, Relaxed);
+}
 
 /// #098 lab: the home relay the core will open first (host, port, its keyHash
 /// as the isolation's relay id), set by the device after the core loaded.
@@ -439,8 +499,8 @@ fn start(provision: bool) -> i32 {
     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
-    board::thread_next(c"tor-main", 48 * 1024);
-    let thread = std::thread::Builder::new().name("tor".into()).stack_size(48 * 1024).spawn(move || {
+    board::thread_next(c"tor-main", STACK_MAIN);
+    let thread = std::thread::Builder::new().name("tor".into()).stack_size(STACK_MAIN).spawn(move || {
         let sink = svc().sink.clone();
         let rc = match session(stop2, provision) {
             Ok(()) => { st::set_svc(st::SVC_OFF); t::set_status(t::STATE_OFF, 0, "Tor off"); 0 }
@@ -711,7 +771,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     sink.emit(json!({"event":"clock_start","stored_floor":floor,"snapshot_va":snap_va,"build_floor":clock::BUILD_FLOOR_S,
         "floor_above_snapshot_s":floor.saturating_sub(snap_va),"clock":timesync::status(&tc)}));
     let policy = Arc::new(Mutex::new(warm::DirPolicy {
-        interval: DIR_INTERVAL, last_va: snap_va, last_save: None, saves: 0, failures: 0 }));
+        interval: DIR_INTERVAL, last_va: snap_va, last_save: None, saves: 0, failures: 0, deferred_no_memory: 0 }));
 
     // #106: with a start ceiling, the start never ends in an abort where it can
     // see it coming: if the ceiling is crossed already (the load at boot) or
@@ -732,7 +792,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     board::thread_next(c"tor-rt", RUNTIME_STACK);
     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2).max_blocking_threads(2).thread_stack_size(RUNTIME_STACK)
-        .on_thread_start(|| unsafe { board::tor_lower_priority() })
+        .on_thread_start(|| set_priority(0))
         .enable_time().build()?;
     let run_sink = sink.clone();
     let counters = s.wire.clone();
@@ -743,6 +803,29 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let sink = run_sink;
         let watch_sink = sink.clone();
         tokio::spawn(async move { board::watch_updates(watch_sink).await });
+        // #115 (lab): one row per consensus body: its timeline and where it waited.
+        #[cfg(feature = "lab")]
+        {
+            let trace_sink = sink.clone();
+            tokio::spawn(async move {
+                use arti_client::lab_observe::dir::dirclient::trace;
+                let mut last = 0usize;
+                loop {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    let (sent, backlog) = trace::live();
+                    if sent != last && sent > 0 {
+                        trace_sink.emit(json!({"event":"dl_live","bytes":sent,"backlog":backlog}));
+                        last = sent;
+                    }
+                    for t in trace::take() {
+                        trace_sink.emit(json!({"event":"dl_trace","bucket_ms":trace::BUCKET_MS,"total":t.total,"ms":t.ms,
+                            "outcome":t.outcome,"fixed":t.fixed,"read_wait_ms":t.read_wait_ms,"send_ms":t.send_ms,
+                            "dec_wait_ms":t.dec_wait_ms,"backlog_max":t.backlog_max,"wire":t.wire,"backlog":t.backlog}));
+                        last = 0;
+                    }
+                }
+            });
+        }
         // 2. The clock. The client exists, but nothing of Tor runs before the estimate.
         let floor_t = UNIX_EPOCH + Duration::from_secs(lock(&tc).floor_s());
         let rt = live::provisional_runtime(platform.clone(), floor_t, origin, SOCKET_SLOTS, counters.clone(), Some(link.clone()))?;
@@ -881,9 +964,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             arti_client::lab_observe::dir::set_consensus_floor(now_s);
             sink.emit(json!({"event":"stale_test","arti_floor_above_device_floor_s":now_s.saturating_sub(lock(&tc).floor_s())}));
         }
-        // #099 lab: an LZMA consensus is decoded on an idle-priority thread
-        // while it arrives (tor-dirclient `lab::set_stream_xz`).
-        arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || unsafe { board::tor_lower_priority() });
+        // #099 lab: an LZMA consensus is decoded on its own thread while it
+        // arrives (tor-dirclient `lab::set_stream_xz`); #115: at the decode
+        // priority (Kconfig; it was the idle priority).
+        arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || set_priority(1));
         step("bootstrap_start");
         // #103: the bootstrap stops at once when the start crosses its ceiling.
         let ceiling_watch = async {
@@ -978,8 +1062,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let snap = {
             let (snap_stop, policy, owner, sink, dirs) = (snap_stop.clone(), policy.clone(), owner.clone(), sink.clone(), dirs.clone());
             // #112: its own name, the Kconfig priority and core (FreeRTOS).
-            board::thread_next(c"tor-dirsnap", 48 * 1024);
-            std::thread::Builder::new().name("dirsnap".into()).stack_size(48 * 1024).spawn(move || {
+            board::thread_next(c"tor-dirsnap", STACK_DIRSNAP);
+            std::thread::Builder::new().name("dirsnap".into()).stack_size(STACK_DIRSNAP).spawn(move || {
                 unsafe { board::tor_lower_priority() };
                 let pause = || std::thread::sleep(Duration::from_millis(20));
                 let mut next = Instant::now() + Duration::from_secs(20);
@@ -992,10 +1076,13 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     seen_complete = complete;
                     if !after_update && Instant::now() < next { continue; }
                     next = Instant::now() + Duration::from_secs(60);
-                    let (free, _, _, _) = board::psram();
-                    if free < SAVE_MIN_PSRAM { deferred += 1; continue; }
+                    // (free, lowest free since boot, largest free block, failures)
+                    let (free, _, largest, _) = board::psram();
+                    if free < SAVE_NEED_FREE || largest < SAVE_NEED_LARGEST { deferred += 1; continue; }
                     if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, false, &pause) {
                         row["deferred_low_memory"] = json!(deferred);
+                        row["psram_before"] = json!([free, largest]);
+                        row["need"] = json!([SAVE_NEED_FREE, SAVE_NEED_LARGEST]);
                         row["res"] = sink.resources();
                         row["flash"] = board::flash_stats();
                         sink.emit(row);

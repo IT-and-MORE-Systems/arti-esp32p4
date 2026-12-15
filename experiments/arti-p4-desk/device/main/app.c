@@ -91,11 +91,14 @@ extern int sgtor_lab_preload(void);
 extern int sgtor_new_circuits(void);
 extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t *relay_id);
 extern void sgtor_lab_probe_fail_first(void);
+extern void sgtor_lab_save_fail(uint32_t n);   /* #114 follow-up (lab) */
 extern void sgtor_lab_stale_test(void);
+/* #115 (lab115.c): display-like load, CPU/stack/TCP sampler, Tor priorities. */
+extern void lab115_dispload(const char *arg), lab115_cpusample(bool on), lab115_stacks(bool reset), lab115_torprio(const char *arg);
 extern int sd_mount(void);
 extern bool sd_mounted(void);
 /* #104 lab: the card commands (sdcard.c); each prints its own row. */
-extern void sd_info(void), sd_format(void), sd_speed(void), sd_seed(void), sd_slots(void);
+extern void sd_info(void), sd_format(void), sd_speed(void), sd_seed(void), sd_slots(void), sd_todir(void);
 /* #104: a card this image has not started Tor with yet (no file system, or no
  * marker) holds the start, for the card commands; "torgo" or "torgo sd" goes on. */
 #define SD_MARKER "/sdcard/tor104.go"
@@ -277,6 +280,14 @@ static RTC_NOINIT_ATTR uint32_t phone_kb_flag;
 static uint32_t phone_kb_boot;
 extern void lab_phone_heap(size_t target, size_t max_block);
 extern void lab_phone_heap_release(void);
+/* #113 lab (lab113.c): an image built with -ArenaKB KB reserves a region of KB
+ * for Tor (simplego_tor_set_arena) at a Phone-like boot, from one block taken
+ * before the heap is fragmented; outside it the Phone's 16.5 MB free in blocks
+ * of at most 1.0 MB. */
+extern int lab_arena_reserve(size_t len);
+extern void lab_arena_row(const char *tag);
+extern void lab_arena_history(const char *tag);
+#define PHONE_MAX_BLOCK_ARENA 1000000u
 extern int lab_stderr_fail(void);
 extern void lab_idle_gaps_start(void);
 extern void lab_idle_gaps_row(const char *tag);
@@ -383,6 +394,7 @@ void mem_row(const char *tag)
            heap_caps_get_total_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM),
            heap_caps_get_total_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL), core_bytes, core_peak, core_blocks);
     sgtor_service_mem_row(tag);
+    lab_arena_row(tag);
 }
 
 static atomic_int fast_samples;     /* 1 s rows while a contact handshake runs */
@@ -588,6 +600,20 @@ static void torrestart(void)
     printf("SG112 {\"event\":\"torrestart\",\"stop_rc\":%d,\"stop_ms\":%" PRId64 ",\"start_rc\":%d}\n", stop,
            (stopped - t) / 1000, start);
 }
+/* #113 lab: stop Tor, show the region (nothing of Tor may be left in it),
+ * start again in the same boot. */
+static void torarenastop(void)
+{
+    int64_t t = esp_timer_get_time();
+    int stop = simplego_tor_stop(15000);
+    int64_t stopped = esp_timer_get_time();
+    printf("SG113 {\"event\":\"arena_stop\",\"stop_rc\":%d,\"stop_ms\":%" PRId64 "}\n", stop, (stopped - t) / 1000);
+    lab_arena_row("after_stop");
+    lab_arena_history("after_stop");
+    vTaskDelay(pdMS_TO_TICKS(500));
+    int start = simplego_tor_start();
+    printf("SG113 {\"event\":\"arena_restart\",\"start_rc\":%d}\n", start);
+}
 /* #107: cancel the start that runs, MS after boot, and say
  * when Arti has stopped and Tor's heap is back. */
 static uint32_t cancel_at_ms;
@@ -598,6 +624,7 @@ static void heap_row(const char *event, int64_t took_ms, int rc)
     printf("SG107 {\"event\":\"%s\",\"ms\":%lld,\"took_ms\":%lld,\"rc\":%d,\"tor_heap\":%llu,\"psram_free\":%u}\n", event,
            (long long)(esp_timer_get_time() / 1000), (long long)took_ms, rc, (unsigned long long)h[0],
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    lab_arena_row(event);
 }
 static void torcancel(void)
 {
@@ -644,9 +671,11 @@ static void tor_job_task(void *arg)
         else if (job == 18) sd_speed();
         else if (job == 19 && !store_sd_boot) sd_seed();
         else if (job == 20) sd_slots();
+        else if (job == 27) sd_todir();   /* #114 lab: card store -> tor_dir */
         else if (job == 25) torfit();
         else if (job == 30) torphone();
         else if (job == 31) torrestart();
+        else if (job == 33) torarenastop();
         else if (job == 32) {
             int fd = lab_stderr_fail();
             unsigned r = fd == 2 ? sgtor_lab_stderr_probe() : 0;
@@ -696,6 +725,13 @@ static void console_line(char *line)
     else if (strcmp(line, "sdformat") == 0) tor_job(17);
     else if (strcmp(line, "sdspeed") == 0) tor_job(18);
     else if (strcmp(line, "sdseed") == 0) tor_job(19);
+    else if (strcmp(line, "sdtodir") == 0) tor_job(27);
+    else if (strncmp(line, "savefail ", 9) == 0) {
+        /* #114 follow-up (lab): the next n directory snapshots fail as out of memory */
+        int n = atoi(line + 9);
+        if (n >= 0 && n <= 10) { sgtor_lab_save_fail((uint32_t)n); printf("SG114 {\"event\":\"savefail_set\",\"n\":%d}\n", n); }
+        else puts("SG114 {\"event\":\"savefail_refused\"}");
+    }
     else if (strcmp(line, "sdls") == 0) tor_job(20);
     else if (strcmp(line, "torstart") == 0) tor_job(23);
     else if (strncmp(line, "torpack ", 8) == 0) {
@@ -724,6 +760,14 @@ static void console_line(char *line)
         else puts("SG112 {\"event\":\"torphone_refused\"}");
     }
     else if (strcmp(line, "torrestart") == 0) tor_job(31);
+    else if (strncmp(line, "dispload ", 9) == 0) lab115_dispload(line + 9);
+    else if (strcmp(line, "cpusample on") == 0) lab115_cpusample(true);
+    else if (strcmp(line, "cpusample off") == 0) lab115_cpusample(false);
+    else if (strcmp(line, "torstk") == 0) lab115_stacks(false);
+    else if (strcmp(line, "torstk reset") == 0) lab115_stacks(true);
+    else if (strncmp(line, "torprio ", 8) == 0) lab115_torprio(line + 8);
+    else if (strcmp(line, "torarenastop") == 0) tor_job(33);
+    else if (strcmp(line, "torarena") == 0) { lab_arena_row("ask"); lab_arena_history("ask"); }
     else if (strcmp(line, "torstderr") == 0) tor_job(32);
     else if (strcmp(line, "toryield") == 0) lab_idle_gaps_row("asked");
     else if (strcmp(line, "torphases") == 0) sgtor_status_history_print();
@@ -805,6 +849,10 @@ static bool sd_hold(void)
         else if (strcmp(line, "sdls") == 0) sd_slots();
         else if (strcmp(line, "torgo") == 0) break;
         else if (strcmp(line, "torgo sd") == 0) { to_sd = true; break; }
+        /* #115 (lab): set before Tor starts */
+        else if (strncmp(line, "dispload ", 9) == 0) lab115_dispload(line + 9);
+        else if (strcmp(line, "cpusample on") == 0) lab115_cpusample(true);
+        else if (strncmp(line, "torprio ", 8) == 0) lab115_torprio(line + 8);
     }
     FILE *m = fopen(SD_MARKER, "w");
     if (m) fclose(m);
@@ -889,7 +937,13 @@ void app_main(void)
     }
     /* #112: the Phone's fragmented PSRAM (torphone) and its start ceiling. */
     if (phone_kb_boot) {
+#if defined(DESK_ARENA_KB) && DESK_ARENA_KB > 0
+        /* #113: the region first, from one block, then the Phone-like heap outside it. */
+        (void)lab_arena_reserve((size_t)DESK_ARENA_KB * 1024u);
+        lab_phone_heap(PHONE_FREE_BYTES, PHONE_MAX_BLOCK_ARENA);
+#else
         lab_phone_heap(PHONE_FREE_BYTES, PHONE_MAX_BLOCK);
+#endif
         sgtor_set_start_ceiling(phone_kb_boot * 1024u);
         printf("SG112 {\"event\":\"phone\",\"kb\":%u,\"cold\":%s}\n", (unsigned)phone_kb_boot, cold_dir_boot ? "true" : "false");
     }

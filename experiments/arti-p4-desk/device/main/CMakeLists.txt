@@ -5,7 +5,7 @@ if(EXISTS "${SIMPLEGO_DIR}/components/sg_mem")
     list(APPEND desk_requires sg_mem)
 endif()
 list(APPEND desk_requires fatfs sdmmc esp_driver_sdmmc esp_driver_gpio)  # #103: the SD card for the directory slots
-idf_component_register(SRCS "app.c" "lab.c" "lab112.c" "netcount.c" "resolver.c" "flash_owner.c" "posix_ids.c" "sdcard.c"
+idf_component_register(SRCS "app.c" "lab.c" "lab112.c" "lab113.c" "lab115.c" "netcount.c" "resolver.c" "flash_owner.c" "posix_ids.c" "sdcard.c"
     PRIV_REQUIRES ${desk_requires}
     WHOLE_ARCHIVE)
 if(NOT CONFIG_IDF_TARGET_ESP32P4 OR NOT CONFIG_LIBC_PICOLIBC OR NOT CONFIG_ESPTOOLPY_FLASHSIZE_32MB
@@ -22,4 +22,9 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=getaddrinfo,--wrap=
 # #112 (lab): -PhoneHeapKB of build-desk.ps1.
 if(DESK_PHONE_HEAP_KB)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE DESK_PHONE_HEAP_KB=${DESK_PHONE_HEAP_KB})
+endif()
+
+# #113 (lab): -ArenaKB of build-desk.ps1 (the region of a Phone-like boot).
+if(DESK_ARENA_KB)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE DESK_ARENA_KB=${DESK_ARENA_KB})
 endif()

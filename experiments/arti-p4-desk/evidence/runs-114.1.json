@@ -1,0 +1,66 @@
+{
+ "image": "r114c",
+ "heap": "Phone-like outside a 7 MiB region",
+ "ledger": [
+  125,
+  126
+ ],
+ "t114f": {
+  "kind": "warm (COM-open boot after the install; card store, still valid, no download)",
+  "t_ready_s": 26.5,
+  "savefail_set": 1,
+  "deferred": {
+   "event": "dir_save_deferred",
+   "reason": "no memory for the snapshot",
+   "forced": true,
+   "bytes": 658368,
+   "deferred_no_memory": 1,
+   "deferred_low_memory": 0,
+   "psram_before": [
+    7041844,
+    983040
+   ],
+   "need": [
+    2097152,
+    786432
+   ],
+   "heap": 8483942
+  },
+  "abort_lines": 0
+ },
+ "t114g": {
+  "kind": "same boot, console reattached (no reset): torupdate, then the next save check",
+  "update": "diff (35,009 B)",
+  "upd": [
+   1,
+   2,
+   true,
+   35009,
+   0
+  ],
+  "saved": {
+   "generation": 5,
+   "newest_va": 1797318000,
+   "ms": 28640,
+   "psram_before": [
+    6092376,
+    983040
+   ],
+   "deferred_low_memory": 0
+  },
+  "save_heap": {
+   "after": 8105596,
+   "before": 9889326,
+   "peak": 10611946,
+   "pre_snapshot": 9228726
+  },
+  "save_need": 1383220,
+  "region_peak": 6099869,
+  "region_refused": 0,
+  "busy_refused": 0,
+  "normal_heap_peak": 9877838,
+  "abort_lines": 0,
+  "unexplained_boot": false
+ },
+ "restore": "r113a written and verified with --hold (no reset, no app boot)"
+}

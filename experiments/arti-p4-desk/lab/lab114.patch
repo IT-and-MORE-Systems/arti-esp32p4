@@ -1,0 +1,697 @@
+diff --git a/crates/tor-consdiff/src/lib.rs b/crates/tor-consdiff/src/lib.rs
+index 8283499..43370b2 100644
+--- a/crates/tor-consdiff/src/lib.rs
++++ b/crates/tor-consdiff/src/lib.rs
+@@ -433,8 +433,29 @@ pub fn lab_apply_diff_stream(
+     let inserted: usize = commands.iter().filter_map(|c| c.lines())
+         .flat_map(|l| l.iter()).map(|l| l.len() + 1).sum();
+     let mut out = String::new();
+-    out.try_reserve_exact(input_bytes.saturating_add(inserted))
++    // #114: with a text place (Tor's region) the result is reserved at the
++    // base's size plus one step, and grows in steps there (in place): the
++    // upper bound (input plus every inserted line, nothing removed) can pass
++    // the place for a diff over many hours. Without one, as before.
++    let steps = tor_llcrypto::lab_prof::text_place::on();
++    let first = if steps {
++        input_bytes.saturating_add(inserted.min(tor_llcrypto::lab_prof::text_place::STEP))
++    } else {
++        input_bytes.saturating_add(inserted)
++    };
++    out.try_reserve_exact(first)
+         .map_err(|_| Error::CantApply("not enough memory for the result"))?;
++    /// Append `s` and a line end; with `steps`, room is made fallibly first.
++    fn put(out: &mut String, s: &str, steps: bool) -> Result<()> {
++        if steps && out.len() + s.len() + 1 > out.capacity() {
++            let want = tor_llcrypto::lab_prof::text_place::grow_to(out.capacity(), out.len() + s.len() + 1);
++            out.try_reserve_exact(want - out.len())
++                .map_err(|_| Error::CantApply("not enough memory for the result"))?;
++        }
++        out.push_str(s);
++        out.push('\n');
++        Ok(())
++    }
+ 
+     struct Lines<'r> {
+         input: &'r mut dyn std::io::BufRead,
+@@ -467,10 +488,10 @@ pub fn lab_apply_diff_stream(
+             std::str::from_utf8(line).map(Some).map_err(|_| Error::CantApply("base document is not UTF-8"))
+         }
+         /// Copy input lines until `last` (1-indexed) has been copied.
+-        fn copy_through(&mut self, last: usize, out: &mut String, what: &'static str) -> Result<()> {
++        fn copy_through(&mut self, last: usize, out: &mut String, what: &'static str, steps: bool) -> Result<()> {
+             while self.n < last {
+                 match self.next()? {
+-                    Some(l) => { out.push_str(l); out.push('\n'); }
++                    Some(l) => put(out, l, steps)?,
+                     None => return Err(Error::CantApply(what)),
+                 }
+             }
+@@ -494,29 +515,27 @@ pub fn lab_apply_diff_stream(
+         match command {
+             DiffCommand::Delete { low, high } | DiffCommand::Replace { low, high, .. } => {
+                 // `apply_transformation` checks the line after the range first.
+-                lines.copy_through(low - 1, &mut out, END)?;
++                lines.copy_through(low - 1, &mut out, END, steps)?;
+                 lines.skip_through(*high, END)?;
+             }
+             DiffCommand::DeleteToEnd { low } => {
+-                lines.copy_through(low - 1, &mut out, START)?;
++                lines.copy_through(low - 1, &mut out, START, steps)?;
+                 // The first removed line must exist.
+                 lines.skip_through(*low, START)?;
+                 while lines.next()?.is_some() {}
+             }
+             DiffCommand::Insert { pos, .. } => {
+-                lines.copy_through(*pos, &mut out, END)?;
++                lines.copy_through(*pos, &mut out, END, steps)?;
+             }
+         }
+         if let Some(new) = command.lines() {
+             for l in new {
+-                out.push_str(l);
+-                out.push('\n');
++                put(&mut out, l, steps)?;
+             }
+         }
+     }
+     while let Some(l) = lines.next()? {
+-        out.push_str(l);
+-        out.push('\n');
++        put(&mut out, l, steps)?;
+     }
+     let input_lines = lines.n;
+     let input_sha3: [u8; 32] = lines.sha.finalize().into();
+@@ -1537,6 +1556,33 @@ mod lab088 {
+         hex::encode_upper(d.as_ref())
+     }
+ 
++    /// #114: with the text place on (Tor's region), the result is reserved at
++    /// the base's size plus one step and grows in steps: the same text and the
++    /// same refusals as Arti's own path, also when more than a step is inserted.
++    #[test]
++    fn testdata_text_place() {
++        tor_llcrypto::lab_prof::text_place::set(true);
++        let c1 = include_str!("../testdata/consensus1.txt");
++        let c2 = include_str!("../testdata/consensus2.txt");
++        let d1 = include_str!("../testdata/diff1.txt");
++        assert!(same(c1, d1, None));
++        let generated = gen_cons_diff(c1, c2, DiffSizeStrictness::None).unwrap();
++        assert!(same(c1, &generated, None));
++        assert!(!same(c1, &generated, Some([7; 32])));
++        // More than one step (64 KiB) inserted: about 200 KB of lines replaced
++        // (a large base, so that the size rule of Apply lets the diff through).
++        let grow = |c: &str, tag: &str| {
++            let extra: String = (0..8000).map(|i| format!("m {tag}{i:020}\n")).collect();
++            let at = c.find("\nr ").map_or(0, |i| i + 1);
++            format!("{}{}{}", &c[..at], extra, &c[at..])
++        };
++        let (base, target) = (grow(c1, "a"), grow(c2, "b"));
++        let generated = gen_cons_diff(&base, &target, DiffSizeStrictness::None).unwrap();
++        assert!(generated.len() > 128 * 1024);
++        assert!(same(&base, &generated, None));
++        tor_llcrypto::lab_prof::text_place::set(false);
++    }
++
+     #[test]
+     fn testdata() {
+         let c1 = include_str!("../testdata/consensus1.txt");
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 158a166..3fc8747 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -748,12 +748,18 @@ pub mod lab {
+                     }
+                     let mut out = Vec::new();
+                     // About the size of a consensus, so the vector rarely grows (#084).
+-                    let guess = if consensus { (4 << 20).min(maxlen) } else { 0 };
++                    // #114: with a text place (Tor's region) no first guess: the
++                    // text grows in place there, in steps (text_place::grow_to);
++                    // the stream's own size, if it declares one, is reserved exactly.
++                    let steps = consensus && tor_llcrypto::lab_prof::text_place::on();
++                    let guess = if consensus && !steps { (4 << 20).min(maxlen) } else { 0 };
+                     if out.try_reserve_exact(guess).is_err() {
+                         return Ok(Err(io_err(std::io::ErrorKind::OutOfMemory)));
+                     }
++                    let grow: Option<fn(usize, usize) -> usize> =
++                        if steps { Some(tor_llcrypto::lab_prof::text_place::grow_to) } else { None };
+                     use lzma_rs::lab::IntoError;
+-                    let r = match lzma_rs::lab::lzma_decompress_into(&mut input, &mut out, maxlen) {
++                    let r = match lzma_rs::lab::lzma_decompress_into_grow(&mut input, &mut out, maxlen, grow) {
+                         Ok(()) => { out.shrink_to_fit(); Ok(out) }
+                         Err(IntoError::TooLong) => Err(crate::err::RequestError::ResponseTooLong(maxlen.saturating_add(1))),
+                         Err(IntoError::OutOfMemory) => Err(io_err(std::io::ErrorKind::OutOfMemory)),
+@@ -1019,10 +1025,14 @@ pub mod lab {
+                 }
+                 // A first guess at the output (directory objects compress about
+                 // 4 to 5 times), so that the vector rarely has to grow.
+-                let guess = src.len().saturating_mul(5).min(maxlen);
++                // #114: a consensus with a text place: no guess, steps (as XzThread).
++                let steps = consensus && tor_llcrypto::lab_prof::text_place::on();
++                let guess = if steps { 0 } else { src.len().saturating_mul(5).min(maxlen) };
+                 out.try_reserve_exact(guess).map_err(|_| io(std::io::ErrorKind::OutOfMemory))?;
++                let grow: Option<fn(usize, usize) -> usize> =
++                    if steps { Some(tor_llcrypto::lab_prof::text_place::grow_to) } else { None };
+                 use lzma_rs::lab::IntoError;
+-                match lzma_rs::lab::lzma_decompress_into(&mut &src[..], out, maxlen) {
++                match lzma_rs::lab::lzma_decompress_into_grow(&mut &src[..], out, maxlen, grow) {
+                     Ok(()) => Ok(()),
+                     Err(IntoError::TooLong) => Err(RequestError::ResponseTooLong(maxlen.saturating_add(1))),
+                     Err(IntoError::OutOfMemory) => Err(io(std::io::ErrorKind::OutOfMemory)),
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index 6b7372b..78a680d 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -279,3 +279,35 @@ pub mod yielding {
+         (LONGEST_MS.load(Relaxed), YIELDS.load(Relaxed))
+     }
+ }
++
++/// #114: the text place of Tor's region. When a device hands Tor a region,
++/// its text place holds the one large text of the directory at a time, and a
++/// block there grows in place (no copy). Then a text whose size is not known
++/// beforehand (a download's decoded body, a diff's result) is reserved without
++/// a first guess: it grows by 25 % while small, opens at `OPEN` (the size from
++/// which the region's text place takes a request) once it passes `JUMP`, and
++/// then grows in steps of `STEP` bytes. Off (no region): as before.
++pub mod text_place {
++    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
++    static ON: AtomicBool = AtomicBool::new(false);
++    /// A growing text opens here (the region's text place starts here).
++    pub const OPEN: usize = 2 << 20;
++    /// Past this a text that is still growing jumps to `OPEN`.
++    pub const JUMP: usize = 256 << 10;
++    /// Steps of growth from `OPEN` on.
++    pub const STEP: usize = 64 << 10;
++    /// Set at every start (p4-tor's allocator).
++    pub fn set(on: bool) { ON.store(on, Relaxed) }
++    pub fn on() -> bool { ON.load(Relaxed) }
++    /// The capacity to reserve for a text of capacity `cap` that needs `need`
++    /// bytes now (`need` > `cap`).
++    pub fn grow_to(cap: usize, need: usize) -> usize {
++        if cap >= OPEN || need > OPEN {
++            need.div_ceil(STEP).saturating_mul(STEP)
++        } else if need > JUMP {
++            OPEN
++        } else {
++            (cap + cap / 4).max(need).max(64 * 1024)
++        }
++    }
++}
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 38eba44..a336d1f 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -207,6 +207,10 @@ static ARENA_CUR: AtomicUsize = AtomicUsize::new(0);
+ /// The normal heap (Tor's heap outside the region): its peak.
+ static NORMAL_PEAK: AtomicUsize = AtomicUsize::new(0);
+ static ARENA_REFUSED: AtomicUsize = AtomicUsize::new(0);
++/// #114: region blocks that shrank below the threshold and left for the normal heap.
++static LEFT_REGION: AtomicUsize = AtomicUsize::new(0);
++/// #114: blocks that left the region for the normal heap (since boot).
++pub fn left_region() -> usize { LEFT_REGION.load(Relaxed) }
+ 
+ #[cfg(target_os = "espidf")]
+ mod region {
+@@ -219,6 +223,7 @@ mod region {
+         fn sgtor_arena_free(p: *mut u8);
+         fn sgtor_arena_realloc(p: *mut u8, bytes: usize, step: u8) -> *mut u8;
+         fn sgtor_arena_largest_free() -> usize;
++        fn sgtor_arena_text_min() -> usize;
+     }
+     static LO: AtomicUsize = AtomicUsize::new(0);
+     static HI: AtomicUsize = AtomicUsize::new(0);
+@@ -239,74 +244,134 @@ mod region {
+     pub fn begin() { unsafe { sgtor_arena_begin() } }
+     pub fn alloc(bytes: usize, align: usize, step: u8) -> *mut u8 { unsafe { sgtor_arena_alloc(bytes, align, step) } }
+     pub fn free(p: *mut u8, _bytes: usize, _align: usize) { unsafe { sgtor_arena_free(p) } }
+-    /// In place when it can be (always for a shrink); natural alignment only.
++    /// #114: in place when its place is of the new size's kind and holds it,
++    /// else moved to a free place of that kind; alignment up to 16 (the
++    /// places' alignment), others are moved by the caller.
+     pub fn realloc(p: *mut u8, _old: usize, new: usize, align: usize, step: u8) -> Option<*mut u8> {
+-        if align > 4 { return None; }
++        if align > 16 { return None; }
+         Some(unsafe { sgtor_arena_realloc(p, new, step) })
+     }
+     pub fn largest_free() -> usize { unsafe { sgtor_arena_largest_free() } }
++    /// #114: the size from which a request goes to the text place.
++    pub fn text_min() -> usize { unsafe { sgtor_arena_text_min() } }
+ }
+ 
+ /// #113 (host, tests): a pretended region of `len` bytes with the given
+-/// threshold; blocks come from the system allocator, counted against `len`.
++/// threshold. #114: with the layout of `sg_tor_arena.c`: a text place (`len`
++/// minus two list places) for requests of `TEXT_MIN` or more, two list places
++/// of `LIST` for smaller ones, one block each; blocks come from the system
++/// allocator, the places are only counted.
+ #[cfg(not(target_os = "espidf"))]
+ pub mod region {
+     use super::Spin;
+     use std::alloc::{GlobalAlloc, Layout, System};
+     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++    pub const TEXT_MIN: usize = 2 << 20;
++    pub const LIST: usize = 1_441_792;
+     static THRESHOLD: AtomicUsize = AtomicUsize::new(0);
+     static LEN: AtomicUsize = AtomicUsize::new(0);
+-    static USED: AtomicUsize = AtomicUsize::new(0);
+     static PEAK: AtomicUsize = AtomicUsize::new(0);
++    static TEXT_PEAK: AtomicUsize = AtomicUsize::new(0);
++    static LIST_PEAK: AtomicUsize = AtomicUsize::new(0);
++    static BUSY_REFUSED: AtomicUsize = AtomicUsize::new(0);
+     static BEGUN_NOT_EMPTY: AtomicUsize = AtomicUsize::new(0);
+-    static LIVE: Spin<[(usize, usize); 256]> = Spin::new([(0, 0); 256]);
++    /// The places: (block, bytes, align); block 0 = free.
++    static PL: Spin<[(usize, usize, usize); 3]> = Spin::new([(0, 0, 0); 3]);
++    fn cap(i: usize) -> usize { if i == 0 { LEN.load(Relaxed).saturating_sub(2 * LIST) } else { LIST } }
+     /// Turn the pretended region on (`len` > 0) or off.
+     pub fn sim(len: usize, threshold: usize) {
+         LEN.store(len, Relaxed);
+         THRESHOLD.store(if len == 0 { 0 } else { threshold }, Relaxed);
+     }
++    fn counted(t: &[(usize, usize, usize); 3]) {
++        let used: usize = t.iter().filter(|e| e.0 != 0).map(|e| e.1).sum();
++        PEAK.fetch_max(used, Relaxed);
++        if t[0].0 != 0 { TEXT_PEAK.fetch_max(t[0].1, Relaxed); }
++        LIST_PEAK.fetch_max(t[1..].iter().filter(|e| e.0 != 0).map(|e| e.1).sum(), Relaxed);
++    }
+     /// (used, peak, live blocks, starts that found a block left).
+     pub fn stats() -> (usize, usize, usize, usize) {
+-        let n = LIVE.with_wait(|t| t.iter().filter(|e| e.0 != 0).count());
+-        (USED.load(Relaxed), PEAK.load(Relaxed), n, BEGUN_NOT_EMPTY.load(Relaxed))
++        let (used, n) = PL.with_wait(|t| t.iter().filter(|e| e.0 != 0).fold((0, 0), |a, e| (a.0 + e.1, a.1 + 1)));
++        (used, PEAK.load(Relaxed), n, BEGUN_NOT_EMPTY.load(Relaxed))
+     }
+-    pub fn threshold() -> usize { THRESHOLD.load(Relaxed) }
+-    pub fn owns(p: *mut u8) -> bool {
+-        THRESHOLD.load(Relaxed) != 0 && LIVE.with_wait(|t| t.iter().any(|e| e.0 == p as usize))
++    /// #114: (text place, list place, text peak, list peak, refusals because the places were taken).
++    pub fn layout() -> (usize, usize, usize, usize, usize) {
++        (cap(0), LIST, TEXT_PEAK.load(Relaxed), LIST_PEAK.load(Relaxed), BUSY_REFUSED.load(Relaxed))
+     }
++    /// #114: which place holds `p` (0 text, 1 or 2 list).
++    pub fn place(p: *const u8) -> Option<usize> { PL.with_wait(|t| t.iter().position(|e| e.0 == p as usize && e.0 != 0)) }
++    pub fn threshold() -> usize { THRESHOLD.load(Relaxed) }
++    pub fn text_min() -> usize { TEXT_MIN }
++    pub fn owns(p: *mut u8) -> bool { THRESHOLD.load(Relaxed) != 0 && place(p).is_some() }
+     pub fn begin() {
+-        if USED.load(Relaxed) == 0 { PEAK.store(0, Relaxed); } else { BEGUN_NOT_EMPTY.fetch_add(1, Relaxed); }
++        if stats().2 == 0 {
++            PEAK.store(0, Relaxed);
++            TEXT_PEAK.store(0, Relaxed);
++            LIST_PEAK.store(0, Relaxed);
++        } else {
++            BEGUN_NOT_EMPTY.fetch_add(1, Relaxed);
++        }
++    }
++    /// A free place of the kind `bytes` belongs to that holds it; Err(true): taken.
++    fn find(t: &[(usize, usize, usize); 3], bytes: usize) -> Result<usize, bool> {
++        let r = if bytes >= TEXT_MIN { 0..1 } else { 1..3 };
++        let mut busy = false;
++        for i in r {
++            if bytes > cap(i) { continue; }
++            if t[i].0 != 0 { busy = true; continue; }
++            return Ok(i);
++        }
++        Err(busy)
+     }
+     pub fn alloc(bytes: usize, align: usize, _step: u8) -> *mut u8 {
+-        if USED.load(Relaxed) + bytes > LEN.load(Relaxed) { return std::ptr::null_mut(); }
+         let Ok(l) = Layout::from_size_align(bytes, align) else { return std::ptr::null_mut() };
+-        let p = unsafe { System.alloc(l) };
+-        if p.is_null() { return p; }
+-        if LIVE.with_wait(|t| match t.iter_mut().find(|e| e.0 == 0) { Some(e) => { *e = (p as usize, bytes); true } None => false }) {
+-            let u = USED.fetch_add(bytes, Relaxed) + bytes;
+-            PEAK.fetch_max(u, Relaxed);
+-            p
+-        } else {
+-            unsafe { System.dealloc(p, l) };
+-            std::ptr::null_mut()
+-        }
++        PL.with_wait(|t| match find(t, bytes) {
++            Ok(i) => {
++                let p = unsafe { System.alloc(l) };
++                if !p.is_null() { t[i] = (p as usize, bytes, align); counted(t); }
++                p
++            }
++            Err(busy) => {
++                if busy { BUSY_REFUSED.fetch_add(1, Relaxed); }
++                std::ptr::null_mut()
++            }
++        })
+     }
+     pub fn free(p: *mut u8, bytes: usize, align: usize) {
+-        LIVE.with_wait(|t| if let Some(e) = t.iter_mut().find(|e| e.0 == p as usize) { *e = (0, 0); });
+-        USED.fetch_sub(bytes, Relaxed);
++        PL.with_wait(|t| if let Some(e) = t.iter_mut().find(|e| e.0 == p as usize) { *e = (0, 0, 0); });
+         unsafe { System.dealloc(p, Layout::from_size_align_unchecked(bytes, align)) };
+     }
+     pub fn realloc(p: *mut u8, old: usize, new: usize, align: usize, _step: u8) -> Option<*mut u8> {
+-        if new > old && USED.load(Relaxed) + (new - old) > LEN.load(Relaxed) { return Some(std::ptr::null_mut()); }
+-        let q = unsafe { System.realloc(p, Layout::from_size_align_unchecked(old, align), new) };
+-        if q.is_null() { return Some(q); }
+-        LIVE.with_wait(|t| if let Some(e) = t.iter_mut().find(|e| e.0 == p as usize) { *e = (q as usize, new); });
+-        let u = USED.fetch_add(new, Relaxed) + new - old;
+-        USED.fetch_sub(old, Relaxed);
+-        PEAK.fetch_max(u, Relaxed);
+-        Some(q)
++        Some(PL.with_wait(|t| {
++            let Some(i) = t.iter().position(|e| e.0 == p as usize) else { return std::ptr::null_mut() };
++            let in_place = |t: &mut [(usize, usize, usize); 3]| {
++                let q = unsafe { System.realloc(p, Layout::from_size_align_unchecked(old, align), new) };
++                if !q.is_null() { t[i] = (q as usize, new, align); counted(t); }
++                q
++            };
++            if (new >= TEXT_MIN) == (i == 0) && new <= cap(i) { return in_place(t); }
++            match find(t, new) {
++                Ok(j) => {
++                    let q = unsafe { System.alloc(Layout::from_size_align_unchecked(new, align)) };
++                    if q.is_null() { return q; }
++                    unsafe { std::ptr::copy_nonoverlapping(p, q, old.min(new)) };
++                    unsafe { System.dealloc(p, Layout::from_size_align_unchecked(old, align)) };
++                    t[i] = (0, 0, 0);
++                    t[j] = (q as usize, new, align);
++                    counted(t);
++                    q
++                }
++                Err(_) if new <= cap(i) => in_place(t),
++                Err(busy) => {
++                    if busy { BUSY_REFUSED.fetch_add(1, Relaxed); }
++                    std::ptr::null_mut()
++                }
++            }
++        }))
++    }
++    pub fn largest_free() -> usize {
++        PL.with_wait(|t| (0..3).filter(|&i| t[i].0 == 0).map(cap).max().unwrap_or(0))
+     }
+-    pub fn largest_free() -> usize { LEN.load(Relaxed).saturating_sub(USED.load(Relaxed)) }
+ }
+ 
+ /// #113: the request goes to the region (a region is set and it is at or above the threshold).
+@@ -340,7 +405,14 @@ fn region_refused(size: usize, step: u8) {
+ }
+ 
+ /// #113: a start begins: the region is laid out again (it is empty).
+-fn region_begin() { if region::threshold() != 0 { region::begin(); } }
++/// #114: the directory's texts grow in steps in the text place (no first
++/// guess) when there is a region whose text place starts where the texts open.
++fn region_begin() {
++    let t = region::threshold();
++    use arti_client::lab_observe::prof::text_place;
++    text_place::set(t != 0 && region::text_min() == text_place::OPEN && t <= text_place::OPEN);
++    if t != 0 { region::begin(); }
++}
+ 
+ /// #113: (normal heap now, normal heap peak, region bytes live now, region refusals).
+ pub fn normal() -> (usize, usize, usize, usize) {
+@@ -517,6 +589,22 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+         // #113: a block of the region stays in the region (a shrink in place).
+         if region::owns(p) {
+             BIGGEST.fetch_max(new, Relaxed);
++            // #114: a block shrunk below the threshold leaves the region for the
++            // normal heap if that has room for it (else it stays): a small
++            // diff decoded into the text place must not keep that place.
++            if new < l.size() && new < region::threshold() {
++                if let Ok(nl) = Layout::from_size_align(new, l.align()) {
++                    let q = unsafe { self.0.alloc(nl) };
++                    if !q.is_null() {
++                        unsafe { std::ptr::copy_nonoverlapping(p, q, new) };
++                        region::free(p, l.size(), l.align());
++                        ARENA_CUR.fetch_sub(l.size(), Relaxed);
++                        LEFT_REGION.fetch_add(1, Relaxed);
++                        live_remove(p as usize, l.size()); live_add(q as usize, new); note(new, new, l.size());
++                        return q;
++                    }
++                }
++            }
+             let step = STEP.load(Relaxed);
+             let q = match region::realloc(p, l.size(), new, l.align(), step) {
+                 Some(q) => {
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index c86ff69..af08c02 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -106,6 +106,8 @@ pub struct DirPolicy {
+ /// Write a snapshot if the policy says so (or `force`). Returns the report row.
+ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &DurableStateMgr,
+                   force: bool, pause: &dyn Fn()) -> Option<Value> {
++    // #114: Tor's heap before the snapshot is taken (its vector is part of the save's need).
++    let heap_pre_snapshot = crate::alloc::heap().current;
+     let snap = dirflash::current()?;
+     let summary = snap.summary();
+     {
+@@ -122,7 +124,8 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+     let heap_before = crate::alloc::window_start();
+     let result = dirflash::save(dir, &snap, pause);
+     drop(snap);
+-    let save_heap = json!({"before":heap_before,"peak":crate::alloc::window_peak(),"after":crate::alloc::heap().current});
++    let save_heap = json!({"before":heap_before,"peak":crate::alloc::window_peak(),"after":crate::alloc::heap().current,
++                           "pre_snapshot":heap_pre_snapshot});
+     let mut p = policy.lock().ok()?;
+     Some(match result {
+         Ok(saved) => {
+diff --git a/p4-tor/tests/arena_113.rs b/p4-tor/tests/arena_113.rs
+deleted file mode 100644
+index 73ade23..0000000
+--- a/p4-tor/tests/arena_113.rs
++++ /dev/null
+@@ -1,95 +0,0 @@
+-//! #113: the arena's allocator rules on the host (a pretended region,
+-//! `alloc::region::sim`): requests at or above the threshold go to the region
+-//! and never to the normal heap; a refused one is a short block (BLOCKED,
+-//! memory); region blocks stay in the region when resized; a normal block that
+-//! grows to the threshold moves there; the start ceiling counts the normal
+-//! heap only; without a region nothing changes. One test: the allocator's
+-//! state is global.
+-use p4_tor::alloc::{self, region, Counting};
+-use std::alloc::System;
+-
+-#[global_allocator]
+-static HEAP: Counting<System> = Counting(System);
+-
+-const MIB: usize = 1 << 20;
+-
+-#[test]
+-fn arena_rules() {
+-    // Without a region: a 2 MiB block is a normal block.
+-    region::sim(0, 0);
+-    let v: Vec<u8> = Vec::with_capacity(2 * MIB);
+-    assert_eq!(region::stats().0, 0);
+-    assert_eq!(alloc::normal().2, 0);
+-    drop(v);
+-
+-    // A region of 8 MiB, threshold 1 MiB. A start begins (empty).
+-    region::sim(8 * MIB, MIB);
+-    alloc::start_mark();
+-    assert!(!alloc::memory_stop());
+-
+-    // At the threshold: in the region; below it: not.
+-    let mut big: Vec<u8> = Vec::with_capacity(3 * MIB);
+-    big.resize(2 * MIB, 7);
+-    let small: Vec<u8> = Vec::with_capacity(MIB - 1);
+-    assert_eq!(region::stats().0, 3 * MIB);
+-    assert_eq!(alloc::normal().2, 3 * MIB);
+-
+-    // A shrink stays in the region (and is counted at the new size).
+-    big.shrink_to_fit();
+-    assert_eq!(region::stats().0, 2 * MIB);
+-    assert!(big.iter().all(|&b| b == 7));
+-    // Even below the threshold it stays a region block.
+-    big.truncate(1000);
+-    big.shrink_to_fit();
+-    assert_eq!(region::stats().0, 1000);
+-    assert_eq!(region::stats().2, 1);
+-
+-    // A normal block that grows to the threshold moves to the region, contents kept.
+-    let mut grow: Vec<u8> = vec![5u8; 512 * 1024];
+-    grow.reserve_exact(MIB);
+-    assert_eq!(region::stats().0, 1000 + grow.capacity());
+-    assert!(grow.iter().all(|&b| b == 5));
+-
+-    // The ceiling counts the normal heap only: 1.5 MiB in the region, a
+-    // ceiling of 1 MiB and less than that outside: not crossed.
+-    let normal_before = alloc::normal().0;
+-    alloc::set_ceiling(normal_before + MIB);
+-    let _more: Vec<u8> = Vec::with_capacity(4 * MIB);
+-    assert_eq!(alloc::ceiling().1, 0, "the region does not count against the ceiling");
+-    let _side: Vec<u8> = vec![1u8; 900 * 1024];
+-    assert_eq!(alloc::ceiling().1, 0);
+-    let side2: Vec<u8> = vec![1u8; 200 * 1024];
+-    assert!(alloc::ceiling().1 > 0, "the normal heap above the ceiling is seen");
+-    drop(side2);
+-    alloc::set_ceiling(0);
+-
+-    // Too large for what is left: refused, never the normal heap, and the
+-    // start stops (BLOCKED, memory). No abort: the caller asked fallibly.
+-    let (n0, ..) = alloc::short();
+-    let normal_now = alloc::normal().0;
+-    let mut toobig: Vec<u8> = Vec::new();
+-    assert!(toobig.try_reserve_exact(4 * MIB).is_err());
+-    assert_eq!(alloc::short().0, n0 + 1);
+-    assert_eq!(alloc::short().1, 4 * MIB);
+-    assert_eq!(alloc::normal().0, normal_now, "nothing went to the normal heap");
+-    assert!(alloc::memory_stop());
+-    assert_eq!(alloc::normal().3, 1);
+-
+-    // Growth of a region block that does not fit: refused, the old block kept.
+-    let mut g2: Vec<u8> = Vec::with_capacity(MIB);
+-    g2.push(9);
+-    assert!(g2.try_reserve_exact(6 * MIB).is_err());
+-    assert_eq!(g2[0], 9);
+-    assert_eq!(alloc::short().0, n0 + 2);
+-
+-    // Everything dropped (as at a stop): the region is empty again.
+-    drop((big, small, grow, _more, _side, toobig, g2));
+-    let (used, peak, blocks, not_empty) = region::stats();
+-    assert_eq!((used, blocks), (0, 0), "nothing of the start is left in the region");
+-    assert!(peak >= 6 * MIB);
+-    assert_eq!(not_empty, 0);
+-    alloc::start_mark();
+-    assert_eq!(region::stats().3, 0, "the next start found the region empty");
+-    assert_eq!(region::stats().1, 0);
+-    region::sim(0, 0);
+-}
+diff --git a/p4-tor/tests/arena_114.rs b/p4-tor/tests/arena_114.rs
+new file mode 100644
+index 0000000..9052bfa
+--- /dev/null
++++ b/p4-tor/tests/arena_114.rs
+@@ -0,0 +1,138 @@
++//! #114 (replaces #113's arena test): the region's fixed layout on the host
++//! (a pretended region, `alloc::region::sim`, with the places of
++//! `sg_tor_arena.c`): requests at or above the threshold go to the region and
++//! never to the normal heap; 2 MiB or more to the one text place, smaller ones
++//! to the two list places; a place holds one block; a block grows and shrinks
++//! in place; a block whose new size belongs to the other kind of place moves
++//! there when it is free; a region block shrunk below the threshold leaves for
++//! the normal heap; a refusal is a short block (BLOCKED, memory); the ceiling
++//! counts the normal heap only; a consensus decoded with the text place on
++//! grows in steps, never to a 4 MiB guess. One test: the allocator's state is
++//! global.
++use arti_client::lab_observe::prof::text_place;
++use p4_tor::alloc::{self, region, Counting};
++use std::alloc::System;
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++
++const MIB: usize = 1 << 20;
++const REGION: usize = 7 * MIB;
++
++#[test]
++fn arena_layout() {
++    // Without a region: a 2 MiB block is a normal block, and no text place.
++    region::sim(0, 0);
++    alloc::start_mark();
++    assert!(!text_place::on());
++    let v: Vec<u8> = Vec::with_capacity(2 * MIB);
++    assert_eq!(region::stats().0, 0);
++    assert_eq!(alloc::normal().2, 0);
++    drop(v);
++
++    // A region of 7 MiB, threshold 1 MiB. A start begins (empty).
++    region::sim(REGION, MIB);
++    alloc::start_mark();
++    assert!(text_place::on(), "the texts grow in steps with a region");
++    assert!(!alloc::memory_stop());
++    let (text_len, list_len, ..) = region::layout();
++    assert_eq!(list_len, region::LIST);
++    assert_eq!(text_len, REGION - 2 * region::LIST);
++
++    // A text (3.6 MB) takes the text place; two router lists the list places.
++    let mut text: Vec<u8> = Vec::with_capacity(3_640_000);
++    text.resize(3_640_000, 7);
++    let list_a: Vec<u8> = Vec::with_capacity(1_215_960);
++    let list_b: Vec<u8> = Vec::with_capacity(1_215_960);
++    assert_eq!(region::place(text.as_ptr()), Some(0));
++    assert!(matches!(region::place(list_a.as_ptr()), Some(1 | 2)));
++    assert!(matches!(region::place(list_b.as_ptr()), Some(1 | 2)));
++    assert_eq!(region::stats().0, 3_640_000 + 2 * 1_215_960);
++    assert_eq!(alloc::normal().2, 3_640_000 + 2 * 1_215_960);
++
++    // A second text, or a third list, does not fit its place: refused (no
++    // other place, never the normal heap), and the start stops.
++    let (n0, ..) = alloc::short();
++    let normal_now = alloc::normal().0;
++    let mut t2: Vec<u8> = Vec::new();
++    assert!(t2.try_reserve_exact(3 * MIB).is_err());
++    let mut l3: Vec<u8> = Vec::new();
++    assert!(l3.try_reserve_exact(1_215_960).is_err());
++    assert_eq!(alloc::short().0, n0 + 2);
++    assert_eq!(alloc::normal().0, normal_now, "nothing went to the normal heap");
++    assert!(alloc::memory_stop());
++    assert_eq!(region::layout().4, 2, "both refusals: the place was taken");
++
++    // The text grows in place up to its place, not beyond.
++    text.reserve_exact(text_len - text.len());
++    assert_eq!(region::place(text.as_ptr()), Some(0));
++    assert!(text.try_reserve_exact(text.capacity() + 1).is_err());
++    assert!(text.iter().all(|&b| b == 7));
++
++    // A list freed; the text shrunk to 1.4 MB moves to the free list place.
++    drop(list_b);
++    text.truncate(1_400_000);
++    text.shrink_to_fit();
++    assert!(matches!(region::place(text.as_ptr()), Some(1 | 2)), "a 1 to 2 MiB block is a list place's");
++    assert!(text.iter().all(|&b| b == 7));
++    // The text place is free again: a new text fits.
++    let mut grown: Vec<u8> = vec![5u8; 512 * 1024];
++    grown.reserve_exact(2 * MIB);
++    assert_eq!(region::place(grown.as_ptr()), Some(0), "a normal block growing to 2 MiB goes to the text place");
++    assert!(grown.iter().all(|&b| b == 5));
++
++    // A region block shrunk below the threshold leaves for the normal heap.
++    let left = alloc::left_region();
++    grown.truncate(33_059);
++    grown.shrink_to_fit();
++    assert_eq!(region::place(grown.as_ptr()), None);
++    assert_eq!(alloc::left_region(), left + 1);
++    assert!(grown.iter().all(|&b| b == 5));
++
++    // The ceiling counts the normal heap only.
++    let normal_before = alloc::normal().0;
++    alloc::set_ceiling(normal_before + MIB);
++    let more: Vec<u8> = Vec::with_capacity(3 * MIB);
++    assert_eq!(region::place(more.as_ptr()), Some(0));
++    assert_eq!(alloc::ceiling().1, 0, "the region does not count against the ceiling");
++    alloc::set_ceiling(0);
++    drop(more);
++
++    // Everything dropped (as at a stop): the region is empty again.
++    drop((text, list_a, t2, l3, grown));
++    let (used, peak, blocks, not_empty) = region::stats();
++    assert_eq!((used, blocks), (0, 0), "nothing of the start is left in the region");
++    assert!(peak >= 3_640_000 + 2 * 1_215_960);
++    assert_eq!(not_empty, 0);
++    alloc::start_mark();
++    assert_eq!(region::stats().3, 0, "the next start found the region empty");
++    assert_eq!(region::stats().1, 0);
++
++    region::sim(0, 0);
++    alloc::start_mark();
++    assert!(!text_place::on());
++
++    // A consensus-sized text of unknown size (the LZMA header declares none,
++    // as Tor's streams) decoded with the text place on: it opens at 2 MiB and
++    // grows in 64 KiB steps in the text place (never a 4 MiB first guess);
++    // the result is the same. The input is made with the region off.
++    let data: Vec<u8> = (0..3_200_000u32).map(|i| b"router 0123456789abcdef\n"[(i % 24) as usize] ^ ((i / 997) as u8 & 1)).collect();
++    let mut packed = Vec::new();
++    lzma_rs::lzma_compress(&mut &data[..], &mut packed).expect("compress");
++    region::sim(REGION, MIB);
++    alloc::start_mark();
++    assert!(text_place::on());
++    let mut out = Vec::new();
++    lzma_rs::lab::lzma_decompress_into_grow(&mut &packed[..], &mut out, 64 * MIB, Some(text_place::grow_to)).expect("decode");
++    assert!(out == data);
++    assert_eq!(region::place(out.as_ptr()), Some(0));
++    assert!(out.capacity() < data.len() + 64 * 1024, "steps of 64 KiB: {}", out.capacity());
++    let (_, _, text_peak, _, busy) = region::layout();
++    assert!(text_peak < data.len() + 64 * 1024, "text peak {text_peak}");
++    assert_eq!(busy, 2, "no further refusal");
++    drop(out);
++    assert_eq!(region::stats().2, 0);
++    region::sim(0, 0);
++    alloc::start_mark();
++    assert!(!text_place::on());
++}

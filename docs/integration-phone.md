@@ -33,8 +33,12 @@ own files. It sets:
 - the component: its platform layer (`SIMPLEGO_TOR_PLATFORM=y`), the Guard state partition
   `tor_state`, the directory store on the SD card (`SIMPLEGO_TOR_DIR_STORE_SDCARD`), no start
   ceiling by default (`SIMPLEGO_TOR_START_CEILING_KB`);
-- what the archive needs: picolibc, PSRAM with caps allocation and task stacks in PSRAM (Tor's
-  threads), the NVS cache in PSRAM;
+- what the archive needs: picolibc, PSRAM and task stacks in PSRAM (Tor's threads), the NVS cache in
+  PSRAM. **Corrected 2026-12-14 (#113):** `SPIRAM_USE_CAPS_ALLOC` is not required: Tor asks for PSRAM
+  explicitly (`heap_caps_*` with `MALLOC_CAP_SPIRAM` for every Rust and C allocation of the archive, the
+  stacks through `esp_pthread`), so a Phone built with `SPIRAM_USE_MALLOC` (PSRAM also behind `malloc`)
+  works as well; `phone.defaults` keeps `CAPS_ALLOC` only as the configuration the archive was measured
+  with;
 - the TCP settings Tor was measured with (no IPv6, MSS 1440, 64 KB window, mailbox 64, out-of-order
   queue). Tor does not use IPv6; drop that line if the Phone needs IPv6 for something else.
 - esp_hosted for the C6 (the Phone has these already).
@@ -232,3 +236,177 @@ exists. The estimate comes from measured phase times of desk board starts (the m
   was there before the boot is still not replaced.
 - **Integration.** One more C file in the component (`sg_tor_threads.c`, built by its CMake list). A
   device with its own platform layer must also provide `lab_realloc` and `lab_largest_free`.
+
+## 14. The arena (#113)
+
+> #114 (archive 0.114.0): the region's size, layout, save rule and ceiling below are #113's; section
+> 15 has the fixed layout, 7 MiB, the save rule and the total budget that replace them.
+
+The Phone reserves one contiguous PSRAM region for Tor at boot, before its heap fragments, and hands
+it over once. From then on every Tor allocation of 1 MiB or more (Kconfig
+`SIMPLEGO_TOR_ARENA_THRESHOLD_KB`, default 1024) is made in the region and nowhere else; smaller ones
+stay in the normal PSRAM heap. Without the call Tor allocates as archive 0.112.0.
+
+```c
+/* at boot, before anything fragments PSRAM, before simplego_tor_start() */
+#include "simplego_tor_start.h"
+static void *tor_region;
+tor_region = heap_caps_aligned_alloc(16, SIMPLEGO_TOR_ARENA_MIN_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+ESP_ERROR_CHECK(simplego_tor_set_arena(tor_region, SIMPLEGO_TOR_ARENA_MIN_BYTES));
+sgtor_set_start_ceiling(11534336);   /* Tor's normal heap only, see below */
+```
+
+- **Size:** `SIMPLEGO_TOR_ARENA_MIN_BYTES` = **12,582,912 B (12 MiB)**. It is not the sum
+  of what is used at once (at most 6,071,696 B measured) but the span the region's heap needs: the
+  router list (about 1.2 MB) lives in the region from the start on and sits right after the first large
+  block, so a later block larger than the hole in front of it (a downloaded consensus: 4 MiB first,
+  a diff result: up to 3.83 MB) has to fit above it. The 8 MiB first tried was refused for exactly that
+  (section 9 of the results). Details and margin: [#113 results](engineering/113-tor-arena-results.md).
+- **Ceiling:** with a region the start ceiling (`sgtor_set_start_ceiling`,
+  `SIMPLEGO_TOR_START_CEILING_KB`) counts **only Tor's normal heap** (outside the region); the region
+  is bounded by its own size. Set **11,264 KiB** with the region above.
+- **Refused:** a block that does not fit the region ends the start with BLOCKED, reason MEMORY
+  (6), never an abort and never the normal heap; `simplego_tor_start()` again is the retry.
+- **Lifetime:** the region is empty at every start (Tor lays its heap out again then). After
+  `simplego_tor_stop()` or `sgtor_start_cancel()` has returned 0 nothing of Tor points into it
+  (measured: 0 bytes, 0 blocks after a stop and after a cancel that ran while 1.2 MB were in it). The
+  Phone may zero it after a stop, but must not use it for anything else: it is Tor's until the restart.
+- **At rest after READY:** one block of the region is in use (the router list, 1,214,040 to
+  1,214,280 B); the rest is free for the hourly refresh.
+- **Figures:** `simplego_tor_arena_stats()` (len, used, peak since the start, largest free block,
+  refusals, blocks, last refused size, largest request).
+- **Normal heap outside the region** (desk board, Phone-like heap: 16.5 MB free in blocks of at most
+  1.0 MB): Tor's normal heap peaked at 8.88 MB (warm start) and 10.17 MB (cold start); at rest
+  7.3 MB (warm) and 9.4 MB (cold, before the first save).
+- **The first save after a cold start needs 5 MiB of free PSRAM** (the save thread waits below that).
+  On the Phone-like heap the cold start left 4.97 MB free outside the region, so the directory was not
+  saved and the next start would be cold again: keep at least 5.3 MB of PSRAM free outside the
+  region after a cold start, or see the follow-up in the results.
+- **Integration:** one more C file in the component (`sg_tor_arena.c`, in its CMake list, always built,
+  also with `SIMPLEGO_TOR_PLATFORM=n`), the Kconfig option above, and the archive imports
+  `sgtor_arena_*` from it.
+
+## 15. The arena's fixed layout, 7 MiB, and the total budget (#114)
+
+Archive 0.114.0 replaces section 14's sizes (section 14 stays as the record of #113). The region is
+no longer one heap: it has a **fixed layout**, so it is the plain sum of what Tor holds in it at once.
+Details: [#114 results](engineering/114-arena-layout-results.md).
+
+```c
+/* at boot, before anything fragments PSRAM, before simplego_tor_start() */
+tor_region = heap_caps_aligned_alloc(16, SIMPLEGO_TOR_ARENA_MIN_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+ESP_ERROR_CHECK(simplego_tor_set_arena(tor_region, SIMPLEGO_TOR_ARENA_MIN_BYTES));   /* 7 MiB */
+sgtor_set_start_ceiling(11927552);   /* 11,648 KiB: Tor's normal heap only */
+```
+
+- **Layout:** one **text place** (the region minus the two list places: 4,456,448 B at 7 MiB) for
+  requests of 2 MiB or more (the one large text of the directory at a time: a download's decoded
+  body, the stored consensus text read at the start, a diff's result), and **two list places** of
+  `SIMPLEGO_TOR_ARENA_LIST_BYTES` = 1,441,792 B each for requests from the threshold (1 MiB) to
+  2 MiB (the router lists: the old and the new one during a refresh). Each place holds one block; a
+  block grows and shrinks in place (no copy). A request that does not fit its place, or finds it
+  taken, is refused: BLOCKED, reason MEMORY (6), never an abort, never the normal heap.
+- **Size:** `SIMPLEGO_TOR_ARENA_MIN_BYTES` = **7,340,032 B (7 MiB)** = text place 4 MiB (largest text
+  block measured 3,670,016 B) + list places 2 x 1,441,792 B (largest list 1,216,920 B) + 262,144 B
+  margin (given to the text place). A larger region only enlarges the text place.
+- **Downloads without a first guess:** the 4 MiB first reservation is gone with a region; a body of
+  unknown decoded size (Tor's LZMA streams declare none) grows by 25 % up to 256 KiB, then opens at
+  2 MiB in the text place and grows there in 64 KiB steps; a declared size is reserved exactly. A diff
+  result is reserved at its base's size plus 64 KiB and grows in steps. Without a region: as 0.113.0.
+- **Small blocks leave:** a region block that shrinks below the threshold (a small diff's decoded
+  text) moves to the normal heap if that has room, so it never holds a place.
+- **Save rule:** the directory is saved when PSRAM outside the region has **2 MiB free and a free
+  block of 768 KiB** (was: 5 MiB free). Measured need of a save: 1,561,852 to 1,595,103 B above Tor's
+  heap; its two largest blocks are 64 B per stored microdescriptor each (0.73 MB now). After a cold
+  start on the Phone-like heap the save ran 18 s after READY and the next start was warm.
+- **Total budget** (Phone-like heap outside the region: 16,712,012 B free, largest block 983,040 B):
+
+| Case | Region | Tor's normal heap, peak | Archive C heap, peak | Tor's thread stacks | Total to keep for Tor |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold start, with its first save | 7,340,032 | 10,858,616 | 96,528 | 1,130,496 | **19,425,672** |
+| Warm start | 7,340,032 | 9,239,657 | 248 | 1,130,496 | **17,710,433** |
+| Start from an older directory (2 h) | 7,340,032 | 9,233,930 | 248 | 1,130,496 | **17,704,706** |
+| Refresh (a diff while READY, with its save) | 7,340,032 | 10,079,714 | 96,112 | 950,272 | **18,466,130** |
+| At rest after READY | 7,340,032 | 7,636,326 | 0 | 917,504 | **15,893,862** |
+
+  The region is reserved for good; outside it the Phone must leave Tor **12,085,640 B** at a cold
+  start (normal heap + C heap + stacks), 10,370,401 B at a warm start, 11,126,098 B for a refresh,
+  8,553,830 B at rest. Stacks are the threads' configured sizes, not measured use: at a start all of
+  Tor's threads counted at once (4 x 200 KiB runtime, 48 KiB main, 48 KiB snapshot, the start's load
+  threads 2 x 48 KiB and 64 KiB, the decoder 32 KiB, 16 KiB hashing: 1,104 KiB), for a refresh the
+  runtime, main, snapshot and decoder (928 KiB), at rest the runtime, main and snapshot (896 KiB).
+- **Start ceiling: 11,648 KiB (11,927,552 B)**, Tor's normal heap only: the highest start peak
+  measured (10,810,046 B, cold) plus 10 %, rounded to 64 KiB. The ceiling ends at READY; the first
+  save after a cold start then takes the normal heap to 10,858,616 B.
+- **API change against 0.113.0 (not merged):** `SIMPLEGO_TOR_ARENA_MIN_BYTES` 12 MiB -> 7 MiB; new
+  `SIMPLEGO_TOR_ARENA_LIST_BYTES`; `simplego_tor_arena_stats_t` gained `text_len`, `list_len`,
+  `text_peak`, `list_peak`, `busy_refused` (appended; `largest_free` is now the largest free place);
+  the smallest accepted region is two list places plus 2 MiB (4,980,736 B). The archive imports one
+  more function, `sgtor_arena_text_min`, from `sg_tor_arena.c`, which no longer uses `multi_heap`.
+
+### 15.1 Archive 0.114.1: the save cannot abort (#114 follow-up)
+
+0.114.1 replaces 0.114.0 (same API, same sizes, same rule). The save's one large block, the
+snapshot vector (64 B per stored microdescriptor, 0.73 MB now), is asked for **fallibly**, and the
+snapshot is sorted **in place** (the stable sort's scratch copy of the same size is gone; the keys are
+unique, so the order is the same). If the block cannot be had, the save is **deferred** to the snapshot
+thread's next check (every 60 s, or right after a directory update) and Tor keeps running; the 2 MiB /
+768 KiB rule stays as the first filter. Nothing changes for the Phone's code. Details and board proof:
+[#114 results, addendum](engineering/114-arena-layout-results.md#addendum-114-follow-up-the-save-cannot-abort-archive-01141).
+
+| | |
+| --- | --- |
+| Archive 0.114.1 | 63,755,454 B, SHA-256 `6c80b9286f79e60dd60e52791b4548b609cc3cb2cddc5aad07d026bec2e0745d`; Phone link check **PASS** (build only) |
+
+## 16. Tor's runtime at the Tor priority, the progress-based timeout (#115)
+
+Archive 0.115.0 replaces 0.114.1 (same API, same region, same sizes, same save rule, same thread
+stacks). Details: [#115 results](engineering/115-load-download-results.md).
+
+- **Why a busy screen stopped the cold start:** Tor's runtime workers (TLS, cells, circuits, the
+  directory downloads) set themselves to the **idle priority** at thread start, so
+  `SIMPLEGO_TOR_TASK_PRIORITY` never reached them (that is why 19u failed at priority 2 and at 5 alike).
+  Under a display-like load on the desk board they got 8 % of the CPU, the TCP window stayed nearly closed
+  and the consensus came at 3.5 KiB/s: each try was cut at 60 s, BLOCKED 2. The decoder was not the cause
+  (it waited for input half the time; the reader never waits on it).
+- **Now** the runtime's workers and the consensus decoder run at their own Kconfig priorities, both
+  capped at `SIMPLEGO_TOR_TASK_PRIORITY`:
+
+| Kconfig | Default | What runs there |
+| --- | --- | --- |
+| `SIMPLEGO_TOR_RUNTIME_PRIORITY` (new) | 3 | the runtime's workers and their blocking threads; 0 = idle (as before) |
+| `SIMPLEGO_TOR_DECODE_PRIORITY` (new) | 3 | the LZMA decoder of a consensus while it arrives; 0 = idle (as before) |
+
+  With the Phone's `SIMPLEGO_TOR_TASK_PRIORITY=3` both run at 3, beside LVGL's draw units (3) and below
+  LVGL (4). Under the desk's load (heavier than the start screen) the same cold start then reached READY;
+  consensus 19.2 KiB/s instead of 3.5. The long directory work (stored directory, parse ahead, the save)
+  stays at 1 or idle; long loops yield every 200 ms, no watchdog event was seen. Nothing to change in the
+  Phone's code; the two new options appear in menuconfig with their defaults.
+- **Progress-based body timeout:** a directory body is no longer cut after a fixed 60 s (stock Arti's
+  timer in `tor-dirclient`). It is cut when **less than 16 KiB arrive in a 20 s window** (a stall times out
+  after 20 to 40 s) and after **300 s in all**. Request headers are byte-identical; only the client's read
+  loop changed.
+- **Thread stacks: unchanged.** A reduction from FreeRTOS's high-water marks failed on the desk board
+  (`tor-dirpre` hit the stack guard at 16 KiB); the marks count touched bytes, not depth. The measure
+  showed threads that section 15 did not count: the store's deflate (`dirpack`, 96 KiB, at a cold start
+  and at each save) and two 12 KiB threads. **All of Tor's thread stacks: 1,253,376 B** (section 15 counted
+  1,130,496 B).
+- **Total budget** against the Phone's 18,830,000 B free after its own use:
+
+| Case | Region | Normal heap, peak | C heap, peak | Thread stacks | Total | Spare (+) / gap (-) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold start, with its first save | 7,340,032 | 10,887,052 | 96,528 | 1,253,376 | **19,576,988** | **-746,988** |
+| Cold start, to READY | 7,340,032 | 10,810,046 | 96,528 | 1,253,376 | **19,499,982** | **-669,982** |
+| Warm start | 7,340,032 | 9,239,657 | 368 | 1,253,376 | **17,833,433** | **+996,567** |
+| Refresh (a diff while READY, with its save) | 7,340,032 | 10,079,714 | 96,112 | 1,073,152 | **18,589,010** | **+240,990** |
+| At rest after READY | 7,340,032 | 7,636,326 | 368 | 942,080 | **15,918,806** | **+2,911,194** |
+
+  A cold start does not fit yet: about 0.75 MB short with its first save. On a busy screen the save runs
+  minutes after READY (it is background work at the idle priority); until then Tor's normal heap stays
+  near its start peak.
+- **Start ceiling:** unchanged, 11,648 KiB (11,927,552 B); the highest start peak to READY measured in
+  #115 was 10,445,564 B.
+
+| | |
+| --- | --- |
+| Archive 0.115.0 | 63,782,034 B, SHA-256 `b6fc3d1cfc463f89894677050e7a471dbb6442fcecef45f45e84ecf98de23eba`; Phone link check **PASS** (build only) |

@@ -1,0 +1,54 @@
+diff --git a/p4-deps/lzma-rs-0.3.0/src/lab.rs b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+index 7a529f5..81e0cf6 100644
+--- a/p4-deps/lzma-rs-0.3.0/src/lab.rs
++++ b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+@@ -44,6 +44,8 @@ struct VecBuffer<'v> {
+     sink: io::Sink,
+     /// Set when a failure was about size or memory, not the stream.
+     failure: Option<IntoError>,
++    /// #114: the capacity to grow to (capacity, bytes needed); `None`: 25 %.
++    grow: Option<fn(usize, usize) -> usize>,
+ }
+ 
+ impl VecBuffer<'_> {
+@@ -56,7 +58,12 @@ impl VecBuffer<'_> {
+         }
+         if need > self.out.capacity() {
+             let cap = self.out.capacity();
+-            let want = (cap + cap / 4).max(need).max(64 * 1024).min(self.limit);
++            let want = match self.grow {
++                Some(g) => g(cap, need),
++                None => (cap + cap / 4).max(need).max(64 * 1024),
++            }
++            .min(self.limit)
++            .max(need);
+             if self.out.try_reserve_exact(want - self.out.len()).is_err() {
+                 self.failure = Some(IntoError::OutOfMemory);
+                 return Err(error::Error::LzmaError("out of memory".into()));
+@@ -137,6 +144,18 @@ pub fn lzma_decompress_into<R: io::BufRead>(
+     input: &mut R,
+     out: &mut Vec<u8>,
+     limit: usize,
++) -> Result<(), IntoError> {
++    lzma_decompress_into_grow(input, out, limit, None)
++}
++
++/// #114: as [`lzma_decompress_into`], with the output's growth given by `grow`
++/// (capacity now, bytes needed -> capacity to reserve; at least the bytes
++/// needed and at most `limit` are reserved). `None`: by 25 %.
++pub fn lzma_decompress_into_grow<R: io::BufRead>(
++    input: &mut R,
++    out: &mut Vec<u8>,
++    limit: usize,
++    grow: Option<fn(usize, usize) -> usize>,
+ ) -> Result<(), IntoError> {
+     let options = Options {
+         unpacked_size: UnpackedSize::ReadFromHeader,
+@@ -158,6 +177,7 @@ pub fn lzma_decompress_into<R: io::BufRead>(
+         limit,
+         sink: io::sink(),
+         failure: None,
++        grow,
+     };
+     let mut rc = RangeDecoder::new(input)
+         .map_err(|e| IntoError::Invalid(error::Error::LzmaError(format!("LZMA stream too short: {}", e))))?;
