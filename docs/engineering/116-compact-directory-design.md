@@ -413,4 +413,4 @@ upstream tor-netdir before a merge is accepted.
 | Archive, main, board | untouched |
 | Privacy check on the diff (`privacy092.py`, base `c6e37be`, private folders 086 to 095, 101 and 116) | PASS: 5 published files, 100,608 needles (with every relay id and address of the private copy), 0 failures |
 
-Time: 18:07 to about 18:45 (about 40 minutes) of the 3 hours.
+Time: 18:07 to 18:33 (about 26 minutes) of the 3 hours. PR: [#32](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/32) (draft).
