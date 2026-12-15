@@ -1,0 +1,291 @@
+{
+ "assignment": "116",
+ "date": "2026-12-15",
+ "note": "Host only, no board. Directory: the newest slot of a private copy of the desk board's store (2026-12-14, generation 34), never in the repo. Numbers only: no relay identities, addresses or keys.",
+ "tool": "lab p4-tor/src/bin/host-compact.rs (feature host-compact), counting allocator (requested bytes, no allocator overhead)",
+ "host32": {
+  "target": "i686-pc-windows-msvc (32-bit pointers, as the board; router status 120 B as measured on the board in #112)",
+  "rows": [
+   {
+    "after_mds": 4069976,
+    "blocks_incl_copy": 26444,
+    "consensus_parsed": 1394644,
+    "consensus_text": 3630677,
+    "copy_for_compact": 1392472,
+    "event": "stock",
+    "md_added": 10116,
+    "md_missing": 0,
+    "md_parsed": 10265,
+    "md_text": 4850916,
+    "netdir": 5759532,
+    "partial_netdir": 1662936,
+    "phase_peak_above_start": 7384168,
+    "relays": 10116,
+    "usable": 10116
+   },
+   {
+    "blocks": 537,
+    "event": "compact",
+    "exact": {
+     "families": {
+      "bytes": 17755,
+      "n": 335
+     },
+     "hsdir_rings": {
+      "bytes": 438532,
+      "members": 6449
+     },
+     "indexes": 40464,
+     "ipv6": {
+      "bytes": 97794,
+      "n": 5433
+     },
+     "policies": {
+      "bytes": 35958,
+      "n": 184
+     },
+     "protocols": {
+      "bytes": 320,
+      "n": 4
+     },
+     "rec_size": 140,
+     "records": 1416240,
+     "relays": 10116,
+     "total": 2047063
+    },
+    "heap": 1679041,
+    "stats": {
+     "missing_md": 0
+    }
+   },
+   {
+    "event": "diff_v1",
+    "fails": [],
+    "relays_checked": 10116,
+    "total_weights": [
+     [
+      "Guard",
+      879894400564.0
+     ],
+     [
+      "Middle",
+      684091493440.0
+     ],
+     [
+      "Exit",
+      2006588099350.0
+     ],
+     [
+      "BeginDir",
+      684091493440.0
+     ],
+     [
+      "HsIntro",
+      684091493440.0
+     ],
+     [
+      "HsRend",
+      684091493440.0
+     ],
+     [
+      "Unweighted",
+      205279612.0
+     ]
+    ]
+   },
+   {
+    "event": "diff_v2",
+    "hs_dirs_download": {
+     "current": {
+      "ring_members": 6449,
+      "same": 0,
+      "trials": 500
+     },
+     "previous": {
+      "ring_members": 6449,
+      "same": 500,
+      "trials": 500
+     }
+    },
+    "order_equal": true,
+    "picks": {
+     "BeginDir": {
+      "pick_n3_same": 2000,
+      "pick_relay_same": 2000,
+      "trials": 2000
+     },
+     "Exit": {
+      "pick_n3_same": 2000,
+      "pick_relay_same": 2000,
+      "trials": 2000
+     },
+     "Guard": {
+      "pick_n3_same": 2000,
+      "pick_relay_same": 2000,
+      "trials": 2000
+     },
+     "HsIntro": {
+      "pick_n3_same": 2000,
+      "pick_relay_same": 2000,
+      "trials": 2000
+     },
+     "HsRend": {
+      "pick_n3_same": 2000,
+      "pick_relay_same": 2000,
+      "trials": 2000
+     },
+     "Middle": {
+      "pick_n3_same": 2000,
+      "pick_relay_same": 2000,
+      "trials": 2000
+     },
+     "Unweighted": {
+      "pick_n3_same": 2000,
+      "pick_relay_same": 2000,
+      "trials": 2000
+     }
+    },
+    "predicate_mismatches": 0,
+    "weight_mismatches": 0,
+    "weights_x_relays": 70812
+   },
+   {
+    "event": "largest",
+    "sizes": [
+     4850916,
+     3630677,
+     1416240,
+     1213920,
+     1213920,
+     671760,
+     606224,
+     606224,
+     409616,
+     335888,
+     327680,
+     327680
+    ]
+   }
+  ]
+ },
+ "host64": {
+  "target": "x86_64-pc-windows-msvc",
+  "runs": [
+   {
+    "consensus_parsed": 1720964,
+    "partial_netdir": 1965680,
+    "after_mds": 4631904,
+    "netdir": 6680548,
+    "phase_peak_above_start": 8656868
+   },
+   {
+    "consensus_parsed": 1720964,
+    "partial_netdir": 1965680,
+    "after_mds": 4632084,
+    "netdir": 6680728,
+    "copy_for_compact": 1718360,
+    "phase_peak_above_start": 8657048
+   }
+  ],
+  "compact_exact_total": 2047063,
+  "compact_heap": 1688369,
+  "diff_v1": "0 fails, 10,116 relays",
+  "diff_v2": "same as host32: 70,812 weights equal, picks 2000/2000 per role, hs_dirs_download 500/500 (previous SRV)"
+ },
+ "directory": {
+  "consensus_bytes": 3630677,
+  "lines": 66260,
+  "preamble_bytes": 4152,
+  "router_entries": 10116,
+  "entry_bytes": 3621399,
+  "entry_avg": 357,
+  "entry_max": 405,
+  "footer_to_first_signature": 205,
+  "signatures_part": 4921,
+  "microdescs": 10265,
+  "md_bytes": 4850916,
+  "a_lines": 5433,
+  "hsdir_flagged": 6449,
+  "md_with_family_ids": 4933,
+  "distinct_family_ids": 337,
+  "distinct_family_sets": 335
+ },
+ "download_window": {
+  "source": "one directory authority's DirPort, 2026-12-15 about 18:15 local, request bytes as Arti's (GET /tor/status-vote/current/consensus-microdesc HTTP/1.0, accept-encoding only)",
+  "request_header": "deflate, identity, x-tor-lzma, x-zstd",
+  "answers": {
+   "arti_header": {
+    "content_encoding": "x-tor-lzma",
+    "bytes": 763550
+   },
+   "x-zstd only": {
+    "content_encoding": "x-zstd",
+    "bytes": 794006
+   },
+   "deflate only": {
+    "content_encoding": "deflate",
+    "bytes": 872514
+   }
+  },
+  "diff_from_stored_copy": "not offered: both diff requests (x-or-diff-from-consensus with the stored copy's digest) were answered with the full consensus",
+  "xz": {
+   "decoded": 3624104,
+   "props": 93,
+   "declared_dict": 8388608,
+   "declared_size": -1,
+   "min_dict_that_decodes": 3620121,
+   "fails_at": 3619098,
+   "method": "liblzma raw LZMA1 decoder with a given dictionary, bisection to 1 KiB"
+  },
+  "xz_matches": {
+   "decoded": 3624104,
+   "equal_to_liblzma": true,
+   "matches": 70245,
+   "match_bytes": 2855116,
+   "max_distance": 3619472,
+   "beyond": {
+    "32768": [
+     50926,
+     2238177
+    ],
+    "65536": [
+     45620,
+     1930076
+    ],
+    "131072": [
+     38704,
+     1580671
+    ],
+    "262144": [
+     30674,
+     1234006
+    ],
+    "524288": [
+     20911,
+     846104
+    ],
+    "1048576": [
+     10745,
+     447929
+    ],
+    "2097152": [
+     2490,
+     108181
+    ]
+   },
+   "beyond_format": "[matches, bytes] whose distance exceeds the window",
+   "method": "lab116/lzdist116.py: LZMA decoder after the specification's reference decoder, output checked equal to liblzma"
+  },
+  "zstd": {
+   "compressed": 794006,
+   "single_segment": 0,
+   "declared_window": 4194304
+  },
+  "deflate": {
+   "compressed": 872514,
+   "decoded": 3624104,
+   "window": 32768,
+   "same_text_as_xz": true
+  }
+ }
+}

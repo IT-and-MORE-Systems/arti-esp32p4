@@ -325,3 +325,16 @@ priority, stack high-water marks, the busiest TCP connection's receive window: `
 `torstk` (the stack table), `torprio RT DEC FIXED` (also in the boot's hold: priorities and the timeout for
 the next start; 255 = Kconfig, 0 = idle). Rows `dl_trace`, `dl_live` (SG82). Summaries:
 `sum115.py PRIVATE/runs/RUN`, `budget114.py`. Results: [#115](../../docs/engineering/115-load-download-results.md).
+
+## #116: compact directory design study (host only)
+
+`lab116.patch` (against "lab115 state (end of #115)"): nothing for the board. `p4-tor/src/bin/host-compact.rs`
+(feature `host-compact`: `cargo build --release -p p4-tor --bin host-compact --features host-compact`; also
+for `i686-pc-windows-msvc` with `-Zbuild-std`): `host-compact SLOTFILE PRIVATE_DIR` exports the newest slot's
+texts into the private folder (`dirflash::export_texts`, host feature only), measures stock Arti's NetDir with
+the counting allocator, builds the compact form and runs the differential checks (`P4TOR_TRIALS`, default
+2000). `lab116/fetch116.py OUTDIR AUTHORITY_HOST:PORT BASE` (one consensus per encoding with Arti's request
+bytes, into the private folder), `lab116/window116.py DIR` (smallest LZMA dictionary that decodes, zstd's
+declared window), `lab116/lzdist116.py FILE` (every LZMA match's distance). Numbers:
+[`evidence/compact-116.json`](evidence/compact-116.json). Design:
+[#116](../../docs/engineering/116-compact-directory-design.md).
