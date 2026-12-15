@@ -132,7 +132,17 @@ const MEMORY_MAX: usize = 8 * 1024 * 1024;
 /// Shortest time between two snapshot saves of one session (#084: flash wear).
 /// A new consensus comes about once an hour.
 const DIR_INTERVAL: Duration = Duration::from_secs(600);
-const SAVE_MIN_PSRAM: i64 = 5 * 1024 * 1024;
+/// #114: what a directory save needs free in PSRAM outside Tor's region (the
+/// fixed 5 MiB of #088 kept the first save after a cold start from ever
+/// running on the Phone's heap). Measured on the desk board (#113, #114): the
+/// save's own blocks (snapshot vector about 0.65 MB, the index about 0.55 MB,
+/// the 64 KiB chunk and block buffers, the deflate state) peak at about
+/// 1.6 MB above Tor's heap before the check; the largest of them is the
+/// snapshot vector. The save then frees the texts that waited for it. Room
+/// for that plus 0.4 MB for the rest of the system meanwhile, and the largest
+/// free block must hold the snapshot vector with room to spare.
+const SAVE_NEED_FREE: i64 = 2 * 1024 * 1024;
+const SAVE_NEED_LARGEST: i64 = 768 * 1024;
 const RES_INTERVAL: Duration = Duration::from_secs(60);
 /// #092: the clock is re-estimated from Arti's channels this often.
 const REESTIMATE: Duration = Duration::from_secs(3 * 3600);
@@ -996,10 +1006,13 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     seen_complete = complete;
                     if !after_update && Instant::now() < next { continue; }
                     next = Instant::now() + Duration::from_secs(60);
-                    let (free, _, _, _) = board::psram();
-                    if free < SAVE_MIN_PSRAM { deferred += 1; continue; }
+                    // (free, lowest free since boot, largest free block, failures)
+                    let (free, _, largest, _) = board::psram();
+                    if free < SAVE_NEED_FREE || largest < SAVE_NEED_LARGEST { deferred += 1; continue; }
                     if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, false, &pause) {
                         row["deferred_low_memory"] = json!(deferred);
+                        row["psram_before"] = json!([free, largest]);
+                        row["need"] = json!([SAVE_NEED_FREE, SAVE_NEED_LARGEST]);
                         row["res"] = sink.resources();
                         row["flash"] = board::flash_stats();
                         sink.emit(row);

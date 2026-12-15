@@ -30,6 +30,8 @@
 #include "sdmmc_cmd.h"
 
 extern int tor_dir_read(uint32_t off, void *buf, size_t len);
+extern int tor_dir_erase(uint32_t off, size_t len);
+extern int tor_dir_write(uint32_t off, const void *buf, size_t len);
 
 #define SD_POWER_OFF_GPIO GPIO_NUM_45
 #define MOUNT "/sdcard"
@@ -318,6 +320,50 @@ void sd_seed(void)
     if (!ready) printf("SG104 {\"event\":\"sdseed\",\"ok\":false}\n");
     free(buf);
     sd_slots();
+}
+
+/* #114 (LAB ONLY) "sdtodir": the reverse of "sdseed": copy the card's two
+ * slot files into the tor_dir partition's slots (each erased first up to the
+ * larger of its old content and the file), so that a later "sdseed" puts this
+ * directory back on the card: an older stored directory for a start, made on
+ * the board itself. Directory store only (never tor_state or NVS). */
+void sd_todir(void)
+{
+    const size_t chunk = 32 * 1024, slot_len = 8 * 1024 * 1024;
+    uint8_t *buf = heap_caps_aligned_alloc(64, chunk, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    bool ready = buf && s_card;
+    for (int i = 0; i < 2 && ready; i++) {
+        const char *path = i ? MOUNT "/tor/slot1.bin" : MOUNT "/tor/slot0.bin";
+        int64_t t0 = esp_timer_get_time();
+        size_t old = 0, len = 0;
+        bool ok = true;
+        for (size_t off = 0; off < slot_len && ok; off += chunk) {
+            ok = tor_dir_read(i * slot_len + off, buf, chunk) == 0;
+            for (size_t k = 0; k < chunk && ok; k++)
+                if (buf[k] != 0xff) {
+                    old = off + chunk;
+                    break;
+                }
+        }
+        struct stat st;
+        if (stat(path, &st) == 0 && st.st_size > 0) len = (size_t)st.st_size;
+        ok = ok && len <= slot_len;
+        size_t erase = (old > len ? old : len);
+        erase = (erase + 65535u) & ~(size_t)65535u;
+        if (erase > slot_len) erase = slot_len;
+        if (ok && erase) ok = tor_dir_erase(i * slot_len, erase) == 0;
+        FILE *f = ok && len ? fopen(path, "rb") : NULL;
+        ok = ok && (!len || f);
+        for (size_t off = 0; f && off < len && ok; off += chunk) {
+            size_t n = len - off < chunk ? len - off : chunk;
+            ok = fread(buf, 1, n, f) == n && tor_dir_write(i * slot_len + off, buf, n) == 0;
+        }
+        if (f) fclose(f);
+        printf("SG114 {\"event\":\"sdtodir\",\"slot\":%d,\"ok\":%s,\"copied\":%u,\"erased\":%u,\"ms\":%lld}\n", i,
+               ok ? "true" : "false", (unsigned)len, (unsigned)erase, (long long)((esp_timer_get_time() - t0) / 1000));
+    }
+    if (!ready) printf("SG114 {\"event\":\"sdtodir\",\"ok\":false}\n");
+    free(buf);
 }
 
 bool sd_mounted(void) { return s_card != NULL; }

@@ -1,4 +1,4 @@
-/* #113 (LAB ONLY): the arena on the desk board. The region comes from one
+/* #113 (LAB ONLY): the arena on the desk board (#114: with its layout fields). The region comes from one
  * reserved block taken at boot before the Phone-like heap is made (lab112.c),
  * and is handed to Tor with the product call simplego_tor_set_arena(). Rows:
  * the region's figures (simplego_tor_arena_stats) and its most recent blocks
@@ -18,6 +18,7 @@
 typedef struct {
     uint32_t size, used_after, made_ms, freed_ms;
     uint8_t step;
+    uint8_t place;   /* #114: 0 text, 1 or 2 list */
     char task[16];
 } lab_arena_block_t;
 extern unsigned sgtor_arena_history(lab_arena_block_t *out, unsigned max, uint32_t *starts, uint32_t *not_empty);
@@ -46,10 +47,13 @@ void lab_arena_row(const char *tag)
     (void)simplego_tor_arena_stats(&s);
     printf("SG113 {\"event\":\"arena\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%u,\"used\":%u,\"peak\":%u,"
            "\"largest_free\":%u,\"refused\":%u,\"blocks\":%u,\"refused_size\":%u,\"biggest\":%u,"
-           "\"psram_largest_outside\":%u,\"psram_free_outside\":%u}\n", tag, esp_timer_get_time() / 1000,
+           "\"psram_largest_outside\":%u,\"psram_free_outside\":%u,\"text_len\":%u,\"list_len\":%u,"
+           "\"text_peak\":%u,\"list_peak\":%u,\"busy_refused\":%u}\n", tag, esp_timer_get_time() / 1000,
            (unsigned)s.len, (unsigned)s.used, (unsigned)s.peak, (unsigned)s.largest_free, (unsigned)s.refused,
            (unsigned)s.blocks, (unsigned)s.refused_size, (unsigned)s.biggest,
-           (unsigned)heap_caps_get_largest_free_block(PS), (unsigned)heap_caps_get_free_size(PS));
+           (unsigned)heap_caps_get_largest_free_block(PS), (unsigned)heap_caps_get_free_size(PS),
+           (unsigned)s.text_len, (unsigned)s.list_len, (unsigned)s.text_peak, (unsigned)s.list_peak,
+           (unsigned)s.busy_refused);
 }
 
 /* The most recent region blocks, one row each. */
@@ -63,7 +67,7 @@ void lab_arena_history(const char *tag)
            tag, (unsigned)starts, (unsigned)not_empty, n);
     for (unsigned i = 0; i < n; i++) {
         printf("SG113 {\"event\":\"arena_block\",\"tag\":\"%s\",\"size\":%u,\"used_after\":%u,\"step\":%u,\"task\":\"%.15s\","
-               "\"made_ms\":%u,\"freed_ms\":%u}\n", tag, (unsigned)b[i].size, (unsigned)b[i].used_after, (unsigned)b[i].step,
-               b[i].task, (unsigned)b[i].made_ms, (unsigned)b[i].freed_ms);
+               "\"made_ms\":%u,\"freed_ms\":%u,\"place\":%u}\n", tag, (unsigned)b[i].size, (unsigned)b[i].used_after, (unsigned)b[i].step,
+               b[i].task, (unsigned)b[i].made_ms, (unsigned)b[i].freed_ms, (unsigned)b[i].place);
     }
 }

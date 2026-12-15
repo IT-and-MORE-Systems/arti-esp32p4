@@ -1,0 +1,399 @@
+[
+ {
+  "run": "t114w",
+  "image": "r114a",
+  "kind": "warm (COM-open boot after the install; store of 22:00 UTC, 1 h 21 min old, still valid)",
+  "ledger": [
+   117,
+   118
+  ],
+  "heap": "Phone-like outside a 7 MiB region (16,712,012 B free, largest block 983,040 B at boot)",
+  "result": "READY",
+  "t_first_circuit_s": 16.5,
+  "t_ready_s": 26.9,
+  "region_peak": 4857416,
+  "region_refused": 0,
+  "region_biggest_request": 3641456,
+  "region_lowest_largest_free": 4456448,
+  "normal_heap_peak": 9239657,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 6662512,
+  "region_used_at_rest": [
+   1215960,
+   1215960
+  ],
+  "layout": {
+   "len": 7340032,
+   "text_len": 4456448,
+   "list_len": 1441792,
+   "text_peak": 3641456,
+   "list_peak": 1215960,
+   "busy_refused": 0
+  },
+  "dir_loaded": {
+   "generation": 36,
+   "newest_va": 1797285600,
+   "discarded": false
+  },
+  "saves": [],
+  "region_blocks": [
+   [
+    3641456,
+    "text",
+    "tor-dirpre",
+    1.2,
+    7.4
+   ],
+   [
+    1215960,
+    "list",
+    "tor-dirpre",
+    2.4,
+    null
+   ]
+  ],
+  "abort_lines": [],
+  "wdt_lines": 0,
+  "c_heap_peak": 248,
+  "normal_at_rest": [
+   7377593,
+   7636326
+  ]
+ },
+ {
+  "run": "t114c",
+  "image": "r114a",
+  "kind": "cold (card store formatted, soft restart, torgo)",
+  "ledger": [
+   119
+  ],
+  "heap": "Phone-like outside a 7 MiB region (16,712,012 B free, largest block 983,040 B at boot)",
+  "result": "READY",
+  "t_first_circuit_s": 107.7,
+  "t_ready_s": 121.5,
+  "region_peak": 4854638,
+  "region_refused": 0,
+  "region_biggest_request": 3670016,
+  "region_lowest_largest_free": 4456448,
+  "normal_heap_peak": 10400980,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 4514144,
+  "region_used_at_rest": [
+   1215240,
+   1215240
+  ],
+  "layout": {
+   "len": 7340032,
+   "text_len": 4456448,
+   "list_len": 1441792,
+   "text_peak": 3670016,
+   "list_peak": 1215240,
+   "busy_refused": 0
+  },
+  "dir_loaded": {
+   "generation": 0,
+   "newest_va": 0,
+   "discarded": false
+  },
+  "updates": [
+   {
+    "kind": "full",
+    "bytes": 3639398,
+    "ms": 2036,
+    "dur_ms": 72940,
+    "failed_downloads": 0
+   }
+  ],
+  "saves": [],
+  "region_blocks": [
+   [
+    3639398,
+    "text",
+    "tor-rt",
+    37.4,
+    62.6
+   ],
+   [
+    1215240,
+    "list",
+    "tor-rt",
+    57.9,
+    null
+   ]
+  ],
+  "abort_lines": [],
+  "wdt_lines": 0,
+  "c_heap_peak": 96468,
+  "normal_at_rest": [
+   9396040,
+   9706216
+  ]
+ },
+ {
+  "run": "t114o",
+  "image": "r114b",
+  "kind": "start from an older stored directory (sdtodir copy of 22:00 UTC, sdseed; 1 h 50 min old), then torupdate while READY (refresh)",
+  "ledger": [
+   120,
+   121
+  ],
+  "heap": "Phone-like outside a 7 MiB region (16,712,012 B free, largest block 983,040 B at boot)",
+  "result": "READY",
+  "t_first_circuit_s": 16.5,
+  "t_ready_s": 27.6,
+  "region_peak": 6070598,
+  "region_refused": 0,
+  "region_biggest_request": 3662308,
+  "region_lowest_largest_free": 1441792,
+  "normal_heap_peak": 10079714,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 4818344,
+  "region_used_at_rest": [
+   1215960,
+   1215240
+  ],
+  "layout": {
+   "len": 7340032,
+   "text_len": 4456448,
+   "list_len": 1441792,
+   "text_peak": 3662308,
+   "list_peak": 2431200,
+   "busy_refused": 0
+  },
+  "dir_loaded": {
+   "generation": 36,
+   "newest_va": 1797285600,
+   "discarded": false
+  },
+  "updates": [
+   {
+    "kind": "diff",
+    "bytes": 26414,
+    "ms": 627710,
+    "dur_ms": 23703,
+    "failed_downloads": 0
+   }
+  ],
+  "saves": [
+   {
+    "event": "dir_saved",
+    "deferred_low_memory": 0,
+    "psram_before": [
+     5959364,
+     983040
+    ],
+    "need": [
+     2097152,
+     786432
+    ],
+    "heap": [
+     9366822,
+     10094558,
+     10928674,
+     8306406
+    ],
+    "save_need": 1561852,
+    "newest_va": 1797289200,
+    "generation": 37,
+    "ms": 29901
+   }
+  ],
+  "region_blocks": [
+   [
+    3641456,
+    "text",
+    "tor-dirpre",
+    1.2,
+    7.4
+   ],
+   [
+    1215960,
+    "list",
+    "tor-dirpre",
+    2.4,
+    null
+   ],
+   [
+    3639398,
+    "text",
+    "tor-dirsnap",
+    633.1,
+    652.5
+   ],
+   [
+    1215240,
+    "list",
+    "tor-dirsnap",
+    646.9,
+    null
+   ]
+  ],
+  "abort_lines": [],
+  "wdt_lines": 0,
+  "c_heap_peak": 96112,
+  "normal_at_rest": [
+   7046727,
+   9188539
+  ]
+ },
+ {
+  "run": "t114k",
+  "image": "r114b",
+  "kind": "cold (card store formatted, soft restart, torgo)",
+  "ledger": [
+   122
+  ],
+  "heap": "Phone-like outside a 7 MiB region (16,712,012 B free, largest block 983,040 B at boot)",
+  "result": "READY",
+  "t_first_circuit_s": 108.8,
+  "t_ready_s": 122.5,
+  "region_peak": 4861326,
+  "region_refused": 0,
+  "region_biggest_request": 3670016,
+  "region_lowest_largest_free": 4456448,
+  "normal_heap_peak": 10858616,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 3372428,
+  "layout": {
+   "len": 7340032,
+   "text_len": 4456448,
+   "list_len": 1441792,
+   "text_peak": 3670016,
+   "list_peak": 1216920,
+   "busy_refused": 0
+  },
+  "dir_loaded": {
+   "generation": 0,
+   "newest_va": 0,
+   "discarded": false
+  },
+  "saves": [
+   {
+    "event": "dir_saved",
+    "deferred_low_memory": 0,
+    "psram_before": [
+     4641412,
+     983040
+    ],
+    "need": [
+     2097152,
+     786432
+    ],
+    "heap": [
+     10480433,
+     11141946,
+     12075536,
+     8579838
+    ],
+    "save_need": 1595103,
+    "newest_va": 1797292800,
+    "generation": 1,
+    "ms": 26963
+   }
+  ],
+  "region_blocks": [
+   [
+    3644406,
+    "text",
+    "tor-rt",
+    38.0,
+    63.4
+   ],
+   [
+    1216920,
+    "list",
+    "tor-rt",
+    58.7,
+    null
+   ]
+  ],
+  "abort_lines": [],
+  "wdt_lines": 0,
+  "c_heap_peak": 96528,
+  "normal_at_rest": null
+ },
+ {
+  "run": "t114s",
+  "image": "r114b",
+  "kind": "warm from the cold start t114k's save (soft restart)",
+  "ledger": [
+   123
+  ],
+  "heap": "Phone-like outside a 7 MiB region (16,712,012 B free, largest block 983,040 B at boot)",
+  "result": "READY",
+  "t_first_circuit_s": 16.1,
+  "t_ready_s": 29.3,
+  "region_peak": 4861326,
+  "region_refused": 0,
+  "region_biggest_request": 3644406,
+  "region_lowest_largest_free": 1441792,
+  "normal_heap_peak": 8889081,
+  "outside_lowest_largest_free": 983040,
+  "outside_lowest_free": 6968128,
+  "region_used_at_rest": [
+   1216920,
+   1216920
+  ],
+  "layout": {
+   "len": 7340032,
+   "text_len": 4456448,
+   "list_len": 1441792,
+   "text_peak": 3644406,
+   "list_peak": 1216920,
+   "busy_refused": 0
+  },
+  "dir_loaded": {
+   "generation": 1,
+   "newest_va": 1797292800,
+   "discarded": false
+  },
+  "saves": [],
+  "region_blocks": [
+   [
+    3644406,
+    "text",
+    "tor-dirpre",
+    1.2,
+    7.5
+   ],
+   [
+    1216920,
+    "list",
+    "tor-dirpre",
+    2.4,
+    null
+   ]
+  ],
+  "abort_lines": [],
+  "wdt_lines": 0,
+  "c_heap_peak": 264,
+  "normal_at_rest": [
+   7337929,
+   7337929
+  ]
+ },
+ {
+  "run": "t114k-start-only",
+  "kind": "normal heap peak up to READY (+1.2 s)",
+  "normal_heap_peak": 10810046,
+  "source": "mem_tor row at 123,644 ms, READY at 122,451 ms"
+ },
+ {
+  "run": "t114o-refresh",
+  "kind": "diff while READY on torupdate (base 22:00 UTC, 26,414 B) and the save after it",
+  "normal_heap_peak": 10079714,
+  "c_heap_peak": 96112,
+  "region_peak": 6070598,
+  "region_list_peak": 2431200,
+  "region_text_peak": 3662308,
+  "normal_after": 7046743
+ },
+ {
+  "run": "t114x",
+  "kind": "no boot: torcancelat 0, sdseed of the sdtodir copy",
+  "region_after_cancel": {
+   "used": 0,
+   "blocks": 0
+  }
+ }
+]

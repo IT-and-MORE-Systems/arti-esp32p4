@@ -28,6 +28,12 @@
 # #113: with WHICH 113, write lab113.patch, the lab against its #112 state
 # (commit "lab112 state (start of #113)"): the arena in the allocator, the
 # snapshot vector reserved exactly, the arena host test.
+# #114: with WHICH 114, write lab114.patch, the lab against its #113 state
+# (commit "lab113 state (start of #114)"): the region's fixed layout in the
+# allocator's host twin, blocks leaving the region below the threshold, the
+# text place's step growth (tor-llcrypto, tor-dirclient, tor-consdiff), the
+# save's need measured, the layout host test; and lzma-rs-lab114.patch beside
+# it (the decoder's growth function in the vendored lzma-rs).
 # #109: with WHICH 109, write lab109.patch, the lab against its #108 state
 # (commit "lab108 state (start of #109)"): the store's texts deflated in RAM,
 # the dictionary limit of the .xz branch, and lzma-rs-lab109.patch beside it
@@ -42,7 +48,7 @@
 # lzma-rs-lab112.patch beside it (the paged LZMA window of the vendored lzma-rs).
 # components/simplego_tor/rust is copied into p4-tor/src/sgtor (and tests.rs
 # into p4-tor/tests/sgtor.rs) by hand or build-desk.ps1 and is not part of a
-# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100|101|102|103|105|106|107|108|109|110|112]
+# patch. Usage: export-patch.sh LAB OUTDIR [092|096|097|098|099|100|101|102|103|105|106|107|108|109|110|112|113|114]
 set -e
 lab=$1; out=$2; which=${3:-092}
 case "$which" in
@@ -76,7 +82,8 @@ case "$which" in
     110) from='^lab109 state (start of #110)'; new="" ;;
     112) from='^lab110 state (start of #112)'; new="p4-tor/tests/provision_112.rs p4-tor/tests/lzma_window_112.rs" ;;
     113) from='^lab112 state (start of #113)'; new="p4-tor/tests/arena_113.rs" ;;
-    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105, 106, 107, 108, 109, 110, 112 or 113" >&2; exit 2 ;;
+    114) from='^lab113 state (start of #114)'; new="p4-tor/tests/arena_114.rs" ;;
+    *) echo "WHICH is 092, 096, 097, 098, 099, 100, 101, 102, 103, 105, 106, 107, 108, 109, 110, 112, 113 or 114" >&2; exit 2 ;;
 esac
 base=$(git -C "$lab" log --format=%H --grep="$from" -1)
 test -n "$base"
@@ -89,6 +96,10 @@ if [ -n "$new" ]; then git -C "$lab" reset -q $new; fi
 if [ "$which" = 109 ]; then
     git -C "$lab" diff --ignore-cr-at-eol "$base" -- p4-deps/lzma-rs-0.3.0 > "$out/lzma-rs-lab109.patch"
     wc -l "$out/lzma-rs-lab109.patch"
+fi
+if [ "$which" = 114 ]; then
+    git -C "$lab" diff --ignore-cr-at-eol "$base" -- p4-deps/lzma-rs-0.3.0 > "$out/lzma-rs-lab114.patch"
+    wc -l "$out/lzma-rs-lab114.patch"
 fi
 if [ "$which" = 112 ]; then
     git -C "$lab" diff --ignore-cr-at-eol "$base" -- p4-deps/lzma-rs-0.3.0 > "$out/lzma-rs-lab112.patch"

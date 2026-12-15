@@ -95,7 +95,7 @@ extern void sgtor_lab_stale_test(void);
 extern int sd_mount(void);
 extern bool sd_mounted(void);
 /* #104 lab: the card commands (sdcard.c); each prints its own row. */
-extern void sd_info(void), sd_format(void), sd_speed(void), sd_seed(void), sd_slots(void);
+extern void sd_info(void), sd_format(void), sd_speed(void), sd_seed(void), sd_slots(void), sd_todir(void);
 /* #104: a card this image has not started Tor with yet (no file system, or no
  * marker) holds the start, for the card commands; "torgo" or "torgo sd" goes on. */
 #define SD_MARKER "/sdcard/tor104.go"
@@ -668,6 +668,7 @@ static void tor_job_task(void *arg)
         else if (job == 18) sd_speed();
         else if (job == 19 && !store_sd_boot) sd_seed();
         else if (job == 20) sd_slots();
+        else if (job == 27) sd_todir();   /* #114 lab: card store -> tor_dir */
         else if (job == 25) torfit();
         else if (job == 30) torphone();
         else if (job == 31) torrestart();
@@ -721,6 +722,7 @@ static void console_line(char *line)
     else if (strcmp(line, "sdformat") == 0) tor_job(17);
     else if (strcmp(line, "sdspeed") == 0) tor_job(18);
     else if (strcmp(line, "sdseed") == 0) tor_job(19);
+    else if (strcmp(line, "sdtodir") == 0) tor_job(27);
     else if (strcmp(line, "sdls") == 0) tor_job(20);
     else if (strcmp(line, "torstart") == 0) tor_job(23);
     else if (strncmp(line, "torpack ", 8) == 0) {
