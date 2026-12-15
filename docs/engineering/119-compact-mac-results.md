@@ -212,4 +212,4 @@ the boot, then pulses EN on the open port, so the capture has the whole boot).
 no unexpected boot, no boot loop. **COM8:** r113a (main's normal image) written and verified with `--hold`; it
 runs at its next reset or power-on. tor_state was verified unchanged by every install (it now holds the key).
 
-Time: 22:49 to about 00:25 (about 1 h 36 min) of the 2 h 30 min. PR: [#34](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/34) (draft).
+Time: 22:49 to 00:17 (about 1 h 28 min) of the 2 h 30 min. Code commit `d72debc`. PR: [#34](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/34) (draft).
