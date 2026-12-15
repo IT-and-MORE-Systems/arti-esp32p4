@@ -410,3 +410,43 @@ stacks). Details: [#115 results](engineering/115-load-download-results.md).
 | | |
 | --- | --- |
 | Archive 0.115.0 | 63,782,034 B, SHA-256 `b6fc3d1cfc463f89894677050e7a471dbb6442fcecef45f45e84ecf98de23eba`; Phone link check **PASS** (build only) |
+
+## 17. The compact directory, step 1 (#117)
+
+Archive 0.117.0 replaces 0.115.0: same API, same Kconfig, same region (7 MiB, fixed layout of section 15),
+same start ceiling, same thread stacks, same save rule. Details:
+[#117 results](engineering/117-compact-netdir-results.md).
+
+- **What changed:** inside Tor's directory (tor-netdir) every relay is now one compact row (80 B for the
+  consensus entry, 76 B for its microdescriptor) instead of the parsed documents; the parsed router list
+  and the parsed microdescriptors are dropped right after conversion. Same answers for every question the
+  path code asks (a permanent host test compares it with stock Arti on a real directory: 0 differences in
+  2.2 million checks, every weighted pick the same).
+- **Directory in memory:** 2.15 MB instead of 5.19 MB (host, board pointer size), in 525 heap blocks
+  instead of 19,887. A batch of new microdescriptors no longer copies the whole directory while circuits
+  hold it (740 B instead of 0.8 MB).
+- **Measured on the desk board** (Phone-like heap, 7 MiB region, priority 3, the display load of #115 in
+  the cold start and the refresh):
+
+| Case | Tor's heap outside the region, peak (#115) | Total with region, C heap, stacks | Spare against 18,830,000 B (#115) |
+| --- | ---: | ---: | ---: |
+| Cold start, with its first save | 9,512,326 (10,887,052) | 18,202,134 | **+627,866** (-746,988) |
+| Cold start, to READY | 8,796,466 (10,810,046) | 17,486,274 | +1,343,726 (-669,982) |
+| Warm start | 8,120,295 (9,239,657) | 16,714,099 | +2,115,901 (+996,567) |
+| Refresh (a diff while READY, with its save) | 8,402,219 (10,079,714) | 16,911,523 | +1,918,477 (+240,990) |
+| At rest after READY | 6,095,617 (7,636,326) | 14,378,125 | +4,451,875 (+2,911,194) |
+
+  **Every case fits now**, the cold start with its save by 0.63 MB. One run per case on the desk board;
+  not yet the Phone's 100 of 100. The start ceiling of section 15 (11,648 KiB for Tor's heap outside the
+  region) keeps 2.4 MB of headroom over the highest peak measured here (9,512,326 B).
+- **Still open for the Phone's targets:** Tor's PSRAM is not yet in one region of at most 8 MB (it uses
+  14.2 to 15.7 MB at its peaks with the region reserved whole); the next steps of the compact directory
+  (#116) address that. Internal RAM went down to 91,928 B in the desk's cold start under its display load.
+
+- **Not changed by this step:** the region still holds the consensus text (3.6 MB) and, while it is parsed,
+  the router list (1.2 MB) at a cold start; the region is reserved whole. Section 15's region and ceiling
+  stay as they are.
+
+| | |
+| --- | --- |
+| Archive 0.117.0 | 63,866,664 B, SHA-256 `e1000a3c67ad73592769b8c68846f1ff082e59420cb8ff7b5f78f923af6a12bf`; Phone link check **PASS** (build only) |

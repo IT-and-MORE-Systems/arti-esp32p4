@@ -1,0 +1,2257 @@
+# lab117.patch: the Arti lab, "lab116 state (end of #116)" (0442433) to "lab117 state (end of #117)".
+# Before applying: cp -r crates/tor-netdir/src crates/tor-netdir/README.md crates/tor-netdir/semver.md crates/tor-netdir-stock/
+# (the stock copy is tor-netdir at 0442433, unchanged; only its Cargo.toml is in this patch).
+diff --git a/Cargo.lock b/Cargo.lock
+index 0e37bb5..8ad2220 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4804,6 +4804,7 @@ dependencies = [
+  "tor-llcrypto",
+  "tor-memquota",
+  "tor-netdir",
++ "tor-netdir-stock",
+  "tor-netdoc",
+  "tor-persist",
+  "tor-proto",
+@@ -8408,6 +8409,58 @@ dependencies = [
+  "web-time-compat",
+ ]
+ 
++[[package]]
++name = "tor-netdir-sbs"
++version = "0.0.0"
++dependencies = [
++ "rand 0.10.3",
++ "rand_chacha 0.10.0",
++ "serde_json",
++ "tor-hscrypto",
++ "tor-linkspec",
++ "tor-llcrypto",
++ "tor-netdir",
++ "tor-netdir-stock",
++ "tor-netdoc",
++ "tor-protover",
++]
++
++[[package]]
++name = "tor-netdir-stock"
++version = "0.49.0"
++dependencies = [
++ "async-trait",
++ "bitflags 2.13.2",
++ "derive_more",
++ "digest 0.11.3",
++ "float_eq",
++ "futures",
++ "hex",
++ "hex-literal",
++ "humantime",
++ "itertools 0.15.0",
++ "num_enum",
++ "postage",
++ "rand 0.10.3",
++ "serde",
++ "strum",
++ "thiserror 2.0.21",
++ "time",
++ "tor-basic-utils",
++ "tor-error",
++ "tor-geoip",
++ "tor-hscrypto",
++ "tor-linkspec",
++ "tor-llcrypto",
++ "tor-netdoc",
++ "tor-protover",
++ "tor-units",
++ "tracing",
++ "typed-index-collections",
++ "visibility",
++ "web-time-compat",
++]
++
+ [[package]]
+ name = "tor-netdoc"
+ version = "0.49.0"
+diff --git a/Cargo.toml b/Cargo.toml
+index 127c398..14d5e47 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -62,6 +62,8 @@ members = [
+     "crates/tor-netdoc",
+     "crates/tor-consdiff",
+     "crates/tor-netdir",
++    "crates/tor-netdir-stock",
++    "crates/tor-netdir-sbs",
+     "crates/tor-relay-selection",
+     "crates/tor-chanmgr",
+     "crates/tor-ptmgr",
+diff --git a/crates/tor-netdir-sbs/Cargo.toml b/crates/tor-netdir-sbs/Cargo.toml
+new file mode 100644
+index 0000000..be3ff86
+--- /dev/null
++++ b/crates/tor-netdir-sbs/Cargo.toml
+@@ -0,0 +1,19 @@
++[package]
++name = "tor-netdir-sbs"
++version = "0.0.0"
++edition = "2024"
++publish = false
++license = "MIT OR Apache-2.0"
++description = "LAB #117: stock tor-netdir and the compact tor-netdir side by side (host test only, never in the archive)"
++
++[dependencies]
++tor-netdir = { path = "../tor-netdir", features = ["hs-client", "testing"] }
++tor-netdir-stock = { path = "../tor-netdir-stock", features = ["hs-client", "testing"] }
++tor-netdoc = { path = "../tor-netdoc" }
++tor-linkspec = { path = "../tor-linkspec" }
++tor-llcrypto = { path = "../tor-llcrypto" }
++tor-hscrypto = { path = "../tor-hscrypto" }
++tor-protover = { path = "../tor-protover" }
++rand = "0.10.3"
++rand_chacha = "0.10.0"
++serde_json = "1"
+diff --git a/crates/tor-netdir-sbs/src/bin/sbs-measure.rs b/crates/tor-netdir-sbs/src/bin/sbs-measure.rs
+new file mode 100644
+index 0000000..8130937
+--- /dev/null
++++ b/crates/tor-netdir-sbs/src/bin/sbs-measure.rs
+@@ -0,0 +1,97 @@
++//! LAB #117 (host only): heap of stock and compact NetDir for one directory, and what
++//! tor-dirmgr's copy per microdescriptor batch (`Arc::make_mut` while a reader holds the
++//! directory) allocates on each side.  Usage: sbs-measure DIR  (DIR: private copy with
++//! consensus-md.txt and microdescs.txt).  Prints counts only.
++#![allow(clippy::unwrap_used, clippy::print_stdout)]
++
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::sync::Arc;
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++use tor_netdir_sbs::{cn, sn};
++
++struct Counting;
++static CUR: AtomicUsize = AtomicUsize::new(0);
++static PEAK: AtomicUsize = AtomicUsize::new(0);
++static TOTAL: AtomicUsize = AtomicUsize::new(0);
++static BLOCKS: AtomicUsize = AtomicUsize::new(0);
++unsafe impl GlobalAlloc for Counting {
++    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
++        let p = unsafe { System.alloc(l) };
++        if !p.is_null() {
++            let c = CUR.fetch_add(l.size(), Relaxed) + l.size();
++            PEAK.fetch_max(c, Relaxed);
++            TOTAL.fetch_add(l.size(), Relaxed);
++            BLOCKS.fetch_add(1, Relaxed);
++        }
++        p
++    }
++    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
++        unsafe { System.dealloc(p, l) };
++        CUR.fetch_sub(l.size(), Relaxed);
++        BLOCKS.fetch_sub(1, Relaxed);
++    }
++}
++#[global_allocator]
++static A: Counting = Counting;
++fn cur() -> usize { CUR.load(Relaxed) }
++fn total() -> usize { TOTAL.load(Relaxed) }
++fn blocks() -> usize { BLOCKS.load(Relaxed) }
++fn reset_peak() { PEAK.store(cur(), Relaxed); }
++fn peak() -> usize { PEAK.load(Relaxed) }
++
++macro_rules! measure {
++    ($m:ident, $cons:expr, $mds:expr, $split:expr, $name:expr) => {{
++        use $m::MdReceiver as _;
++        let b = cur();
++        let b_blocks = blocks();
++        reset_peak();
++        let cons2 = $cons.clone();
++        let mds2: Vec<_> = $mds[..$split].to_vec();
++        let mut pd = $m::PartialNetDir::new(cons2, None);
++        for md in mds2 {
++            pd.add_microdesc(md);
++        }
++        let nd = pd.unwrap_if_sufficient().ok().unwrap();
++        let netdir = cur() - b;
++        let netdir_blocks = blocks() - b_blocks;
++        let build_peak = peak() - b;
++        // tor-dirmgr: the directory is shared; each batch of microdescriptors copies it.
++        let mut a = Arc::new(nd);
++        let mut copies = Vec::new();
++        for ch in $mds[$split..].chunks(500) {
++            let reader = a.clone();
++            let t0 = total();
++            let c0 = cur();
++            let m = Arc::make_mut(&mut a);
++            let t1 = total();
++            for md in ch.to_vec() {
++                m.add_microdesc(md);
++            }
++            let t2 = total();
++            let both = cur() - c0;
++            copies.push(serde_json::json!({"make_mut_alloc": t1 - t0, "batch_alloc": t2 - t1, "batch_mds": ch.len(), "both_copies_alive_extra": both}));
++            drop(reader);
++        }
++        let after = cur() - b;
++        println!("SBS117 {}", serde_json::json!({"side": $name, "netdir": netdir, "netdir_blocks": netdir_blocks, "build_peak": build_peak, "copies": copies, "after_batches": after, "relays": a.all_relays().count(), "usable": a.relays().count()}));
++        a
++    }};
++}
++
++fn main() {
++    use tor_netdoc::AllowAnnotations;
++    use tor_netdoc::doc::microdesc::MicrodescReader;
++    use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++    let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("DIR"));
++    let ctext = std::fs::read_to_string(dir.join("consensus-md.txt")).unwrap();
++    let mtext = std::fs::read_to_string(dir.join("microdescs.txt")).unwrap();
++    let cons = parse2::parse_netdoc::<tor_netdoc::doc::netstatus::md::NetworkStatusUnverified>(&ParseInput::new(&ctext, "consensus")).unwrap().unwrap_unverified().0;
++    let mds: Vec<_> = MicrodescReader::new(&mtext, &AllowAnnotations::AnnotationsNotAllowed).unwrap().map(|a| a.unwrap().into_microdesc()).collect();
++    drop((ctext, mtext));
++    let split = mds.len() * 95 / 100;
++    println!("SBS117 {}", serde_json::json!({"pointer_bits": usize::BITS, "relays": cons.routers.len(), "mds": mds.len(), "split": split}));
++    let s = measure!(sn, cons, mds, split, "stock");
++    drop(s);
++    let c = measure!(cn, cons, mds, split, "compact");
++    println!("SBS117 {}", serde_json::json!({"compact_bytes": c.lab_compact_bytes()}));
++}
+diff --git a/crates/tor-netdir-sbs/src/lib.rs b/crates/tor-netdir-sbs/src/lib.rs
+new file mode 100644
+index 0000000..efae208
+--- /dev/null
++++ b/crates/tor-netdir-sbs/src/lib.rs
+@@ -0,0 +1,479 @@
++//! LAB #117: stock tor-netdir and the compact tor-netdir, side by side.
++//!
++//! Both are built from the same documents (a consensus and its microdescriptors); then
++//! every public accessor, the weights of every role, seeded `pick_relay` and
++//! `pick_n_relays` draws (Arti's own sampling and shuffle, the same RNG on both sides),
++//! the HSDir lookups and the identity lookups are compared.  Any difference is a failure.
++//! The private directory copy is read from a folder given at run time; nothing of it is
++//! printed (only counts).
++#![allow(clippy::unwrap_used, clippy::print_stdout)]
++
++use rand::{RngExt as _, SeedableRng as _};
++use rand_chacha::ChaCha12Rng;
++use std::fmt::Debug;
++use std::net::SocketAddr;
++use tor_hscrypto::pk::HsBlindId;
++use tor_linkspec::{CircTarget, HasAddrs, HasRelayIds, RelayIdType, RelayIds};
++use tor_llcrypto::pk::{ed25519::Ed25519Identity, rsa::RsaIdentity};
++use tor_netdoc::doc::microdesc::MicrodescAndHash;
++use tor_netdoc::doc::netstatus::md::NetworkStatus as MdConsensus;
++use tor_netdoc::types::policy::PortPolicy;
++
++pub use tor_netdir as cn;
++pub use tor_netdir_stock as sn;
++
++/// Result of a comparison.
++#[derive(Debug, Default)]
++pub struct Diff {
++    /// Values compared.
++    pub checks: u64,
++    /// Number of differences.
++    pub n_fail: u64,
++    /// The first differences (what, not the values: they may name relays).
++    pub fails: Vec<String>,
++    /// Counts per kind of check.
++    pub counts: std::collections::BTreeMap<&'static str, u64>,
++}
++
++impl Diff {
++    /// Compare `a` (stock) and `b` (compact).
++    pub fn eq<T: PartialEq + Debug>(&mut self, what: &'static str, a: T, b: T) {
++        self.checks += 1;
++        *self.counts.entry(what).or_default() += 1;
++        if a != b {
++            self.n_fail += 1;
++            if self.fails.len() < 20 {
++                self.fails.push(format!("{what} (#{})", self.counts[what]));
++            }
++        }
++    }
++    /// Panic loudly if anything differed.
++    pub fn assert_ok(&self, name: &str) {
++        println!(
++            "SBS117 {}",
++            serde_json::json!({"case": name, "checks": self.checks, "fails": self.n_fail, "counts": self.counts})
++        );
++        assert!(
++            self.n_fail == 0,
++            "SIDE-BY-SIDE MISMATCH in {name}: {} of {} checks differ; first: {:?}",
++            self.n_fail,
++            self.checks,
++            self.fails
++        );
++    }
++}
++
++/// Everything a `Relay` answers, as plain values.
++#[derive(Debug, PartialEq)]
++pub struct RelayFacts {
++    rsa: RsaIdentity,
++    ed: Ed25519Identity,
++    ids: Vec<String>,
++    addrs: Vec<SocketAddr>,
++    ntor: [u8; 32],
++    protovers: tor_protover::Protocols,
++    bools: Vec<bool>,
++    ipv4_policy: PortPolicy,
++    ipv6_policy: PortPolicy,
++    ipv4_declared: PortPolicy,
++    ipv6_declared: PortPolicy,
++}
++
++/// Ports probed on every relay's policies.
++const PORTS: [u16; 9] = [1, 22, 25, 80, 443, 993, 6667, 9001, 65535];
++
++macro_rules! relay_facts {
++    ($r:expr) => {{
++        let r = $r;
++        let d = r.low_level_details();
++        let mut bools = vec![
++            d.is_dir_cache(),
++            d.is_flagged_fast(),
++            d.is_flagged_exit(),
++            d.is_flagged_stable(),
++            d.is_hs_intro_point(),
++            d.is_hs_rend_point(),
++            d.is_suitable_as_guard(),
++            d.policies_allow_some_port(),
++        ];
++        for p in PORTS {
++            bools.push(d.supports_exit_port_ipv4(p));
++            bools.push(d.supports_exit_port_ipv6(p));
++        }
++        RelayFacts {
++            rsa: *r.rsa_id(),
++            ed: *r.id(),
++            ids: r.identities().map(|i| i.to_string()).collect(),
++            addrs: r.addrs().collect(),
++            ntor: *r.ntor_onion_key().as_bytes(),
++            protovers: r.protovers().clone(),
++            bools,
++            ipv4_policy: (*d.ipv4_policy()).clone(),
++            ipv6_policy: (*d.ipv6_policy()).clone(),
++            ipv4_declared: (**d.ipv4_declared_policy()).clone(),
++            ipv6_declared: (**d.ipv6_declared_policy()).clone(),
++        }
++    }};
++}
++
++macro_rules! unchecked_facts {
++    ($u:expr) => {{
++        let u = $u;
++        (
++            u.identity(RelayIdType::Rsa).map(|i| i.to_string()),
++            u.identity(RelayIdType::Ed25519).map(|i| i.to_string()),
++            u.is_usable(),
++            u.low_level_details().is_suitable_as_guard(),
++            u.low_level_details().is_dir_cache(),
++        )
++    }};
++}
++
++/// The roles, on both sides.
++pub fn roles() -> [(sn::WeightRole, cn::WeightRole, &'static str); 7] {
++    [
++        (sn::WeightRole::Guard, cn::WeightRole::Guard, "guard"),
++        (sn::WeightRole::Middle, cn::WeightRole::Middle, "middle"),
++        (sn::WeightRole::Exit, cn::WeightRole::Exit, "exit"),
++        (sn::WeightRole::BeginDir, cn::WeightRole::BeginDir, "begindir"),
++        (sn::WeightRole::HsIntro, cn::WeightRole::HsIntro, "hsintro"),
++        (sn::WeightRole::HsRend, cn::WeightRole::HsRend, "hsrend"),
++        (sn::WeightRole::Unweighted, cn::WeightRole::Unweighted, "unweighted"),
++    ]
++}
++
++/// The selection predicate the path code applies for role `k` (tor-relay-selection's
++/// role checks, over the public accessors).
++macro_rules! usable_for {
++    ($k:expr) => {
++        move |r: &_| {
++            let d = r.low_level_details();
++            match $k {
++                0 => d.is_suitable_as_guard(),
++                2 => d.policies_allow_some_port(),
++                3 => d.is_dir_cache(),
++                4 => d.is_hs_intro_point(),
++                5 => d.is_hs_rend_point(),
++                _ => true,
++            }
++        }
++    };
++}
++
++/// Draws per role and kind (`pick_relay`, and `pick_n_relays` for n = 1 to 4).
++#[derive(Debug, Clone, Copy)]
++pub struct Depth {
++    /// Seeds of `pick_relay` per role.
++    pub picks: u64,
++    /// Seeds of `pick_n_relays` per role and n.
++    pub picks_n: u64,
++    /// `hs_dirs_download` lookups.
++    pub hsdirs: u64,
++    /// Random partners per relay for the pairwise checks (family, subnet).
++    pub partners: usize,
++    /// Relays whose verbatim link specifiers are decoded.
++    pub linkspecs: usize,
++}
++
++/// Compare two complete directories.
++pub fn compare_netdirs(s: &sn::NetDir, c: &cn::NetDir, depth: Depth, diff: &mut Diff) {
++    // Header values.
++    diff.eq("lifetime", format!("{:?}", s.lifetime()), format!("{:?}", c.lifetime()));
++    diff.eq("params", format!("{:?}", s.params()), format!("{:?}", c.params()));
++    diff.eq(
++        "relay_protocol_status",
++        format!("{:?}", s.relay_protocol_status()),
++        format!("{:?}", c.relay_protocol_status()),
++    );
++    diff.eq(
++        "client_protocol_status",
++        format!("{:?}", s.client_protocol_status()),
++        format!("{:?}", c.client_protocol_status()),
++    );
++    diff.eq("hs_time_period", s.hs_time_period(), c.hs_time_period());
++
++    // Every relay, usable or not, in order.
++    let su: Vec<_> = s.all_relays().map(|u| unchecked_facts!(u)).collect();
++    let cu: Vec<_> = c.all_relays().map(|u| unchecked_facts!(u)).collect();
++    diff.eq("all_relays.len", su.len(), cu.len());
++    for (a, b) in su.into_iter().zip(cu) {
++        diff.eq("all_relays", a, b);
++    }
++
++    // Every usable relay, in order, every accessor.
++    let sr: Vec<sn::Relay<'_>> = s.relays().collect();
++    let cr: Vec<cn::Relay<'_>> = c.relays().collect();
++    diff.eq("relays.len", sr.len(), cr.len());
++    for (a, b) in sr.iter().zip(cr.iter()) {
++        diff.eq("relay", relay_facts!(a), relay_facts!(b));
++        for (ws, wc, _) in roles() {
++            diff.eq(
++                "relay_weight",
++                format!("{:?}", s.relay_weight(a, ws)),
++                format!("{:?}", c.relay_weight(b, wc)),
++            );
++            diff.eq(
++                "weight_by_rsa_id",
++                format!("{:?}", s.weight_by_rsa_id(a.rsa_id(), ws)),
++                format!("{:?}", c.weight_by_rsa_id(b.rsa_id(), wc)),
++            );
++        }
++        // Lookups by each id.
++        diff.eq(
++            "by_id.ed",
++            s.by_id(a.id()).map(|x| *x.rsa_id()),
++            c.by_id(b.id()).map(|x| *x.rsa_id()),
++        );
++        diff.eq(
++            "by_id.rsa",
++            s.by_id(a.rsa_id()).map(|x| *x.rsa_id()),
++            c.by_id(b.rsa_id()).map(|x| *x.rsa_id()),
++        );
++        // Family members.
++        diff.eq(
++            "known_family_members",
++            s.known_family_members(a).map(|x| *x.rsa_id()).collect::<Vec<_>>(),
++            c.known_family_members(b).map(|x| *x.rsa_id()).collect::<Vec<_>>(),
++        );
++    }
++
++    // Identity lookups: right pairs, crossed pairs, single ids, unknown ids.
++    let mut rng = ChaCha12Rng::seed_from_u64(117);
++    let n = sr.len();
++    let all_s: Vec<sn::UncheckedRelay<'_>> = s.all_relays().collect();
++    for i in 0..n {
++        let j = if n > 1 { (i + 1 + rng.random_range(0..n - 1)) % n } else { i };
++        let ed_i = *sr[i].id();
++        let rsa_i = *sr[i].rsa_id();
++        let rsa_j = *sr[j].rsa_id();
++        let unknown_ed: Ed25519Identity = rng.random::<[u8; 32]>().into();
++        let unknown_rsa = RsaIdentity::from(rng.random::<[u8; 20]>());
++        let targets = [
++            RelayIds::builder().ed_identity(ed_i).rsa_identity(rsa_i).build().unwrap(),
++            RelayIds::builder().ed_identity(ed_i).rsa_identity(rsa_j).build().unwrap(),
++            RelayIds::builder().rsa_identity(rsa_i).build().unwrap(),
++            RelayIds::builder().ed_identity(ed_i).build().unwrap(),
++            RelayIds::builder().ed_identity(unknown_ed).build().unwrap(),
++            RelayIds::builder().rsa_identity(unknown_rsa).build().unwrap(),
++            RelayIds::builder().ed_identity(unknown_ed).rsa_identity(rsa_i).build().unwrap(),
++        ];
++        for t in &targets {
++            diff.eq("by_ids", s.by_ids(t).map(|x| *x.rsa_id()), c.by_ids(t).map(|x| *x.rsa_id()));
++            diff.eq("ids_listed", s.ids_listed(t), c.ids_listed(t));
++            diff.eq(
++                "by_ids_detailed",
++                s.by_ids_detailed(t).map(|o| o.map(|x| *x.rsa_id())).map_err(|e| e.to_string()),
++                c.by_ids_detailed(t).map(|o| o.map(|x| *x.rsa_id())).map_err(|e| e.to_string()),
++            );
++        }
++    }
++    // Unusable relays: lookups by RSA id (listed, not usable).
++    for u in all_s.iter().filter(|u| !u.is_usable()) {
++        let rsa = RsaIdentity::from_bytes(u.identity(RelayIdType::Rsa).unwrap().as_bytes()).unwrap();
++        let t = RelayIds::builder().rsa_identity(rsa).build().unwrap();
++        diff.eq("unusable.by_id", s.by_id(&rsa).is_some(), c.by_id(&rsa).is_some());
++        diff.eq("unusable.ids_listed", s.ids_listed(&t), c.ids_listed(&t));
++        for (ws, wc, _) in roles() {
++            diff.eq(
++                "unusable.weight_by_rsa_id",
++                format!("{:?}", s.weight_by_rsa_id(&rsa, ws)),
++                format!("{:?}", c.weight_by_rsa_id(&rsa, wc)),
++            );
++        }
++    }
++
++    // Pairwise: family and subnet, with random partners.
++    if n > 1 {
++        let fr = [
++            (sn::FamilyRules::all_family_info(), cn::FamilyRules::all_family_info()),
++            (sn::FamilyRules::ignore_declared_families(), cn::FamilyRules::ignore_declared_families()),
++        ];
++        let subnets = [(sn::SubnetConfig::default(), cn::SubnetConfig::default()), (sn::SubnetConfig::new(8, 16), cn::SubnetConfig::new(8, 16))];
++        for i in 0..n {
++            for _ in 0..depth.partners {
++                let j = rng.random_range(0..n);
++                for (fs, fc) in &fr {
++                    diff.eq(
++                        "in_same_family",
++                        sr[i].low_level_details().in_same_family(&sr[j], fs.clone()),
++                        cr[i].low_level_details().in_same_family(&cr[j], fc.clone()),
++                    );
++                }
++                for (ss, sc) in &subnets {
++                    diff.eq(
++                        "in_same_subnet",
++                        sr[i].low_level_details().in_same_subnet(&sr[j], ss),
++                        cr[i].low_level_details().in_same_subnet(&cr[j], sc),
++                    );
++                }
++            }
++        }
++    }
++
++    // Verbatim link specifiers to circuit targets.
++    for i in 0..depth.linkspecs.min(n) {
++        let ls = sr[i].linkspecs().unwrap();
++        let k = sr[i].ntor_onion_key();
++        let a = s.circ_target_from_verbatim_linkspecs(&ls, k).map(|t| format!("{t:?}")).map_err(|e| e.to_string());
++        let b = c.circ_target_from_verbatim_linkspecs(&ls, k).map(|t| format!("{t:?}")).map_err(|e| e.to_string());
++        diff.eq("circ_target_from_verbatim_linkspecs", a, b);
++    }
++
++    // Totals and weighted draws per role.
++    for (k, (ws, wc, _name)) in roles().into_iter().enumerate() {
++        diff.eq(
++            "total_weight.all",
++            format!("{:?}", s.total_weight(ws, |_| true)),
++            format!("{:?}", c.total_weight(wc, |_| true)),
++        );
++        diff.eq(
++            "total_weight.usable_guard",
++            format!("{:?}", s.total_weight(ws, |u| u.is_usable() && u.low_level_details().is_suitable_as_guard())),
++            format!("{:?}", c.total_weight(wc, |u| u.is_usable() && u.low_level_details().is_suitable_as_guard())),
++        );
++        for seed in 0..depth.picks {
++            let mut r1 = ChaCha12Rng::seed_from_u64(seed);
++            let mut r2 = ChaCha12Rng::seed_from_u64(seed);
++            let a = s.pick_relay(&mut r1, ws, usable_for!(k)).map(|x| *x.rsa_id());
++            let b = c.pick_relay(&mut r2, wc, usable_for!(k)).map(|x| *x.rsa_id());
++            diff.eq("pick_relay", a, b);
++            diff.eq("pick_relay.rng_after", r1.random::<u64>(), r2.random::<u64>());
++        }
++        for nn in 1..=4usize {
++            for seed in 0..depth.picks_n {
++                let mut r1 = ChaCha12Rng::seed_from_u64(seed);
++                let mut r2 = ChaCha12Rng::seed_from_u64(seed);
++                let a: Vec<_> = s.pick_n_relays(&mut r1, nn, ws, usable_for!(k)).iter().map(|x| *x.rsa_id()).collect();
++                let b: Vec<_> = c.pick_n_relays(&mut r2, nn, wc, usable_for!(k)).iter().map(|x| *x.rsa_id()).collect();
++                diff.eq("pick_n_relays", a, b);
++                diff.eq("pick_n_relays.rng_after", r1.random::<u64>(), r2.random::<u64>());
++            }
++        }
++    }
++
++    // HSDir lookups.
++    let period = s.hs_time_period();
++    for seed in 0..depth.hsdirs {
++        let mut g = ChaCha12Rng::seed_from_u64(1_000_000 + seed);
++        let id: HsBlindId = g.random::<[u8; 32]>().into();
++        let mut r1 = ChaCha12Rng::seed_from_u64(seed);
++        let mut r2 = ChaCha12Rng::seed_from_u64(seed);
++        let a = s.hs_dirs_download(id, period, &mut r1).map(|v| v.iter().map(|x| *x.rsa_id()).collect::<Vec<_>>()).map_err(|e| e.to_string());
++        let b = c.hs_dirs_download(id, period, &mut r2).map(|v| v.iter().map(|x| *x.rsa_id()).collect::<Vec<_>>()).map_err(|e| e.to_string());
++        diff.eq("hs_dirs_download", a, b);
++    }
++}
++
++/// Both directories, built the same way from the same documents.
++pub struct Pair {
++    /// Stock.
++    pub s: sn::NetDir,
++    /// Compact.
++    pub c: cn::NetDir,
++}
++
++/// Build both from `consensus` and `mds`, adding the microdescriptors in batches of
++/// `batch` and comparing the partial state (`missing_microdescs`, `n_missing`, every
++/// `add_microdesc` answer, `have_enough_paths`) after each batch.  The microdescriptors
++/// before `split` are added to the partial directory; those after it to the finished
++/// directory, the way tor-dirmgr does (a clone while a reader holds the old one, as
++/// `Arc::make_mut`), and the old copies are compared again afterwards.
++pub fn build_pair(
++    consensus: &MdConsensus,
++    mds: &[MicrodescAndHash],
++    batch: usize,
++    split: usize,
++    depth: Depth,
++    diff: &mut Diff,
++) -> Option<Pair> {
++    use cn::MdReceiver as _;
++    use sn::MdReceiver as _;
++    let mut ps = sn::PartialNetDir::new(consensus.clone(), None);
++    let mut pc = cn::PartialNetDir::new(consensus.clone(), None);
++    let missing = |a: Vec<&[u8; 32]>| {
++        let mut v: Vec<[u8; 32]> = a.into_iter().copied().collect();
++        v.sort();
++        v
++    };
++    diff.eq("n_missing", ps.n_missing(), pc.n_missing());
++    diff.eq("missing_microdescs", missing(ps.missing_microdescs().collect()), missing(pc.missing_microdescs().collect()));
++    let mut split = split.min(mds.len());
++    let mut done = 0;
++    let (s, c) = loop {
++        for ch in mds[done..split].chunks(batch.max(1)) {
++            for md in ch {
++                diff.eq("add_microdesc", ps.add_microdesc(md.clone()), pc.add_microdesc(md.clone()));
++            }
++            diff.eq("n_missing", ps.n_missing(), pc.n_missing());
++            diff.eq("missing_microdescs", missing(ps.missing_microdescs().collect()), missing(pc.missing_microdescs().collect()));
++            diff.eq("have_enough_paths", ps.have_enough_paths(), pc.have_enough_paths());
++        }
++        done = split;
++        match (ps.unwrap_if_sufficient(), pc.unwrap_if_sufficient()) {
++            (Ok(s), Ok(c)) => break (s, c),
++            (Err(s), Err(c)) if split < mds.len() => {
++                // Not enough yet: the rest goes into the partial directory too.
++                ps = s;
++                pc = c;
++                split = mds.len();
++            }
++            (Err(_), Err(_)) => {
++                diff.eq("sufficient_at_end", true, false);
++                return None;
++            }
++            _ => {
++                diff.eq("unwrap_if_sufficient", true, false);
++                return None;
++            }
++        }
++    };
++    if split >= mds.len() {
++        return Some(Pair { s, c });
++    }
++    // The rest as tor-dirmgr adds it: the directory is shared, so each batch copies it.
++    let mut s_arc = std::sync::Arc::new(s);
++    let mut c_arc = std::sync::Arc::new(c);
++    let s_old = s_arc.clone();
++    let c_old = c_arc.clone();
++    for ch in mds[split..].chunks(batch.max(1)) {
++        let s_reader = s_arc.clone();
++        let c_reader = c_arc.clone();
++        let sm = std::sync::Arc::make_mut(&mut s_arc);
++        let cm = std::sync::Arc::make_mut(&mut c_arc);
++        for md in ch {
++            diff.eq("add_microdesc.shared", sm.add_microdesc(md.clone()), cm.add_microdesc(md.clone()));
++        }
++        diff.eq("n_missing.shared", sm.n_missing(), cm.n_missing());
++        // The reader's copy did not change.
++        diff.eq("reader.n_missing", s_reader.n_missing(), c_reader.n_missing());
++        diff.eq("reader.relays", s_reader.relays().count(), c_reader.relays().count());
++    }
++    // The first copy (before any of these batches) still answers as before.
++    let light = Depth { picks: depth.picks.min(50), picks_n: depth.picks_n.min(20), hsdirs: depth.hsdirs.min(50), partners: 1, linkspecs: 10 };
++    compare_netdirs(&s_old, &c_old, light, diff);
++    drop((s_old, c_old));
++    Some(Pair {
++        s: std::sync::Arc::try_unwrap(s_arc).ok().unwrap(),
++        c: std::sync::Arc::try_unwrap(c_arc).ok().unwrap(),
++    })
++}
++
++/// A refresh: a new pair from the same consensus, filled from the previous directories
++/// (`fill_from_previous_netdir`: microdescriptors carried over, ring positions reused).
++pub fn refill_pair(consensus: &MdConsensus, prev: Pair, diff: &mut Diff) -> Option<Pair> {
++    use cn::MdReceiver as _;
++    use sn::MdReceiver as _;
++    let mut ps = sn::PartialNetDir::new(consensus.clone(), None);
++    let mut pc = cn::PartialNetDir::new(consensus.clone(), None);
++    ps.fill_from_previous_netdir(std::sync::Arc::new(prev.s));
++    pc.fill_from_previous_netdir(std::sync::Arc::new(prev.c));
++    diff.eq("refill.n_missing", ps.n_missing(), pc.n_missing());
++    match (ps.unwrap_if_sufficient(), pc.unwrap_if_sufficient()) {
++        (Ok(s), Ok(c)) => Some(Pair { s, c }),
++        (Err(_), Err(_)) => None,
++        _ => {
++            diff.eq("refill.unwrap_if_sufficient", true, false);
++            None
++        }
++    }
++}
+diff --git a/crates/tor-netdir-sbs/tests/side_by_side.rs b/crates/tor-netdir-sbs/tests/side_by_side.rs
+new file mode 100644
+index 0000000..d380736
+--- /dev/null
++++ b/crates/tor-netdir-sbs/tests/side_by_side.rs
+@@ -0,0 +1,158 @@
++//! LAB #117: the permanent side-by-side test (host suite).
++//!
++//! `testnet_*` run on Arti's generated test networks (always).  `private_directory`
++//! runs on a real directory: the folder named by `SG_DIR_117` (private lab area only,
++//! never in the repo) must hold `consensus-md.txt` and `microdescs.txt`; without it the
++//! test FAILS (it is part of the host suite and must not pass by being skipped).
++#![allow(clippy::unwrap_used, clippy::print_stdout)]
++
++use std::net::SocketAddr;
++use tor_netdir_sbs::{Depth, Diff, build_pair, compare_netdirs, refill_pair, sn};
++use tor_netdoc::doc::netstatus::RelayWeight as RelayBandwidth;
++use tor_netdoc::types::family::HappyFamilyId;
++use tor_netdoc::types::relay_flags::RelayFlag;
++
++const SMALL: Depth = Depth { picks: 400, picks_n: 200, hsdirs: 300, partners: 40, linkspecs: 40 };
++
++fn run(name: &str, net: (tor_netdoc::doc::netstatus::md::NetworkStatus, Vec<tor_netdoc::doc::microdesc::MicrodescAndHash>), batch: usize, split: usize) {
++    let (cons, mds) = net;
++    let mut diff = Diff::default();
++    let pair = build_pair(&cons, &mds, batch, split, SMALL, &mut diff);
++    if let Some(p) = pair {
++        compare_netdirs(&p.s, &p.c, SMALL, &mut diff);
++        if let Some(p2) = refill_pair(&cons, p, &mut diff) {
++            compare_netdirs(&p2.s, &p2.c, SMALL, &mut diff);
++        }
++    }
++    diff.assert_ok(name);
++}
++
++#[test]
++fn testnet_default() {
++    let net = sn::testnet::construct_network().unwrap();
++    run("testnet_default", net, 7, 30);
++}
++
++#[test]
++fn testnet_edge_cases() {
++    let base = RelayFlag::Running | RelayFlag::Valid | RelayFlag::V2Dir | RelayFlag::Fast | RelayFlag::Stable;
++    let net = sn::testnet::construct_custom_network(
++        |idx, nb, _c| {
++            match idx {
++                3 => {
++                    nb.rs.set_flags(base | RelayFlag::HSDir | RelayFlag::NoEdConsensus);
++                }
++                7 | 19 => nb.omit_md = true,
++                8 => {
++                    nb.rs.add_or_port("[2001:db8::8]:9001".parse::<SocketAddr>().unwrap());
++                    nb.rs.add_or_port("192.0.2.8:443".parse::<SocketAddr>().unwrap());
++                }
++                9 => {
++                    nb.rs.add_or_port("[2001:db8::9]:9001".parse::<SocketAddr>().unwrap());
++                    nb.rs.add_or_port("[2001:db8::a]:9002".parse::<SocketAddr>().unwrap());
++                }
++                10 | 11 => {
++                    nb.md.add_family_id(HappyFamilyId::Unrecognized("lab117-family".into()));
++                }
++                12 | 13 => {
++                    nb.md.ed25519_id([77; 32].into());
++                }
++                15 => {
++                    nb.rs.set_flags(base | RelayFlag::Exit | RelayFlag::BadExit);
++                }
++                17 => {
++                    nb.rs.weight(RelayBandwidth::Measured(0));
++                }
++                22 => {
++                    nb.rs.protos("Link=1-5 Relay=1-4 DirCache=2".parse().unwrap());
++                }
++                25 => {
++                    nb.rs.set_flags(base | RelayFlag::Guard | RelayFlag::MiddleOnly);
++                }
++                30 | 31 => {
++                    nb.md.ed25519_id([99; 32].into());
++                }
++                35 => nb.omit_rs = true,
++                37 => {
++                    // The same RSA id as relay 36.
++                    nb.rs.identity([36; 20].into());
++                }
++                _ => {}
++            }
++            if idx % 4 == 1 {
++                nb.rs.weight(RelayBandwidth::Unmeasured(500 * idx as u32));
++            }
++        },
++        None,
++    )
++    .unwrap();
++    // Relay 31 lists relay 30's microdescriptor (a duplicate digest; 31's own is then
++    // never wanted).
++    let mut net = net;
++    let p30 = net.0.routers.iter().position(|r| *r.rsa_identity() == [30; 20].into()).unwrap();
++    let p31 = net.0.routers.iter().position(|r| *r.rsa_identity() == [31; 20].into()).unwrap();
++    net.0.routers[p31].m = net.0.routers[p30].m.clone();
++    // The edge cases must really be there.
++    let (cons, mds) = &net;
++    let mut digests: Vec<_> = cons.routers.iter().map(|r| *r.md_digest()).collect();
++    digests.sort();
++    let dup_digest = digests.windows(2).any(|w| w[0] == w[1]);
++    let mut rsas: Vec<_> = cons.routers.iter().map(|r| *r.rsa_identity()).collect();
++    rsas.sort();
++    let dup_rsa = rsas.windows(2).any(|w| w[0] == w[1]);
++    let mut eds: Vec<_> = mds.iter().map(|m| *m.ed25519_id()).collect();
++    eds.sort();
++    eds.dedup();
++    println!("SBS117 {}", serde_json::json!({"edge":{"dup_digest":dup_digest,"dup_rsa":dup_rsa,"distinct_ed":eds.len(),"mds":mds.len()}}));
++    assert!(dup_digest && dup_rsa && eds.len() + 2 <= mds.len(), "edge cases missing");
++    run("testnet_edge_cases", net, 5, 33);
++}
++
++#[test]
++fn testnet_zero_weights() {
++    let net = sn::testnet::construct_custom_network(
++        |_idx, nb, _c| {
++            nb.rs.weight(RelayBandwidth::Measured(0));
++        },
++        None,
++    )
++    .unwrap();
++    run("testnet_zero_weights", net, 40, 40);
++}
++
++#[test]
++fn private_directory() {
++    use tor_netdoc::AllowAnnotations;
++    use tor_netdoc::doc::microdesc::MicrodescReader;
++    use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++    let dir = std::env::var("SG_DIR_117").expect(
++        "SG_DIR_117 is not set: the side-by-side test needs the private directory copy (consensus-md.txt, microdescs.txt)",
++    );
++    let dir = std::path::PathBuf::from(dir);
++    let ctext = std::fs::read_to_string(dir.join("consensus-md.txt")).expect("consensus-md.txt");
++    let mtext = std::fs::read_to_string(dir.join("microdescs.txt")).expect("microdescs.txt");
++    let parsed = parse2::parse_netdoc::<tor_netdoc::doc::netstatus::md::NetworkStatusUnverified>(
++        &ParseInput::new(&ctext, "consensus"),
++    )
++    .unwrap();
++    let cons = parsed.unwrap_unverified().0;
++    let mds: Vec<_> = MicrodescReader::new(&mtext, &AllowAnnotations::AnnotationsNotAllowed)
++        .unwrap()
++        .map(|a| a.unwrap().into_microdesc())
++        .collect();
++    drop((ctext, mtext));
++    let full = Depth { picks: 2000, picks_n: 500, hsdirs: 500, partners: 20, linkspecs: 300 };
++    let mut diff = Diff::default();
++    // 95 % of the microdescriptors into the partial directory in batches of 500, the
++    // rest into the shared directory (tor-dirmgr's copy per batch).
++    let split = mds.len() * 95 / 100;
++    let p = build_pair(&cons, &mds, 500, split, full, &mut diff).expect("directory not sufficient");
++    println!(
++        "SBS117 {}",
++        serde_json::json!({"case":"private_directory","relays":p.c.all_relays().count(),"usable":p.c.relays().count(),"mds":mds.len(),"compact":p.c.lab_compact_bytes()})
++    );
++    compare_netdirs(&p.s, &p.c, full, &mut diff);
++    let p2 = refill_pair(&cons, p, &mut diff).expect("refill not sufficient");
++    compare_netdirs(&p2.s, &p2.c, Depth { picks: 500, picks_n: 100, hsdirs: 500, partners: 2, linkspecs: 50 }, &mut diff);
++    diff.assert_ok("private_directory");
++}
+diff --git a/crates/tor-netdir-stock/Cargo.toml b/crates/tor-netdir-stock/Cargo.toml
+new file mode 100644
+index 0000000..d3b8695
+--- /dev/null
++++ b/crates/tor-netdir-stock/Cargo.toml
+@@ -0,0 +1,93 @@
++[package]
++name = "tor-netdir-stock"
++version = "0.49.0"
++authors = ["The Tor Project, Inc.", "Nick Mathewson <nickm@torproject.org>"]
++edition = "2024"
++rust-version = "1.92"
++license = "MIT OR Apache-2.0"
++homepage = "https://gitlab.torproject.org/tpo/core/arti/-/wikis/home"
++description = "LAB #117: stock tor-netdir 0.49.0, unchanged, for the side-by-side test only (never in the archive)"
++publish = false
++keywords = ["tor", "arti"]
++categories = ["network-programming"]
++repository = "https://gitlab.torproject.org/tpo/core/arti.git/"
++[package.metadata.docs.rs]
++all-features = true
++
++[features]
++default = []
++
++experimental = ["experimental-api", "testing", "geoip"]
++
++# Enable experimental APIs that are not yet officially supported.
++#
++# These APIs are not covered by semantic versioning.  Using this
++# feature voids your "semver warrantee".
++experimental-api = ["visibility", "__is_experimental"]
++hs-client = ["hs-common"]
++hs-service = ["hs-common", "tor-hscrypto/ope"]
++hs-common = [
++    "digest",
++    "hex",
++    "time",
++    "tor-hscrypto",
++    "tor-linkspec/decode",
++    "tor-linkspec/verbatim",
++]
++geoip = ["tor-geoip", "__is_experimental"]
++
++# Enable testing-only APIs.  APIs under this feature are not
++# covered by semver.
++testing = ["hex", "postage", "tor-netdoc/build_docs", "__is_experimental"]
++
++full = [
++    "hs-client",
++    "hs-service",
++    "tor-basic-utils/full",
++    "tor-error/full",
++    "tor-hscrypto?/full",
++    "tor-linkspec/full",
++    "tor-llcrypto/full",
++    "tor-netdoc/full",
++    "tor-protover/full",
++    "tor-units/full",
++    "tor-geoip?/full",
++    "web-time-compat/full",
++]
++__is_experimental = []
++
++[dependencies]
++async-trait = "0.1.92"
++bitflags = "2"
++derive_more = { version = "2.1.1", features = ["full"] }
++digest = { version = "0.11.3", optional = true }
++futures = "0.3.34"
++hex = { version = "0.4", optional = true }
++humantime = "2"
++itertools = "0.15.0"
++num_enum = "0.7"
++postage = { version = "0.5.0", default-features = false, features = ["futures-traits"], optional = true }
++rand = "0.10.3"
++serde = { version = "1.0.229", features = ["derive"] }
++strum = { version = "0.28.0", features = ["derive"] }
++thiserror = "2"
++time = { version = "0.3.55", features = ["macros"], optional = true }
++tor-basic-utils = { path = "../tor-basic-utils", version = "0.49.0" }
++tor-error = { path = "../tor-error", version = "0.49.0" }
++tor-geoip = { path = "../tor-geoip", version = "0.49.0", optional = true }
++tor-hscrypto = { path = "../tor-hscrypto", version = "0.49.0", optional = true }
++tor-linkspec = { path = "../tor-linkspec", version = "0.49.0" }
++tor-llcrypto = { path = "../tor-llcrypto", version = "0.49.0" }
++tor-netdoc = { path = "../tor-netdoc", version = "0.49.0" }
++tor-protover = { path = "../tor-protover", version = "0.49.0" }
++tor-units = { path = "../tor-units", version = "0.49.0" }
++tracing = "0.1.44"
++typed-index-collections = "3.5.0"
++visibility = { version = "0.1.1", optional = true }
++web-time-compat = { path = "../web-time-compat", version = "0.3.0" }
++
++[dev-dependencies]
++float_eq = "1.0.1"
++hex = "0.4"
++hex-literal = "1.1"
++tor-netdoc = { path = "../tor-netdoc", version = "0.49.0", features = ["build_docs"] }
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+new file mode 100644
+index 0000000..9d8ce1f
+--- /dev/null
++++ b/crates/tor-netdir/src/compact.rs
+@@ -0,0 +1,645 @@
++//! LAB #117: compact rows behind [`NetDir`](crate::NetDir) and [`Relay`](crate::Relay).
++//!
++//! The consensus is parsed as in stock Arti; [`Rows::from_consensus`] converts every
++//! router status into one fixed [`CRow`] (in consensus order) and the router list is then
++//! dropped.  Each microdescriptor, once its digest was checked by the caller exactly as
++//! before, becomes one [`MdRow`]; the parsed microdescriptor is dropped.  Values that
++//! repeat (protocol sets, family id lists, exit policies) are kept once in side tables;
++//! accessors hand out references into the rows and tables, so every public method of the
++//! crate keeps its signature and its answers.
++//!
++//! What stays as in stock Arti, on purpose:
++//!  * the consensus order of the rows (every weighted draw runs over it);
++//!  * "last one wins" for duplicate RSA ids and duplicate microdescriptor digests (stock
++//!    collects them into a `HashMap`), and for duplicate ed25519 ids (stock inserts as the
++//!    microdescriptors arrive);
++//!  * the full bandwidth value with its measured / unmeasured kind;
++//!  * every further `a` line, in order, exactly as parsed;
++//!  * family ids compared per id, as the slice the microdescriptor listed.
++//!
++//! Copies: `NetDir` is `Clone`, and tor-dirmgr copies it (`Arc::make_mut`) whenever it adds
++//! a batch of microdescriptors while another `Arc<NetDir>` is alive.  So the consensus rows
++//! are behind one `Arc` (never changed after construction), the microdescriptor rows are
++//! appended in arrival order into chunks behind their own `Arc`s (a copy shares every full
++//! chunk; only the last, partly filled chunk is copied when it is next written), and only the
++//! per-relay microdescriptor index (4 B per relay) and the ed25519 index are copied.
++
++use std::collections::HashMap;
++use std::fmt;
++use std::hash::BuildHasher;
++use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
++use std::sync::Arc;
++
++use tor_basic_utils::intern::Intern;
++use tor_llcrypto::pk::{curve25519, ed25519::Ed25519Identity, rsa::RsaIdentity};
++use tor_netdoc::doc::microdesc::{MdDigest, MicrodescAndHash};
++use tor_netdoc::doc::netstatus::{MdRouterStatus, RelayWeight as RelayBandwidth};
++use tor_netdoc::types::family::HappyFamilyId;
++use tor_netdoc::types::policy::PortPolicy;
++use tor_netdoc::types::relay_flags::{RelayFlag, RelayFlags};
++use tor_protover::Protocols;
++
++/// "No entry" in the u32 indexes.
++const NONE: u32 = u32::MAX;
++
++/// Microdescriptor rows per chunk (`MdRow` is 76 B on 32-bit targets: 19,456 B a chunk).
++const MD_CHUNK: usize = 256;
++
++/// One router status of the consensus.
++#[derive(Debug, Clone)]
++pub(crate) struct CRow {
++    /// RSA identity.
++    rsa: RsaIdentity,
++    /// Digest of the microdescriptor the consensus lists for this relay.
++    digest: MdDigest,
++    /// IPv4 address of the `r` line.
++    ip4: [u8; 4],
++    /// Bandwidth as parsed (`w` line), with its measured / unmeasured kind.
++    bw: RelayBandwidth,
++    /// Known flags, as parsed.
++    flags: RelayFlags,
++    /// ORPort of the `r` line.
++    or_port: u16,
++    /// Number of further addresses (`a` lines).
++    n_addrs: u16,
++    /// Index into [`Rows::protos`].
++    protos: u32,
++    /// First index into [`Rows::addrs`] (if `n_addrs > 0`).
++    addrs: u32,
++}
++
++/// A further address (`a` line), packed.
++#[derive(Debug, Clone, Copy)]
++struct PAddr {
++    /// IPv4 in the first four bytes, or IPv6.
++    ip: [u8; 16],
++    /// Port.
++    port: u16,
++    /// 4: IPv4; 6: IPv6 with flow info and scope id 0; 7: anything else, kept whole in
++    /// [`Rows::rare`] at the index in `port`'s place (`ip[0..4]`).
++    kind: u8,
++}
++
++impl PAddr {
++    /// Pack `a`.
++    fn pack(a: &SocketAddr, rare: &mut Vec<SocketAddr>) -> Self {
++        match a {
++            SocketAddr::V4(s) => {
++                let mut ip = [0; 16];
++                ip[..4].copy_from_slice(&s.ip().octets());
++                PAddr { ip, port: s.port(), kind: 4 }
++            }
++            SocketAddr::V6(s) if s.flowinfo() == 0 && s.scope_id() == 0 => PAddr {
++                ip: s.ip().octets(),
++                port: s.port(),
++                kind: 6,
++            },
++            other => {
++                let mut ip = [0; 16];
++                ip[..4].copy_from_slice(&(rare.len() as u32).to_le_bytes());
++                rare.push(*other);
++                PAddr { ip, port: 0, kind: 7 }
++            }
++        }
++    }
++    /// Unpack.
++    fn unpack(&self, rare: &[SocketAddr]) -> SocketAddr {
++        match self.kind {
++            4 => SocketAddrV4::new(
++                Ipv4Addr::new(self.ip[0], self.ip[1], self.ip[2], self.ip[3]),
++                self.port,
++            )
++            .into(),
++            6 => SocketAddrV6::new(Ipv6Addr::from(self.ip), self.port, 0, 0).into(),
++            _ => {
++                let i = u32::from_le_bytes([self.ip[0], self.ip[1], self.ip[2], self.ip[3]]);
++                rare[i as usize]
++            }
++        }
++    }
++}
++
++/// The consensus side: one row per router status, never changed after construction.
++#[derive(Debug)]
++pub(crate) struct Rows {
++    /// Rows in consensus order.
++    rows: Vec<CRow>,
++    /// Distinct protocol sets.
++    protos: Vec<Protocols>,
++    /// Every further address, row after row, in order.
++    addrs: Vec<PAddr>,
++    /// Addresses that do not pack (IPv6 with flow info or scope id).
++    rare: Vec<SocketAddr>,
++    /// Row indexes sorted by RSA id; for a duplicate id only the last row (as stock).
++    by_rsa: Vec<u32>,
++    /// Row indexes sorted by microdescriptor digest; for a duplicate digest only the
++    /// last row (as stock): the rows whose microdescriptor is wanted.
++    wanted: Vec<u32>,
++}
++
++/// Sort `0..n` by `key`, keep only the last index of each key (stock's
++/// `collect::<HashMap>()` keeps the last insert).
++fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K) -> Vec<u32> {
++    let mut v: Vec<u32> = (0..n as u32).collect();
++    // Stable: equal keys stay in row order.
++    v.sort_by(|a, b| key(*a as usize).cmp(&key(*b as usize)));
++    let mut out: Vec<u32> = Vec::with_capacity(v.len());
++    for (i, &x) in v.iter().enumerate() {
++        let last = v.get(i + 1).is_none_or(|&y| key(y as usize) != key(x as usize));
++        if last {
++            out.push(x);
++        }
++    }
++    out.shrink_to_fit();
++    out
++}
++
++impl Rows {
++    /// Convert the router list of a parsed consensus.
++    pub(crate) fn from_consensus(routers: &[MdRouterStatus]) -> Self {
++        assert!(routers.len() < NONE as usize, "more relays than u32 indexes");
++        let mut protos: Vec<Protocols> = Vec::new();
++        let mut proto_idx: HashMap<Protocols, u32> = HashMap::new();
++        let mut addrs = Vec::new();
++        let mut rare = Vec::new();
++        let mut rows = Vec::with_capacity(routers.len());
++        for rs in routers {
++            let p = match proto_idx.get(rs.protovers()) {
++                Some(i) => *i,
++                None => {
++                    let i = protos.len() as u32;
++                    protos.push(rs.protovers().clone());
++                    proto_idx.insert(rs.protovers().clone(), i);
++                    i
++                }
++            };
++            let first = addrs.len() as u32;
++            for a in &rs.a {
++                addrs.push(PAddr::pack(a, &mut rare));
++            }
++            rows.push(CRow {
++                rsa: *rs.rsa_identity(),
++                digest: *rs.md_digest(),
++                ip4: rs.r.ip.octets(),
++                bw: *rs.bandwidth(),
++                flags: *rs.flags(),
++                or_port: rs.r.or_port,
++                n_addrs: u16::try_from(rs.a.len()).expect("more than 65535 a lines"),
++                protos: p,
++                addrs: first,
++            });
++        }
++        addrs.shrink_to_fit();
++        protos.shrink_to_fit();
++        let by_rsa = sorted_last_wins(rows.len(), |i| rows[i].rsa);
++        let wanted = sorted_last_wins(rows.len(), |i| rows[i].digest);
++        Rows { rows, protos, addrs, rare, by_rsa, wanted }
++    }
++
++    /// Number of rows.
++    pub(crate) fn len(&self) -> usize {
++        self.rows.len()
++    }
++
++    /// View of row `i`.
++    pub(crate) fn view(&self, i: usize) -> Option<RsView<'_>> {
++        Some(RsView { row: self.rows.get(i)?, t: self })
++    }
++
++    /// Row listed under `rsa` (the last one, as stock).
++    pub(crate) fn by_rsa(&self, rsa: &RsaIdentity) -> Option<usize> {
++        self.by_rsa
++            .binary_search_by(|&i| self.rows[i as usize].rsa.cmp(rsa))
++            .ok()
++            .map(|k| self.by_rsa[k] as usize)
++    }
++
++    /// Row whose microdescriptor `digest` is (the last one, as stock).
++    pub(crate) fn wanted(&self, digest: &MdDigest) -> Option<usize> {
++        self.wanted
++            .binary_search_by(|&i| self.rows[i as usize].digest.cmp(digest))
++            .ok()
++            .map(|k| self.wanted[k] as usize)
++    }
++
++    /// Every row whose microdescriptor is wanted, one per distinct digest.
++    pub(crate) fn wanted_rows(&self) -> impl Iterator<Item = usize> + '_ {
++        self.wanted.iter().map(|&i| i as usize)
++    }
++
++    /// Digest listed in row `i`.
++    pub(crate) fn digest(&self, i: usize) -> &MdDigest {
++        &self.rows[i].digest
++    }
++
++    /// Bytes held (rows, tables and indexes; not counting the `Protocols` interned
++    /// upstream).
++    pub(crate) fn bytes(&self) -> usize {
++        use std::mem::size_of;
++        self.rows.capacity() * size_of::<CRow>()
++            + self.protos.capacity() * size_of::<Protocols>()
++            + self.addrs.capacity() * size_of::<PAddr>()
++            + self.rare.capacity() * size_of::<SocketAddr>()
++            + (self.by_rsa.capacity() + self.wanted.capacity()) * 4
++    }
++}
++
++/// A router status, as stock's `&MdRouterStatus` was used.
++#[derive(Clone, Copy)]
++pub(crate) struct RsView<'a> {
++    /// The row.
++    row: &'a CRow,
++    /// Its tables.
++    t: &'a Rows,
++}
++
++impl fmt::Debug for RsView<'_> {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        self.row.fmt(f)
++    }
++}
++
++impl<'a> RsView<'a> {
++    /// As `MdRouterStatus::rsa_identity`.
++    pub(crate) fn rsa_identity(self) -> &'a RsaIdentity {
++        &self.row.rsa
++    }
++    /// As `MdRouterStatus::md_digest`.
++    #[allow(dead_code)] // kept with the other accessors of stock's router status
++    pub(crate) fn md_digest(self) -> &'a MdDigest {
++        &self.row.digest
++    }
++    /// As `MdRouterStatus::addrs`: the `r` line's address, then every `a` line in order.
++    pub(crate) fn addrs(self) -> impl Iterator<Item = SocketAddr> + 'a {
++        let first: SocketAddr = SocketAddrV4::new(Ipv4Addr::from(self.row.ip4), self.row.or_port).into();
++        let s = self.row.addrs as usize;
++        let n = self.row.n_addrs as usize;
++        let t = self.t;
++        std::iter::once(first).chain(t.addrs[s..s + n].iter().map(move |a| a.unpack(&t.rare)))
++    }
++    /// As `MdRouterStatus::bandwidth`.
++    pub(crate) fn bandwidth(self) -> &'a RelayBandwidth {
++        &self.row.bw
++    }
++    /// As `MdRouterStatus::protovers`.
++    pub(crate) fn protovers(self) -> &'a Protocols {
++        &self.t.protos[self.row.protos as usize]
++    }
++    /// As `MdRouterStatus::flags`.
++    #[allow(dead_code)] // kept with the other accessors of stock's router status
++    pub(crate) fn flags(self) -> &'a RelayFlags {
++        &self.row.flags
++    }
++    /// As `MdRouterStatus::ed25519_id_is_usable`.
++    pub(crate) fn ed25519_id_is_usable(self) -> bool {
++        !self.row.flags.contains(RelayFlag::NoEdConsensus)
++    }
++    /// As `MdRouterStatus::is_flagged_bad_exit`.
++    pub(crate) fn is_flagged_bad_exit(self) -> bool {
++        self.row.flags.contains(RelayFlag::BadExit)
++    }
++    /// As `MdRouterStatus::is_flagged_v2dir`.
++    pub(crate) fn is_flagged_v2dir(self) -> bool {
++        self.row.flags.contains(RelayFlag::V2Dir)
++    }
++    /// As `MdRouterStatus::is_flagged_exit`.
++    pub(crate) fn is_flagged_exit(self) -> bool {
++        self.row.flags.contains(RelayFlag::Exit)
++    }
++    /// As `MdRouterStatus::is_flagged_guard`.
++    pub(crate) fn is_flagged_guard(self) -> bool {
++        self.row.flags.contains(RelayFlag::Guard)
++    }
++    /// As `MdRouterStatus::is_flagged_hsdir`.
++    pub(crate) fn is_flagged_hsdir(self) -> bool {
++        self.row.flags.contains(RelayFlag::HSDir)
++    }
++    /// As `MdRouterStatus::is_flagged_stable`.
++    pub(crate) fn is_flagged_stable(self) -> bool {
++        self.row.flags.contains(RelayFlag::Stable)
++    }
++    /// As `MdRouterStatus::is_flagged_fast`.
++    pub(crate) fn is_flagged_fast(self) -> bool {
++        self.row.flags.contains(RelayFlag::Fast)
++    }
++    /// As `MdRouterStatus::is_flagged_middle_only`.
++    pub(crate) fn is_flagged_middle_only(self) -> bool {
++        self.row.flags.contains(RelayFlag::MiddleOnly)
++    }
++}
++
++/// One microdescriptor (what an accessor reads of it).
++#[derive(Debug, Clone)]
++pub(crate) struct MdRow {
++    /// Ed25519 identity.
++    ed: Ed25519Identity,
++    /// ntor onion key.
++    ntor: curve25519::PublicKey,
++    /// Index into [`MdTables::families`].
++    family: u32,
++    /// Index into [`MdTables::policies`]: IPv4 exit policy.
++    p4: u32,
++    /// Index into [`MdTables::policies`]: IPv6 exit policy.
++    p6: u32,
++}
++
++/// Distinct values of the microdescriptor side.
++#[derive(Debug, Clone, Default)]
++pub(crate) struct MdTables {
++    /// Family id lists, as listed (order and duplicates kept).
++    families: Vec<Arc<[HappyFamilyId]>>,
++    /// Lookup for `families`.
++    fam_idx: HashMap<Arc<[HappyFamilyId]>, u32>,
++    /// Exit policies, as interned upstream.
++    policies: Vec<Intern<PortPolicy>>,
++    /// Lookup for `policies` by the interned value's address (the table holds it, so the
++    /// address stays unique).
++    pol_idx: HashMap<usize, u32>,
++}
++
++impl MdTables {
++    /// Index of `f`, if present.
++    fn find_family(&self, f: &[HappyFamilyId]) -> Option<u32> {
++        self.fam_idx.get(f).copied()
++    }
++    /// Index of `p`, if present.
++    fn find_policy(&self, p: &Intern<PortPolicy>) -> Option<u32> {
++        self.pol_idx.get(&policy_key(p)).copied()
++    }
++    /// Index of `f`, added if new.
++    fn put_family(&mut self, f: &[HappyFamilyId]) -> u32 {
++        if let Some(i) = self.find_family(f) {
++            return i;
++        }
++        let i = u32::try_from(self.families.len()).expect("family table full");
++        let a: Arc<[HappyFamilyId]> = f.into();
++        self.families.push(a.clone());
++        self.fam_idx.insert(a, i);
++        i
++    }
++    /// Index of `p`, added if new.
++    fn put_policy(&mut self, p: &Intern<PortPolicy>) -> u32 {
++        if let Some(i) = self.find_policy(p) {
++            return i;
++        }
++        let i = u32::try_from(self.policies.len()).expect("policy table full");
++        self.policies.push(p.clone());
++        self.pol_idx.insert(policy_key(p), i);
++        i
++    }
++    /// Bytes held (approximate for the maps: entries times their size).
++    fn bytes(&self) -> usize {
++        use std::mem::size_of;
++        let fam: usize = self.families.iter().map(|f| f.len() * size_of::<HappyFamilyId>() + 8).sum();
++        fam + self.families.capacity() * size_of::<Arc<[HappyFamilyId]>>()
++            + self.fam_idx.capacity() * (size_of::<Arc<[HappyFamilyId]>>() + 5)
++            + self.policies.capacity() * size_of::<Intern<PortPolicy>>()
++            + self.pol_idx.capacity() * (size_of::<usize>() + 5)
++    }
++}
++
++/// Key of an interned policy: its address.
++fn policy_key(p: &Intern<PortPolicy>) -> usize {
++    let r: &PortPolicy = p;
++    r as *const PortPolicy as usize
++}
++
++/// A microdescriptor, as stock's `&MicrodescAndHash` was used.
++#[derive(Clone, Copy)]
++pub(crate) struct MdView<'a> {
++    /// The row.
++    row: &'a MdRow,
++    /// Its tables.
++    t: &'a MdTables,
++}
++
++impl fmt::Debug for MdView<'_> {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        self.row.fmt(f)
++    }
++}
++
++impl<'a> MdView<'a> {
++    /// As `Microdesc::ed25519_id`.
++    pub(crate) fn ed25519_id(self) -> &'a Ed25519Identity {
++        &self.row.ed
++    }
++    /// As `Microdesc::ntor_key`.
++    pub(crate) fn ntor_key(self) -> &'a curve25519::PublicKey {
++        &self.row.ntor
++    }
++    /// As `Microdesc::family_ids`.
++    pub(crate) fn family_ids(self) -> &'a [HappyFamilyId] {
++        &self.t.families[self.row.family as usize]
++    }
++    /// As `Microdesc::ipv4_policy`.
++    pub(crate) fn ipv4_policy(self) -> &'a Intern<PortPolicy> {
++        &self.t.policies[self.row.p4 as usize]
++    }
++    /// As `Microdesc::ipv6_policy`.
++    pub(crate) fn ipv6_policy(self) -> &'a Intern<PortPolicy> {
++        &self.t.policies[self.row.p6 as usize]
++    }
++}
++
++/// Open-addressing index from ed25519 id to row (stock: `HashMap<Ed25519Identity,
++/// RouterStatusIdx>`), keyed with a random hasher; an entry holds the row index only, the
++/// id is read from the row's microdescriptor.
++#[derive(Debug, Clone)]
++struct EdIndex {
++    /// Row index or [`NONE`].
++    slots: Vec<u32>,
++    /// Hasher.
++    hasher: std::collections::hash_map::RandomState,
++}
++
++impl EdIndex {
++    /// An index for up to `n` entries (load factor at most 2/3).
++    fn new(n: usize) -> Self {
++        let cap = (n + n / 2 + 1).next_power_of_two().max(16);
++        EdIndex { slots: vec![NONE; cap], hasher: Default::default() }
++    }
++    /// First slot for `ed`.
++    fn start(&self, ed: &Ed25519Identity) -> usize {
++        (self.hasher.hash_one(ed) as usize) & (self.slots.len() - 1)
++    }
++    /// Slot holding `ed`, or the empty slot where it would go.
++    fn find<'a>(&self, ed: &Ed25519Identity, id_of: impl Fn(u32) -> &'a Ed25519Identity) -> usize {
++        let mask = self.slots.len() - 1;
++        let mut k = self.start(ed);
++        loop {
++            let s = self.slots[k];
++            if s == NONE || id_of(s) == ed {
++                return k;
++            }
++            k = (k + 1) & mask;
++        }
++    }
++}
++
++/// The microdescriptor side of a directory.
++#[derive(Debug, Clone)]
++pub(crate) struct Mds {
++    /// Per consensus row: index of its microdescriptor row, or [`NONE`].
++    md_of: Arc<Vec<u32>>,
++    /// Microdescriptor rows in arrival order, in chunks of [`MD_CHUNK`].
++    chunks: Vec<Arc<Vec<MdRow>>>,
++    /// Number of microdescriptor rows.
++    n_rows: usize,
++    /// Side tables.
++    t: Arc<MdTables>,
++    /// Index by ed25519 id.
++    by_ed: Arc<EdIndex>,
++    /// Number of wanted digests still missing.
++    n_missing: usize,
++}
++
++/// Look up the ed25519 id of consensus row `rs` (which has a microdescriptor).
++fn ed_of<'a>(md_of: &'a [u32], chunks: &'a [Arc<Vec<MdRow>>], rs: u32) -> &'a Ed25519Identity {
++    let m = md_of[rs as usize] as usize;
++    &chunks[m / MD_CHUNK][m % MD_CHUNK].ed
++}
++
++impl Mds {
++    /// Empty, for `rows`.
++    pub(crate) fn new(rows: &Rows) -> Self {
++        Mds {
++            md_of: Arc::new(vec![NONE; rows.len()]),
++            chunks: Vec::new(),
++            n_rows: 0,
++            t: Arc::new(MdTables::default()),
++            by_ed: Arc::new(EdIndex::new(rows.len())),
++            n_missing: rows.wanted.len(),
++        }
++    }
++
++    /// Microdescriptor of consensus row `rs`.
++    pub(crate) fn view(&self, rs: usize) -> Option<MdView<'_>> {
++        let m = *self.md_of.get(rs)?;
++        if m == NONE {
++            return None;
++        }
++        let m = m as usize;
++        Some(MdView { row: &self.chunks[m / MD_CHUNK][m % MD_CHUNK], t: &self.t })
++    }
++
++    /// True if consensus row `rs` has its microdescriptor.
++    pub(crate) fn has(&self, rs: usize) -> bool {
++        self.md_of[rs] != NONE
++    }
++
++    /// Number of wanted digests still missing (stock: `rsidx_by_missing.len()`).
++    pub(crate) fn n_missing(&self) -> usize {
++        self.n_missing
++    }
++
++    /// Row with ed25519 id `ed` (stock: `rsidx_by_ed.get`).
++    pub(crate) fn by_ed(&self, ed: &Ed25519Identity) -> Option<usize> {
++        let k = self.by_ed.find(ed, |s| ed_of(&self.md_of, &self.chunks, s));
++        let s = self.by_ed.slots[k];
++        (s != NONE).then_some(s as usize)
++    }
++
++    /// Record the microdescriptor of consensus row `rs` (which must be wanted and
++    /// missing).  The ed25519 index takes this row for its id: the most recent wins, as
++    /// stock's `rsidx_by_ed.insert`.
++    fn push(&mut self, rs: usize, row: MdRow) {
++        debug_assert_eq!(self.md_of[rs], NONE);
++        let ed = row.ed;
++        let m = self.n_rows;
++        if m % MD_CHUNK == 0 {
++            self.chunks.push(Arc::new(Vec::with_capacity(MD_CHUNK)));
++        }
++        Arc::make_mut(self.chunks.last_mut().expect("chunk")).push(row);
++        self.n_rows += 1;
++        Arc::make_mut(&mut self.md_of)[rs] = m as u32;
++        self.n_missing -= 1;
++        let k = self.by_ed.find(&ed, |s| ed_of(&self.md_of, &self.chunks, s));
++        Arc::make_mut(&mut self.by_ed).slots[k] = rs as u32;
++    }
++
++    /// Intern the side values of a microdescriptor; copy the tables only for a new value.
++    fn intern(
++        &mut self,
++        fam: &[HappyFamilyId],
++        p4: &Intern<PortPolicy>,
++        p6: &Intern<PortPolicy>,
++    ) -> (u32, u32, u32) {
++        let f = match self.t.find_family(fam) {
++            Some(i) => i,
++            None => Arc::make_mut(&mut self.t).put_family(fam),
++        };
++        let a = match self.t.find_policy(p4) {
++            Some(i) => i,
++            None => Arc::make_mut(&mut self.t).put_policy(p4),
++        };
++        let b = match self.t.find_policy(p6) {
++            Some(i) => i,
++            None => Arc::make_mut(&mut self.t).put_policy(p6),
++        };
++        (f, a, b)
++    }
++
++    /// Add `md` as the microdescriptor of row `rs`.
++    pub(crate) fn add_md(&mut self, rs: usize, md: &MicrodescAndHash) {
++        let (family, p4, p6) = self.intern(md.family_ids(), md.ipv4_policy(), md.ipv6_policy());
++        let row = MdRow { ed: *md.ed25519_id(), ntor: *md.ntor_key(), family, p4, p6 };
++        self.push(rs, row);
++    }
++
++    /// Add the microdescriptor `v` (of a previous directory) as that of row `rs`.
++    pub(crate) fn add_view(&mut self, rs: usize, v: MdView<'_>, prev: &Mds) {
++        if self.n_rows == 0 && self.t.families.is_empty() && self.t.policies.is_empty() {
++            // Nothing interned yet: share the previous directory's tables.
++            self.t = Arc::clone(&prev.t);
++        }
++        let (family, p4, p6) = self.intern(v.family_ids(), v.ipv4_policy(), v.ipv6_policy());
++        let row = MdRow { ed: v.row.ed, ntor: v.row.ntor, family, p4, p6 };
++        self.push(rs, row);
++    }
++
++    /// Bytes held by this side (chunks counted whole, shared or not).
++    pub(crate) fn bytes(&self) -> usize {
++        use std::mem::size_of;
++        self.md_of.capacity() * 4
++            + self.chunks.iter().map(|c| c.capacity() * size_of::<MdRow>()).sum::<usize>()
++            + self.chunks.capacity() * size_of::<usize>()
++            + self.by_ed.slots.capacity() * 4
++            + self.t.bytes()
++    }
++}
++
++/// LAB #117: sizes of the compact form of a directory, for the measurement rows.
++#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
++#[allow(clippy::exhaustive_structs)]
++pub struct CompactBytes {
++    /// Relays (consensus rows).
++    pub relays: usize,
++    /// Microdescriptor rows.
++    pub mds: usize,
++    /// Consensus rows, their tables and indexes.
++    pub rows: usize,
++    /// Microdescriptor rows, their tables and indexes.
++    pub md_side: usize,
++    /// HSDir ring(s).
++    pub rings: usize,
++    /// Size of one consensus row.
++    pub crow: usize,
++    /// Size of one microdescriptor row.
++    pub mdrow: usize,
++}
++
++impl CompactBytes {
++    /// Build.
++    pub(crate) fn of(rows: &Rows, mds: &Mds, rings: usize) -> Self {
++        CompactBytes {
++            relays: rows.len(),
++            mds: mds.n_rows,
++            rows: rows.bytes(),
++            md_side: mds.bytes(),
++            rings,
++            crow: std::mem::size_of::<CRow>(),
++            mdrow: std::mem::size_of::<MdRow>(),
++        }
++    }
++}
+diff --git a/crates/tor-netdir/src/details.rs b/crates/tor-netdir/src/details.rs
+index 93bfc06..cf4f9f1 100644
+--- a/crates/tor-netdir/src/details.rs
++++ b/crates/tor-netdir/src/details.rs
+@@ -34,7 +34,7 @@
+ use std::sync::Arc;
+ 
+ use tor_linkspec::HasRelayIds;
+-use tor_netdoc::{doc::netstatus, types::policy::PortPolicy};
++use tor_netdoc::types::policy::PortPolicy;
+ 
+ use crate::{FamilyRules, Relay, SubnetConfig};
+ 
+@@ -195,7 +195,8 @@ impl<'a> UncheckedRelayDetails<'a> {
+ }
+ 
+ /// Return true if `rs` is usable as a directory cache.
+-fn rs_is_dir_cache(rs: &netstatus::MdRouterStatus) -> bool {
++// LAB #117: takes the view of a compact row (stock: `&netstatus::MdRouterStatus`).
++fn rs_is_dir_cache(rs: crate::compact::RsView<'_>) -> bool {
+     use tor_protover::named::DIRCACHE_CONSDIFF;
+     rs.is_flagged_v2dir() && rs.protovers().supports_named_subver(DIRCACHE_CONSDIFF)
+ }
+diff --git a/crates/tor-netdir/src/hsdir_ring.rs b/crates/tor-netdir/src/hsdir_ring.rs
+index 2378ada..6a32d05 100644
+--- a/crates/tor-netdir/src/hsdir_ring.rs
++++ b/crates/tor-netdir/src/hsdir_ring.rs
+@@ -199,6 +199,8 @@ impl HsDirRing {
+ 
+         // rsidx are all different, so no need to think about comparing them
+         new_ring.sort_by_key(|(hsdir_index, _rsidx)| *hsdir_index);
++        // LAB #117: no spare capacity (the ring is never extended).
++        new_ring.shrink_to_fit();
+ 
+         HsDirRing {
+             ring: new_ring,
+@@ -206,6 +208,11 @@ impl HsDirRing {
+         }
+     }
+ 
++    /// LAB #117: bytes held by the ring.
++    pub(crate) fn lab_bytes(&self) -> usize {
++        self.ring.capacity() * std::mem::size_of::<(HsDirIndex, RouterStatusIdx)>()
++    }
++
+     /// Return the parameters used for this ring
+     pub(crate) fn params(&self) -> &HsDirParams {
+         &self.params
+diff --git a/crates/tor-netdir/src/lib.rs b/crates/tor-netdir/src/lib.rs
+index 36d6946..39d5852 100644
+--- a/crates/tor-netdir/src/lib.rs
++++ b/crates/tor-netdir/src/lib.rs
+@@ -51,6 +51,7 @@
+ // TODO: add to the list maintained by maint/add_warning once it's available on all crates
+ #![warn(unnameable_types)]
+ 
++pub mod compact;
+ pub mod details;
+ mod err;
+ #[cfg(feature = "hs-common")]
+@@ -86,14 +87,13 @@ use futures::{StreamExt, stream::BoxStream};
+ use num_enum::{IntoPrimitive, TryFromPrimitive};
+ use rand::seq::{IndexedRandom as _, SliceRandom as _, WeightError};
+ use serde::Deserialize;
+-use std::collections::HashMap;
+ use std::net::IpAddr;
+ use std::ops::Deref;
+ use std::sync::Arc;
+ use std::time::SystemTime;
+ use strum::{EnumCount, EnumIter};
+ use tracing::warn;
+-use typed_index_collections::{TiSlice, TiVec};
++use typed_index_collections::TiSlice;
+ 
+ #[cfg(feature = "hs-common")]
+ use {
+@@ -149,11 +149,6 @@ impl ConsensusRelays for MdConsensus {
+         TiSlice::from_ref(&self.routers)
+     }
+ }
+-impl ConsensusRelays for NetDir {
+-    fn c_relays(&self) -> &TiSlice<RouterStatusIdx, MdRouterStatus> {
+-        self.consensus.c_relays()
+-    }
+-}
+ 
+ /// Configuration for determining when two relays have addresses "too close" in
+ /// the network.
+@@ -401,33 +396,20 @@ pub struct NetDir {
+     /// A microdescriptor consensus that lists the members of the network,
+     /// and maps each one to a 'microdescriptor' that has more information
+     /// about it
++    ///
++    /// LAB #117: its router list is emptied once converted into `rows`; only the
++    /// header (lifetime, parameters, protocol statuses, shared random values) and the
++    /// footer stay.
+     consensus: Arc<MdConsensus>,
+     /// A map from keys to integer values, distributed in the consensus,
+     /// and clamped to certain defaults.
+     params: NetParameters,
+-    /// Map from routerstatus index, to that routerstatus's microdescriptor (if we have one.)
+-    mds: TiVec<RouterStatusIdx, Option<Arc<MicrodescAndHash>>>,
+-    /// Map from SHA256 of _missing_ microdescriptors to the index of their
+-    /// corresponding routerstatus.
+-    rsidx_by_missing: HashMap<MdDigest, RouterStatusIdx>,
+-    /// Map from ed25519 identity to index of the routerstatus.
+-    ///
+-    /// Note that we don't know the ed25519 identity of a relay until
+-    /// we get the microdescriptor for it, so this won't be filled in
+-    /// until we get the microdescriptors.
+-    ///
+-    /// # Implementation note
+-    ///
+-    /// For this field, and for `rsidx_by_rsa`,
+-    /// it might be cool to have references instead.
+-    /// But that would make this into a self-referential structure,
+-    /// which isn't possible in safe rust.
+-    rsidx_by_ed: HashMap<Ed25519Identity, RouterStatusIdx>,
+-    /// Map from RSA identity to index of the routerstatus.
+-    ///
+-    /// This is constructed at the same time as the NetDir object, so it
+-    /// can be immutable.
+-    rsidx_by_rsa: Arc<HashMap<RsaIdentity, RouterStatusIdx>>,
++    /// LAB #117: one compact row per router status, in consensus order, with the
++    /// indexes by RSA id and by microdescriptor digest (never changed after
++    /// construction, so a copy of this NetDir shares it).
++    rows: Arc<compact::Rows>,
++    /// LAB #117: the microdescriptors (one compact row each) and the index by ed25519 id.
++    mds: compact::Mds,
+ 
+     /// Hash ring(s) describing the onion service directory.
+     ///
+@@ -812,10 +794,10 @@ pub struct PartialNetDir {
+ // that implements it.
+ #[derive(Clone)]
+ pub struct Relay<'a> {
+-    /// A router descriptor for this relay.
+-    rs: &'a netstatus::MdRouterStatus,
+-    /// A microdescriptor for this relay.
+-    md: &'a MicrodescAndHash,
++    /// A router descriptor for this relay (LAB #117: a view of its compact row).
++    rs: compact::RsView<'a>,
++    /// A microdescriptor for this relay (LAB #117: a view of its compact row).
++    md: compact::MdView<'a>,
+     /// The country code this relay is in, if we know one.
+     #[cfg(feature = "geoip")]
+     cc: Option<CountryCode>,
+@@ -825,10 +807,10 @@ pub struct Relay<'a> {
+ /// routing.
+ #[derive(Debug)]
+ pub struct UncheckedRelay<'a> {
+-    /// A router descriptor for this relay.
+-    rs: &'a netstatus::MdRouterStatus,
+-    /// A microdescriptor for this relay, if there is one.
+-    md: Option<&'a MicrodescAndHash>,
++    /// A router descriptor for this relay (LAB #117: a view of its compact row).
++    rs: compact::RsView<'a>,
++    /// A microdescriptor for this relay, if there is one (LAB #117: a view of its row).
++    md: Option<compact::MdView<'a>>,
+     /// The country code this relay is in, if we know one.
+     #[cfg(feature = "geoip")]
+     cc: Option<CountryCode>,
+@@ -906,19 +888,9 @@ impl PartialNetDir {
+         // Compute the weights we'll want to use for these relays.
+         let weights = weight::WeightSet::from_consensus(&consensus, &params);
+ 
+-        let n_relays = consensus.c_relays().len();
+-
+-        let rsidx_by_missing = consensus
+-            .c_relays()
+-            .iter_enumerated()
+-            .map(|(rsidx, rs)| (*rs.md_digest(), rsidx))
+-            .collect();
+-
+-        let rsidx_by_rsa = consensus
+-            .c_relays()
+-            .iter_enumerated()
+-            .map(|(rsidx, rs)| (*rs.rsa_identity(), rsidx))
+-            .collect();
++        // LAB #117: the router list becomes compact rows (with the indexes by RSA id and
++        // by microdescriptor digest, "last one wins" as the stock HashMaps).
++        let rows = compact::Rows::from_consensus(&consensus.routers);
+ 
+         #[cfg(feature = "geoip")]
+         let country_codes = if let Some(db) = geoip_db {
+@@ -946,13 +918,16 @@ impl PartialNetDir {
+             params.map(HsDirRing::empty_from_params)
+         });
+ 
++        // LAB #117: the parsed router statuses are no longer needed.
++        let mut consensus = consensus;
++        consensus.routers = Vec::new();
++        let mds = compact::Mds::new(&rows);
++
+         let netdir = NetDir {
+             consensus: Arc::new(consensus),
+             params,
+-            mds: vec![None; n_relays].into(),
+-            rsidx_by_missing,
+-            rsidx_by_rsa: Arc::new(rsidx_by_rsa),
+-            rsidx_by_ed: HashMap::with_capacity(n_relays),
++            rows: Arc::new(rows),
++            mds,
+             #[cfg(feature = "hs-common")]
+             hsdir_rings,
+             weights,
+@@ -980,8 +955,12 @@ impl PartialNetDir {
+     // With HS enabled, stores the netdir for reuse of relay hash ring index values.
+     #[allow(clippy::needless_pass_by_value)] // prev might, or might not, be stored
+     pub fn fill_from_previous_netdir(&mut self, prev: Arc<NetDir>) {
+-        for md in prev.mds.iter().flatten() {
+-            self.netdir.add_arc_microdesc(md.clone());
++        // LAB #117: as stock (every microdescriptor of `prev`, in its consensus order),
++        // from `prev`'s rows.
++        for rs in 0..prev.rows.len() {
++            if let Some(v) = prev.mds.view(rs) {
++                self.netdir.add_md_view(prev.rows.digest(rs), v, &prev.mds);
++            }
+         }
+ 
+         #[cfg(feature = "hs-common")]
+@@ -1044,42 +1023,55 @@ impl NetDir {
+     /// Add `md` to this NetDir.
+     ///
+     /// Return true if we wanted it, and false otherwise.
+-    fn add_arc_microdesc(&mut self, md: Arc<MicrodescAndHash>) -> bool {
+-        if let Some(rsidx) = self.rsidx_by_missing.remove(md.digest()) {
+-            assert_eq!(self.c_relays()[rsidx].md_digest(), md.digest());
+-
+-            // There should never be two approved MDs in the same
+-            // consensus listing the same ID... but if there is,
+-            // we'll let the most recent one win.
+-            self.rsidx_by_ed.insert(*md.ed25519_id(), rsidx);
+-
+-            // Happy path: we did indeed want this one.
+-            self.mds[rsidx] = Some(md);
+-
+-            // Save some space in the missing-descriptor list.
+-            if self.rsidx_by_missing.len() < self.rsidx_by_missing.capacity() / 4 {
+-                self.rsidx_by_missing.shrink_to_fit();
++    ///
++    /// LAB #117: as stock's `add_arc_microdesc`: wanted if its digest is listed and its row
++    /// has none yet; the ed25519 index takes this row (the most recent wins).
++    fn add_md(&mut self, md: &MicrodescAndHash) -> bool {
++        if let Some(rsidx) = self.rows.wanted(md.digest()) {
++            if !self.mds.has(rsidx) {
++                assert_eq!(self.rows.digest(rsidx), md.digest());
++                self.mds.add_md(rsidx, md);
++                return true;
+             }
+-
+-            return true;
+         }
+-
+         // Either we already had it, or we never wanted it at all.
+         false
+     }
+ 
++    /// As [`add_md`](Self::add_md), for a microdescriptor of a previous directory.
++    fn add_md_view(
++        &mut self,
++        digest: &MdDigest,
++        v: compact::MdView<'_>,
++        prev: &compact::Mds,
++    ) -> bool {
++        if let Some(rsidx) = self.rows.wanted(digest) {
++            if !self.mds.has(rsidx) {
++                assert_eq!(self.rows.digest(rsidx), digest);
++                self.mds.add_view(rsidx, v, prev);
++                return true;
++            }
++        }
++        false
++    }
++
++    /// LAB #117: sizes of the compact form.
++    pub fn lab_compact_bytes(&self) -> compact::CompactBytes {
++        #[cfg(feature = "hs-common")]
++        let rings = self.hsdir_rings.iter().map(|r| r.lab_bytes()).sum();
++        #[cfg(not(feature = "hs-common"))]
++        let rings = 0;
++        compact::CompactBytes::of(&self.rows, &self.mds, rings)
++    }
++
+     /// Construct a (possibly invalid) Relay object from a routerstatus and its
+     /// index within the consensus.
+     fn relay_from_rs_and_rsidx<'a>(
+         &'a self,
+-        rs: &'a netstatus::MdRouterStatus,
++        rs: compact::RsView<'a>,
+         rsidx: RouterStatusIdx,
+     ) -> UncheckedRelay<'a> {
+-        debug_assert_eq!(self.c_relays()[rsidx].rsa_identity(), rs.rsa_identity());
+-        let md = self.mds[rsidx].as_deref();
+-        if let Some(md) = md {
+-            debug_assert_eq!(rs.md_digest(), md.digest());
+-        }
++        let md = self.mds.view(rsidx.0);
+ 
+         UncheckedRelay {
+             rs,
+@@ -1180,9 +1172,10 @@ impl NetDir {
+     pub fn all_relays(&self) -> impl Iterator<Item = UncheckedRelay<'_>> {
+         // TODO: I'd like if we could memoize this so we don't have to
+         // do so many hashtable lookups.
+-        self.c_relays()
+-            .iter_enumerated()
+-            .map(move |(rsidx, rs)| self.relay_from_rs_and_rsidx(rs, rsidx))
++        (0..self.rows.len()).map(move |i| {
++            let rs = self.rows.view(i).expect("row in range");
++            self.relay_from_rs_and_rsidx(rs, RouterStatusIdx(i))
++        })
+     }
+     /// Return an iterator over all [usable](NetDir#usable) Relays.
+     pub fn relays(&self) -> impl Iterator<Item = Relay<'_>> {
+@@ -1191,8 +1184,8 @@ impl NetDir {
+ 
+     /// Look up a relay's [`MicrodescAndHash`] by its [`RouterStatusIdx`]
+     #[cfg_attr(not(feature = "hs-common"), allow(dead_code))]
+-    pub(crate) fn md_by_rsidx(&self, rsidx: RouterStatusIdx) -> Option<&MicrodescAndHash> {
+-        self.mds.get(rsidx)?.as_deref()
++    pub(crate) fn md_by_rsidx(&self, rsidx: RouterStatusIdx) -> Option<compact::MdView<'_>> {
++        self.mds.view(rsidx.0)
+     }
+ 
+     /// Return a relay matching a given identity, if we have a
+@@ -1211,8 +1204,8 @@ impl NetDir {
+         let id = id.into();
+         let answer = match id {
+             RelayIdRef::Ed25519(ed25519) => {
+-                let rsidx = *self.rsidx_by_ed.get(ed25519)?;
+-                let rs = self.c_relays().get(rsidx).expect("Corrupt index");
++                let rsidx = RouterStatusIdx(self.mds.by_ed(ed25519)?);
++                let rs = self.rows.view(rsidx.0).expect("Corrupt index");
+ 
+                 self.relay_from_rs_and_rsidx(rs, rsidx).into_relay()?
+             }
+@@ -1237,8 +1230,8 @@ impl NetDir {
+     /// if `rsi` refers to an [unusable](NetDir#usable) relay.
+     #[cfg_attr(not(feature = "hs-common"), allow(dead_code))]
+     pub(crate) fn relay_by_rs_idx(&self, rs_idx: RouterStatusIdx) -> Option<Relay<'_>> {
+-        let rs = self.c_relays().get(rs_idx)?;
+-        let md = self.mds.get(rs_idx)?.as_deref();
++        let rs = self.rows.view(rs_idx.0)?;
++        let md = self.mds.view(rs_idx.0);
+         UncheckedRelay {
+             rs,
+             md,
+@@ -1396,7 +1389,7 @@ impl NetDir {
+             (Some(r), Some(e)) => self.id_pair_listed(e, r),
+             (Some(r), None) => Some(self.rsa_id_is_listed(r)),
+             (None, Some(e)) => {
+-                if self.rsidx_by_ed.contains_key(e) {
++                if self.mds.by_ed(e).is_some() {
+                     Some(true)
+                 } else {
+                     None
+@@ -1414,8 +1407,8 @@ impl NetDir {
+     #[cfg_attr(feature = "experimental-api", visibility::make(pub))]
+     #[cfg_attr(docsrs, doc(cfg(feature = "experimental-api")))]
+     fn by_rsa_id_unchecked(&self, rsa_id: &RsaIdentity) -> Option<UncheckedRelay<'_>> {
+-        let rsidx = *self.rsidx_by_rsa.get(rsa_id)?;
+-        let rs = self.c_relays().get(rsidx).expect("Corrupt index");
++        let rsidx = RouterStatusIdx(self.rows.by_rsa(rsa_id)?);
++        let rs = self.rows.view(rsidx.0).expect("Corrupt index");
+         assert_eq!(rs.rsa_identity(), rsa_id);
+         Some(self.relay_from_rs_and_rsidx(rs, rsidx))
+     }
+@@ -1442,7 +1435,9 @@ impl NetDir {
+     /// The results are not returned in any particular order.
+     #[cfg(feature = "hs-common")]
+     fn all_hsdirs(&self) -> impl Iterator<Item = (RouterStatusIdx, Relay<'_>)> {
+-        self.c_relays().iter_enumerated().filter_map(|(rsidx, rs)| {
++        (0..self.rows.len()).filter_map(|i| {
++            let rsidx = RouterStatusIdx(i);
++            let rs = self.rows.view(i)?;
+             let relay = self.relay_from_rs_and_rsidx(rs, rsidx);
+             relay.is_hsdir_for_ring().then_some(())?;
+             let relay = relay.into_relay()?;
+@@ -1554,7 +1549,7 @@ impl NetDir {
+             if !usable(&r) {
+                 continue;
+             }
+-            let w = self.weights.weight_rs_for_role(r.rs, role);
++            let w = self.weights.weight_rs_for_role(&r.rs, role);
+             total_weight += w;
+             total_count += 1;
+             if r.is_usable() {
+@@ -1676,7 +1671,7 @@ impl NetDir {
+         // can exceed u64::MAX.  We make sure that can't happen when we
+         // set up `self.weights`.
+         match relays[..].choose_weighted(rng, |r| {
+-            let weight = self.weights.weight_rs_for_role(r.rs, role);
++            let weight = self.weights.weight_rs_for_role(&r.rs, role);
+             tracing::trace!("relay:{id:?} role:{role:?} weight:{weight}", id = r.id());
+             weight
+         }) {
+@@ -1789,7 +1784,7 @@ impl NetDir {
+         let filtered_weighted_relays: Vec<(Relay<'a>, u64)> = self
+             .relays()
+             .filter(usable)
+-            .map(|r| (r.clone(), self.weights.weight_rs_for_role(r.rs, role)))
++            .map(|r| (r.clone(), self.weights.weight_rs_for_role(&r.rs, role)))
+             .collect();
+         let res = NetDir::pick_n_weighted(rng, n, filtered_weighted_relays.as_slice());
+         let n_found = res.len();
+@@ -1805,7 +1800,7 @@ impl NetDir {
+     /// Compute the weight with which `relay` will be selected for a given
+     /// `role`.
+     pub fn relay_weight<'a>(&'a self, relay: &Relay<'a>, role: WeightRole) -> RelayWeight {
+-        RelayWeight(self.weights.weight_rs_for_role(relay.rs, role))
++        RelayWeight(self.weights.weight_rs_for_role(&relay.rs, role))
+     }
+ 
+     /// Compute the total weight with which any relay matching `usable`
+@@ -1822,7 +1817,7 @@ impl NetDir {
+             .filter_map(|unchecked| {
+                 if usable(&unchecked) {
+                     Some(RelayWeight(
+-                        self.weights.weight_rs_for_role(unchecked.rs, role),
++                        self.weights.weight_rs_for_role(&unchecked.rs, role),
+                     ))
+                 } else {
+                     None
+@@ -1839,7 +1834,7 @@ impl NetDir {
+     /// then other weight-related functions will call its weight zero.
+     pub fn weight_by_rsa_id(&self, rsa_id: &RsaIdentity, role: WeightRole) -> Option<RelayWeight> {
+         self.by_rsa_id_unchecked(rsa_id)
+-            .map(|unchecked| RelayWeight(self.weights.weight_rs_for_role(unchecked.rs, role)))
++            .map(|unchecked| RelayWeight(self.weights.weight_rs_for_role(&unchecked.rs, role)))
+     }
+ 
+     /// Return all relays in this NetDir known to be in the same family as
+@@ -2099,13 +2094,20 @@ impl NetDir {
+ 
+ impl MdReceiver for NetDir {
+     fn missing_microdescs(&self) -> Box<dyn Iterator<Item = &MdDigest> + '_> {
+-        Box::new(self.rsidx_by_missing.keys())
++        // LAB #117: the wanted digests whose row has no microdescriptor yet.
++        Box::new(
++            self.rows
++                .wanted_rows()
++                .filter(|&i| !self.mds.has(i))
++                .map(|i| self.rows.digest(i)),
++        )
+     }
+     fn add_microdesc(&mut self, md: MicrodescAndHash) -> bool {
+-        self.add_arc_microdesc(Arc::new(md))
++        // LAB #117: converted into a row; the parsed microdescriptor is dropped here.
++        self.add_md(&md)
+     }
+     fn n_missing(&self) -> usize {
+-        self.rsidx_by_missing.len()
++        self.mds.n_missing()
+     }
+ }
+ 
+@@ -2183,7 +2185,8 @@ impl<'a> Relay<'a> {
+     ///
+     /// This function is only available if the crate was built with
+     /// its `experimental-api` feature.
+-    #[cfg(feature = "experimental-api")]
++    // LAB #117: not available: the router status is not kept (compact rows).
++    #[cfg(all(feature = "experimental-api", any()))]
+     pub fn rs(&self) -> &netstatus::MdRouterStatus {
+         self.rs
+     }
+@@ -2196,7 +2199,8 @@ impl<'a> Relay<'a> {
+     ///
+     /// This function is only available if the crate was built with
+     /// its `experimental-api` feature.
+-    #[cfg(feature = "experimental-api")]
++    // LAB #117: not available: the microdescriptor is not kept (compact rows).
++    #[cfg(all(feature = "experimental-api", any()))]
+     pub fn md(&self) -> &MicrodescAndHash {
+         self.md
+     }
+@@ -2321,7 +2325,7 @@ mod test {
+ 
+         let missing: HashSet<_> = dir.missing_microdescs().collect();
+         assert_eq!(missing.len(), 40);
+-        assert_eq!(missing.len(), dir.netdir.c_relays().len());
++        assert_eq!(missing.len(), dir.netdir.rows.len());
+         for md in &microdescs {
+             assert!(missing.contains(md.digest()));
+         }
+diff --git a/crates/tor-netdir/src/weight.rs b/crates/tor-netdir/src/weight.rs
+index f6fb3f2..098e412 100644
+--- a/crates/tor-netdir/src/weight.rs
++++ b/crates/tor-netdir/src/weight.rs
+@@ -184,9 +184,52 @@ bitflags! {
+     }
+ }
+ 
++/// LAB #117: what the weights read of a router status: a parsed one (while the
++/// `WeightSet` is computed from the consensus) or the view of a compact row.
++pub(crate) trait WeightRs {
++    /// Guard flag.
++    fn is_flagged_guard(&self) -> bool;
++    /// Exit flag.
++    fn is_flagged_exit(&self) -> bool;
++    /// V2Dir flag.
++    fn is_flagged_v2dir(&self) -> bool;
++    /// Bandwidth.
++    fn bandwidth(&self) -> &netstatus::RelayBandwidth;
++}
++
++impl WeightRs for MdRouterStatus {
++    fn is_flagged_guard(&self) -> bool {
++        MdRouterStatus::is_flagged_guard(self)
++    }
++    fn is_flagged_exit(&self) -> bool {
++        MdRouterStatus::is_flagged_exit(self)
++    }
++    fn is_flagged_v2dir(&self) -> bool {
++        MdRouterStatus::is_flagged_v2dir(self)
++    }
++    fn bandwidth(&self) -> &netstatus::RelayBandwidth {
++        MdRouterStatus::bandwidth(self)
++    }
++}
++
++impl WeightRs for crate::compact::RsView<'_> {
++    fn is_flagged_guard(&self) -> bool {
++        crate::compact::RsView::is_flagged_guard(*self)
++    }
++    fn is_flagged_exit(&self) -> bool {
++        crate::compact::RsView::is_flagged_exit(*self)
++    }
++    fn is_flagged_v2dir(&self) -> bool {
++        crate::compact::RsView::is_flagged_v2dir(*self)
++    }
++    fn bandwidth(&self) -> &netstatus::RelayBandwidth {
++        crate::compact::RsView::bandwidth(*self)
++    }
++}
++
+ impl WeightKind {
+     /// Return the appropriate WeightKind for a relay.
+-    fn for_rs(rs: &MdRouterStatus) -> Self {
++    fn for_rs<R: WeightRs + ?Sized>(rs: &R) -> Self {
+         let mut r = WeightKind::empty();
+         if rs.is_flagged_guard() {
+             r |= WeightKind::GUARD;
+@@ -238,7 +281,7 @@ impl WeightSet {
+     /// NOTE: This function _does not_ consider whether the relay in question
+     /// actually matches the given role.  For example, if `role` is Guard
+     /// we don't check whether or not `rs` actually has the Guard flag.
+-    pub(crate) fn weight_rs_for_role(&self, rs: &MdRouterStatus, role: WeightRole) -> u64 {
++    pub(crate) fn weight_rs_for_role<R: WeightRs + ?Sized>(&self, rs: &R, role: WeightRole) -> u64 {
+         self.weight_bw_for_role(WeightKind::for_rs(rs), rs.bandwidth(), role)
+     }
+ 
+diff --git a/lab117/side-by-side.ps1 b/lab117/side-by-side.ps1
+new file mode 100644
+index 0000000..00ef4cb
+--- /dev/null
++++ b/lab117/side-by-side.ps1
+@@ -0,0 +1,7 @@
++# #117 (lab host suite): stock tor-netdir and the compact tor-netdir side by side.
++# Fails (exit != 0) on any difference, and when the private directory copy is missing.
++#   powershell -File lab117/side-by-side.ps1 [-Dir C:/Projects/SimpleGo-private/116]
++param([string]$Dir = 'C:/Projects/SimpleGo-private/116')
++$env:SG_DIR_117 = $Dir
++& "$PSScriptRoot/../host-test.ps1" -Cmd 'cargo test -p tor-netdir-sbs --release --test side_by_side -- --nocapture --test-threads=1'
++exit $LASTEXITCODE
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index f4ea9a9..accc684 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -11,7 +11,7 @@ crate-type = ["rlib", "staticlib"]
+ # Host measurement binary: real Tokio + rustls runtime from tor-rtcompat.
+ host = ["tokio/rt-multi-thread", "tokio/net", "dep:tracing-subscriber", "tracing-subscriber/env-filter", "arti-client/compression"]
+ # #116: the compact directory study (host only): raw document access.
+-host-compact = ["host", "durable", "dep:tor-netdoc", "dep:tor-llcrypto", "dep:tor-protover", "dep:tor-hscrypto", "dep:rand", "dep:rand_chacha", "dep:digest", "tor-netdir/experimental-api"]
++host-compact = ["host", "durable", "dep:tor-netdoc", "dep:tor-llcrypto", "dep:tor-protover", "dep:tor-hscrypto", "dep:rand", "dep:rand_chacha", "dep:digest", "dep:tor-netdir-stock"]
+ # RAM guard state and the compact RAM directory store (the device storage design).
+ lab-live = ["arti-client/lab-live"]
+ # #082: durable Guard and timeout state, Guards committed before use.
+@@ -37,6 +37,8 @@ miniz_oxide = "0.9"
+ ring = "=0.17.14"
+ tor-linkspec = { path = "../crates/tor-linkspec" }
+ tor-netdir = { path = "../crates/tor-netdir" }
++# LAB #117: stock tor-netdir for the #116 host tool (its reference side); never in the archive.
++tor-netdir-stock = { path = "../crates/tor-netdir-stock", optional = true, features = ["experimental-api", "hs-client"] }
+ tor-netdoc = { path = "../crates/tor-netdoc", optional = true }
+ tor-llcrypto = { path = "../crates/tor-llcrypto", optional = true }
+ tor-protover = { path = "../crates/tor-protover", optional = true }
+diff --git a/p4-tor/src/bin/host-compact.rs b/p4-tor/src/bin/host-compact.rs
+index 183b036..b388574 100644
+--- a/p4-tor/src/bin/host-compact.rs
++++ b/p4-tor/src/bin/host-compact.rs
+@@ -1,4 +1,5 @@
+ //! #116 (host only, lab): the compact directory study.
++//! LAB #117: its stock side is now the vendored stock crate (`tor-netdir-stock`): tor-netdir itself is compact.
+ #![allow(deprecated)]
+ //!
+ //! Usage: host-compact SLOTFILE OUTDIR
+@@ -20,7 +21,7 @@ use serde_json::json;
+ use std::collections::HashMap;
+ use std::sync::Arc;
+ use tor_linkspec::{CircTarget, HasAddrs, HasRelayIds, RelayIdType};
+-use tor_netdir::{MdReceiver, NetDir, PartialNetDir, WeightRole};
++use tor_netdir_stock::{MdReceiver, NetDir, PartialNetDir, WeightRole};
+ use tor_netdoc::doc::microdesc::{MicrodescReader};
+ use tor_netdoc::doc::netstatus::{md::NetworkStatus as MdConsensus, RelayWeight as RsWeight};
+ use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
+@@ -99,7 +100,7 @@ fn build_compact(nd: &NetDir, cons: &MdConsensus) -> (Compact, HashMap<String, u
+     let mut v6 = Vec::new();
+     let mut recs = Vec::with_capacity(cons.routers.len());
+     // By rsa id from the consensus order (the consensus is sorted by rsa id).
+-    let mut mds: HashMap<[u8; 32], tor_netdir::Relay<'_>> = HashMap::new();
++    let mut mds: HashMap<[u8; 32], tor_netdir_stock::Relay<'_>> = HashMap::new();
+     for r in nd.relays() {
+         mds.insert(*r.md().digest(), r);
+     }
+@@ -309,7 +310,7 @@ fn main() -> anyhow::Result<()> {
+     // stock computes it, summed, to pin this directory's numbers in the report.
+     let tot: Vec<(String, f64)> = roles.iter().map(|&role| {
+         let t = nd.total_weight(role, |_| true);
+-        (format!("{role:?}"), t.checked_div(tor_netdir::RelayWeight::from(1u64)).unwrap_or(0.0))
++        (format!("{role:?}"), t.checked_div(tor_netdir_stock::RelayWeight::from(1u64)).unwrap_or(0.0))
+     }).collect();
+     fails.truncate(40);
+     println!("P4TOR {}", json!({"event":"diff_v1","relays_checked":checked,"fails":fails,"total_weights":tot}));
+@@ -389,7 +390,7 @@ fn diff_v2(nd: &NetDir, cons: &MdConsensus, c: &Compact, trials: u64) -> anyhow:
+             _ => true,
+         }
+     };
+-    let spred = |role: WeightRole, r: &tor_netdir::Relay<'_>| -> bool {
++    let spred = |role: WeightRole, r: &tor_netdir_stock::Relay<'_>| -> bool {
+         let d = r.low_level_details();
+         match role {
+             WeightRole::Guard => d.is_suitable_as_guard(),
+@@ -411,7 +412,7 @@ fn diff_v2(nd: &NetDir, cons: &MdConsensus, c: &Compact, trials: u64) -> anyhow:
+     for r in nd.relays() {
+         let rec = c.by_rsa(r.rsa_id().as_bytes().try_into()?).ok_or_else(|| anyhow::anyhow!("missing"))?;
+         for &role in &roles {
+-            if nd.relay_weight(&r, role) != tor_netdir::RelayWeight::from(ws.weight(rec, role)) { wfail += 1; }
++            if nd.relay_weight(&r, role) != tor_netdir_stock::RelayWeight::from(ws.weight(rec, role)) { wfail += 1; }
+             if spred(role, &r) != cpred(role, rec) { pfail += 1; }
+         }
+     }
