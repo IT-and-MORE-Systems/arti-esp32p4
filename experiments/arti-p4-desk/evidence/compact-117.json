@@ -1,0 +1,527 @@
+{
+ "assignment": "117",
+ "date": "2026-12-15",
+ "note": "Numbers only. The directory is the newest slot of the private copy of #116 (2026-12-14, 10,116 relays, 10,265 microdescriptors), never in the repo; board captures stay private. No relay identities, addresses or keys.",
+ "side_by_side": {
+  "tool": "lab crates/tor-netdir-sbs, test side_by_side (lab117/side-by-side.ps1)",
+  "host": "x86_64-pc-windows-msvc",
+  "rows": [
+   {
+    "case": "private_directory",
+    "compact": {
+     "crow": 80,
+     "md_side": 925728,
+     "mdrow": 76,
+     "mds": 10116,
+     "relays": 10116,
+     "rings": 250680,
+     "rows": 998900
+    },
+    "mds": 10265,
+    "relays": 10116,
+    "usable": 10116
+   },
+   {
+    "case": "private_directory",
+    "checks": 2209445,
+    "counts": {
+     "add_microdesc": 9751,
+     "add_microdesc.shared": 514,
+     "all_relays": 30348,
+     "all_relays.len": 3,
+     "by_id.ed": 29837,
+     "by_id.rsa": 29837,
+     "by_ids": 208859,
+     "by_ids_detailed": 208859,
+     "circ_target_from_verbatim_linkspecs": 360,
+     "client_protocol_status": 3,
+     "have_enough_paths": 20,
+     "hs_dirs_download": 1050,
+     "hs_time_period": 3,
+     "ids_listed": 208859,
+     "in_same_family": 464314,
+     "in_same_subnet": 464314,
+     "known_family_members": 29837,
+     "lifetime": 3,
+     "missing_microdescs": 21,
+     "n_missing": 21,
+     "n_missing.shared": 2,
+     "params": 3,
+     "pick_n_relays": 17360,
+     "pick_n_relays.rng_after": 17360,
+     "pick_relay": 17850,
+     "pick_relay.rng_after": 17850,
+     "reader.n_missing": 2,
+     "reader.relays": 2,
+     "refill.n_missing": 1,
+     "relay": 29837,
+     "relay_protocol_status": 3,
+     "relay_weight": 208859,
+     "relays.len": 3,
+     "total_weight.all": 21,
+     "total_weight.usable_guard": 21,
+     "unusable.by_id": 511,
+     "unusable.ids_listed": 511,
+     "unusable.weight_by_rsa_id": 3577,
+     "weight_by_rsa_id": 208859
+    },
+    "fails": 0
+   },
+   {
+    "case": "testnet_default",
+    "checks": 50386,
+    "counts": {
+     "add_microdesc": 40,
+     "all_relays": 80,
+     "all_relays.len": 2,
+     "by_id.ed": 80,
+     "by_id.rsa": 80,
+     "by_ids": 560,
+     "by_ids_detailed": 560,
+     "circ_target_from_verbatim_linkspecs": 80,
+     "client_protocol_status": 2,
+     "have_enough_paths": 7,
+     "hs_dirs_download": 600,
+     "hs_time_period": 2,
+     "ids_listed": 560,
+     "in_same_family": 6400,
+     "in_same_subnet": 6400,
+     "known_family_members": 80,
+     "lifetime": 2,
+     "missing_microdescs": 8,
+     "n_missing": 8,
+     "params": 2,
+     "pick_n_relays": 11200,
+     "pick_n_relays.rng_after": 11200,
+     "pick_relay": 5600,
+     "pick_relay.rng_after": 5600,
+     "refill.n_missing": 1,
+     "relay": 80,
+     "relay_protocol_status": 2,
+     "relay_weight": 560,
+     "relays.len": 2,
+     "total_weight.all": 14,
+     "total_weight.usable_guard": 14,
+     "weight_by_rsa_id": 560
+    },
+    "fails": 0
+   },
+   {
+    "edge": {
+     "distinct_ed": 36,
+     "dup_digest": true,
+     "dup_rsa": true,
+     "mds": 38
+    }
+   },
+   {
+    "case": "testnet_edge_cases",
+    "checks": 48457,
+    "counts": {
+     "add_microdesc": 38,
+     "all_relays": 78,
+     "all_relays.len": 2,
+     "by_id.ed": 70,
+     "by_id.rsa": 70,
+     "by_ids": 490,
+     "by_ids_detailed": 490,
+     "circ_target_from_verbatim_linkspecs": 70,
+     "client_protocol_status": 2,
+     "have_enough_paths": 8,
+     "hs_dirs_download": 600,
+     "hs_time_period": 2,
+     "ids_listed": 490,
+     "in_same_family": 5600,
+     "in_same_subnet": 5600,
+     "known_family_members": 70,
+     "lifetime": 2,
+     "missing_microdescs": 9,
+     "n_missing": 9,
+     "params": 2,
+     "pick_n_relays": 11200,
+     "pick_n_relays.rng_after": 11200,
+     "pick_relay": 5600,
+     "pick_relay.rng_after": 5600,
+     "refill.n_missing": 1,
+     "relay": 70,
+     "relay_protocol_status": 2,
+     "relay_weight": 490,
+     "relays.len": 2,
+     "total_weight.all": 14,
+     "total_weight.usable_guard": 14,
+     "unusable.by_id": 8,
+     "unusable.ids_listed": 8,
+     "unusable.weight_by_rsa_id": 56,
+     "weight_by_rsa_id": 490
+    },
+    "fails": 0
+   },
+   {
+    "case": "testnet_zero_weights",
+    "checks": 50368,
+    "counts": {
+     "add_microdesc": 40,
+     "all_relays": 80,
+     "all_relays.len": 2,
+     "by_id.ed": 80,
+     "by_id.rsa": 80,
+     "by_ids": 560,
+     "by_ids_detailed": 560,
+     "circ_target_from_verbatim_linkspecs": 80,
+     "client_protocol_status": 2,
+     "have_enough_paths": 1,
+     "hs_dirs_download": 600,
+     "hs_time_period": 2,
+     "ids_listed": 560,
+     "in_same_family": 6400,
+     "in_same_subnet": 6400,
+     "known_family_members": 80,
+     "lifetime": 2,
+     "missing_microdescs": 2,
+     "n_missing": 2,
+     "params": 2,
+     "pick_n_relays": 11200,
+     "pick_n_relays.rng_after": 11200,
+     "pick_relay": 5600,
+     "pick_relay.rng_after": 5600,
+     "refill.n_missing": 1,
+     "relay": 80,
+     "relay_protocol_status": 2,
+     "relay_weight": 560,
+     "relays.len": 2,
+     "total_weight.all": 14,
+     "total_weight.usable_guard": 14,
+     "weight_by_rsa_id": 560
+    },
+    "fails": 0
+   }
+  ]
+ },
+ "mutations": [
+  {
+   "fault": "duplicate RSA id / microdescriptor digest: first row wins instead of last",
+   "caught": "testnet_edge_cases: 2,436 of 48,457 checks differ"
+  },
+  {
+   "fault": "ed25519 index: first microdescriptor wins instead of most recent",
+   "caught": "testnet_edge_cases: 24 of 48,457 checks differ"
+  },
+  {
+   "fault": "lookup by RSA id drops some rows",
+   "caught": "all four cases (private directory: 4,085 of 2,209,445)"
+  },
+  {
+   "fault": "further addresses in reverse order",
+   "caught": "testnet_edge_cases: 4 checks differ"
+  }
+ ],
+ "measure_host64": [
+  {
+   "mds": 10265,
+   "pointer_bits": 64,
+   "relays": 10116,
+   "split": 9751
+  },
+  {
+   "after_batches": 6045970,
+   "build_peak": 8014184,
+   "copies": [
+    {
+     "batch_alloc": 299160,
+     "batch_mds": 500,
+     "both_copies_alive_extra": 883288,
+     "make_mut_alloc": 921336
+    },
+    {
+     "batch_alloc": 7104,
+     "batch_mds": 14,
+     "both_copies_alive_extra": 756896,
+     "make_mut_alloc": 754712
+    }
+   ],
+   "netdir": 6079632,
+   "netdir_blocks": 19887,
+   "relays": 10116,
+   "side": "stock",
+   "usable": 10116
+  },
+  {
+   "after_batches": 2194374,
+   "build_peak": 5254516,
+   "copies": [
+    {
+     "batch_alloc": 335228,
+     "batch_mds": 500,
+     "both_copies_alive_extra": 197680,
+     "make_mut_alloc": 944
+    },
+    {
+     "batch_alloc": 136328,
+     "batch_mds": 14,
+     "both_copies_alive_extra": 125032,
+     "make_mut_alloc": 960
+    }
+   ],
+   "netdir": 2150684,
+   "netdir_blocks": 525,
+   "relays": 10116,
+   "side": "compact",
+   "usable": 10116
+  },
+  {
+   "compact_bytes": {
+    "crow": 80,
+    "md_side": 925728,
+    "mdrow": 76,
+    "mds": 10116,
+    "relays": 10116,
+    "rings": 250680,
+    "rows": 998900
+   }
+  }
+ ],
+ "measure_host32": [
+  {
+   "mds": 10265,
+   "pointer_bits": 32,
+   "relays": 10116,
+   "split": 9751
+  },
+  {
+   "after_batches": 5187438,
+   "build_peak": 7029200,
+   "copies": [
+    {
+     "batch_alloc": 273380,
+     "batch_mds": 500,
+     "both_copies_alive_extra": 764636,
+     "make_mut_alloc": 798888
+    },
+    {
+     "batch_alloc": 6360,
+     "batch_mds": 14,
+     "both_copies_alive_extra": 650656,
+     "make_mut_alloc": 648520
+    }
+   ],
+   "netdir": 5217896,
+   "netdir_blocks": 19887,
+   "relays": 10116,
+   "side": "stock",
+   "usable": 10116
+  },
+  {
+   "after_batches": 2146350,
+   "build_peak": 4753336,
+   "copies": [
+    {
+     "batch_alloc": 307852,
+     "batch_mds": 500,
+     "both_copies_alive_extra": 182164,
+     "make_mut_alloc": 740
+    },
+    {
+     "batch_alloc": 136044,
+     "batch_mds": 14,
+     "both_copies_alive_extra": 124764,
+     "make_mut_alloc": 748
+    }
+   ],
+   "netdir": 2104824,
+   "netdir_blocks": 525,
+   "relays": 10116,
+   "side": "compact",
+   "usable": 10116
+  },
+  {
+   "compact_bytes": {
+    "crow": 80,
+    "md_side": 912988,
+    "mdrow": 76,
+    "mds": 10116,
+    "relays": 10116,
+    "rings": 225612,
+    "rows": 998884
+   }
+  }
+ ],
+ "board": {
+  "image": "r117a: r115b's settings (XIP off, exit path off, home relay's onion, Phone-like heap 12,288 KiB, 7 MiB region, Tor/runtime/decoder at priority 3) with the compact tor-netdir; app 5,798,064 B",
+  "note": "Figures from budget114.py over the private captures (sizes and times only). normal = Tor's Rust heap outside the region; region = the 7 MiB region's peak use.",
+  "runs": {
+   "t117a": {
+    "what": "COM-open boot after the install: warm start from #115's card store (consensus 9 h old), Arti's own diff applied, save",
+    "ready_s_after_boot": 39.4,
+    "budget": {
+     "from_ms": 0,
+     "to_ms": null,
+     "ready_ms": 39424,
+     "normal_now_max": 7346643,
+     "normal_peak": 8178915,
+     "c_heap_peak": 96268,
+     "normal_at_rest": [
+      4837853,
+      5009139
+     ],
+     "region_peak": 4877765,
+     "region_used_last": 0,
+     "outside_lowest_free": 7023360,
+     "outside_lowest_largest": 983040
+    },
+    "task_wdt_reports": 0,
+    "internal_lowest_free": 205364
+   },
+   "t117c": {
+    "what": "cold start: sdformat, torphone warm 12288, display load 3000/15000, torgo",
+    "ready_s_after_torgo": 262.3,
+    "phases_s_after_torgo": {
+     "dir_consensus": 11.0,
+     "dir_certs": 100.3,
+     "dir_microdescs": 108.6,
+     "first_circuit": 203.7,
+     "ready": 262.3
+    },
+    "consensus_body": {
+     "bytes": 764373,
+     "ms": 40316,
+     "kib_s": 18.5
+    },
+    "saved_s_after_ready": 123.1,
+    "load_fps": 20.0,
+    "budget_to_ready": {
+     "from_ms": 0,
+     "to_ms": 301687,
+     "ready_ms": 301687,
+     "normal_now_max": 8325284,
+     "normal_peak": 8796466,
+     "c_heap_peak": 96400,
+     "region_peak": 4839657,
+     "region_used_last": 0,
+     "outside_lowest_free": 6057592,
+     "outside_lowest_largest": 983040
+    },
+    "budget": {
+     "from_ms": 0,
+     "to_ms": null,
+     "ready_ms": 301687,
+     "normal_now_max": 9120370,
+     "normal_peak": 9512326,
+     "c_heap_peak": 96400,
+     "normal_at_rest": [
+      5636330,
+      9120370
+     ],
+     "region_peak": 4839657,
+     "region_used_last": 0,
+     "outside_lowest_free": 5297048,
+     "outside_lowest_largest": 983040
+    },
+    "normal_after_save": [
+     5636330,
+     5695525
+    ],
+    "task_wdt_reports": 10,
+    "internal_lowest_free": 91928
+   },
+   "t117w": {
+    "what": "warm start (torphone warm 12288), at rest 38 min; torupdate at 20:08 under the display load: no consensus within 600 s (81 requests, 0 bytes, 0 failures); no save within 400 s",
+    "ready_s_after_boot": 23.3,
+    "budget_to_update": {
+     "from_ms": 0,
+     "to_ms": 2323230,
+     "ready_ms": 23293,
+     "normal_now_max": 6095617,
+     "normal_peak": 8120295,
+     "c_heap_peak": 396,
+     "normal_at_rest": [
+      5278583,
+      6095617
+     ],
+     "region_peak": 4839657,
+     "region_used_last": 0,
+     "outside_lowest_free": 8294724,
+     "outside_lowest_largest": 983040
+    },
+    "task_wdt_reports": 0,
+    "internal_lowest_free": 191352
+   },
+   "t117f": {
+    "what": "the same boot (no reset): torupdate again at 20:25: a diff of 26,161 B applied 29.1 s later, saved 286.5 s after it",
+    "budget": {
+     "from_ms": 0,
+     "to_ms": null,
+     "ready_ms": 3609068,
+     "normal_now_max": 7359605,
+     "normal_peak": 8402219,
+     "c_heap_peak": 96120,
+     "normal_at_rest": [
+      4884849,
+      7359605
+     ],
+     "region_peak": 4839661,
+     "region_used_last": 0,
+     "outside_lowest_free": 4729940,
+     "outside_lowest_largest": 983040
+    },
+    "region_used_max": 4839661,
+    "normal_after_save": 4884849,
+    "task_wdt_reports": 1,
+    "internal_lowest_free": 190936
+   }
+  },
+  "for_comparison_115": {
+   "t115c3": {
+    "from_ms": 0,
+    "to_ms": null,
+    "ready_ms": 328703,
+    "normal_now_max": 10725846,
+    "normal_peak": 10887052,
+    "c_heap_peak": 96416,
+    "normal_at_rest": [
+     10667946,
+     10713695
+    ],
+    "region_peak": 4877765,
+    "region_used_last": 1220880,
+    "outside_lowest_free": 3590496,
+    "outside_lowest_largest": 983040
+   },
+   "t115w": {
+    "from_ms": 0,
+    "to_ms": null,
+    "ready_ms": null,
+    "normal_now_max": 7508965,
+    "normal_peak": 9079056,
+    "c_heap_peak": 368,
+    "region_peak": 4879229,
+    "region_used_last": 1221240,
+    "outside_lowest_free": 6798016,
+    "outside_lowest_largest": 983040
+   },
+   "t115f": {
+    "from_ms": 0,
+    "to_ms": null,
+    "ready_ms": 82861,
+    "normal_now_max": 8468544,
+    "normal_peak": 9979020,
+    "c_heap_peak": 96052,
+    "normal_at_rest": [
+     6944610,
+     8050306
+    ],
+    "region_peak": 6099107,
+    "region_used_last": 1221000,
+    "outside_lowest_free": 3615472,
+    "outside_lowest_largest": 638976
+   },
+   "t115c3_task_wdt_reports": 6,
+   "t115c3_internal_lowest_free": 82892
+  }
+ },
+ "archive": {
+  "version": "0.117.0",
+  "bytes": 63866664,
+  "sha256": "e1000a3c67ad73592769b8c68846f1ff082e59420cb8ff7b5f78f923af6a12bf",
+  "link_check": "PASS (build only)"
+ }
+}

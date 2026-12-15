@@ -338,3 +338,17 @@ bytes, into the private folder), `lab116/window116.py DIR` (smallest LZMA dictio
 declared window), `lab116/lzdist116.py FILE` (every LZMA match's distance). Numbers:
 [`evidence/compact-116.json`](evidence/compact-116.json). Design:
 [#116](../../docs/engineering/116-compact-directory-design.md).
+
+## #117: compact rows behind NetDir (step 1 of #116)
+
+`lab117.patch` (against "lab116 state (end of #116)", lab commit "lab117 state (end of #117)"): tor-netdir
+keeps one compact row per router status and per microdescriptor (`crates/tor-netdir/src/compact.rs`); the
+parsed router list and microdescriptors are dropped after conversion. Two lab crates, never in the archive:
+`crates/tor-netdir-stock` (stock tor-netdir 0.49.0, unchanged, renamed) and `crates/tor-netdir-sbs` (the
+side-by-side test and `sbs-measure DIR`, the host measure of both NetDirs and of tor-dirmgr's copy per
+batch). Host suite: `powershell -File lab117/side-by-side.ps1 [-Dir PRIVATE_DIR]` (fails on any difference
+and when the private directory copy is missing). `p4-tor` `host-compact` now takes stock's side from
+`tor-netdir-stock`. `guard117.py PRIVATE LABEL RUN MINUTES STEP...`: `console114.py`, and on a panic or an
+unexpected boot the board is held in the ROM loader at once. Numbers:
+[`evidence/compact-117.json`](evidence/compact-117.json). Results:
+[#117](../../docs/engineering/117-compact-netdir-results.md).
