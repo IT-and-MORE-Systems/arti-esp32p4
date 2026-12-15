@@ -214,9 +214,11 @@ rule, request headers (no request code changed).
 | 120, 121 | install r114b, its COM-open reset (t114o, the older store) | warm 3, 4 |
 | 122 | `sdformat`, `torphone warm` (t114k, cold) | cold 2 |
 | 123 | `torphone warm` (t114s, warm from the save) | warm 5 |
-| (end) | install r113a (main, normal heap, no region), port not opened | warm 6 |
+| 124 | install r113a (main, normal heap, no region) at the end, port not opened | warm 6 |
 
 **6 of 10 warm, 2 of 4 cold.** No boot loop, no panic. Not boots: `sdtodir`, `sdseed`, the cancels.
+COM8 is left on **r113a** (main, normal heap, no region); tor_dir holds the card store of 22:00 (the
+`sdtodir` copy); the card holds the 00:00 consensus saved by t114k.
 
 ## Follow-ups
 
@@ -225,4 +227,11 @@ rule, request headers (no request code changed).
   block up to 12,288 microdescriptors; it does not check for the second. On the Phone-like heap both
   fitted (many free blocks of 983,040 B). Making the export fallible (a reservation that defers the
   save) and the sort in place would remove the abort risk on a heap with a single 0.7 MB hole.
-- **The refresh at Arti's own time** (not requested) was not seen: none came within the watch windows.
+- **The refresh at Arti's own time** (not requested) was not seen: none came within the watch windows
+  (the requested one, t114o, was a diff while READY). A second requested refresh in the warm boot after
+  the cold start's save would have needed the next hourly consensus (about 45 minutes): not run.
+- **The first capture after an install** begins about 9 s into the COM-open boot (the port comes back
+  after the reset), so t114w's and t114o's boot rows (`arena_set`) are missing; their region rows every
+  30 s and the later boots' `arena_set` (rc 0, 7,340,032 B) show the same region.
+
+Time: 23:52 to 01:24 (1 h 32 min) of the 3 hours.
