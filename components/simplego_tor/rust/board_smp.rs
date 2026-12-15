@@ -1043,6 +1043,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         CONNECTS_AT_READY.store(counters.connects.load(Relaxed), Relaxed);
         sink.emit(json!({"event":"tor_ready","warm":warm_start,"since_start_ms":t0.elapsed().as_millis() as u64,
             "stale_refused":arti_client::lab_observe::dir::stale_refusals(),
+            "compact_load":arti_client::lab_observe::dir_pre::compact_load(),
             "bootstrap_ms":boot.as_millis() as u64,"utc_ms":lock(&tc).now_ms(Instant::now()),
             "connects":counters.connects.load(Relaxed),"observe":warm::observe(),"res":sink.resources()}));
         board::stacks(11);

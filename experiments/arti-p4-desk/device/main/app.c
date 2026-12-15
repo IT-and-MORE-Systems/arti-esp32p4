@@ -209,6 +209,36 @@ static int linkloss(unsigned secs)
     return -1;
 }
 
+/* #118: the Ethernet driver allocates every received frame in internal RAM, and
+ * lwIP keeps it there until Tor reads the socket: under the display load a cold
+ * start held up to about 117 KB of frames there (t117c). Like the Phone's
+ * esp_hosted path (#083: RX copies in PSRAM), each frame is copied into PSRAM
+ * and the internal one freed at once; without PSRAM the frame goes on as is.
+ * The glue frees the buffer with free(), which takes either. L2 TAP is off. */
+static atomic_uint s_rx_psram_fail;
+/* Console `ethpsram on|off` (lab, A/B): off passes the internal frame on as before #118. */
+static atomic_bool s_rx_psram_on = true;
+static void eth_psram_set(bool on)
+{
+    atomic_store(&s_rx_psram_on, on);
+    printf("SG118 {\"event\":\"ethpsram\",\"on\":%s}\n", on ? "true" : "false");
+}
+static esp_err_t eth_rx_psram(esp_eth_handle_t h, uint8_t *buf, uint32_t len, void *priv, void *info)
+{
+    (void)h;
+    (void)info;
+    if (!atomic_load(&s_rx_psram_on)) return esp_netif_receive((esp_netif_t *)priv, buf, len, NULL);
+    uint8_t *ps = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (ps) {
+        memcpy(ps, buf, len);
+        free(buf);
+        buf = ps;
+    } else {
+        atomic_fetch_add(&s_rx_psram_fail, 1);
+    }
+    return esp_netif_receive((esp_netif_t *)priv, buf, len, NULL);
+}
+
 static int ethernet_up(void)
 {
     state = xEventGroupCreate();
@@ -236,6 +266,8 @@ static int ethernet_up(void)
     /* No hostname in DHCP: an empty name adds no option 12 (lwIP dhcp.c). */
     if (esp_netif_set_hostname(netif, "") != ESP_OK) return 34;
     if (esp_netif_attach(netif, esp_eth_new_netif_glue(handle)) != ESP_OK) return 35;
+    /* #118: received frames into PSRAM (after the glue set its own input). */
+    if (esp_eth_update_input_path_info(handle, eth_rx_psram, netif) != ESP_OK) return 37;
     if (esp_eth_start(handle) != ESP_OK) return 36;
     return 0;
 }
@@ -390,9 +422,10 @@ void mem_row(const char *tag)
     core_bytes = cs.bytes; core_peak = cs.peak_bytes; core_blocks = cs.blocks;
 #endif
     printf("SG102 {\"event\":\"mem2\",\"tag\":\"%s\",\"s\":%" PRId64 ",\"psram_total\":%zu,\"internal_total\":%zu,"
-           "\"core\":[%zu,%zu,%zu]}\n", tag, esp_timer_get_time() / 1000000,
+           "\"core\":[%zu,%zu,%zu],\"rx_psram_fail\":%u}\n", tag, esp_timer_get_time() / 1000000,
            heap_caps_get_total_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM),
-           heap_caps_get_total_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL), core_bytes, core_peak, core_blocks);
+           heap_caps_get_total_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL), core_bytes, core_peak, core_blocks,
+           atomic_load(&s_rx_psram_fail));
     sgtor_service_mem_row(tag);
     lab_arena_row(tag);
 }
@@ -763,6 +796,8 @@ static void console_line(char *line)
     else if (strncmp(line, "dispload ", 9) == 0) lab115_dispload(line + 9);
     else if (strcmp(line, "cpusample on") == 0) lab115_cpusample(true);
     else if (strcmp(line, "cpusample off") == 0) lab115_cpusample(false);
+    else if (strcmp(line, "ethpsram on") == 0) eth_psram_set(true);
+    else if (strcmp(line, "ethpsram off") == 0) eth_psram_set(false);
     else if (strcmp(line, "torstk") == 0) lab115_stacks(false);
     else if (strcmp(line, "torstk reset") == 0) lab115_stacks(true);
     else if (strncmp(line, "torprio ", 8) == 0) lab115_torprio(line + 8);
@@ -852,6 +887,8 @@ static bool sd_hold(void)
         /* #115 (lab): set before Tor starts */
         else if (strncmp(line, "dispload ", 9) == 0) lab115_dispload(line + 9);
         else if (strcmp(line, "cpusample on") == 0) lab115_cpusample(true);
+        else if (strcmp(line, "ethpsram on") == 0) eth_psram_set(true);
+        else if (strcmp(line, "ethpsram off") == 0) eth_psram_set(false);
         else if (strncmp(line, "torprio ", 8) == 0) lab115_torprio(line + 8);
     }
     FILE *m = fopen(SD_MARKER, "w");

@@ -450,3 +450,43 @@ same start ceiling, same thread stacks, same save rule. Details:
 | | |
 | --- | --- |
 | Archive 0.117.0 | 63,866,664 B, SHA-256 `e1000a3c67ad73592769b8c68846f1ff082e59420cb8ff7b5f78f923af6a12bf`; Phone link check **PASS** (build only) |
+
+## 18. The compact store on the SD card (#118)
+
+Archive 0.118.0 replaces 0.117.0: same API, same region (7 MiB, fixed layout of section 15), same start ceiling,
+same thread stacks, same save rule. Details: [#118 results](engineering/118-compact-store-results.md).
+
+- **What changed:** after each directory save Tor also writes `compact0.bin` / `compact1.bin` next to
+  `slot0.bin` / `slot1.bin` in its folder on the card (about 1.1 to 1.4 MB each; at most two). It holds the
+  microdescriptors in their compact form, bound to the slot it belongs to, with a SHA-256 per 64 KiB block. A warm
+  start takes them from there instead of parsing about 10,000 texts; the texts stay stored and fill whatever the
+  file does not cover. A missing, torn or damaged file only means the texts are used, as before. The consensus is
+  still loaded and fully checked from its stored text at every start.
+- **Card space:** plan about 3 MB more on the card for Tor's folder (two compact files).
+- **Do not edit or copy these files by hand.** A file from another card or another save is refused (it names its
+  slot, generation and index digest). Formatting the card removes them with the slots (a cold start).
+- **Measured on the desk board** (Phone-like heap, 7 MiB region, priority 3):
+
+| Case | Tor's heap outside the region, peak (#117) | Total with region, C heap, stacks | Spare against 18,830,000 B (#117) |
+| --- | ---: | ---: | ---: |
+| Warm start (from the compact file) | 5,403,613 (8,120,295) | 14,003,517 | **+4,826,483** (+2,115,901) |
+| Cold start, with its first save | 8,624,826 (9,512,326) | 17,320,798 | **+1,509,202** (+627,866) |
+| Refresh (a diff while READY, with its save) | 7,746,298 (8,402,219) | 16,261,842 | **+2,568,158** (+1,918,477) |
+| At rest after READY | 4,720,307 (6,095,617) | 13,008,915 | **+5,821,085** (+4,451,875) |
+
+  The warm start reached READY 18.0 s after boot (#117: 23.3 s). The cold starts on the desk were slower than
+  #117's (334 and 449 s after `torgo`, against 262 s); the cause is not established. A second cold start differed
+  by about 1 MB in its peak, so read the cold figures with that spread.
+- **Internal RAM:** the desk's low point in a cold start under load was received network frames waiting for Tor
+  in internal RAM. The Phone's esp_hosted path already copies received frames into PSRAM (#083), which is what
+  the desk now does too: its lowest free internal RAM rose from 91,928 B to 198,900 B. Check on the Phone that
+  esp_hosted's RX copies stay in PSRAM.
+- **New Kconfig option `SIMPLEGO_TOR_STATUS_STACK_PSRAM`** (default off): puts the status task's 6 KiB stack in
+  PSRAM (6 KiB less internal RAM). Only turn it on if your phase callback
+  (`simplego_tor_status_set_callback`) never writes flash or NVS.
+- **Still open for the Phone's targets:** Tor's PSRAM is not yet in one region of at most 8 MB (11.5 MB in use
+  at a warm start, 14.8 MB in a cold start with its save, counting the region's peak).
+
+| | |
+| --- | --- |
+| Archive 0.118.0 | 64,033,762 B, SHA-256 `2a375a203313c07fbe1acede5635320a901e441ba1775da040abbd8b9a047480`; Phone link check **PASS** (build only) |

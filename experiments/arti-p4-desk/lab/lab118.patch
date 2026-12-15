@@ -1,0 +1,1222 @@
+# lab118.patch: the Arti lab, "lab117 state (end of #117)" (fc229b6) to "lab118 state (end of #118)".
+# The compact store on the SD card (p4-tor dirflash, warm), the compact microdescriptor stream (tor-netdir),
+# the warm start taking its rows first (tor-dirmgr), the side-by-side extension and the file test.
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 973e700..6c66816 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -174,6 +174,36 @@ fn load_and_apply_documents<R: Runtime>(
+     };
+     #[cfg(feature = "lab-compact-cache")]
+     let missing = &sorted[..];
++    // #118: microdescriptor rows from the store's checked compact form go in
++    // first; only what they leave missing goes on below (parsed ahead or texts).
++    let after_compact: Vec<DocId>;
++    let missing = if missing.iter().any(|d| matches!(d, DocId::Microdesc(_))) {
++        match crate::lab_pre::compact_take() {
++            Some(mut src) => {
++                let t = std::time::Instant::now();
++                let res = state.lab_add_compact(&mut *src, changed);
++                drop(src);
++                match res {
++                    None => missing,
++                    Some(res) => {
++                        let still: std::collections::HashSet<DocId> = state.missing_docs().into_iter().collect();
++                        after_compact = missing.iter().filter(|d| !matches!(d, DocId::Microdesc(_)) || still.contains(d)).copied().collect();
++                        crate::lab_pre::compact_record(crate::lab_pre::CompactLoad {
++                            used: true,
++                            taken: res.as_ref().map_or(0, |n| *n as u32),
++                            error: res.err().map(|e| e.to_string()),
++                            missing_after: after_compact.iter().filter(|d| matches!(d, DocId::Microdesc(_))).count() as u32,
++                            ms: t.elapsed().as_millis() as u64,
++                        });
++                        &after_compact[..]
++                    }
++                }
++            }
++            None => missing,
++        }
++    } else {
++        missing
++    };
+     // #097: microdescriptors parsed ahead (lab_pre) go in first; the rest
+     // takes the normal path below.
+     let rest: Vec<DocId>;
+diff --git a/crates/tor-dirmgr/src/lab_pre.rs b/crates/tor-dirmgr/src/lab_pre.rs
+index 0b7cc4e..bdc2a46 100644
+--- a/crates/tor-dirmgr/src/lab_pre.rs
++++ b/crates/tor-dirmgr/src/lab_pre.rs
+@@ -178,6 +178,7 @@ pub(crate) fn microdescs_take(wanted: &[MdDigest]) -> Vec<Vec<(Microdesc, MdDige
+ /// ahead and not taken, a consensus parse that nobody took.
+ pub fn release_all() {
+     microdescs_drop();
++    compact_drop();
+     crate::state::lab_clear_preparsed();
+     crate::state::lab_preparse_release();
+ }
+@@ -188,3 +189,65 @@ pub(crate) fn microdescs_drop() {
+         pre.list = Vec::new();
+     }
+ }
++
++/// #118 LAB: the stored directory's microdescriptor rows in their compact form
++/// (`tor_netdir` `lab_compact_md_import`), offered by the store at a warm start
++/// after its integrity checks; the microdescriptor state takes them before the
++/// stored texts, which then fill only what is still missing.
++static COMPACT_SRC: Mutex<Option<Box<dyn std::io::Read + Send>>> = Mutex::new(None);
++
++/// #118 LAB: the outcome of the last compact load: rows offered, rows taken,
++/// error text (none when the stream was read to its end mark).
++#[derive(Clone, Debug, Default, serde::Serialize)]
++pub struct CompactLoad {
++    /// A compact stream was taken by the microdescriptor state.
++    pub used: bool,
++    /// Rows taken (their digest was wanted and missing).
++    pub taken: u32,
++    /// Error that ended the import early, if any.
++    pub error: Option<String>,
++    /// Microdescriptors still missing after the import (filled from the texts).
++    pub missing_after: u32,
++    /// Time of the import in ms.
++    pub ms: u64,
++}
++static COMPACT_LOAD: Mutex<Option<CompactLoad>> = Mutex::new(None);
++
++/// #118 LAB: offer a checked compact stream for the next microdescriptor load.
++pub fn compact_offer(r: Box<dyn std::io::Read + Send>) {
++    *COMPACT_SRC.lock().unwrap_or_else(|p| p.into_inner()) = Some(r);
++}
++
++/// #118 LAB: take the offered stream (once).
++pub(crate) fn compact_take() -> Option<Box<dyn std::io::Read + Send>> {
++    COMPACT_SRC.lock().unwrap_or_else(|p| p.into_inner()).take()
++}
++
++/// #118 LAB: drop an offered stream nobody took.
++pub fn compact_drop() {
++    drop(compact_take());
++}
++
++/// #118 LAB: record the outcome of a compact load.
++pub(crate) fn compact_record(r: CompactLoad) {
++    *COMPACT_LOAD.lock().unwrap_or_else(|p| p.into_inner()) = Some(r);
++}
++
++/// #118 LAB: the outcome of the last compact load, if one ran.
++pub fn compact_load() -> Option<CompactLoad> {
++    COMPACT_LOAD.lock().unwrap_or_else(|p| p.into_inner()).clone()
++}
++
++/// #118 LAB: the directory manager's current directory (weak: never kept alive here).
++static NETDIR: Mutex<Option<std::sync::Weak<crate::shared_ref::SharedMutArc<tor_netdir::NetDir>>>> = Mutex::new(None);
++
++/// #118 LAB: remember where the directory manager keeps its directory.
++pub(crate) fn set_netdir_source(w: std::sync::Weak<crate::shared_ref::SharedMutArc<tor_netdir::NetDir>>) {
++    *NETDIR.lock().unwrap_or_else(|p| p.into_inner()) = Some(w);
++}
++
++/// #118 LAB: the directory in use now (the one every check let through), if any.
++pub fn current_netdir() -> Option<std::sync::Arc<tor_netdir::NetDir>> {
++    let w = NETDIR.lock().unwrap_or_else(|p| p.into_inner()).clone()?;
++    w.upgrade()?.get()
++}
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 68a7462..40cb45e 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -979,6 +979,8 @@ impl<R: Runtime> DirMgr<R> {
+         offline: bool,
+     ) -> Result<Self> {
+         let netdir = Arc::new(SharedMutArc::new());
++        // #118 LAB: the store's compact save reads the directory in use from here.
++        crate::lab_pre::set_netdir_source(Arc::downgrade(&netdir));
+         let events = event::FlagPublisher::new();
+         let default_parameters = NetParameters::from_map(&config.override_net_params);
+         let default_parameters = Mutex::new(Arc::new(default_parameters));
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 5454cf8..f9ea36e 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -113,6 +113,11 @@ pub(crate) trait DirState: Send {
+     /// SHA-256 of the exact text that was parsed. Only the microdescriptor
+     /// state takes them (as `add_from_cache` would); others drop them.
+     fn lab_add_microdescs(&mut self, _mds: Vec<(Microdesc, MdDigest)>, _changed: &mut bool) {}
++    /// #118 LAB: take microdescriptor rows from a checked compact stream (only a
++    /// microdescriptor state whose directory is still partial does). `None`: not taken.
++    fn lab_add_compact(&mut self, _r: &mut dyn std::io::Read, _changed: &mut bool) -> Option<std::io::Result<usize>> {
++        None
++    }
+     /// #099 LAB: a downloaded microdescriptor response whose parse and digests
+     /// were computed off the executor (`lab_prepare_mds`). `None`: this state
+     /// takes no microdescriptors (the caller uses `add_from_download`).
+@@ -1369,6 +1374,34 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+             self.cache_usage = CacheUsage::CacheOkay;
+         }
+     }
++    fn lab_add_compact(&mut self, r: &mut dyn std::io::Read, changed: &mut bool) -> Option<std::io::Result<usize>> {
++        // A filter would need each parsed microdescriptor: the texts' path then.
++        #[cfg(feature = "dirfilter")]
++        {
++            let _ = (r, changed);
++            return None;
++        }
++        #[cfg(not(feature = "dirfilter"))]
++        {
++            let PendingNetDir::Partial(partial) = &mut self.partial else { return None };
++            let newly = &mut self.newly_listed;
++            let mut taken = 0usize;
++            let _busy = tor_llcrypto::lab_prof::yielding::busy();
++            let res = partial.lab_compact_md_import(r, &mut |d| {
++                tor_llcrypto::lab_prof::yielding::tick();
++                newly.push(*d);
++                taken += 1;
++            });
++            if taken > 0 {
++                *changed = true;
++            }
++            self.partial.upgrade_if_necessary();
++            if self.partial.n_missing() == 0 {
++                tor_llcrypto::lab_prof::mark(3);
++            }
++            Some(res)
++        }
++    }
+     fn lab_add_microdescs(&mut self, mds: Vec<(Microdesc, MdDigest)>, changed: &mut bool) {
+         let _p = tor_llcrypto::lab_prof::span(15);
+         self.register_microdescs(mds, &DocSource::LocalCache, changed);
+diff --git a/crates/tor-netdir-sbs/src/lib.rs b/crates/tor-netdir-sbs/src/lib.rs
+index efae208..de2e38d 100644
+--- a/crates/tor-netdir-sbs/src/lib.rs
++++ b/crates/tor-netdir-sbs/src/lib.rs
+@@ -477,3 +477,149 @@ pub fn refill_pair(consensus: &MdConsensus, prev: Pair, diff: &mut Diff) -> Opti
+         }
+     }
+ }
++
++/// LAB #118: the compact microdescriptor stream of `c` (as the store writes it).
++pub fn compact_stream(c: &cn::NetDir) -> Vec<u8> {
++    let mut v = Vec::new();
++    c.lab_compact_md_export(&mut v).expect("compact export");
++    v
++}
++
++/// LAB #118: a warm start from the compact store: a partial directory of `consensus`
++/// that takes the rows of `stream` (cut after `cut` bytes, to model a file whose later
++/// block fails its check), then the microdescriptors of `mds` that are still missing
++/// (the stored texts, in their order), as tor-dirmgr's cache path does.  Returns the
++/// directory, the rows taken and whether the import ended with an error.
++pub fn load_compact(
++    consensus: &MdConsensus,
++    stream: &[u8],
++    cut: usize,
++    mds: &[MicrodescAndHash],
++) -> (Option<cn::NetDir>, usize, bool) {
++    use cn::MdReceiver as _;
++    let mut p = cn::PartialNetDir::new(consensus.clone(), None);
++    let mut seen = 0usize;
++    let mut r = &stream[..cut.min(stream.len())];
++    let res = p.lab_compact_md_import(&mut r, &mut |_| seen += 1);
++    let errored = res.is_err();
++    let taken = res.unwrap_or(seen);
++    for md in mds {
++        let _ = p.add_microdesc(md.clone());
++    }
++    (p.unwrap_if_sufficient().ok(), taken, errored)
++}
++
++/// LAB #118: stock's directory with every microdescriptor of `mds` added, in order,
++/// before it is finished (a warm start's arrival order).
++pub fn stock_all(consensus: &MdConsensus, mds: &[MicrodescAndHash]) -> Option<sn::NetDir> {
++    use sn::MdReceiver as _;
++    let mut p = sn::PartialNetDir::new(consensus.clone(), None);
++    for md in mds {
++        let _ = p.add_microdesc(md.clone());
++    }
++    p.unwrap_if_sufficient().ok()
++}
++
++/// LAB #118: the whole compact-store check on one directory: a compact directory built
++/// from the texts (all microdescriptors before it is finished, as a warm start), its
++/// stream, (a) a directory loaded from the whole stream, (b) one loaded from the first
++/// half of the stream with the rest from the texts, (c) a stream with one byte changed
++/// in a row must not give a different directory than the texts (the store's block
++/// digests refuse such a file before any row is read; here the import itself is checked:
++/// a changed index is refused, a changed key would be taken, which is why the digest is
++/// checked first).  Each loaded directory is compared with stock's built in the same
++/// arrival order.
++pub fn check_compact(consensus: &MdConsensus, mds: &[MicrodescAndHash], depth: Depth, diff: &mut Diff) {
++    use cn::MdReceiver as _;
++    use sn::MdReceiver as _;
++    let mut pc = cn::PartialNetDir::new(consensus.clone(), None);
++    for md in mds {
++        let _ = pc.add_microdesc(md.clone());
++    }
++    let Ok(c) = pc.unwrap_if_sufficient() else {
++        diff.eq("compact.sufficient", true, false);
++        return;
++    };
++    let Some(s) = stock_all(consensus, mds) else {
++        diff.eq("compact.stock_sufficient", true, false);
++        return;
++    };
++    compare_netdirs(&s, &c, depth, diff);
++    let stream = compact_stream(&c);
++    // (a) the whole stream; nothing left for the texts.
++    let (b, taken, errored) = load_compact(consensus, &stream, usize::MAX, &[]);
++    diff.eq("compact.whole.error", errored, false);
++    diff.eq("compact.whole.taken", taken, c.lab_compact_bytes().mds);
++    match b {
++        Some(b) => {
++            diff.eq("compact.whole.n_missing", s.n_missing(), b.n_missing());
++            diff.eq("compact.whole.stream_again", compact_stream(&b) == stream, true);
++            compare_netdirs(&s, &b, depth, diff);
++        }
++        None => diff.eq("compact.whole.sufficient", true, false),
++    }
++    // (b) half of the stream, then the texts for what is missing.
++    let (b2, taken2, errored2) = load_compact(consensus, &stream, stream.len() / 2, mds);
++    diff.eq("compact.half.error", errored2, true);
++    diff.eq("compact.half.some_taken", taken2 > 0 && taken2 < c.lab_compact_bytes().mds, true);
++    // Stock in the same arrival order: the microdescriptors the rows covered first.
++    let mut taken_digests = std::collections::HashSet::new();
++    {
++        let mut p = cn::PartialNetDir::new(consensus.clone(), None);
++        let mut r = &stream[..stream.len() / 2];
++        let _ = p.lab_compact_md_import(&mut r, &mut |d| {
++            taken_digests.insert(*d);
++        });
++    }
++    let order: Vec<MicrodescAndHash> = mds
++        .iter()
++        .filter(|m| taken_digests.contains(m.digest()))
++        .chain(mds.iter().filter(|m| !taken_digests.contains(m.digest())))
++        .cloned()
++        .collect();
++    match (b2, stock_all(consensus, &order)) {
++        (Some(b2), Some(s2)) => {
++            diff.eq("compact.half.n_missing", s2.n_missing(), b2.n_missing());
++            compare_netdirs(&s2, &b2, depth, diff);
++        }
++        _ => diff.eq("compact.half.sufficient", true, false),
++    }
++    // (c) a family / policy index out of range in the first row is refused.
++    let mut bad = stream.clone();
++    if let Some(at) = first_row_offset(&stream) {
++        bad[at + 96..at + 100].copy_from_slice(&u32::MAX.to_le_bytes());
++        let (_, t3, e3) = load_compact(consensus, &bad, usize::MAX, &[]);
++        diff.eq("compact.bad_index.error", e3, true);
++        diff.eq("compact.bad_index.taken", t3, 0);
++    } else {
++        diff.eq("compact.has_rows", true, false);
++    }
++    // (d) a stream of another kind is refused before any row.
++    let (_, t4, e4) = load_compact(consensus, b"not a compact stream at all", usize::MAX, &[]);
++    diff.eq("compact.bad_magic.error", e4, true);
++    diff.eq("compact.bad_magic.taken", t4, 0);
++}
++
++/// Offset of the first row in a compact stream (after the magic and the tables).
++fn first_row_offset(s: &[u8]) -> Option<usize> {
++    let u = |i: usize| s.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
++    let s16 = |i: usize| s.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
++    let mut at = 8;
++    let nf = u(at)?;
++    at += 4;
++    for _ in 0..nf {
++        let n = u(at)?;
++        at += 4;
++        for _ in 0..n {
++            at += 2 + s16(at)?;
++        }
++    }
++    let np = u(at)?;
++    at += 4;
++    for _ in 0..np {
++        at += 2 + s16(at)?;
++    }
++    let nr = u(at)?;
++    at += 4;
++    (nr > 0).then_some(at)
++}
+diff --git a/crates/tor-netdir-sbs/tests/side_by_side.rs b/crates/tor-netdir-sbs/tests/side_by_side.rs
+index d380736..8a97ea2 100644
+--- a/crates/tor-netdir-sbs/tests/side_by_side.rs
++++ b/crates/tor-netdir-sbs/tests/side_by_side.rs
+@@ -7,7 +7,7 @@
+ #![allow(clippy::unwrap_used, clippy::print_stdout)]
+ 
+ use std::net::SocketAddr;
+-use tor_netdir_sbs::{Depth, Diff, build_pair, compare_netdirs, refill_pair, sn};
++use tor_netdir_sbs::{Depth, Diff, build_pair, check_compact, compare_netdirs, refill_pair, sn};
+ use tor_netdoc::doc::netstatus::RelayWeight as RelayBandwidth;
+ use tor_netdoc::types::family::HappyFamilyId;
+ use tor_netdoc::types::relay_flags::RelayFlag;
+@@ -24,6 +24,10 @@ fn run(name: &str, net: (tor_netdoc::doc::netstatus::md::NetworkStatus, Vec<tor_
+             compare_netdirs(&p2.s, &p2.c, SMALL, &mut diff);
+         }
+     }
++    // #118: the directory loaded from the compact store.
++    let before = diff.checks;
++    check_compact(&cons, &mds, SMALL, &mut diff);
++    println!("SBS118 {}", serde_json::json!({"case":name,"compact_checks":diff.checks - before,"fails":diff.n_fail}));
+     diff.assert_ok(name);
+ }
+ 
+@@ -154,5 +158,10 @@ fn private_directory() {
+     compare_netdirs(&p.s, &p.c, full, &mut diff);
+     let p2 = refill_pair(&cons, p, &mut diff).expect("refill not sufficient");
+     compare_netdirs(&p2.s, &p2.c, Depth { picks: 500, picks_n: 100, hsdirs: 500, partners: 2, linkspecs: 50 }, &mut diff);
++    drop(p2);
++    // #118: the directory loaded from the compact store (whole, half with the texts, refusals).
++    let before = diff.checks;
++    check_compact(&cons, &mds, full, &mut diff);
++    println!("SBS118 {}", serde_json::json!({"case":"private_directory","compact_checks":diff.checks - before,"fails":diff.n_fail}));
+     diff.assert_ok("private_directory");
+ }
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 9d8ce1f..3f680e0 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -643,3 +643,190 @@ impl CompactBytes {
+         }
+     }
+ }
++
++/// LAB #118: magic and version of the compact microdescriptor stream.
++const CMD_MAGIC: &[u8; 8] = b"SGCMD118";
++/// LAB #118: end mark of the compact microdescriptor stream.
++const CMD_END: u32 = 0x434d_4445;
++/// LAB #118: bytes of one row in the stream (digest, ed25519 id, ntor key, three indexes).
++pub const CMD_ROW: usize = 32 + 32 + 32 + 12;
++
++/// Write `b` with a 16-bit length.
++fn put_str(w: &mut dyn std::io::Write, s: &str) -> std::io::Result<()> {
++    let n = u16::try_from(s.len()).map_err(|_| std::io::Error::other("compact: string too long"))?;
++    w.write_all(&n.to_le_bytes())?;
++    w.write_all(s.as_bytes())
++}
++
++/// Read a 16-bit length and that many bytes as a string.
++fn get_str(r: &mut dyn std::io::Read) -> std::io::Result<String> {
++    let mut n = [0u8; 2];
++    r.read_exact(&mut n)?;
++    let mut b = vec![0u8; usize::from(u16::from_le_bytes(n))];
++    r.read_exact(&mut b)?;
++    String::from_utf8(b).map_err(|_| std::io::Error::other("compact: not UTF-8"))
++}
++
++/// Read a little-endian u32.
++fn get_u32(r: &mut dyn std::io::Read) -> std::io::Result<u32> {
++    let mut b = [0u8; 4];
++    r.read_exact(&mut b)?;
++    Ok(u32::from_le_bytes(b))
++}
++
++/// The error of a stream that does not describe a directory's rows.
++fn bad_stream(what: &'static str) -> std::io::Error {
++    std::io::Error::new(std::io::ErrorKind::InvalidData, what)
++}
++
++impl Mds {
++    /// LAB #118: write every microdescriptor row, in arrival order, with the digest the
++    /// consensus lists for it, and the side tables. Each value is written in its text form
++    /// and must read back equal (checked here, so a value that would not round-trip makes
++    /// the export fail instead of a different directory at load). Returns the rows written.
++    pub(crate) fn export(&self, rows: &Rows, w: &mut dyn std::io::Write) -> std::io::Result<usize> {
++        use std::str::FromStr;
++        w.write_all(CMD_MAGIC)?;
++        w.write_all(&(self.t.families.len() as u32).to_le_bytes())?;
++        for f in &self.t.families {
++            w.write_all(&(f.len() as u32).to_le_bytes())?;
++            for id in f.iter() {
++                let s = id.to_string();
++                if HappyFamilyId::from_str(&s).ok().as_ref() != Some(id) {
++                    return Err(bad_stream("compact: family id does not round-trip"));
++                }
++                put_str(w, &s)?;
++            }
++        }
++        w.write_all(&(self.t.policies.len() as u32).to_le_bytes())?;
++        for p in &self.t.policies {
++            let s = p.to_string();
++            let back = PortPolicy::from_str(&s).map_err(|_| bad_stream("compact: policy does not parse"))?;
++            if back != ***p {
++                return Err(bad_stream("compact: policy does not round-trip"));
++            }
++            put_str(w, &s)?;
++        }
++        // Consensus row of each microdescriptor row.
++        let mut rs_of = vec![NONE; self.n_rows];
++        for (rs, &m) in self.md_of.iter().enumerate() {
++            if m != NONE {
++                rs_of[m as usize] = rs as u32;
++            }
++        }
++        w.write_all(&(self.n_rows as u32).to_le_bytes())?;
++        let mut buf = [0u8; CMD_ROW];
++        for (m, &rs) in rs_of.iter().enumerate() {
++            if rs == NONE {
++                return Err(bad_stream("compact: row without relay"));
++            }
++            let row = &self.chunks[m / MD_CHUNK][m % MD_CHUNK];
++            buf[..32].copy_from_slice(rows.digest(rs as usize));
++            buf[32..64].copy_from_slice(row.ed.as_bytes());
++            buf[64..96].copy_from_slice(row.ntor.as_bytes());
++            buf[96..100].copy_from_slice(&row.family.to_le_bytes());
++            buf[100..104].copy_from_slice(&row.p4.to_le_bytes());
++            buf[104..108].copy_from_slice(&row.p6.to_le_bytes());
++            w.write_all(&buf)?;
++        }
++        w.write_all(&CMD_END.to_le_bytes())?;
++        Ok(self.n_rows)
++    }
++}
++
++/// LAB #118: the side tables of a compact microdescriptor stream, read back.
++pub(crate) struct CmdTables {
++    /// Family id lists.
++    families: Vec<Vec<HappyFamilyId>>,
++    /// Exit policies, interned as a parsed microdescriptor's are.
++    policies: Vec<Intern<PortPolicy>>,
++}
++
++/// LAB #118: one row of a compact microdescriptor stream, read back.
++pub(crate) struct CmdRow {
++    /// The digest the consensus listed for it.
++    pub(crate) digest: MdDigest,
++    /// Ed25519 identity.
++    ed: Ed25519Identity,
++    /// ntor key.
++    ntor: curve25519::PublicKey,
++    /// Indexes into the tables.
++    family: u32,
++    /// IPv4 policy index.
++    p4: u32,
++    /// IPv6 policy index.
++    p6: u32,
++}
++
++impl CmdTables {
++    /// Read the magic and the side tables.
++    pub(crate) fn read(r: &mut dyn std::io::Read) -> std::io::Result<(Self, u32)> {
++        use std::str::FromStr;
++        let mut magic = [0u8; 8];
++        r.read_exact(&mut magic)?;
++        if &magic != CMD_MAGIC {
++            return Err(bad_stream("compact: magic"));
++        }
++        let nf = get_u32(r)?;
++        let mut families = Vec::new();
++        for _ in 0..nf {
++            let n = get_u32(r)?;
++            let mut f = Vec::new();
++            for _ in 0..n {
++                let s = get_str(r)?;
++                f.push(HappyFamilyId::from_str(&s).map_err(|_| bad_stream("compact: family id"))?);
++            }
++            families.push(f);
++        }
++        let np = get_u32(r)?;
++        let mut policies = Vec::new();
++        for _ in 0..np {
++            let s = get_str(r)?;
++            let p = PortPolicy::from_str(&s).map_err(|_| bad_stream("compact: policy"))?;
++            policies.push(p.intern());
++        }
++        let n = get_u32(r)?;
++        Ok((CmdTables { families, policies }, n))
++    }
++
++    /// Read one row and check its indexes.
++    pub(crate) fn row(&self, r: &mut dyn std::io::Read) -> std::io::Result<CmdRow> {
++        let mut b = [0u8; CMD_ROW];
++        r.read_exact(&mut b)?;
++        let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
++        let mut digest = [0u8; 32];
++        digest.copy_from_slice(&b[..32]);
++        let ed = Ed25519Identity::from_bytes(&b[32..64]).ok_or_else(|| bad_stream("compact: ed25519 id"))?;
++        let mut k = [0u8; 32];
++        k.copy_from_slice(&b[64..96]);
++        let row = CmdRow { digest, ed, ntor: curve25519::PublicKey::from(k), family: u(96), p4: u(100), p6: u(104) };
++        if row.family as usize >= self.families.len()
++            || row.p4 as usize >= self.policies.len()
++            || row.p6 as usize >= self.policies.len()
++        {
++            return Err(bad_stream("compact: index"));
++        }
++        Ok(row)
++    }
++
++    /// Read the end mark.
++    pub(crate) fn end(r: &mut dyn std::io::Read) -> std::io::Result<()> {
++        if get_u32(r)? != CMD_END {
++            return Err(bad_stream("compact: end"));
++        }
++        Ok(())
++    }
++}
++
++impl Mds {
++    /// LAB #118: add a row read from a compact stream as the microdescriptor of row `rs`.
++    pub(crate) fn add_cmd(&mut self, rs: usize, t: &CmdTables, c: &CmdRow) {
++        let (family, p4, p6) = self.intern(
++            &t.families[c.family as usize],
++            &t.policies[c.p4 as usize],
++            &t.policies[c.p6 as usize],
++        );
++        let row = MdRow { ed: c.ed, ntor: c.ntor, family, p4, p6 };
++        self.push(rs, row);
++    }
++}
+diff --git a/crates/tor-netdir/src/lib.rs b/crates/tor-netdir/src/lib.rs
+index 39d5852..2e80029 100644
+--- a/crates/tor-netdir/src/lib.rs
++++ b/crates/tor-netdir/src/lib.rs
+@@ -969,6 +969,30 @@ impl PartialNetDir {
+         }
+     }
+ 
++    /// LAB #118: add microdescriptor rows from a compact stream written by
++    /// [`NetDir::lab_compact_md_export`] (the caller checks the stream's integrity first).
++    /// A row is taken as [`add_microdesc`](MdReceiver::add_microdesc) takes a
++    /// microdescriptor: only if its digest is wanted and still missing. `added` sees the
++    /// digest of each row taken. A malformed stream ends the import with an error; the
++    /// rows taken before stay (each is a complete row), the rest stay missing.
++    pub fn lab_compact_md_import(
++        &mut self,
++        r: &mut dyn std::io::Read,
++        added: &mut dyn FnMut(&MdDigest),
++    ) -> std::io::Result<usize> {
++        let (t, n) = compact::CmdTables::read(r)?;
++        let mut taken = 0;
++        for _ in 0..n {
++            let c = t.row(r)?;
++            if self.netdir.add_cmd(&t, &c) {
++                added(&c.digest);
++                taken += 1;
++            }
++        }
++        compact::CmdTables::end(r)?;
++        Ok(taken)
++    }
++
+     /// Compute the hash ring(s) for this NetDir
+     #[cfg(feature = "hs-common")]
+     fn compute_rings(&mut self) {
+@@ -1055,6 +1079,26 @@ impl NetDir {
+         false
+     }
+ 
++    /// LAB #118: write this directory's microdescriptor rows (arrival order, each with
++    /// the digest its relay's router status lists) to `w`. Only a directory whose
++    /// microdescriptors were all added through the checked paths has rows. Returns the
++    /// number of rows.
++    pub fn lab_compact_md_export(&self, w: &mut dyn std::io::Write) -> std::io::Result<usize> {
++        self.mds.export(&self.rows, w)
++    }
++
++    /// LAB #118: as [`add_md`](Self::add_md), for a row of a compact stream.
++    fn add_cmd(&mut self, t: &compact::CmdTables, c: &compact::CmdRow) -> bool {
++        if let Some(rsidx) = self.rows.wanted(&c.digest) {
++            if !self.mds.has(rsidx) {
++                assert_eq!(self.rows.digest(rsidx), &c.digest);
++                self.mds.add_cmd(rsidx, t, c);
++                return true;
++            }
++        }
++        false
++    }
++
+     /// LAB #117: sizes of the compact form.
+     pub fn lab_compact_bytes(&self) -> compact::CompactBytes {
+         #[cfg(feature = "hs-common")]
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 69d3b4c..bc9b26f 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -67,6 +67,9 @@ pub trait Flash: Send + Sync {
+     fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()>;
+     fn erase(&self, off: u32, len: u32) -> io::Result<()>;
+     fn write(&self, off: u32, data: &[u8]) -> io::Result<()>;
++    /// #118: the file that holds the compact form of slot `slot`'s directory, if this
++    /// store keeps one (the folder store: next to the slot files).
++    fn compact_path(&self, _slot: u32) -> Option<std::path::PathBuf> { None }
+ }
+ 
+ fn crc32(data: &[u8]) -> u32 {
+@@ -474,6 +477,8 @@ pub struct Loaded {
+     pub read_ms: u64,
+     /// Inflating and checking the consensus (or decoding a legacy slot).
+     pub decode_ms: u64,
++    /// #118: the compact file of the loaded slot: offered, or why not.
++    pub compact: Option<CompactState>,
+ }
+ 
+ /// Reader over a flash range in chunks (bounded RAM, through the owner).
+@@ -799,7 +804,25 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+     // #097: the index is checked: its slot is the one used (as before #097, a
+     // slot whose index checks out is loaded), so the floor is known now.
+     early(Early { slot: true, format: h.format, newest_va: h.newest_va });
+-    if ahead {
++    // #118: the compact form of this slot's microdescriptors, if its checks pass:
++    // then nothing is parsed ahead (the texts fill only what the rows leave missing).
++    let compact = if COMPACT.load(std::sync::atomic::Ordering::Relaxed) {
++        let t = Instant::now();
++        let r = compact_open(&**flash, slot, gn, &h.index_sha);
++        let ms = t.elapsed().as_millis() as u64;
++        Some(match r {
++            Ok((reader, hd)) => {
++                dir_pre::compact_offer(Box::new(reader));
++                CompactState { offered: true, reason: None, bytes: hd.payload_len, blocks: hd.blocks.len() as u32, check_ms: ms }
++            }
++            Err(reason) => CompactState { offered: false, reason: Some(reason), bytes: 0, blocks: 0, check_ms: ms },
++        })
++    } else {
++        None
++    };
++    let offered = compact.as_ref().is_some_and(|c| c.offered);
++    out.compact = compact;
++    if ahead && !offered {
+         let list: Vec<([u8; 32], u32, u32)> = snap.microdescs.iter().filter_map(|m| match m.text {
+             DocText::Flash { gn: g, off, len } if g == gn => Some((m.digest, off, len)),
+             _ => None,
+@@ -1277,12 +1300,14 @@ impl Flash for FileFlash {
+ /// header (the file is overwritten in place).
+ pub struct FileSlots {
+     files: [Mutex<std::fs::File>; 2],
++    /// #118: the folder (the compact files live next to the slots).
++    folder: std::path::PathBuf,
+ }
+ impl FileSlots {
+     pub fn open(folder: &std::path::Path) -> io::Result<Self> {
+         std::fs::create_dir_all(folder)?;
+         let open = |n: &str| std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(folder.join(n));
+-        Ok(FileSlots { files: [Mutex::new(open("slot0.bin")?), Mutex::new(open("slot1.bin")?)] })
++        Ok(FileSlots { files: [Mutex::new(open("slot0.bin")?), Mutex::new(open("slot1.bin")?)], folder: folder.to_path_buf() })
+     }
+     fn at(&self, off: u32, len: usize) -> io::Result<(&Mutex<std::fs::File>, u64)> {
+         let s = off / SLOT;
+@@ -1294,6 +1319,9 @@ impl FileSlots {
+ }
+ impl Flash for FileSlots {
+     fn size(&self) -> u32 { 2 * SLOT }
++    fn compact_path(&self, slot: u32) -> Option<std::path::PathBuf> {
++        (slot < 2).then(|| self.folder.join(format!("compact{slot}.bin")))
++    }
+     fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> {
+         use std::io::{Seek, SeekFrom};
+         let (f, rel) = self.at(off, buf.len())?;
+@@ -1442,3 +1470,312 @@ pub fn export_texts(flash: Arc<dyn Flash>) -> io::Result<(u32, Vec<(u8, String)>
+     }
+     Ok((gn, cons, mds))
+ }
++
++// ---------------------------------------------------------------------------
++// #118: the compact form of a saved directory, next to its slot.
++//
++// `compactN.bin` belongs to slot N. Its header (the first 4 KiB) names the slot,
++// the slot's generation and the SHA-256 of the slot's index, so it only ever
++// applies to the very directory that slot holds; it carries the payload's length,
++// a SHA-256 per 64 KiB block of the payload, a SHA-256 of the whole payload and a
++// CRC over the header. Written as a slot is: header invalidated first (synced),
++// payload, header last (synced), then read back. At load each block is checked
++// against its digest before any of its bytes is handed out, so a row that is used
++// was read exactly as written. What is written: the microdescriptor rows of the
++// directory in use (`tor_netdir` `lab_compact_md_export`), i.e. of microdescriptors
++// that were added through the checked paths (each one's digest matched the
++// verified consensus). Rows are keyed by that digest and only taken for a digest
++// the loaded, verified consensus lists; the texts stay stored and fill the rest.
++// ---------------------------------------------------------------------------
++
++/// #118: write and use the compact form (off: the texts only, as before #118).
++pub static COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++const CMAGIC: &[u8; 8] = b"SGTCMP18";
++/// Header room; the payload follows.
++const CHEAD: usize = 4096;
++/// Payload block size.
++const CBLOCK: usize = 64 * 1024;
++/// Most blocks a header can list.
++const CMAX_BLOCKS: usize = (CHEAD - 8 - 4 * 4 - 32 - 32 - 4) / 32;
++
++/// #118: a compact file's header.
++#[derive(Clone, Debug)]
++struct CHeader {
++    slot: u32,
++    generation: u32,
++    index_sha: [u8; 32],
++    payload_len: u32,
++    blocks: Vec<[u8; 32]>,
++    whole: [u8; 32],
++}
++
++impl CHeader {
++    fn encode(&self) -> Vec<u8> {
++        let mut b = Vec::with_capacity(CHEAD);
++        b.extend_from_slice(CMAGIC);
++        put_u32(&mut b, self.slot);
++        put_u32(&mut b, self.generation);
++        put_u32(&mut b, self.payload_len);
++        put_u32(&mut b, self.blocks.len() as u32);
++        b.extend_from_slice(&self.index_sha);
++        for d in &self.blocks { b.extend_from_slice(d); }
++        b.extend_from_slice(&self.whole);
++        let c = crc32(&b);
++        put_u32(&mut b, c);
++        b
++    }
++    fn decode(b: &[u8]) -> Result<Self, &'static str> {
++        if b.len() < 8 + 16 + 32 + 32 + 4 || &b[..8] != CMAGIC {
++            return Err("compact: no header");
++        }
++        let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
++        let n = u(20) as usize;
++        if n > CMAX_BLOCKS {
++            return Err("compact: header");
++        }
++        let end = 24 + 32 + 32 * n + 32;
++        if b.len() < end + 4 || crc32(&b[..end]).to_le_bytes() != b[end..end + 4] {
++            return Err("compact: header crc");
++        }
++        let arr = |i: usize| -> [u8; 32] { let mut a = [0u8; 32]; a.copy_from_slice(&b[i..i + 32]); a };
++        let h = CHeader {
++            slot: u(8), generation: u(12), payload_len: u(16), index_sha: arr(24),
++            blocks: (0..n).map(|i| arr(56 + 32 * i)).collect(), whole: arr(56 + 32 * n),
++        };
++        if (h.payload_len as usize).div_ceil(CBLOCK) != n || h.payload_len == 0 {
++            return Err("compact: header");
++        }
++        Ok(h)
++    }
++}
++
++/// #118: what a load did with the compact file (row `dir_loaded`).
++#[derive(Debug, Default, Serialize)]
++pub struct CompactState {
++    pub offered: bool,
++    pub reason: Option<&'static str>,
++    pub bytes: u32,
++    pub blocks: u32,
++    /// Opening and checking the header.
++    pub check_ms: u64,
++}
++
++/// #118: what a save did with the compact file (row `dir_saved`).
++#[derive(Debug, Default, Serialize)]
++pub struct CompactSaved {
++    pub slot: u32,
++    pub generation: u32,
++    pub rows: u32,
++    pub bytes: u32,
++    pub ms: u64,
++    pub readback_ms: u64,
++}
++
++/// #118: reads a compact file's payload block by block; each block is checked
++/// against its digest before any of its bytes is handed out, the whole payload's
++/// digest at the end.
++struct CheckedReader {
++    file: std::fs::File,
++    h: CHeader,
++    block: usize,
++    buf: Vec<u8>,
++    pos: usize,
++    whole: Context,
++}
++
++impl Read for CheckedReader {
++    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
++        use std::io::{Seek, SeekFrom};
++        if self.pos == self.buf.len() {
++            if self.block == self.h.blocks.len() {
++                return Ok(0);
++            }
++            let start = self.block * CBLOCK;
++            let n = (self.h.payload_len as usize - start).min(CBLOCK);
++            self.buf.resize(n, 0);
++            self.file.seek(SeekFrom::Start((CHEAD + start) as u64))?;
++            self.file.read_exact(&mut self.buf)?;
++            if ring::digest::digest(&SHA256, &self.buf).as_ref() != self.h.blocks[self.block] {
++                self.buf.clear();
++                return Err(bad("compact: block digest"));
++            }
++            self.whole.update(&self.buf);
++            self.block += 1;
++            self.pos = 0;
++            if self.block == self.h.blocks.len() && self.whole.clone().finish().as_ref() != self.h.whole {
++                self.buf.clear();
++                return Err(bad("compact: payload digest"));
++            }
++        }
++        let n = out.len().min(self.buf.len() - self.pos);
++        out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
++        self.pos += n;
++        Ok(n)
++    }
++}
++
++/// #118: open slot `slot`'s compact file for the directory of generation `gn`
++/// whose index has the digest `index_sha`.
++fn compact_open(flash: &dyn Flash, slot: u32, gn: u32, index_sha: &[u8; 32]) -> Result<(CheckedReader, CHeader), &'static str> {
++    let path = flash.compact_path(slot).ok_or("compact: no compact store")?;
++    let mut f = std::fs::File::open(&path).map_err(|_| "compact: missing")?;
++    let mut b = vec![0u8; CHEAD];
++    let len = f.metadata().map_err(|_| "compact: read error")?.len();
++    if len < CHEAD as u64 {
++        return Err("compact: missing");
++    }
++    f.read_exact(&mut b).map_err(|_| "compact: read error")?;
++    let h = CHeader::decode(&b)?;
++    if h.slot != slot || h.generation != gn || &h.index_sha != index_sha {
++        return Err("compact: other directory");
++    }
++    if len != (CHEAD as u64) + u64::from(h.payload_len) {
++        return Err("compact: length");
++    }
++    let hd = h.clone();
++    Ok((CheckedReader { file: f, h, block: 0, buf: Vec::new(), pos: 0, whole: Context::new(&SHA256) }, hd))
++}
++
++/// #118: collects the payload in blocks, writes each at its place and digests it.
++struct CompactWriter<'a> {
++    file: &'a mut std::fs::File,
++    buf: Vec<u8>,
++    off: usize,
++    blocks: Vec<[u8; 32]>,
++    whole: Context,
++    pause: &'a dyn Fn(),
++}
++
++impl CompactWriter<'_> {
++    fn emit(&mut self) -> io::Result<()> {
++        use std::io::{Seek, SeekFrom};
++        if self.buf.is_empty() {
++            return Ok(());
++        }
++        if self.blocks.len() == CMAX_BLOCKS {
++            return Err(io::Error::new(io::ErrorKind::StorageFull, "compact: too large"));
++        }
++        self.file.seek(SeekFrom::Start((CHEAD + self.off) as u64))?;
++        self.file.write_all(&self.buf)?;
++        self.blocks.push(ring::digest::digest(&SHA256, &self.buf).as_ref().try_into().map_err(|_| bad("digest"))?);
++        self.whole.update(&self.buf);
++        self.off += self.buf.len();
++        self.buf.clear();
++        (self.pause)();
++        Ok(())
++    }
++}
++
++impl Write for CompactWriter<'_> {
++    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
++        let n = data.len().min(CBLOCK - self.buf.len());
++        self.buf.extend_from_slice(&data[..n]);
++        if self.buf.len() == CBLOCK {
++            self.emit()?;
++        }
++        Ok(n)
++    }
++    fn flush(&mut self) -> io::Result<()> { Ok(()) }
++}
++
++/// #118: write the compact form of `netdir` (the directory in use) for slot
++/// `slot`, which must be the newest valid slot of `dir` (just saved). `Ok(None)`:
++/// this store keeps no compact files or the switch is off.
++pub fn save_compact(dir: &Dir, netdir: &tor_netdir::NetDir, pause: &dyn Fn()) -> io::Result<Option<CompactSaved>> {
++    save_compact_with(dir, pause, &mut |w| netdir.lab_compact_md_export(w))
++}
++
++/// #118: as [`save_compact`], with the payload written by `export` (tests).
++pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mut dyn Write) -> io::Result<usize>)
++    -> io::Result<Option<CompactSaved>> {
++    use std::io::{Seek, SeekFrom};
++    if !COMPACT.load(std::sync::atomic::Ordering::Relaxed) {
++        return Ok(None);
++    }
++    let t = Instant::now();
++    let Some((slot, gn)) = dir.newest() else { return Err(bad("compact: no saved slot")) };
++    let Some(path) = dir.flash.compact_path(slot) else { return Ok(None) };
++    let index_sha = match header(&*dir.flash, slot) {
++        Some(Header::V4(h)) if h.generation == gn => h.index_sha,
++        Some(Header::V3(h)) if h.generation == gn => h.index_sha,
++        _ => return Err(bad("compact: slot header")),
++    };
++    let mut f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
++    // The old header goes first (durably): a torn write leaves no valid file.
++    f.seek(SeekFrom::Start(0))?;
++    f.write_all(&[0u8; CHEAD])?;
++    f.sync_data()?;
++    let mut w = CompactWriter { file: &mut f, buf: Vec::new(), off: 0, blocks: Vec::new(), whole: Context::new(&SHA256), pause };
++    w.buf.try_reserve_exact(CBLOCK).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    let rows = export(&mut w)?;
++    w.emit()?;
++    let (payload_len, blocks, whole) = (w.off, std::mem::take(&mut w.blocks), w.whole.clone().finish());
++    drop(w);
++    let whole: [u8; 32] = whole.as_ref().try_into().map_err(|_| bad("digest"))?;
++    f.set_len((CHEAD + payload_len) as u64)?;
++    f.sync_data()?;
++    let h = CHeader { slot, generation: gn, index_sha, payload_len: payload_len as u32, blocks, whole };
++    let enc = h.encode();
++    f.seek(SeekFrom::Start(0))?;
++    f.write_all(&enc)?;
++    f.sync_data()?;
++    drop(f);
++    // Read back: header and every block as a load would.
++    let t_rb = Instant::now();
++    let ok = match compact_open(&*dir.flash, slot, gn, &index_sha) {
++        Ok((mut r, _)) => io::copy(&mut r, &mut io::sink()).map(|n| n == payload_len as u64).unwrap_or(false),
++        Err(_) => false,
++    };
++    let readback_ms = t_rb.elapsed().as_millis() as u64;
++    if !ok {
++        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&path) {
++            let _ = f.write_all(&[0u8; CHEAD]);
++            let _ = f.sync_data();
++        }
++        return Err(io::Error::new(io::ErrorKind::InvalidData, "compact: readback"));
++    }
++    Ok(Some(CompactSaved { slot, generation: gn, rows: rows as u32, bytes: payload_len as u32,
++        ms: t.elapsed().as_millis() as u64, readback_ms }))
++}
++
++/// #118: true if the newest valid slot of `dir` has no valid compact file (and
++/// this store keeps them, and the switch is on).
++pub fn compact_needed(dir: &Dir) -> bool {
++    if !COMPACT.load(std::sync::atomic::Ordering::Relaxed) {
++        return false;
++    }
++    let Some((slot, gn)) = dir.newest() else { return false };
++    if dir.flash.compact_path(slot).is_none() {
++        return false;
++    }
++    let index_sha = match header(&*dir.flash, slot) {
++        Some(Header::V4(h)) if h.generation == gn => h.index_sha,
++        Some(Header::V3(h)) if h.generation == gn => h.index_sha,
++        _ => return false,
++    };
++    // Every block, as a load reads it (once per session: about 1 MB from the card).
++    match compact_open(&*dir.flash, slot, gn, &index_sha) {
++        Ok((mut r, h)) => !io::copy(&mut r, &mut io::sink()).is_ok_and(|n| n == u64::from(h.payload_len)),
++        Err(_) => true,
++    }
++}
++
++/// #118 (tests): the payload of the newest slot's compact file, read with every
++/// check a load makes; `Err` names the check that refused it.
++pub fn compact_read_all(dir: &Dir) -> Result<Vec<u8>, String> {
++    let (slot, gn) = dir.newest().ok_or("no slot")?;
++    let index_sha = match header(&*dir.flash, slot) {
++        Some(Header::V4(h)) if h.generation == gn => h.index_sha,
++        Some(Header::V3(h)) if h.generation == gn => h.index_sha,
++        _ => return Err("slot header".into()),
++    };
++    let (mut r, _) = compact_open(&*dir.flash, slot, gn, &index_sha).map_err(str::to_string)?;
++    let mut v = Vec::new();
++    r.read_to_end(&mut v).map_err(|e| e.to_string())?;
++    Ok(v)
++}
++
++/// #118 (tests): the newest valid slot of `dir` (slot, generation).
++pub fn newest_slot(dir: &Dir) -> Option<(u32, u32)> {
++    dir.newest()
++}
+diff --git a/p4-tor/src/sgtor/board_smp.rs b/p4-tor/src/sgtor/board_smp.rs
+index d4a49b1..c80706e 100644
+--- a/p4-tor/src/sgtor/board_smp.rs
++++ b/p4-tor/src/sgtor/board_smp.rs
+@@ -1043,6 +1043,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+         CONNECTS_AT_READY.store(counters.connects.load(Relaxed), Relaxed);
+         sink.emit(json!({"event":"tor_ready","warm":warm_start,"since_start_ms":t0.elapsed().as_millis() as u64,
+             "stale_refused":arti_client::lab_observe::dir::stale_refusals(),
++            "compact_load":arti_client::lab_observe::dir_pre::compact_load(),
+             "bootstrap_ms":boot.as_millis() as u64,"utc_ms":lock(&tc).now_ms(Instant::now()),
+             "connects":counters.connects.load(Relaxed),"observe":warm::observe(),"res":sink.resources()}));
+         board::stacks(11);
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index e1fe85a..98e645a 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -131,7 +131,12 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+         let p = policy.lock().ok()?;
+         let newer = summary.newest_usable_valid_after > p.last_va;
+         let due = p.last_save.is_none_or(|t| t.elapsed() >= p.interval) || p.last_va == 0;
+-        if !force && !(newer && due) { return None; }
++        if !force && !(newer && due) {
++            drop(p);
++            // #118: the newest slot has no valid compact file yet (a store saved
++            // before #118, or a compact write that failed): write it once per session.
++            return compact_catch_up(dir, pause);
++        }
+         if summary.newest_usable_valid_after == 0 || summary.microdescs == 0 { return None; }
+     }
+     // Heap of the save itself: before, peak during, after (#086 F).
+@@ -149,12 +154,45 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             // Raise the stored time bound (owner handle; coalesced write).
+             let floor = state.load::<u64>(FLOOR_KEY).ok().flatten().unwrap_or(0);
+             let floor_rc = if saved.newest_va > floor { state.store(FLOOR_KEY, &saved.newest_va).map_err(|e| e.to_string()) } else { Ok(()) };
+-            json!({"event":"dir_saved","saved":saved,"save_heap":save_heap,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err()})
++            // #118: the compact form of the directory in use, next to the new slot.
++            let compact = write_compact(dir, pause);
++            json!({"event":"dir_saved","saved":saved,"save_heap":save_heap,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err(),
++                   "compact":compact})
+         }
+         Err(e) => { p.failures += 1; json!({"event":"dir_save_error","error":e.to_string(),"save_heap":save_heap}) }
+     })
+ }
+ 
++/// #118: write the compact file of the newest slot from the directory in use.
++fn write_compact(dir: &dirflash::Dir, pause: &dyn Fn()) -> Value {
++    let Some(nd) = arti_client::lab_observe::dir_pre::current_netdir() else {
++        return json!({"error":"no directory in use"});
++    };
++    let heap_before = crate::alloc::heap().current;
++    let r = dirflash::save_compact(dir, &nd, pause);
++    drop(nd);
++    match r {
++        Ok(Some(c)) => json!({"saved":c,"heap_before":heap_before,"heap_after":crate::alloc::heap().current}),
++        Ok(None) => Value::Null,
++        Err(e) => json!({"error":e.to_string()}),
++    }
++}
++
++/// #118: once per session, if the newest slot lacks a valid compact file.
++static COMPACT_CAUGHT_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++fn compact_catch_up(dir: &dirflash::Dir, pause: &dyn Fn()) -> Option<Value> {
++    use std::sync::atomic::Ordering::Relaxed;
++    // Checked once per session (the first time no save is due).
++    if COMPACT_CAUGHT_UP.load(Relaxed) || arti_client::lab_observe::dir_pre::current_netdir().is_none() {
++        return None;
++    }
++    COMPACT_CAUGHT_UP.store(true, Relaxed);
++    if !dirflash::compact_needed(dir) {
++        return None;
++    }
++    Some(json!({"event":"dir_compact_saved","compact":write_compact(dir, pause)}))
++}
++
+ /// Observation counters (no identities).
+ pub fn observe() -> Value {
+     use arti_client::lab_observe::{dir, hs_stems, vanguards};
+diff --git a/p4-tor/tests/compact_118.rs b/p4-tor/tests/compact_118.rs
+new file mode 100644
+index 0000000..ad93e6e
+--- /dev/null
++++ b/p4-tor/tests/compact_118.rs
+@@ -0,0 +1,118 @@
++//! #118: the compact file next to a directory slot (the SD backend's code on the
++//! host): written as a slot is, read back with every check, refused when a byte of
++//! its payload changed, when it belongs to another slot or generation, when its
++//! header is torn, and offered to the directory manager at load only when valid.
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::sync::Arc;
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let p = std::env::temp_dir().join(format!("p4tor-compact118-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    p
++}
++
++fn snapshot(seed: u64) -> Snapshot {
++    let mut s = Snapshot::default();
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3 + seed], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(format!("network-status-version 3 microdesc\n{seed}\n"))), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..50u32 {
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(format!("onion-key\n{i}\n").as_str())) });
++    }
++    s
++}
++
++fn payload(n: usize, seed: u8) -> Vec<u8> {
++    (0..n).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed)).collect()
++}
++
++fn write(dir: &dirflash::Dir, data: &[u8]) -> dirflash::CompactSaved {
++    let mut f = |w: &mut dyn std::io::Write| -> std::io::Result<usize> { w.write_all(data)?; Ok(1) };
++    dirflash::save_compact_with(dir, &|| (), &mut f).expect("compact save").expect("a compact store")
++}
++
++#[test]
++fn compact_file_checks() {
++    let folder = tmp("a");
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let dir = dirflash::open_dir(flash.clone());
++    dirflash::save_for_test(&dir, &snapshot(1)).unwrap();
++    let (slot, gn) = dirflash::newest_slot(&dir).unwrap();
++    assert!(dirflash::compact_needed(&dir), "no compact file yet");
++    // Written and read back (300,001 B: five blocks, the last partial).
++    let data = payload(300_001, 7);
++    let saved = write(&dir, &data);
++    assert_eq!((saved.slot, saved.generation, saved.bytes), (slot, gn, 300_001));
++    assert!(!dirflash::compact_needed(&dir));
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap(), data);
++    let path = folder.join(format!("compact{slot}.bin"));
++    let good = std::fs::read(&path).unwrap();
++
++    // One byte of the payload changed (in the fourth block): refused.
++    let mut bad = good.clone();
++    bad[4096 + 3 * 65536 + 10] ^= 1;
++    std::fs::write(&path, &bad).unwrap();
++    let e = dirflash::compact_read_all(&dir).unwrap_err();
++    assert!(e.contains("block digest"), "{e}");
++    assert!(dirflash::compact_needed(&dir));
++
++    // The header's block table changed: its CRC refuses it.
++    let mut bad = good.clone();
++    bad[60] ^= 1;
++    std::fs::write(&path, &bad).unwrap();
++    assert!(dirflash::compact_read_all(&dir).unwrap_err().contains("crc"));
++
++    // A torn write (header still zero) or a short file: refused.
++    let mut bad = good.clone();
++    bad[..4096].fill(0);
++    std::fs::write(&path, &bad).unwrap();
++    assert!(dirflash::compact_read_all(&dir).is_err());
++    std::fs::write(&path, &good[..good.len() - 1]).unwrap();
++    assert!(dirflash::compact_read_all(&dir).unwrap_err().contains("length"));
++
++    // Valid again; the load offers it (and parses nothing ahead).
++    std::fs::write(&path, &good).unwrap();
++    let (loaded, _d) = dirflash::load(flash.clone());
++    let c = loaded.compact.as_ref().expect("compact state");
++    assert!(c.offered, "{c:?}");
++    arti_client::lab_observe::dir_pre::compact_drop();
++
++    // The next save goes to the other slot: the old file is for another slot and
++    // generation; copied under the new slot's name it is still refused.
++    let dir = dirflash::open_dir(flash.clone());
++    dirflash::save_for_test(&dir, &snapshot(2)).unwrap();
++    let (slot2, gn2) = dirflash::newest_slot(&dir).unwrap();
++    assert_ne!(slot2, slot);
++    assert_eq!(gn2, gn + 1);
++    assert!(dirflash::compact_needed(&dir));
++    std::fs::write(folder.join(format!("compact{slot2}.bin")), &good).unwrap();
++    assert!(dirflash::compact_read_all(&dir).unwrap_err().contains("other directory"));
++    let (loaded, _d) = dirflash::load(flash.clone());
++    assert!(!loaded.compact.as_ref().unwrap().offered);
++    assert_eq!(loaded.compact.as_ref().unwrap().reason, Some("compact: other directory"));
++
++    // The same slot rewritten with a later generation (its own old file stays on the
++    // card until the next compact write): refused by the generation.
++    let dir = dirflash::open_dir(flash.clone());
++    let data2 = payload(1000, 9);
++    write(&dir, &data2);
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap(), data2);
++    dirflash::save_for_test(&dir, &snapshot(3)).unwrap();
++    let (slot3, _) = dirflash::newest_slot(&dir).unwrap();
++    assert_eq!(slot3, slot);
++    std::fs::write(folder.join(format!("compact{slot}.bin")), &good).unwrap();
++    assert!(dirflash::compact_read_all(&dir).unwrap_err().contains("other directory"));
++
++    // Switched off: nothing written, nothing offered.
++    dirflash::COMPACT.store(false, std::sync::atomic::Ordering::Relaxed);
++    assert!(!dirflash::compact_needed(&dir));
++    let mut f = |_: &mut dyn std::io::Write| -> std::io::Result<usize> { Ok(0) };
++    assert!(dirflash::save_compact_with(&dir, &|| (), &mut f).unwrap().is_none());
++    let (loaded, _d) = dirflash::load(flash);
++    assert!(loaded.compact.is_none());
++    dirflash::COMPACT.store(true, std::sync::atomic::Ordering::Relaxed);
++    let _ = std::fs::remove_dir_all(&folder);
++}

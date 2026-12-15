@@ -352,3 +352,26 @@ and when the private directory copy is missing). `p4-tor` `host-compact` now tak
 unexpected boot the board is held in the ROM loader at once. Numbers:
 [`evidence/compact-117.json`](evidence/compact-117.json). Results:
 [#117](../../docs/engineering/117-compact-netdir-results.md).
+
+## #118: the compact store on the SD card
+
+`lab118.patch` (against "lab117 state (end of #117)", lab commits "lab118 state (r118a)" and "lab118 state
+(end of #118)"): after a directory save (and once per session when the newest slot lacks one) the store
+writes `compactN.bin` next to `slotN.bin`: the microdescriptor rows of the directory in use
+(`tor_netdir::NetDir::lab_compact_md_export`, each with the digest its router status lists), bound to the
+slot by its number, generation and index digest, with a SHA-256 per 64 KiB block, one over the payload and
+a CRC over the header; header invalidated first, header written last, each synced, then read back. At a warm
+start `dirflash::load` checks the header and offers the file to tor-dirmgr (`lab_pre::compact_offer`); the
+microdescriptor state takes its rows first (`lab_compact_md_import`: a row only for a listed, missing digest;
+each block's digest checked before any of its bytes is used); the stored texts fill what is still missing
+(the consensus is loaded and checked from its text as before). Nothing is parsed ahead when the file is
+offered. Rows: `dir_loaded.loaded.compact` (offered, or why not), `tor_ready.compact_load` (rows taken,
+error, missing after, ms), `dir_saved.compact`, `dir_compact_saved`. Switch: `dirflash::COMPACT` (lab).
+Host tests: `cargo test --release -p p4-tor --features host,durable --test compact_118` (the file's checks),
+the side-by-side suite (`lab117/side-by-side.ps1`) now also compares a directory loaded from the compact
+stream (whole, half with the texts after it, refused streams) with stock's. Desk only: received Ethernet
+frames are copied into PSRAM (`app.c` `eth_rx_psram`, as the Phone's esp_hosted path does since #083;
+`mem2.rx_psram_fail` counts frames left internal; console `ethpsram on|off`, image r118b on, for an A/B) and the status task's stack is in PSRAM
+(`CONFIG_SIMPLEGO_TOR_STATUS_STACK_PSRAM=y`, component default off). Upstream tests in the lab:
+`cargo test --release -p tor-circmgr --features "hs-common hs-client hs-service vanguards testing" --lib`,
+`cargo test --release -p tor-dirmgr --features "lab-compact-cache rusqlite/bundled" --lib`.
