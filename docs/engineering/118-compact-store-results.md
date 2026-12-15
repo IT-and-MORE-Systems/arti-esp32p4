@@ -311,5 +311,5 @@ weights, Guards, vanguards, the onion client, request headers, the frozen transp
 normal heap, no region) written and verified with `--hold`; it waits in the ROM loader and runs r113a at its
 next reset or power-on. The card holds the store and compact file saved after t118c2.
 
-Time: 21:00 to @@END@@ of the 3 hours. PR: @@PR@@.
+Time: 21:00 to 22:45 (about 1 h 45 min) of the 3 hours. PR: [#34](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/34) (draft).
 
