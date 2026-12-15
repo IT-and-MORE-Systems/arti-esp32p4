@@ -239,4 +239,4 @@ hold the board. **COM8:** r113a (main's normal image, normal heap, no region) wr
 `--hold`; it waits in the ROM loader and runs r113a at its next reset or power-on. The card holds the store
 saved after t117f.
 
-Time: 18:41 to 20:33 (about 1 h 52 min) of the 3 hours. PR: PR_LINK (draft).
+Time: 18:41 to 20:33 (about 1 h 52 min) of the 3 hours. PR: [#33](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/33) (draft, stacked on #32).
