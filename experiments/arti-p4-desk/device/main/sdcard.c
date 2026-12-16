@@ -184,7 +184,18 @@ void sd_info(void)
     if (!attempt("sdinfo", 4, SDMMC_FREQ_DEFAULT)) attempt("sdinfo_1bit", 1, SDMMC_FREQ_PROBING);
 }
 
-/* "sdformat": one FAT32 partition over the whole card, then mount. */
+/* "sdformat": one FAT32 partition over the whole card, then mount.
+ * #122: "sdformat16": FAT16 with 16 KiB clusters instead (FatFs moves at most
+ * one cluster per card command; this card's FAT32 needs 1 KiB clusters). */
+static int s_format_fat16 = 0;
+void sd_format(void);
+void sd_format16(void)
+{
+    s_format_fat16 = 1;
+    sd_format();
+    s_format_fat16 = 0;
+}
+
 void sd_format(void)
 {
     sdmmc_card_t card;
@@ -199,13 +210,13 @@ void sd_format(void)
         if (buf && ff_diskio_get_drive(&pdrv) == ESP_OK) {
             /* 0: FatFs picks by the volume size and halves until the volume has
              * the 65525 clusters FAT32 needs (a 120 MB card needs 1 KiB). */
-            au = 0;
+            au = s_format_fat16 ? 16 * 1024 : 0;
             ff_diskio_register_sdmmc(pdrv, &card);
             char drv[3] = {(char)('0' + pdrv), ':', 0};
             LBA_t plist[] = {100, 0, 0, 0};
             fr = f_fdisk(pdrv, plist, buf);
             if (fr == FR_OK) {
-                MKFS_PARM opt = {.fmt = FM_FAT32, .au_size = au};
+                MKFS_PARM opt = {.fmt = s_format_fat16 ? FM_FAT : FM_FAT32, .au_size = au};
                 fr = f_mkfs(drv, &opt, buf, work);
             }
             ff_diskio_unregister(pdrv);

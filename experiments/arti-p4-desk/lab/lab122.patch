@@ -1,0 +1,1500 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index c957c96..59641e8 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -7692,6 +7692,7 @@ dependencies = [
+  "async-compression",
+  "base64ct",
+  "derive_more",
++ "digest 0.11.3",
+  "futures",
+  "futures-await-test",
+  "hex",
+diff --git a/crates/tor-dirclient/Cargo.toml b/crates/tor-dirclient/Cargo.toml
+index 49993d8..57eac01 100644
+--- a/crates/tor-dirclient/Cargo.toml
++++ b/crates/tor-dirclient/Cargo.toml
+@@ -53,6 +53,7 @@ __is_experimental = []
+ [dependencies]
+ async-compression = { version = "0.4.51", features = ["futures-io", "zlib"] }
+ base64ct = "1.8.3"
++digest = "0.11.3"
+ derive_more = { version = "2.1.1", features = ["full"] }
+ futures = "0.3.34"
+ hex = "0.4"
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+new file mode 100644
+index 0000000..671749c
+--- /dev/null
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -0,0 +1,429 @@
++//! #122 laboratory addition: directory text files on the card.
++//!
++//! - [`CardWriter`] / [`CardReader`]: 64 KiB buffers aligned for the card's
++//!   DMA, whole buffers written and read at offsets that are multiples of
++//!   64 KiB, one sync at the end. Time spent in the file calls is counted
++//!   (`counters`), so a phase can say how much of it was the card.
++//! - A consensus body decoded while it arrives straight into a new file in the
++//!   store's folder ([`BodyFile`], `start_body_file`), its SHA3-256 computed
++//!   while writing; the decoder's window keeps a few pages in RAM and reads
++//!   older ones back from that file.
++use std::io::{self, Read, Seek, SeekFrom, Write};
++use std::path::PathBuf;
++use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
++use std::sync::RwLock;
++
++use digest::Digest as _;
++
++/// Bytes per buffer (and per window page).
++pub const PAGE: usize = lzma_rs::lab::OUT_PAGE;
++
++/// An aligned page (see `lzma_rs::lab::APage`).
++pub type Page = lzma_rs::lab::APage;
++
++/// A zeroed page, `None` without memory.
++pub fn page() -> Option<Box<Page>> {
++    lzma_rs::lab::page_box()
++}
++
++// Counters (microseconds and KiB wrap; phases take differences).
++static WRITE_US: AtomicU32 = AtomicU32::new(0);
++static WRITE_KB: AtomicU32 = AtomicU32::new(0);
++static WRITE_OPS: AtomicU32 = AtomicU32::new(0);
++static READ_US: AtomicU32 = AtomicU32::new(0);
++static READ_KB: AtomicU32 = AtomicU32::new(0);
++/// Bytes read back by the window (small reads), added to `read_kb` as KiB on read.
++static READ_B: AtomicU32 = AtomicU32::new(0);
++static READ_OPS: AtomicU32 = AtomicU32::new(0);
++static SYNC_US: AtomicU32 = AtomicU32::new(0);
++static OPEN_US: AtomicU32 = AtomicU32::new(0);
++
++/// Card time counters: write µs, write KiB, writes, read µs, read KiB, reads,
++/// sync µs, open/create/remove µs. They wrap: use [`Counters::since`].
++#[derive(Clone, Copy, Debug, Default)]
++pub struct Counters {
++    /// Microseconds in write calls.
++    pub write_us: u32,
++    /// KiB written.
++    pub write_kb: u32,
++    /// Write calls.
++    pub writes: u32,
++    /// Microseconds in read calls (and seeks for a read).
++    pub read_us: u32,
++    /// KiB read.
++    pub read_kb: u32,
++    /// Read calls.
++    pub reads: u32,
++    /// Microseconds in sync calls.
++    pub sync_us: u32,
++    /// Microseconds opening, creating and removing files.
++    pub open_us: u32,
++}
++
++impl Counters {
++    /// The counters now.
++    pub fn now() -> Counters {
++        Counters {
++            write_us: WRITE_US.load(Relaxed),
++            write_kb: WRITE_KB.load(Relaxed),
++            writes: WRITE_OPS.load(Relaxed),
++            read_us: READ_US.load(Relaxed),
++            read_kb: READ_KB.load(Relaxed).wrapping_add(READ_B.load(Relaxed) / 1024),
++            reads: READ_OPS.load(Relaxed),
++            sync_us: SYNC_US.load(Relaxed),
++            open_us: OPEN_US.load(Relaxed),
++        }
++    }
++    /// What happened since `earlier`.
++    pub fn since(&self, earlier: &Counters) -> Counters {
++        Counters {
++            write_us: self.write_us.wrapping_sub(earlier.write_us),
++            write_kb: self.write_kb.wrapping_sub(earlier.write_kb),
++            writes: self.writes.wrapping_sub(earlier.writes),
++            read_us: self.read_us.wrapping_sub(earlier.read_us),
++            read_kb: self.read_kb.wrapping_sub(earlier.read_kb),
++            reads: self.reads.wrapping_sub(earlier.reads),
++            sync_us: self.sync_us.wrapping_sub(earlier.sync_us),
++            open_us: self.open_us.wrapping_sub(earlier.open_us),
++        }
++    }
++}
++
++fn us(t: std::time::Instant) -> u32 {
++    t.elapsed().as_micros().min(u32::MAX as u128) as u32
++}
++
++/// A write of `data` counted as card time.
++pub fn timed_write(f: &mut std::fs::File, data: &[u8]) -> io::Result<()> {
++    let t = std::time::Instant::now();
++    let r = f.write_all(data);
++    WRITE_US.fetch_add(us(t), Relaxed);
++    WRITE_KB.fetch_add((data.len() / 1024) as u32, Relaxed);
++    WRITE_OPS.fetch_add(1, Relaxed);
++    r
++}
++
++/// A read into `buf` counted as card time.
++pub fn timed_read(f: &mut std::fs::File, buf: &mut [u8]) -> io::Result<usize> {
++    let t = std::time::Instant::now();
++    let r = f.read(buf);
++    READ_US.fetch_add(us(t), Relaxed);
++    if let Ok(n) = r {
++        READ_KB.fetch_add((n / 1024) as u32, Relaxed);
++    }
++    READ_OPS.fetch_add(1, Relaxed);
++    r
++}
++
++/// A sync counted as card time.
++pub fn timed_sync(f: &std::fs::File) -> io::Result<()> {
++    let t = std::time::Instant::now();
++    let r = f.sync_all();
++    SYNC_US.fetch_add(us(t), Relaxed);
++    r
++}
++
++/// Run `f` (open, create, remove) counted as card time.
++pub fn timed_open<T>(f: impl FnOnce() -> T) -> T {
++    let t = std::time::Instant::now();
++    let r = f();
++    OPEN_US.fetch_add(us(t), Relaxed);
++    r
++}
++
++/// A file written through one aligned 64 KiB buffer: whole buffers at offsets
++/// that are multiples of 64 KiB, the rest at [`CardWriter::finish`], then one
++/// sync. Optionally the SHA3-256 of everything written.
++pub struct CardWriter {
++    f: std::fs::File,
++    buf: Box<Page>,
++    fill: usize,
++    len: u64,
++    sha: Option<tor_llcrypto::d::Sha3_256>,
++}
++
++impl CardWriter {
++    /// A writer at the start of `f` (an empty file); `sha3`: digest it.
++    pub fn new(f: std::fs::File, sha3: bool) -> io::Result<CardWriter> {
++        let buf = page().ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
++        Ok(CardWriter { f, buf, fill: 0, len: 0, sha: sha3.then(tor_llcrypto::d::Sha3_256::new) })
++    }
++    /// Bytes written so far.
++    pub fn len(&self) -> u64 {
++        self.len
++    }
++    /// Write what is buffered, sync, and return the file, its length and (if
++    /// asked) its SHA3-256.
++    pub fn finish(mut self) -> io::Result<(std::fs::File, u64, [u8; 32])> {
++        if self.fill > 0 {
++            timed_write(&mut self.f, &self.buf[..self.fill])?;
++            self.fill = 0;
++        }
++        timed_sync(&self.f)?;
++        let d = self.sha.take().map(|s| s.finalize().into()).unwrap_or([0; 32]);
++        Ok((self.f, self.len, d))
++    }
++}
++
++impl Write for CardWriter {
++    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
++        let n = data.len().min(PAGE - self.fill);
++        self.buf[self.fill..self.fill + n].copy_from_slice(&data[..n]);
++        if let Some(s) = self.sha.as_mut() {
++            s.update(&data[..n]);
++        }
++        self.fill += n;
++        self.len += n as u64;
++        if self.fill == PAGE {
++            timed_write(&mut self.f, &self.buf[..])?;
++            self.fill = 0;
++        }
++        Ok(n)
++    }
++    fn flush(&mut self) -> io::Result<()> {
++        // Whole buffers only; the rest goes at `finish`.
++        Ok(())
++    }
++}
++
++/// A file read through one aligned 64 KiB buffer (whole buffers from offset 0).
++pub struct CardReader {
++    f: std::fs::File,
++    buf: Box<Page>,
++    pos: usize,
++    end: usize,
++}
++
++impl CardReader {
++    /// Open `path` for reading.
++    pub fn open(path: &std::path::Path) -> io::Result<CardReader> {
++        let f = timed_open(|| std::fs::File::open(path))?;
++        let buf = page().ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
++        Ok(CardReader { f, buf, pos: 0, end: 0 })
++    }
++}
++
++impl Read for CardReader {
++    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
++        let n = {
++            let b = io::BufRead::fill_buf(self)?;
++            let n = b.len().min(out.len());
++            out[..n].copy_from_slice(&b[..n]);
++            n
++        };
++        io::BufRead::consume(self, n);
++        Ok(n)
++    }
++}
++
++impl io::BufRead for CardReader {
++    fn fill_buf(&mut self) -> io::Result<&[u8]> {
++        if self.pos == self.end {
++            // Fill the whole buffer (a short read only at the end of the file).
++            let mut got = 0;
++            while got < PAGE {
++                let k = timed_read(&mut self.f, &mut self.buf[got..])?;
++                if k == 0 {
++                    break;
++                }
++                got += k;
++            }
++            self.pos = 0;
++            self.end = got;
++        }
++        Ok(&self.buf[self.pos..self.end])
++    }
++    fn consume(&mut self, n: usize) {
++        self.pos = (self.pos + n).min(self.end);
++    }
++}
++
++static BODY_DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
++static BODY_SEQ: AtomicU32 = AtomicU32::new(0);
++/// Read-back block size and cache bytes while a body is decoded to a file.
++static BLOCK: AtomicUsize = AtomicUsize::new(4096);
++static CACHE: AtomicUsize = AtomicUsize::new(512 * 1024);
++/// File name prefix of a downloaded body ("cnsd" and up to 4 digits: the store
++/// removes every "cns*.txt" a previous session left).
++const BODY_PREFIX: &str = "cnsd";
++
++/// #122: where a consensus body is decoded to (the store's folder on the
++/// card); `None`: into RAM as before. The decoder's window keeps two pages in
++/// RAM and reads older bytes back in blocks of `block` bytes, `cache` bytes of
++/// them cached.
++pub fn set_body_dir(dir: Option<PathBuf>, block: usize, cache: usize) {
++    BLOCK.store(block, Relaxed);
++    CACHE.store(cache, Relaxed);
++    if let Ok(mut g) = BODY_DIR.write() {
++        *g = dir;
++    }
++}
++
++/// #122: whether consensus bodies go to the card.
++pub fn body_dir_set() -> bool {
++    BODY_DIR.read().is_ok_and(|g| g.is_some())
++}
++
++pub(crate) fn window() -> (usize, usize) {
++    (BLOCK.load(Relaxed), CACHE.load(Relaxed))
++}
++
++/// #122: a downloaded consensus body, decoded into a file on the card. The
++/// file is removed when this goes, unless [`BodyFile::keep`] handed it on.
++#[derive(Debug)]
++pub struct BodyFile {
++    /// Its path.
++    pub path: PathBuf,
++    /// Its length.
++    pub len: u64,
++    /// SHA3-256 of its whole content, computed while it was written.
++    pub whole: [u8; 32],
++    /// Decoder figures.
++    pub stats: BodyStats,
++    kept: AtomicBool,
++}
++
++/// #122: what decoding one body to the card did.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct BodyStats {
++    /// Window pages put to the card.
++    pub pages: u32,
++    /// Window blocks read back for a far match.
++    pub read_back: u32,
++    /// Largest match distance.
++    pub max_dist: u32,
++    /// Read-back block size.
++    pub block: u32,
++    /// Read-back cache bytes.
++    pub cache: u32,
++    /// Card time while decoding.
++    pub card: Counters,
++    /// Decoder thread's whole time (ms).
++    pub ms: u32,
++}
++
++impl BodyFile {
++    /// Hand the file on (its remover now is the new owner): path, length, digest.
++    pub fn keep(&self) -> (PathBuf, u64, [u8; 32]) {
++        self.kept.store(true, Relaxed);
++        (self.path.clone(), self.len, self.whole)
++    }
++    /// The first bytes of the file (to tell a diff from a consensus).
++    pub fn head(&self, n: usize) -> io::Result<Vec<u8>> {
++        let mut f = std::fs::File::open(&self.path)?;
++        let mut v = vec![0u8; n];
++        let mut got = 0;
++        while got < n {
++            let k = f.read(&mut v[got..])?;
++            if k == 0 {
++                break;
++            }
++            got += k;
++        }
++        v.truncate(got);
++        Ok(v)
++    }
++    /// The whole file as text, its digest checked (a diff is small).
++    pub fn read_checked(&self) -> io::Result<String> {
++        let s = std::fs::read_to_string(&self.path)?;
++        let d: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(s.as_bytes()).into();
++        if d != self.whole || s.len() as u64 != self.len {
++            return Err(io::Error::new(io::ErrorKind::InvalidData, "body file changed on the card"));
++        }
++        Ok(s)
++    }
++}
++
++impl Drop for BodyFile {
++    fn drop(&mut self) {
++        if !self.kept.load(Relaxed) {
++            let _ = timed_open(|| std::fs::remove_file(&self.path));
++        }
++    }
++}
++
++/// The decoder's sink: pages appended to the file (digested as they go),
++/// older pages read back.
++pub(crate) struct FileSink {
++    path: PathBuf,
++    f: std::fs::File,
++    sha: tor_llcrypto::d::Sha3_256,
++    len: u64,
++    done: bool,
++}
++
++impl FileSink {
++    /// A new, empty body file in the body folder; `None`: bodies go to RAM.
++    pub(crate) fn create() -> Option<io::Result<FileSink>> {
++        let dir = BODY_DIR.read().ok()?.clone()?;
++        let n = BODY_SEQ.fetch_add(1, Relaxed) % 10_000;
++        let path = dir.join(format!("{BODY_PREFIX}{n}.txt"));
++        let f = timed_open(|| {
++            std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)
++        });
++        Some(f.map(|f| FileSink { path, f, sha: tor_llcrypto::d::Sha3_256::new(), len: 0, done: false }))
++    }
++
++    /// Sync and close: the body file (removed again if this fails).
++    pub(crate) fn finish(mut self, stats: BodyStats) -> io::Result<BodyFile> {
++        timed_sync(&self.f)?;
++        self.done = true;
++        let whole: [u8; 32] = std::mem::take(&mut self.sha).finalize().into();
++        Ok(BodyFile { path: self.path.clone(), len: self.len, whole, stats, kept: AtomicBool::new(false) })
++    }
++}
++
++impl Drop for FileSink {
++    fn drop(&mut self) {
++        // Not finished (an error, a cut download): no file stays.
++        if !self.done {
++            let _ = timed_open(|| std::fs::remove_file(&self.path));
++        }
++    }
++}
++
++impl lzma_rs::lab::PageSink for FileSink {
++    fn put_page(&mut self, index: usize, data: &[u8]) -> io::Result<()> {
++        debug_assert_eq!(self.len, (index * PAGE) as u64);
++        self.sha.update(data);
++        timed_write(&mut self.f, data)?;
++        self.len += data.len() as u64;
++        Ok(())
++    }
++    fn get_block(&mut self, at: usize, out: &mut [u8]) -> io::Result<()> {
++        let t = std::time::Instant::now();
++        let r = (|| {
++            self.f.seek(SeekFrom::Start(at as u64))?;
++            self.f.read_exact(out)?;
++            self.f.seek(SeekFrom::Start(self.len))?;
++            Ok(())
++        })();
++        READ_US.fetch_add(us(t), Relaxed);
++        READ_B.fetch_add(out.len() as u32, Relaxed);
++        READ_OPS.fetch_add(1, Relaxed);
++        r
++    }
++}
++
++/// #122: for tests: decode the LZMA-alone `body` into a body file in `dir`
++/// with `resident` window pages (cut after `cut` input bytes if given).
++#[cfg(feature = "xz")]
++pub fn decode_to_file_for_test(body: &[u8], dir: &std::path::Path, block: usize, cache: usize, maxlen: usize, cut: Option<usize>)
++    -> Result<BodyFile, String> {
++    set_body_dir(Some(dir.to_path_buf()), block, cache);
++    let mut sink = FileSink::create().ok_or("no dir")?.map_err(|e| e.to_string())?;
++    let input = &body[..cut.unwrap_or(body.len()).min(body.len())];
++    let c0 = Counters::now();
++    let st = lzma_rs::lab::lzma_decompress_to_pages(&mut &input[..], &mut sink, maxlen, block, cache)
++        .map_err(|(e, io)| format!("{e:?} {io:?}"))?;
++    let stats = BodyStats {
++        pages: st.put,
++        read_back: st.read_back,
++        max_dist: st.max_dist,
++        block: block as u32,
++        cache: cache as u32,
++        card: Counters::now().since(&c0),
++        ms: 0,
++    };
++    sink.finish(stats).map_err(|e| e.to_string())
++}
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index e81fe83..995166e 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -55,6 +55,9 @@
+ )]
+ 
+ mod body;
++/// #122 laboratory: directory text files on the card.
++#[cfg(feature = "xz")]
++pub mod lab_card;
+ mod err;
+ pub mod request;
+ mod response;
+@@ -339,6 +342,9 @@ where
+         lab::trace::begin();
+     }
+     let mut result = Vec::new();
++    // #122 lab: a consensus decoded into a file on the card.
++    #[allow(unused_mut)]
++    let mut body_file: Option<std::sync::Arc<crate::lab_card::BodyFile>> = None;
+     // #088 lab: xz and zstd (on a direct request, as before) are read whole,
+     // within the same object size limit, and decoded in one shot into `result`.
+     let meter = Arc::new(lab::MeterCounts::default());
+@@ -352,12 +358,19 @@ where
+             let r = match lab::XzThread::start(maxlen, consensus) {
+                 Some(xz) => {
+                     let mut tee = lab::Tee::new(&mut buffered, xz.sender());
+-                    let read = read_and_decompress(runtime, &mut tee, maxlen, &mut compressed).await;
++                    // #122: a body that goes to the card is not also kept here.
++                    let keep = !xz.to_file;
++                    let read = read_and_decompress_keep(runtime, &mut tee, maxlen, &mut compressed, keep).await;
+                     drop(tee);
+                     let done = xz.finish().await;
+                     match (read, done) {
+                         (Err(e), _) => Err(e),
+-                        (Ok(()), Some((Ok(text), d))) => { decode_time = d; result = text; Ok(()) }
++                        (Ok(()), Some((Ok(lab::XzOut::Text(text)), d))) => { decode_time = d; result = text; Ok(()) }
++                        (Ok(()), Some((Ok(lab::XzOut::File(f)), d))) => {
++                            decode_time = d;
++                            body_file = Some(std::sync::Arc::new(f));
++                            Ok(())
++                        }
+                         (Ok(()), Some((Err(e), _))) => Err(e),
+                         // The thread ended without a result: decode in one shot.
+                         (Ok(()), None) => lab::decode(lab::OneShot::Lzma, &compressed, maxlen, &mut result, consensus),
+@@ -400,7 +413,14 @@ where
+     {
+         let wire = meter.wire.load(std::sync::atomic::Ordering::Relaxed);
+         let _p = tor_llcrypto::lab_prof::span_bytes(30, wire);
+-        note(200, decode_time, wire as u64, result.len() as u64);
++        let out = body_file.as_ref().map_or(result.len() as u64, |f| f.len);
++        note(200, decode_time, wire as u64, out);
++    }
++    // #122: a file is only kept for a complete, valid body (else its Drop removes it).
++    if let (Ok(()), Some(f)) = (&ok, body_file.take()) {
++        let mut r = DirResponse::new(method, 200, None, None, vec![], source);
++        r.lab_set_file(f);
++        return Ok(r);
+     }
+ 
+     let ok = match (partial_ok, ok, result.len()) {
+@@ -538,10 +558,27 @@ struct HeaderStatus {
+ /// we were able to download into `result`.  Existing contents of
+ /// `result` are overwritten.
+ async fn read_and_decompress<S, SP>(
++    runtime: &SP,
++    stream: S,
++    maxlen: usize,
++    result: &mut Vec<u8>,
++) -> RequestResult<()>
++where
++    S: AsyncRead + Unpin,
++    SP: SleepProvider,
++{
++    read_and_decompress_keep(runtime, stream, maxlen, result, true).await
++}
++
++/// #122: as [`read_and_decompress`]; `keep` false: the bytes are read, counted
++/// and timed exactly as before, but not kept (a consensus body that a decoder
++/// thread already writes to the card): one piece is reused, `result` stays empty.
++async fn read_and_decompress_keep<S, SP>(
+     runtime: &SP,
+     mut stream: S,
+     maxlen: usize,
+     result: &mut Vec<u8>,
++    keep: bool,
+ ) -> RequestResult<()>
+ where
+     S: AsyncRead + Unpin,
+@@ -574,6 +611,9 @@ where
+     let mut tr = lab::trace::Rec::start(fixed);
+ 
+     let status: RequestResult<()> = loop {
++        if !keep && fill == PIECE && !pieces.is_empty() {
++            fill = 0;
++        }
+         if fill == PIECE {
+             let mut p: Vec<u8> = Vec::new();
+             if p.try_reserve_exact(PIECE).is_err() || pieces.try_reserve(1).is_err() {
+@@ -628,6 +668,10 @@ where
+     };
+ 
+     tr.finish();
++    if !keep {
++        result.clear();
++        return status;
++    }
+     // Join the pieces: one block of exactly the received size (or the part
+     // up to maxlen), freeing each piece as it is copied.
+     let keep = written_total.min(maxlen);
+@@ -858,13 +902,24 @@ pub mod lab {
+     /// Output of the decoder thread: the text (or the error the one-shot
+     /// decoder would report) and the time it spent.
+     #[cfg(feature = "xz")]
+-    type XzDone = (crate::RequestResult<Vec<u8>>, std::time::Duration);
++    type XzDone = (crate::RequestResult<XzOut>, std::time::Duration);
++
++    /// #122: what the LZMA thread made: the text in RAM, or a file on the card.
++    #[cfg(feature = "xz")]
++    pub(crate) enum XzOut {
++        /// The text.
++        Text(Vec<u8>),
++        /// The text in a file on the card.
++        File(crate::lab_card::BodyFile),
++    }
+ 
+     /// #099: an LZMA decoder on its own thread, fed while the body arrives.
+     /// Same decoder, limit and error mapping as `decode`; an .xz container
+     /// (Arti's tests) is collected and decoded in one shot by `decode`.
+     #[cfg(feature = "xz")]
+     pub(crate) struct XzThread {
++        /// #122: the body goes to a file on the card.
++        pub(crate) to_file: bool,
+         tx: std::sync::mpsc::Sender<Vec<u8>>,
+         done: futures::channel::oneshot::Receiver<XzDone>,
+     }
+@@ -872,6 +927,9 @@ pub mod lab {
+     #[cfg(feature = "xz")]
+     impl XzThread {
+         pub(crate) fn start(maxlen: usize, consensus: bool) -> Option<Self> {
++            // #122: a consensus goes to a new file on the card when a body folder is set.
++            let to_file = if consensus { crate::lab_card::FileSink::create() } else { None };
++            let file_mode = to_file.is_some();
+             let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+             let (dtx, done) = futures::channel::oneshot::channel();
+             std::thread::Builder::new().name("dirxz".into()).stack_size(32 * 1024).spawn(move || {
+@@ -879,7 +937,7 @@ pub mod lab {
+                 let _p = tor_llcrypto::lab_prof::span(31);
+                 let t = std::time::Instant::now();
+                 let mut input = ChanReader { rx, cur: Vec::new(), pos: 0 };
+-                let r: Result<crate::RequestResult<Vec<u8>>, ()> = (|| {
++                let r: Result<crate::RequestResult<XzOut>, ()> = (|| {
+                     use std::io::BufRead as _;
+                     let head = input.fill_buf().map_err(|_| ())?.to_vec();
+                     if head.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0]) {
+@@ -887,7 +945,38 @@ pub mod lab {
+                         let mut all = Vec::new();
+                         std::io::Read::read_to_end(&mut input, &mut all).map_err(|_| ())?;
+                         let mut out = Vec::new();
+-                        return Ok(decode(OneShot::Lzma, &all, maxlen, &mut out, consensus).map(|()| out));
++                        return Ok(decode(OneShot::Lzma, &all, maxlen, &mut out, consensus).map(|()| XzOut::Text(out)));
++                    }
++                    // #122: a consensus decoded straight into a file on the card
++                    // (same decoder, same checks, same limit); its window keeps
++                    // a few pages in RAM and reads older ones back from the file.
++                    if let Some(sink) = to_file {
++                        use lzma_rs::lab::IntoError;
++                        let mut sink = match sink {
++                            Ok(s) => s,
++                            Err(_) => return Ok(Err(io_err(std::io::ErrorKind::Other))),
++                        };
++                        let (block, cache) = crate::lab_card::window();
++                        let c0 = crate::lab_card::Counters::now();
++                        let r = match lzma_rs::lab::lzma_decompress_to_pages(&mut input, &mut sink, maxlen, block, cache) {
++                            Ok(st) => {
++                                let stats = crate::lab_card::BodyStats {
++                                    pages: st.put, read_back: st.read_back, max_dist: st.max_dist,
++                                    block: block as u32, cache: cache as u32,
++                                    card: crate::lab_card::Counters::now().since(&c0),
++                                    ms: t.elapsed().as_millis().min(u32::MAX as u128) as u32,
++                                };
++                                sink.finish(stats).map(XzOut::File).map_err(|e| crate::err::RequestError::IoError(std::sync::Arc::new(e)))
++                            }
++                            Err((IntoError::TooLong, _)) => Err(crate::err::RequestError::ResponseTooLong(maxlen.saturating_add(1))),
++                            Err((IntoError::OutOfMemory, _)) => Err(io_err(std::io::ErrorKind::OutOfMemory)),
++                            Err((_, Some(e))) => Err(crate::err::RequestError::IoError(std::sync::Arc::new(e))),
++                            Err((IntoError::Invalid(_), None)) => Err(io_err(std::io::ErrorKind::InvalidData)),
++                        };
++                        // On an error the sink's Drop removed the file.
++                        DECODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                        if r.is_err() { DECODE_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
++                        return Ok(r);
+                     }
+                     let mut out = Vec::new();
+                     // About the size of a consensus, so the vector rarely grows (#084).
+@@ -903,7 +992,7 @@ pub mod lab {
+                         if steps { Some(tor_llcrypto::lab_prof::text_place::grow_to) } else { None };
+                     use lzma_rs::lab::IntoError;
+                     let r = match lzma_rs::lab::lzma_decompress_into_grow(&mut input, &mut out, maxlen, grow) {
+-                        Ok(()) => { out.shrink_to_fit(); Ok(out) }
++                        Ok(()) => { out.shrink_to_fit(); Ok(XzOut::Text(out)) }
+                         Err(IntoError::TooLong) => Err(crate::err::RequestError::ResponseTooLong(maxlen.saturating_add(1))),
+                         Err(IntoError::OutOfMemory) => Err(io_err(std::io::ErrorKind::OutOfMemory)),
+                         Err(IntoError::Invalid(_)) => Err(io_err(std::io::ErrorKind::InvalidData)),
+@@ -917,7 +1006,7 @@ pub mod lab {
+                     let _ = dtx.send((r, t.elapsed()));
+                 }
+             }).ok()?;
+-            Some(XzThread { tx, done })
++            Some(XzThread { to_file: file_mode, tx, done })
+         }
+ 
+         pub(crate) fn sender(&self) -> std::sync::mpsc::Sender<Vec<u8>> {
+@@ -950,13 +1039,37 @@ pub mod lab {
+             for c in src.chunks(chunk.max(1)) { let _ = tx.send(c.to_vec()); }
+             drop(tx);
+             match xz.finish().await {
+-                Some((r, _)) => r.map_err(|e| format!("{e:?}")),
++                Some((r, _)) => r.map_err(|e| format!("{e:?}")).and_then(|o| match o {
++                    XzOut::Text(v) => Ok(v),
++                    // #122: through a body file (a body folder is set): its content.
++                    XzOut::File(f) => std::fs::read(&f.path).map_err(|e| e.to_string()),
++                }),
+                 None => Err("no result".to_string()),
+             }
+         });
+         (streamed, one)
+     }
+ 
++    /// #122: for tests: the streamed decoder fed `body` (an LZMA-alone stream)
++    /// in `chunk`-byte pieces, as a consensus; with a body folder set the
++    /// result is a body file. `Ok(Err(text))`: decoded into RAM.
++    #[cfg(feature = "xz")]
++    pub fn lzma_body_for_test(body: &[u8], chunk: usize, maxlen: usize)
++        -> Result<Result<crate::lab_card::BodyFile, Vec<u8>>, String> {
++        futures::executor::block_on(async {
++            let xz = XzThread::start(maxlen, true).expect("thread");
++            let tx = xz.sender();
++            for c in body.chunks(chunk.max(1)) { let _ = tx.send(c.to_vec()); }
++            drop(tx);
++            match xz.finish().await {
++                Some((Ok(XzOut::File(f)), _)) => Ok(Ok(f)),
++                Some((Ok(XzOut::Text(v)), _)) => Ok(Err(v)),
++                Some((Err(e), _)) => Err(format!("{e:?}")),
++                None => Err("no result".to_string()),
++            }
++        })
++    }
++
+     #[cfg(feature = "xz")]
+     fn io_err(k: std::io::ErrorKind) -> crate::err::RequestError {
+         crate::err::RequestError::IoError(std::sync::Arc::new(std::io::Error::from(k)))
+diff --git a/crates/tor-dirclient/src/response.rs b/crates/tor-dirclient/src/response.rs
+index 6d66862..5f5ce2b 100644
+--- a/crates/tor-dirclient/src/response.rs
++++ b/crates/tor-dirclient/src/response.rs
+@@ -25,6 +25,9 @@ pub struct DirResponse {
+     error: Option<RequestError>,
+     /// Information about the directory cache we used.
+     source: Option<SourceInfo>,
++    /// #122 lab: the body was decoded into this file on the card (`output` is empty).
++    #[cfg(feature = "xz")]
++    lab_file: Option<std::sync::Arc<crate::lab_card::BodyFile>>,
+ }
+ 
+ /// Information about the source of a directory response.
+@@ -57,9 +60,29 @@ impl DirResponse {
+             output,
+             error,
+             source,
++            #[cfg(feature = "xz")]
++            lab_file: None,
+         }
+     }
+ 
++    /// #122 lab: the body is in this file on the card.
++    #[cfg(feature = "xz")]
++    pub(crate) fn lab_set_file(&mut self, f: std::sync::Arc<crate::lab_card::BodyFile>) {
++        self.lab_file = Some(f);
++    }
++
++    /// #122 lab: the file on the card the body was decoded into, if it was.
++    #[cfg(feature = "xz")]
++    pub fn lab_take_file(&mut self) -> Option<std::sync::Arc<crate::lab_card::BodyFile>> {
++        self.lab_file.take()
++    }
++
++    /// #122 lab: whether the body is a file on the card.
++    #[cfg(feature = "xz")]
++    pub fn lab_has_file(&self) -> bool {
++        self.lab_file.is_some()
++    }
++
+     /// Construct a new successful DirResponse to a GET request from its body.
+     pub fn from_get_body(body: impl AsRef<[u8]>) -> Self {
+         Self::new(Method::GET, 200, None, None, body.as_ref().to_vec(), None)
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 6f24591..f3c6541 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -752,13 +752,78 @@ async fn lab_apply_response<R: Runtime>(
+     n_errors: &mut usize,
+     prepare_off_executor: bool,
+ ) -> Result<()> {
++    // #122: a consensus body decoded into a file on the card while it arrived.
++    #[cfg(feature = "lab-compact-cache")]
++    let mut dir_response = dir_response;
++    #[cfg(feature = "lab-compact-cache")]
++    let body_file = dir_response.lab_take_file();
++    #[cfg(not(feature = "lab-compact-cache"))]
++    let body_file: Option<()> = None;
+     // #088: stage marks only for a consensus that arrived (not a 304).
+     let consensus_req = matches!(client_req, ClientRequest::Consensus(_))
+-        && dir_response.status_code() == 200 && !dir_response.output_unchecked().is_empty();
++        && dir_response.status_code() == 200
++        && (!dir_response.output_unchecked().is_empty() || body_file.is_some());
+     if consensus_req { crate::lab::stage(1); }
+     let source = dir_response.source().cloned();
+     if let (true, Some(s)) = (consensus_req, source.as_ref()) { crate::lab::note_consensus_source(s); }
+-    let text = match String::from_utf8(dir_response.into_output_unchecked())
++    // #122: a downloaded consensus in a file: checked and parsed from a stream
++    // of that file (#120's path, the checks of `add_from_download`); the whole
++    // text is never in RAM. A diff in a file (small) is read back, its digest
++    // checked, and goes on as text below.
++    #[cfg(feature = "lab-compact-cache")]
++    let from_file: Option<Vec<u8>> = match body_file {
++        None => None,
++        Some(bf) => {
++            let is_diff = bf.head(64).map(|h| h.starts_with(b"network-status-diff-version")).unwrap_or(false);
++            if is_diff || !crate::lab_pre::stream_on() || !matches!(client_req, ClientRequest::Consensus(_)) {
++                match bf.read_checked() {
++                    Ok(t) => Some(t.into_bytes()),
++                    Err(_) => {
++                        // Not UTF-8, or changed on the card: as a body that is not UTF-8.
++                        if let Some(source) = source {
++                            *n_errors += 1;
++                            note_cache_error(dirmgr.circmgr()?.deref(), &source, &Error::Unwanted("consensus file unreadable"));
++                        }
++                        return Ok(());
++                    }
++                }
++            } else {
++                let (path, len, whole) = bf.keep();
++                let st = bf.stats;
++                drop(bf);
++                let file = Arc::new(crate::storage::lab_snapshot::ConsFile { path, len, whole });
++                crate::lab::stage(4);
++                crate::lab::BODIES_TO_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                let r = lab_add_file(dirmgr, state, &client_req, file, source.clone(), "body", u64::from(st.ms), st.card, 0,
++                    [st.read_back, st.block, st.cache, st.pages]).await;
++                let LabRefresh::Added(outcome, changed) = r else { return Ok(()) };
++                if !changed {
++                    debug_assert!(outcome.is_err());
++                }
++                if let Some(source) = source {
++                    if let Err(e) = &outcome {
++                        *n_errors += 1;
++                        note_cache_error(dirmgr.circmgr()?.deref(), &source, e);
++                    } else {
++                        note_cache_success(dirmgr.circmgr()?.deref(), &source);
++                    }
++                }
++                if let Err(e) = &outcome {
++                    dirmgr.note_errors(attempt_id, 1);
++                    warn_report!(e, "error while adding directory info");
++                }
++                propagate_fatal_errors!(outcome);
++                return Ok(());
++            }
++        }
++    };
++    #[cfg(not(feature = "lab-compact-cache"))]
++    let from_file: Option<Vec<u8>> = None;
++    let output = match from_file {
++        Some(v) => v,
++        None => dir_response.into_output_unchecked(),
++    };
++    let text = match String::from_utf8(output)
+         .map_err(Error::BadUtf8FromDirectory)
+     {
+         Ok(t) => t,
+@@ -962,6 +1027,8 @@ async fn lab_refresh_to_file<R: Runtime>(
+     use std::sync::atomic::Ordering::Relaxed;
+     let (dm, req) = (Arc::clone(dirmgr), client_req.clone());
+     let t = std::time::Instant::now();
++    let c0 = tor_dirclient::lab_card::Counters::now();
++    let _ = crate::lab::take_base_us();
+     let (tx, rx) = futures::channel::oneshot::channel();
+     crate::lab::DIFF_EPOCH.fetch_add(1, Relaxed);
+     crate::lab::DIFF_ACTIVE.store(true, Relaxed);
+@@ -978,6 +1045,30 @@ async fn lab_refresh_to_file<R: Runtime>(
+         Ok(Ok(Ok(file))) => file,
+     };
+     crate::lab::stage(4);
++    let base_ms = crate::lab::take_base_us() / 1000;
++    let write_ms = t.elapsed().as_millis() as u64;
++    let card = tor_dirclient::lab_card::Counters::now().since(&c0);
++    Ok(lab_add_file(dirmgr, state, client_req, file, source, "diff", write_ms, card, base_ms, [0; 4]).await)
++}
++
++/// #121/#122 LAB: check and parse a consensus file from a stream (on a
++/// blocking task) and give it to the state (the checks of `add_from_download`).
++#[cfg(feature = "lab-compact-cache")]
++#[allow(clippy::too_many_arguments)]
++async fn lab_add_file<R: Runtime>(
++    dirmgr: &Arc<DirMgr<R>>,
++    state: &mut Box<dyn DirState>,
++    client_req: &ClientRequest,
++    file: Arc<crate::storage::lab_snapshot::ConsFile>,
++    source: Option<tor_dirclient::SourceInfo>,
++    kind: &'static str,
++    write_ms: u64,
++    write_card: tor_dirclient::lab_card::Counters,
++    base_ms: u64,
++    body: [u32; 4],
++) -> LabRefresh {
++    use std::sync::atomic::Ordering::Relaxed;
++    let c1 = tor_dirclient::lab_card::Counters::now();
+     let doc_source = DocSource::DirServer { source };
+     let name = doc_source.for_parse_input();
+     let f2 = Arc::clone(&file);
+@@ -992,6 +1083,16 @@ async fn lab_refresh_to_file<R: Runtime>(
+     crate::lab::PARSE_ACTIVE.store(false, Relaxed);
+     crate::lab::note_blocking_parse(started.elapsed());
+     let ms = started.elapsed().as_millis() as u64;
++    crate::lab_pre::card_record(crate::lab_pre::CardPhases {
++        kind,
++        write_ms,
++        write_card: crate::lab_pre::card_arr(&write_card),
++        base_ms,
++        body,
++        parse_ms: ms,
++        parse_card: crate::lab_pre::card_arr(&tor_dirclient::lab_card::Counters::now().since(&c1)),
++        count: 0,
++    });
+     let streamed = match r {
+         Ok(Ok(s)) => {
+             crate::lab_pre::refresh_record(Some(s.stats.clone()), None, ms);
+@@ -999,9 +1100,9 @@ async fn lab_refresh_to_file<R: Runtime>(
+         }
+         Ok(Err(e)) => {
+             crate::lab_pre::refresh_record(None, Some(e.to_string()), ms);
+-            return Ok(LabRefresh::Added(Err(crate::Error::Unwanted("consensus from the diff does not check (streamed)")), false));
++            return LabRefresh::Added(Err(crate::Error::Unwanted("consensus file does not check (streamed)")), false);
+         }
+-        Err(_) => return Ok(LabRefresh::Added(Err(crate::Error::Unwanted("consensus parse task ended without a result")), false)),
++        Err(_) => return LabRefresh::Added(Err(crate::Error::Unwanted("consensus parse task ended without a result")), false),
+     };
+     let mut changed = false;
+     let outcome = {
+@@ -1011,7 +1112,7 @@ async fn lab_refresh_to_file<R: Runtime>(
+             .unwrap_or(Err(crate::Error::Unwanted("Received a consensus we did not ask for")))
+     };
+     crate::lab::stage(7);
+-    Ok(LabRefresh::Added(outcome, changed))
++    LabRefresh::Added(outcome, changed)
+ }
+ 
+ /// #099 LAB: one round with each response applied as it arrives.
+diff --git a/crates/tor-dirmgr/src/lab_pre.rs b/crates/tor-dirmgr/src/lab_pre.rs
+index e7ecff6..f464081 100644
+--- a/crates/tor-dirmgr/src/lab_pre.rs
++++ b/crates/tor-dirmgr/src/lab_pre.rs
+@@ -279,6 +279,42 @@ pub(crate) fn refresh_record(stats: Option<tor_netdir::lab_stream::StreamStats>,
+     let count = g.as_ref().map_or(0, |s| s.count) + 1;
+     *g = Some(StreamLoad { stats, error, ms, count });
+ }
++/// #122 LAB: where the time of the last consensus through the card went, per
++/// phase (card time from `tor_dirclient::lab_card`'s counters).
++#[derive(Clone, Debug, Default, serde::Serialize)]
++pub struct CardPhases {
++    /// "diff" (a diff applied to a file) or "body" (a downloaded consensus decoded to a file).
++    pub kind: &'static str,
++    /// Phase 1 total ms: the diff applied (base streamed, result written), or the body decoded.
++    pub write_ms: u64,
++    /// Card time in phase 1: [write µs, write KiB, writes, read µs, read KiB, reads, sync µs, open µs].
++    pub write_card: [u32; 8],
++    /// Phase 1: ms reading the base (slot read and inflate), diff only.
++    pub base_ms: u64,
++    /// Body only: blocks read back by the window, the read-back block and cache sizes, pages put.
++    pub body: [u32; 4],
++    /// Phase 2 total ms: the streamed check and parse of the file (two reads).
++    pub parse_ms: u64,
++    /// Card time in phase 2.
++    pub parse_card: [u32; 8],
++    /// Consensuses through the card since boot.
++    pub count: u32,
++}
++static CARD_PHASES: Mutex<Option<CardPhases>> = Mutex::new(None);
++/// #122 LAB: card counters as an array.
++pub(crate) fn card_arr(c: &tor_dirclient::lab_card::Counters) -> [u32; 8] {
++    [c.write_us, c.write_kb, c.writes, c.read_us, c.read_kb, c.reads, c.sync_us, c.open_us]
++}
++pub(crate) fn card_record(mut p: CardPhases) {
++    let mut g = CARD_PHASES.lock().unwrap_or_else(|p| p.into_inner());
++    p.count = g.as_ref().map_or(0, |s| s.count) + 1;
++    *g = Some(p);
++}
++/// #122 LAB: the last consensus through the card, per phase.
++pub fn card_phases() -> Option<CardPhases> {
++    CARD_PHASES.lock().unwrap_or_else(|p| p.into_inner()).clone()
++}
++
+ /// #121 LAB: the last streamed refresh, if one ran.
+ pub fn refresh_load() -> Option<StreamLoad> {
+     REFRESH_LOAD.lock().unwrap_or_else(|p| p.into_inner()).clone()
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 4172c4b..93bf701 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -1212,9 +1212,11 @@ impl<R: Runtime> DirMgr<R> {
+         let mut out = ConsFile { path, len: 0, whole: [0; 32] };
+         lab::stage(2);
+         info!("Applying a consensus diff (result to the card)");
+-        let mut w = std::io::BufWriter::with_capacity(16 * 1024, file);
++        // #122: one aligned 64 KiB buffer, whole buffers at 64 KiB offsets, one sync.
++        let mut w = tor_dirclient::lab_card::CardWriter::new(file, false)
++            .map_err(|_| Error::Unwanted("no memory for the refresh file's buffer"))?;
+         let applied = tor_consdiff::lab_apply_diff_to(
+-            &mut *reader,
++            &mut lab::TimedBase(&mut *reader),
+             len,
+             &text,
+             Some(*meta.sha3_256_of_signed()),
+@@ -1226,8 +1228,7 @@ impl<R: Runtime> DirMgr<R> {
+         if &applied.input_sha3 != meta.sha3_256_of_whole() {
+             return Err(Error::CacheCorruption("diff base does not match its digest"));
+         }
+-        let file = w.into_inner().map_err(|_| Error::Unwanted("could not write the refresh file"))?;
+-        file.sync_all().map_err(|_| Error::Unwanted("could not write the refresh file"))?;
++        let (file, _, _) = w.finish().map_err(|_| Error::Unwanted("could not write the refresh file"))?;
+         drop(file);
+         out.len = applied.output_bytes;
+         out.whole = applied.output_sha3;
+@@ -1789,6 +1790,8 @@ pub mod lab {
+     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+     /// Directory client switches (deflate-only requests).
+     pub use tor_dirclient::lab as dirclient;
++    /// #122: directory text files on the card (aligned buffers, card timers, body files).
++    pub use tor_dirclient::lab_card as dirclient_card;
+     /// Consensus responses that were full documents.
+     pub static FULL: AtomicU32 = AtomicU32::new(0);
+     /// Consensus responses that were diffs.
+@@ -1860,6 +1863,31 @@ pub mod lab {
+     pub static DIFFS_STREAMED: AtomicU32 = AtomicU32::new(0);
+     /// #121: diffs whose result was written to a file on the card.
+     pub static DIFFS_TO_FILE: AtomicU32 = AtomicU32::new(0);
++    /// #122: downloaded consensuses decoded into a file on the card.
++    pub static BODIES_TO_FILE: AtomicU32 = AtomicU32::new(0);
++    /// #122: µs reading a diff's base (slot read and inflate) since the last take.
++    static BASE_US: AtomicU32 = AtomicU32::new(0);
++    pub(crate) fn add_base_us(us: u32) { BASE_US.fetch_add(us, Relaxed); }
++    pub(crate) fn take_base_us() -> u64 { u64::from(BASE_US.swap(0, Relaxed)) }
++    /// #122: a reader whose read time counts as base time.
++    pub(crate) struct TimedBase<'a>(pub(crate) &'a mut dyn std::io::BufRead);
++    impl std::io::Read for TimedBase<'_> {
++        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
++            let t = std::time::Instant::now();
++            let r = self.0.read(out);
++            add_base_us(t.elapsed().as_micros().min(u32::MAX as u128) as u32);
++            r
++        }
++    }
++    impl std::io::BufRead for TimedBase<'_> {
++        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
++            let t = std::time::Instant::now();
++            let r = self.0.fill_buf();
++            add_base_us(t.elapsed().as_micros().min(u32::MAX as u128) as u32);
++            r
++        }
++        fn consume(&mut self, n: usize) { self.0.consume(n) }
++    }
+     /// #090: diffs applied on a blocking task, and the last one's duration (ms).
+     pub static BLOCKING_DIFFS: AtomicU32 = AtomicU32::new(0);
+     /// #090: true while a diff is being applied on its blocking task; the epoch
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 1f3ddf2..8cdcc7f 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -73,7 +73,8 @@ pub struct ConsFile {
+ impl ConsFile {
+     /// A fresh reader of the file.
+     pub fn reader(&self) -> io::Result<Box<dyn io::BufRead + Send>> {
+-        Ok(Box::new(io::BufReader::with_capacity(8 * 1024, std::fs::File::open(&self.path)?)))
++        // #122: one aligned 64 KiB buffer, whole buffers (was 8 KiB).
++        Ok(Box::new(tor_dirclient::lab_card::CardReader::open(&self.path)?))
+     }
+     /// Copy the file into `out` in pieces of 8 KiB; its length and SHA3-256 must
+     /// still be those computed when it was written. Returns the bytes copied.
+@@ -114,6 +115,10 @@ impl Drop for ConsFile {
+ }
+ 
+ static REFRESH_DIR: RwLock<Option<std::path::PathBuf>> = RwLock::new(None);
++/// #122: the body decoder's read-back block size and cache (bytes); set before `set_refresh_dir`.
++pub static BODY_BLOCK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(4096);
++/// #122: see [`BODY_BLOCK`]; 0: downloaded bodies are not decoded to the card.
++pub static BODY_CACHE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(2 << 20);
+ static REFRESH_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+ /// File name prefix of a refresh result (8.3 names: "cns" and up to 5 digits).
+ const REFRESH_PREFIX: &str = "cns";
+@@ -123,6 +128,11 @@ const REFRESH_PREFIX: &str = "cns";
+ /// there are removed. Returns how many were removed.
+ pub fn set_refresh_dir(dir: Option<std::path::PathBuf>) -> usize {
+     let mut removed = 0;
++    // #122: a downloaded consensus goes to the same folder ("cnsd*.txt", also
++    // removed below when a previous session left one).
++    let cache = BODY_CACHE.load(std::sync::atomic::Ordering::Relaxed);
++    tor_dirclient::lab_card::set_body_dir(if cache == 0 { None } else { dir.clone() },
++        BODY_BLOCK.load(std::sync::atomic::Ordering::Relaxed), cache);
+     if let Some(d) = &dir {
+         if let Ok(rd) = std::fs::read_dir(d) {
+             for e in rd.flatten() {
+diff --git a/crates/tor-netdir-sbs/src/lib.rs b/crates/tor-netdir-sbs/src/lib.rs
+index 280782a..e554c68 100644
+--- a/crates/tor-netdir-sbs/src/lib.rs
++++ b/crates/tor-netdir-sbs/src/lib.rs
+@@ -631,15 +631,39 @@ fn first_row_offset(s: &[u8]) -> Option<usize> {
+ /// header and footer, and a directory that answers every comparison the same (with the
+ /// microdescriptors added in batches as tor-dirmgr does, then a refresh from it).
+ pub fn check_streamed(ctext: &str, consensus: &MdConsensus, mds: &[MicrodescAndHash], depth: Depth, diff: &mut Diff) -> serde_json::Value {
+-    use cn::MdReceiver as _;
+-    use sn::MdReceiver as _;
+-    use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
+     let bytes = ctext.as_bytes();
+     let mut open = || -> std::io::Result<Box<dyn std::io::BufRead + Send>> {
+         // A small read buffer: lines cross the reads' edges.
+         Ok(Box::new(std::io::BufReader::with_capacity(1000, std::io::Cursor::new(bytes.to_vec()))))
+     };
+-    let s = cn::lab_stream::stream_consensus(&mut open, "consensus").expect("streamed");
++    check_streamed_open(ctext, &mut open, consensus, mds, depth, diff)
++}
++
++/// LAB #122: a cold download through the card: `path` is the file the body
++/// was decoded into while it arrived. Stock parses the whole text (as it
++/// receives it); the lab streams the file (1,000-byte reads). Then as
++/// [`check_streamed`].
++pub fn check_cold_file(path: &std::path::Path, mds: &[MicrodescAndHash], depth: Depth, diff: &mut Diff) -> serde_json::Value {
++    use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++    let ctext = std::fs::read_to_string(path).expect("cold body file");
++    let consensus = parse2::parse_netdoc::<tor_netdoc::doc::netstatus::md::NetworkStatusUnverified>(&ParseInput::new(&ctext, "consensus"))
++        .unwrap()
++        .unwrap_unverified()
++        .0;
++    let p = path.to_path_buf();
++    let mut open = move || -> std::io::Result<Box<dyn std::io::BufRead + Send>> {
++        Ok(Box::new(std::io::BufReader::with_capacity(1000, std::fs::File::open(&p)?)))
++    };
++    check_streamed_open(&ctext, &mut open, &consensus, mds, depth, diff)
++}
++
++fn check_streamed_open(ctext: &str, open: &mut dyn FnMut() -> std::io::Result<Box<dyn std::io::BufRead + Send>>,
++                       consensus: &MdConsensus, mds: &[MicrodescAndHash], depth: Depth, diff: &mut Diff) -> serde_json::Value {
++    use cn::MdReceiver as _;
++    use sn::MdReceiver as _;
++    use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++    let bytes = ctext.as_bytes();
++    let s = cn::lab_stream::stream_consensus(open, "consensus").expect("streamed");
+     let whole = parse2::parse_netdoc::<tor_netdoc::doc::netstatus::md::NetworkStatusUnverified>(&ParseInput::new(ctext, "consensus")).unwrap();
+     let (wb, ws) = whole.unwrap_unverified();
+     let (sb, ss) = s.unverified.unwrap_unverified();
+diff --git a/crates/tor-netdir-sbs/tests/side_by_side.rs b/crates/tor-netdir-sbs/tests/side_by_side.rs
+index 8f59792..49e28ae 100644
+--- a/crates/tor-netdir-sbs/tests/side_by_side.rs
++++ b/crates/tor-netdir-sbs/tests/side_by_side.rs
+@@ -154,6 +154,14 @@ fn private_directory() {
+     let before = diff.checks;
+     let rstats = tor_netdir_sbs::check_refresh(&ctext, &mds, full, &mut diff);
+     println!("SBS121 {}", serde_json::json!({"case":"private_directory","refresh_checks":diff.checks - before,"fails":diff.n_fail,"stats":rstats}));
++    // #122: a cold download through the card (the body decoded into a file while
++    // it arrived: `cold_122` writes it to SG_COLD_122), streamed from the file,
++    // against stock from the whole text. Required when SG_COLD_122 is set.
++    if let Ok(cold) = std::env::var("SG_COLD_122") {
++        let before = diff.checks;
++        let cstats = tor_netdir_sbs::check_cold_file(std::path::Path::new(&cold), &mds, full, &mut diff);
++        println!("SBS122 {}", serde_json::json!({"case":"private_directory","cold_checks":diff.checks - before,"fails":diff.n_fail,"stats":cstats}));
++    }
+     drop((ctext, mtext));
+     // 95 % of the microdescriptors into the partial directory in batches of 500, the
+     // rest into the shared directory (tor-dirmgr's copy per batch).
+diff --git a/lab117/side-by-side.ps1 b/lab117/side-by-side.ps1
+index 00ef4cb..49dca3a 100644
+--- a/lab117/side-by-side.ps1
++++ b/lab117/side-by-side.ps1
+@@ -1,7 +1,10 @@
+ # #117 (lab host suite): stock tor-netdir and the compact tor-netdir side by side.
+ # Fails (exit != 0) on any difference, and when the private directory copy is missing.
+ #   powershell -File lab117/side-by-side.ps1 [-Dir C:/Projects/SimpleGo-private/116]
+-param([string]$Dir = 'C:/Projects/SimpleGo-private/116')
++param([string]$Dir = 'C:/Projects/SimpleGo-private/116', [string]$Cold = 'C:/Projects/SimpleGo-private/122/cold-body.txt')
+ $env:SG_DIR_117 = $Dir
++# #122: the cold download's body file (written by p4-tor's cold_122 test with SG_COLD_122 set).
++if (-not (Test-Path $Cold)) { Write-Error "missing $Cold (run cold_122 with SG_COLD_122 first)"; exit 2 }
++$env:SG_COLD_122 = $Cold
+ & "$PSScriptRoot/../host-test.ps1" -Cmd 'cargo test -p tor-netdir-sbs --release --test side_by_side -- --nocapture --test-threads=1'
+ exit $LASTEXITCODE
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 2e93a24..b8f9f63 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -109,7 +109,8 @@ fn update_detail() -> Value {
+         "ms":x.ms,"consensus":x.consensus,"ok":x.ok})).collect();
+     json!({"stages":stages,"decodes":dec,"encoding":d::dirclient::last_encoding(),"streamed":d::DIFFS_STREAMED.load(Relaxed),"to_file":d::DIFFS_TO_FILE.load(Relaxed),
+            "refresh_stream":arti_client::lab_observe::dir_pre::refresh_load(),"leftovers":crate::dirflash::REFRESH_LEFTOVERS.load(Relaxed),
+-           "complete":d::COMPLETE.load(Relaxed),"decode_failed":d::dirclient::DECODE_FAILED.load(Relaxed)})
++           "complete":d::COMPLETE.load(Relaxed),"decode_failed":d::dirclient::DECODE_FAILED.load(Relaxed),
++           "bodies_to_file":d::BODIES_TO_FILE.load(Relaxed),"card":arti_client::lab_observe::dir_pre::card_phases()})
+ }
+ 
+ const SOCKET_SLOTS: usize = 8;
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index 6863ca4..3059d18 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -186,8 +186,13 @@ pub fn decide(store_va: Option<u64>, p: &DirPolicy, force: bool, compact_check_l
+ 
+ /// #121: save checks: [all, decided without taking the place, took the place
+ /// for a save, took it for the compact check].
+-static CHECKS: [std::sync::atomic::AtomicU32; 4] = [const { std::sync::atomic::AtomicU32::new(0) }; 4];
+-pub fn save_checks() -> [u32; 4] {
++/// #122: a fifth: compact checks that found nothing to do (decided without the place).
++static CHECKS: [std::sync::atomic::AtomicU32; 5] = [const { std::sync::atomic::AtomicU32::new(0) }; 5];
++/// #122: the compact check's time (ms), last run.
++pub static COMPACT_CHECK_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// #122: the compact check found work: the next save scope writes the file.
++static COMPACT_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++pub fn save_checks() -> [u32; 5] {
+     CHECKS.each_ref().map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+ }
+ 
+@@ -214,7 +219,23 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             return None;
+         }
+         Due::Save => CHECKS[2].fetch_add(1, Relaxed),
+-        Due::CompactCheck => CHECKS[3].fetch_add(1, Relaxed),
++        Due::CompactCheck => {
++            // #122: the once-per-session compact check decides first too: the
++            // newest slot's compact file is checked (every block, as a load
++            // reads it) without the place; the place is taken only to write one.
++            COMPACT_CAUGHT_UP.store(true, Relaxed);
++            let t = std::time::Instant::now();
++            let needed = dirflash::compact_needed(dir);
++            let ms = t.elapsed().as_millis() as u64;
++            COMPACT_CHECK_MS.store(ms.min(u64::from(u32::MAX)) as u32, Relaxed);
++            if !needed {
++                CHECKS[1].fetch_add(1, Relaxed);
++                CHECKS[4].fetch_add(1, Relaxed);
++                return Some(json!({"event":"dir_compact_checked","needed":false,"ms":ms,"checks":save_checks()}));
++            }
++            COMPACT_PENDING.store(true, Relaxed);
++            CHECKS[3].fetch_add(1, Relaxed)
++        }
+     };
+     // #120: with a region the save's working memory is cut from the text place
+     // (idle: no start or refresh holds it), given back as one block at the end.
+@@ -324,6 +345,11 @@ fn write_compact(dir: &dirflash::Dir, state: &DurableStateMgr, pause: &dyn Fn())
+ static COMPACT_CAUGHT_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ fn compact_catch_up(dir: &dirflash::Dir, state: &DurableStateMgr, pause: &dyn Fn()) -> Option<Value> {
+     use std::sync::atomic::Ordering::Relaxed;
++    // #122: the check ran before the place was taken and found work.
++    if COMPACT_PENDING.swap(false, Relaxed) {
++        return Some(json!({"event":"dir_compact_saved","compact":write_compact(dir, state, pause),
++                           "check_ms":COMPACT_CHECK_MS.load(Relaxed)}));
++    }
+     // Checked once per session (the first time no save is due).
+     if COMPACT_CAUGHT_UP.load(Relaxed) || arti_client::lab_observe::dir_pre::current_netdir().is_none() {
+         return None;
+diff --git a/p4-tor/tests/cold_122.rs b/p4-tor/tests/cold_122.rs
+new file mode 100644
+index 0000000..800a0f1
+--- /dev/null
++++ b/p4-tor/tests/cold_122.rs
+@@ -0,0 +1,257 @@
++//! #122: a consensus body decoded while it arrives into a file on the card.
++//! With the private directory copy (`SG_DIR_117`, default
++//! C:/Projects/SimpleGo-private/116): the real `x-tor-lzma` body a cache sent
++//! (`full.arti`) decoded into a file must equal the RAM decode byte for byte,
++//! with its SHA3-256 computed while writing; a changed byte in the body gives
++//! the RAM decode's verdict; a body cut in the middle leaves no file.
++use arti_client::lab_observe::dir::{dirclient as dc, dirclient_card as card};
++use digest::Digest as _;
++
++fn private() -> std::path::PathBuf {
++    std::env::var("SG_DIR_117").map(Into::into).unwrap_or_else(|_| "C:/Projects/SimpleGo-private/116".into())
++}
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let d = std::env::temp_dir().join(format!("cold122-{name}-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    d
++}
++
++fn files(d: &std::path::Path) -> usize {
++    std::fs::read_dir(d).map(|r| r.count()).unwrap_or(0)
++}
++
++const MAX: usize = 32 << 20;
++
++#[test]
++fn real_body_to_file_equals_ram() {
++    let body = std::fs::read(private().join("full.arti")).expect("private copy");
++    card::set_body_dir(None, 4096, 1 << 19);
++    let ram = dc::lzma_body_for_test(&body, 16384, MAX).unwrap().unwrap_err();
++    println!("body {} B -> text {} B", body.len(), ram.len());
++    for (block, cache) in [(512usize, 256usize << 10), (512, 512 << 10), (1024, 512 << 10), (2048, 512 << 10), (4096, 256 << 10), (4096, 512 << 10), (4096, 1 << 20), (8192, 1 << 20), (16384, 1 << 20), (4096, 2 << 20)] {
++        let resident = format!("block {block} cache {}K", cache >> 10);
++        let d = tmp(&format!("b{block}c{cache}"));
++        card::set_body_dir(Some(d.clone()), block, cache);
++        let f = dc::lzma_body_for_test(&body, 1498, MAX).unwrap().unwrap();
++        let got = std::fs::read(&f.path).unwrap();
++        assert_eq!(got, ram, "{resident}");
++        let d3: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(&got).into();
++        assert_eq!(d3, f.whole);
++        assert_eq!(f.len as usize, ram.len());
++        // For the side-by-side's cold case (private area only).
++        if let Ok(out) = std::env::var("SG_COLD_122") {
++            std::fs::copy(&f.path, out).unwrap();
++        }
++        println!("{resident}: pages {} read_back {} max_dist {} card {:?}", f.stats.pages, f.stats.read_back, f.stats.max_dist, f.stats.card);
++        drop(f);
++        assert_eq!(files(&d), 0, "the file goes with its last reference");
++    }
++    card::set_body_dir(None, 4096, 1 << 19);
++}
++
++#[test]
++fn changed_byte_gets_the_ram_verdict() {
++    let body = std::fs::read(private().join("full.arti")).expect("private copy");
++    let d = tmp("flip");
++    let mut n = 0;
++    for i in 0..24usize {
++        let at = 13 + i * (body.len() - 14) / 24;
++        let mut b = body.clone();
++        b[at] ^= 0x41;
++        card::set_body_dir(None, 4096, 1 << 19);
++        let ram = dc::lzma_body_for_test(&b, 4096, MAX);
++        card::set_body_dir(Some(d.clone()), 4096, 1 << 19);
++        let file = dc::lzma_body_for_test(&b, 4096, MAX);
++        match (&ram, &file) {
++            (Ok(Err(text)), Ok(Ok(f))) => {
++                // Both decoded: the same bytes (the consensus checks then refuse it).
++                assert_eq!(&std::fs::read(&f.path).unwrap(), text, "at {at}");
++            }
++            (Err(_), Err(_)) => {}
++            _ => panic!("at {at}: ram {:?} file {:?}", ram.as_ref().map(|r| r.as_ref().map(|f| f.len).map_err(|t| t.len())), file.as_ref().map(|r| r.as_ref().map(|f| f.len).map_err(|t| t.len()))),
++        }
++        n += 1;
++        drop(file);
++        assert_eq!(files(&d), 0, "at {at}: no file left after the test drops it");
++    }
++    card::set_body_dir(None, 4096, 1 << 19);
++    println!("{n} changed bodies: same verdict and bytes");
++}
++
++#[test]
++fn cut_body_leaves_no_file() {
++    let body = std::fs::read(private().join("full.arti")).expect("private copy");
++    let d = tmp("cut");
++    for frac in [1usize, 3, 5, 7, 9] {
++        let cut = body.len() * frac / 10;
++        card::set_body_dir(Some(d.clone()), 4096, 1 << 19);
++        let r = dc::lzma_body_for_test(&body[..cut], 4096, MAX);
++        assert!(r.is_err(), "cut at {cut}: must fail");
++        assert_eq!(files(&d), 0, "cut at {cut}: no file");
++    }
++    // Over the size limit: refused, no file.
++    let r = dc::lzma_body_for_test(&body, 4096, 1 << 20);
++    assert!(r.is_err());
++    assert_eq!(files(&d), 0);
++    card::set_body_dir(None, 4096, 1 << 19);
++}
++
++// ---- stock against the lab for a whole cold download (signatures checked) ----
++
++use std::io::BufRead;
++use tor_checkable::Timebound as _;
++use tor_llcrypto::pk::rsa::RsaIdentity;
++use tor_netdoc::doc::authcert::{AuthCert, AuthCertUnverified};
++use tor_netdoc::doc::netstatus::md::NetworkStatusUnverified as MdUnverified;
++use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++
++fn other(b: u8) -> u8 {
++    match b {
++        b'0'..=b'8' => b + 1,
++        b'9' => b'0',
++        b'a'..=b'y' | b'A'..=b'Y' => b + 1,
++        b'z' => b'a',
++        b'Z' => b'A',
++        b'+' => b'/',
++        b'/' => b'+',
++        b' ' => b'\t',
++        b'\n' => b' ',
++        _ => b'x',
++    }
++}
++
++struct Cx {
++    ids: Vec<RsaIdentity>,
++    certs: Vec<AuthCert>,
++}
++
++fn certs() -> Cx {
++    let tmp = std::env::temp_dir().join(format!("p4tor-cold122-{}.bin", std::process::id()));
++    std::fs::copy(private().join("dir-copy.bin"), &tmp).unwrap();
++    let flash: std::sync::Arc<dyn p4_tor::dirflash::Flash> = std::sync::Arc::new(p4_tor::dirflash::FileFlash::open(&tmp).unwrap());
++    let (_, _, snap, _) = p4_tor::dirflash::inspect(flash).expect("a valid slot");
++    let ids: Vec<RsaIdentity> = snap.certs.iter().filter_map(|c| RsaIdentity::from_bytes(&c.id)).collect();
++    let certs: Vec<AuthCert> = snap.certs.iter().filter_map(|c| {
++        let p = parse2::parse_netdoc::<AuthCertUnverified>(&ParseInput::new(&c.text, "cert")).ok()?;
++        Some(p.verify(&ids).ok()?.dangerously_assume_timely())
++    }).collect();
++    drop(snap);
++    let _ = std::fs::remove_file(&tmp);
++    assert!(certs.len() >= 5, "certificates: {}", certs.len());
++    Cx { ids, certs }
++}
++
++/// Stock: the body decoded in RAM, the whole text parsed, its signatures checked.
++fn stock(cx: &Cx, body: &[u8]) -> Result<(), String> {
++    card::set_body_dir(None, 4096, 1 << 19);
++    let text = match dc::lzma_body_for_test(body, 4096, MAX)? {
++        Err(t) => t,
++        Ok(_) => return Err("unexpected file".into()),
++    };
++    let text = String::from_utf8(text).map_err(|_| "utf8")?;
++    let p = parse2::parse_netdoc::<MdUnverified>(&ParseInput::new(&text, "dl")).map_err(|e| format!("parse: {e}"))?;
++    p.verify(&cx.ids, &cx.certs).map(|_| ()).map_err(|e| format!("verify: {e}"))
++}
++
++/// The lab: the body decoded into a file while it arrives, the file streamed
++/// (two reads, #120's path) with its whole digest that of the write, then
++/// stock's signature check. `change`: a byte of the file changed after it was
++/// written, before the first read (`Some((at, false))`) or between the reads
++/// (`Some((at, true))`).
++fn lab(cx: &Cx, body: &[u8], d: &std::path::Path, change: Option<(usize, bool)>) -> Result<(), String> {
++    card::set_body_dir(Some(d.to_path_buf()), 4096, 1 << 19);
++    let bf = match dc::lzma_body_for_test(body, 1498, MAX)? {
++        Ok(f) => f,
++        Err(_) => return Err("no file".into()),
++    };
++    let path = bf.path.clone();
++    let flip = |p: &std::path::Path, at: usize| -> std::io::Result<()> {
++        let mut v = std::fs::read(p)?;
++        let at = at % v.len();
++        v[at] = other(v[at]);
++        std::fs::write(p, v)
++    };
++    if let Some((at, false)) = change {
++        flip(&path, at).map_err(|e| e.to_string())?;
++    }
++    let mut n = 0;
++    let p2 = path.clone();
++    let mut open = move || -> std::io::Result<Box<dyn BufRead + Send>> {
++        n += 1;
++        if n == 2 {
++            if let Some((at, true)) = change {
++                flip(&p2, at)?;
++            }
++        }
++        Ok(Box::new(card::CardReader::open(&p2)?))
++    };
++    let s = tor_netdir::lab_stream::stream_consensus(&mut open, "dl").map_err(|e| format!("stream: {e}"))?;
++    if s.whole_sha3 != bf.whole {
++        return Err("file digest".into());
++    }
++    s.unverified.verify(&cx.ids, &cx.certs).map(|_| ()).map_err(|e| format!("verify: {e}"))
++}
++
++#[test]
++fn cold_download_against_stock() {
++    let cx = certs();
++    let body = std::fs::read(private().join("full.arti")).expect("private copy");
++    let d = tmp("stock");
++    stock(&cx, &body).expect("stock accepts the real body");
++    lab(&cx, &body, &d, None).expect("the lab accepts the real body");
++    assert_eq!(files(&d), 0);
++
++    // 1. One byte of the compressed body (60 positions).
++    let (mut b_eq, mut b_rej) = (0, 0);
++    let mut b_diff = Vec::new();
++    for k in 0..60 {
++        let at = 13 + (k * (body.len() - 14)) / 59;
++        let mut m = body.clone();
++        m[at] = other(m[at]);
++        let (s, l) = (stock(&cx, &m), lab(&cx, &m, &d, None));
++        b_rej += usize::from(l.is_err());
++        if s.is_ok() == l.is_ok() { b_eq += 1 } else { b_diff.push((at, s.err(), l.err())) }
++    }
++    // 2. One byte of the text, the body made again (lzma-rs's encoder; 120 positions).
++    let ram = {
++        card::set_body_dir(None, 4096, 1 << 19);
++        dc::lzma_body_for_test(&body, 16384, MAX).unwrap().unwrap_err()
++    };
++    let (mut t_eq, mut t_rej, mut t_stock_rej) = (0, 0, 0);
++    let mut t_diff = Vec::new();
++    for k in 0..120 {
++        let at = (k * (ram.len() - 1)) / 119;
++        let mut t = ram.clone();
++        t[at] = other(t[at]);
++        let mut m = Vec::new();
++        lzma_rs::lzma_compress(&mut &t[..], &mut m).unwrap();
++        let (s, l) = (stock(&cx, &m), lab(&cx, &m, &d, None));
++        t_rej += usize::from(l.is_err());
++        t_stock_rej += usize::from(s.is_err());
++        if s.is_ok() == l.is_ok() { t_eq += 1 } else { t_diff.push((at, s.err(), l.err())) }
++    }
++    // 3. The file changed after it was written (40 positions) and between the reads (20).
++    let mut w_rej = 0;
++    for k in 0..40 {
++        w_rej += usize::from(lab(&cx, &body, &d, Some(((k * (ram.len() - 1)) / 39, false))).is_err());
++    }
++    let mut c_rej = 0;
++    for k in 0..20 {
++        c_rej += usize::from(lab(&cx, &body, &d, Some(((k * (ram.len() - 1)) / 19, true))).is_err());
++    }
++    assert_eq!(files(&d), 0, "no file left");
++    card::set_body_dir(None, 4096, 1 << 19);
++    println!("COLD122 {}", serde_json::json!({
++        "body_bytes":body.len(),"text_bytes":ram.len(),
++        "body":{"n":60,"equal":b_eq,"lab_rejected":b_rej,"differ":b_diff.len()},
++        "text":{"n":120,"equal":t_eq,"stock_rejected":t_stock_rej,"lab_rejected":t_rej,"differ":t_diff.len()},
++        "file_changed_after_write":{"n":40,"rejected":w_rej},
++        "changed_between_reads":{"n":20,"rejected":c_rej}}));
++    for x in b_diff.iter().chain(t_diff.iter()).take(6) { println!("differs at {}: stock {:?} lab {:?}", x.0, x.1, x.2); }
++    assert_eq!(b_eq, 60, "every body change: the lab's verdict is stock's");
++    assert_eq!(t_eq, 120, "every text change: the lab's verdict is stock's");
++    assert_eq!(w_rej, 40, "a file changed after the write is refused");
++    assert_eq!(c_rej, 20, "a file that changes between the reads is refused");
++}
+diff --git a/p4-tor/tests/save_check_121.rs b/p4-tor/tests/save_check_121.rs
+index 5e3ff48..7d40c13 100644
+--- a/p4-tor/tests/save_check_121.rs
++++ b/p4-tor/tests/save_check_121.rs
+@@ -44,5 +44,5 @@ fn save_check_decides_first() {
+     // No live store at all on the host: `save_due` cannot say either.
+     let m = std::sync::Mutex::new(policy(1000, Some(Duration::from_secs(10)), hour));
+     assert_eq!(p4_tor::warm::save_due(&m, false), Due::Save);
+-    assert_eq!(p4_tor::warm::save_checks(), [0, 0, 0, 0]);
++    assert_eq!(p4_tor::warm::save_checks(), [0, 0, 0, 0, 0]);
+ }

@@ -390,6 +390,98 @@ pub extern "C" fn sgtor_lab_compact_tamper() -> i64 {
     last
 }
 
+/// #122 lab: card I/O before and after, on this card, in the store's folder:
+/// 3,600 KiB of directory-like text written through #121's writer (16 KiB
+/// `BufWriter`, then a sync) and through #122's (`CardWriter`: one aligned
+/// 64 KiB buffer, whole buffers, one sync), read back through #121's reader
+/// (8 KiB `BufReader`) and #122's (`CardReader`, aligned 64 KiB), then 400
+/// window read-backs (4 KiB at spread offsets, seek and read). The test files
+/// are removed. One `SG122` row with the times (ms) and the card counters.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_card_bench() {
+    use arti_client::lab_observe::dir::dirclient_card as card;
+    use std::io::{Read, Seek, SeekFrom, Write};
+    const TOTAL: usize = 3600 * 1024;
+    let dir = std::path::Path::new(SD_FOLDER);
+    let line = |i: usize, out: &mut Vec<u8>| {
+        out.clear();
+        let _ = write!(out, "r relay{i} {:016x}AAAAAAAAAAAA 2026-12-16 10:{:02}:00 198.51.100.{} 9001 0\nm {:032x}\ns Fast Guard Running Stable V2Dir Valid\nv Tor 0.4.8.{}\nw Bandwidth={}\n",
+            (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15), i % 60, i % 250, (i as u128).wrapping_mul(0x2545_f491_4f6c_dd1d), i % 20, i * 37 % 100_000);
+    };
+    let fill = |w: &mut dyn Write| -> std::io::Result<()> {
+        let (mut n, mut i, mut l) = (0usize, 0usize, Vec::with_capacity(256));
+        while n < TOTAL {
+            line(i, &mut l);
+            let k = l.len().min(TOTAL - n);
+            w.write_all(&l[..k])?;
+            n += k;
+            i += 1;
+        }
+        Ok(())
+    };
+    let ms = |t: std::time::Instant| t.elapsed().as_millis() as u64;
+    let arr = |c: card::Counters| [c.write_us, c.write_kb, c.writes, c.read_us, c.read_kb, c.reads, c.sync_us, c.open_us];
+    let mut row = json!({"event":"card_bench","bytes":TOTAL});
+    let old_p = dir.join("bench0.tmp");
+    let new_p = dir.join("bench1.tmp");
+    let r: Result<(), String> = (|| {
+        // #121's writer (its counters are not the card module's: timed here).
+        let t = std::time::Instant::now();
+        let f = std::fs::File::create(&old_p).map_err(|e| e.to_string())?;
+        let mut w = std::io::BufWriter::with_capacity(16 * 1024, f);
+        fill(&mut w).map_err(|e| e.to_string())?;
+        let f = w.into_inner().map_err(|e| e.to_string())?;
+        let t_sync = std::time::Instant::now();
+        f.sync_all().map_err(|e| e.to_string())?;
+        drop(f);
+        row["old_write_ms"] = json!(ms(t));
+        row["old_sync_ms"] = json!(ms(t_sync));
+        // #122's writer.
+        let c0 = card::Counters::now();
+        let t = std::time::Instant::now();
+        let f = std::fs::File::create(&new_p).map_err(|e| e.to_string())?;
+        let mut w = card::CardWriter::new(f, true).map_err(|e| e.to_string())?;
+        fill(&mut w).map_err(|e| e.to_string())?;
+        w.finish().map_err(|e| e.to_string())?;
+        row["new_write_ms"] = json!(ms(t));
+        row["new_write_card"] = json!(arr(card::Counters::now().since(&c0)));
+        // #121's reader: 8 KiB BufReader, read in 8 KiB pieces.
+        let t = std::time::Instant::now();
+        let mut rd = std::io::BufReader::with_capacity(8 * 1024, std::fs::File::open(&old_p).map_err(|e| e.to_string())?);
+        let mut buf = vec![0u8; 8 * 1024];
+        let mut n = 0usize;
+        loop { let k = rd.read(&mut buf).map_err(|e| e.to_string())?; if k == 0 { break } n += k; }
+        row["old_read_ms"] = json!(ms(t));
+        row["old_read_bytes"] = json!(n);
+        // #122's reader.
+        let c0 = card::Counters::now();
+        let t = std::time::Instant::now();
+        let mut rd = card::CardReader::open(&new_p).map_err(|e| e.to_string())?;
+        let mut n = 0usize;
+        loop { let k = rd.read(&mut buf).map_err(|e| e.to_string())?; if k == 0 { break } n += k; }
+        row["new_read_ms"] = json!(ms(t));
+        row["new_read_bytes"] = json!(n);
+        row["new_read_card"] = json!(arr(card::Counters::now().since(&c0)));
+        drop(rd);
+        // Window read-backs: 4 KiB at spread offsets.
+        let mut f = std::fs::File::open(&new_p).map_err(|e| e.to_string())?;
+        let mut b4 = vec![0u8; 4096];
+        let t = std::time::Instant::now();
+        for i in 0..400usize {
+            let at = (i.wrapping_mul(7919) % (TOTAL / 4096 - 1)) * 4096;
+            f.seek(SeekFrom::Start(at as u64)).map_err(|e| e.to_string())?;
+            f.read_exact(&mut b4).map_err(|e| e.to_string())?;
+        }
+        row["readback_400_ms"] = json!(ms(t));
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&old_p);
+    let _ = std::fs::remove_file(&new_p);
+    if let Err(e) = r { row["error"] = json!(e); }
+    println!("SG122 {row}");
+}
+
 /// #114 follow-up (lab): the next `n` directory snapshots fail as out of memory
 /// (the save is deferred to a later check). Not in the production archive.
 #[cfg(feature = "lab")]

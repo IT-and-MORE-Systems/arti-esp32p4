@@ -1,0 +1,414 @@
+diff --git a/p4-deps/lzma-rs-0.3.0/src/lab.rs b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+index 81e0cf6..58d8781 100644
+--- a/p4-deps/lzma-rs-0.3.0/src/lab.rs
++++ b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+@@ -187,6 +187,355 @@ pub fn lzma_decompress_into_grow<R: io::BufRead>(
+     }
+ }
+ 
++
++/// #122: where [`lzma_decompress_to_pages`] puts its output: whole pages of
++/// [`OUT_PAGE`] bytes in order (the last one may be shorter), and pages already
++/// put read back when a match reaches that far.
++pub trait PageSink {
++    /// Append page `index` (all pages before it were put); `data.len()` is
++    /// `OUT_PAGE` except for the last page.
++    fn put_page(&mut self, index: usize, data: &[u8]) -> io::Result<()>;
++    /// Read `out.len()` bytes at offset `at` (within pages put before) into `out`.
++    fn get_block(&mut self, at: usize, out: &mut [u8]) -> io::Result<()>;
++}
++
++/// #122: page size of [`lzma_decompress_to_pages`] (64 KiB).
++pub const OUT_PAGE: usize = 1 << 16;
++
++/// #122: counts of one [`lzma_decompress_to_pages`].
++#[derive(Clone, Copy, Debug, Default)]
++pub struct PagesStats {
++    /// Bytes decoded.
++    pub out: u64,
++    /// Pages put.
++    pub put: u32,
++    /// Pages read back for a match beyond the resident ones.
++    pub read_back: u32,
++    /// The largest match distance seen.
++    pub max_dist: u32,
++}
++
++/// The decoder's window over the output: the page being written and the page
++/// put last in RAM; older bytes come back from the sink in blocks, of which a
++/// fixed number stay cached (least recently used goes first). The checks are lzma-rs's: a distance beyond
++/// the declared dictionary or the output so far is refused.
++struct PageWindow<'s, S: PageSink> {
++    dict_size: usize,
++    limit: usize,
++    len: usize,
++    cur: Box<APage>,
++    c: std::cell::RefCell<Cache<'s, S>>,
++    failure: Option<IntoError>,
++    dummy: io::Sink,
++}
++
++struct Cache<'s, S: PageSink> {
++    sink: &'s mut S,
++    /// The page put last (the nearest matches reach it), its index.
++    prev: Option<(usize, Box<APage>)>,
++    /// Older bytes read back in blocks of `blk` bytes: block number -> slot.
++    map: std::collections::HashMap<usize, usize>,
++    /// Slots: (block number, bytes, last use).
++    blocks: Vec<(usize, Box<[u8]>, u64)>,
++    blk: usize,
++    nblk: usize,
++    /// The slot used last (matches copy runs of bytes).
++    last: usize,
++    tick: u64,
++    stats: PagesStats,
++    io_err: Option<io::Error>,
++    oom: bool,
++}
++
++/// #122: one window page, aligned for the card's DMA (a cache line), so a
++/// page written moves without a bounce copy.
++#[repr(C, align(128))]
++pub struct APage(pub [u8; OUT_PAGE]);
++
++impl std::fmt::Debug for APage {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        write!(f, "APage")
++    }
++}
++
++impl std::ops::Deref for APage {
++    type Target = [u8];
++    fn deref(&self) -> &[u8] {
++        &self.0
++    }
++}
++impl std::ops::DerefMut for APage {
++    fn deref_mut(&mut self) -> &mut [u8] {
++        &mut self.0
++    }
++}
++
++/// #122: a zeroed, aligned page, `None` when there is no memory for it.
++#[allow(unsafe_code)]
++pub fn page_box() -> Option<Box<APage>> {
++    let layout = std::alloc::Layout::new::<APage>();
++    // SAFETY: the layout is not zero-sized; a non-null result is a zeroed
++    // allocation of that layout, which is a valid APage, owned by the Box
++    // (freed with the same layout).
++    unsafe {
++        let p = std::alloc::alloc_zeroed(layout) as *mut APage;
++        if p.is_null() {
++            None
++        } else {
++            Some(Box::from_raw(p))
++        }
++    }
++}
++
++/// A zeroed block of `n` bytes, `None` without memory.
++fn block_box(n: usize) -> Option<Box<[u8]>> {
++    // Blocks are plain boxed slices (freed with the slice's layout): the
++    // vector's own allocation; the card reads them whole, so a bounce copy
++    // costs little against the command (alignment is the allocator's).
++    let mut v: Vec<u8> = Vec::new();
++    v.try_reserve_exact(n).ok()?;
++    v.resize(n, 0);
++    Some(v.into_boxed_slice())
++}
++
++impl<S: PageSink> Cache<'_, S> {
++    /// Byte at absolute position `pos` of an earlier page.
++    fn byte(&mut self, pos: usize) -> error::Result<u8> {
++        if let Some((pi, p)) = &self.prev {
++            if pos / OUT_PAGE == *pi {
++                return Ok(p[pos % OUT_PAGE]);
++            }
++        }
++        let bn = pos / self.blk;
++        let off = pos % self.blk;
++        if let Some(e) = self.blocks.get(self.last) {
++            if e.0 == bn {
++                return Ok(e.1[off]);
++            }
++        }
++        self.tick += 1;
++        let tick = self.tick;
++        if let Some(&slot) = self.map.get(&bn) {
++            self.last = slot;
++            let e = &mut self.blocks[slot];
++            e.2 = tick;
++            return Ok(e.1[off]);
++        }
++        let slot = if self.blocks.len() < self.nblk {
++            let Some(b) = block_box(self.blk) else {
++                self.oom = true;
++                return Err(error::Error::LzmaError("out of memory for a window block".into()));
++            };
++            if self.blocks.try_reserve(1).is_err() || self.map.try_reserve(1).is_err() {
++                self.oom = true;
++                return Err(error::Error::LzmaError("out of memory for a window block".into()));
++            }
++            self.blocks.push((usize::MAX, b, 0));
++            self.blocks.len() - 1
++        } else {
++            // Least recently used.
++            let mut at = 0;
++            for (i, e) in self.blocks.iter().enumerate() {
++                if e.2 < self.blocks[at].2 {
++                    at = i;
++                }
++            }
++            let old = self.blocks[at].0;
++            self.map.remove(&old);
++            at
++        };
++        let e = &mut self.blocks[slot];
++        if let Err(err) = self.sink.get_block(bn * self.blk, &mut e.1) {
++            self.io_err = Some(err);
++            return Err(error::Error::LzmaError("window block could not be read back".into()));
++        }
++        e.0 = bn;
++        e.2 = tick;
++        self.map.insert(bn, slot);
++        self.last = slot;
++        self.stats.read_back += 1;
++        Ok(e.1[off])
++    }
++}
++
++impl<S: PageSink> PageWindow<'_, S> {
++    fn check(&self, dist: usize) -> error::Result<()> {
++        if dist > self.dict_size {
++            return Err(error::Error::LzmaError(format!(
++                "Match distance {} is beyond dictionary size {}",
++                dist, self.dict_size
++            )));
++        }
++        if dist > self.len || dist == 0 {
++            return Err(error::Error::LzmaError(format!(
++                "Match distance {} is beyond output size {}",
++                dist, self.len
++            )));
++        }
++        Ok(())
++    }
++    /// The byte at absolute position `pos` (< len).
++    fn byte(&self, pos: usize) -> error::Result<u8> {
++        let page = pos / OUT_PAGE;
++        if page == self.len / OUT_PAGE {
++            return Ok(self.cur[pos % OUT_PAGE]);
++        }
++        let _ = page;
++        self.c.borrow_mut().byte(pos)
++    }
++    fn push(&mut self, b: u8) -> error::Result<()> {
++        if self.len >= self.limit {
++            self.failure = Some(IntoError::TooLong);
++            return Err(error::Error::LzmaError("output exceeds the object size limit".into()));
++        }
++        self.cur[self.len % OUT_PAGE] = b;
++        self.len += 1;
++        if self.len % OUT_PAGE == 0 {
++            let index = self.len / OUT_PAGE - 1;
++            let c = self.c.get_mut();
++            if let Err(err) = c.sink.put_page(index, &self.cur) {
++                c.io_err = Some(err);
++                return Err(error::Error::LzmaError("window page could not be put".into()));
++            }
++            c.stats.put += 1;
++            // The page just put stays in RAM (the nearest matches reach it);
++            // its buffer is reused for the next page.
++            let fresh = match c.prev.take() {
++                Some((_, b)) => b,
++                None => match page_box() {
++                    Some(b) => b,
++                    None => {
++                        self.failure = Some(IntoError::OutOfMemory);
++                        return Err(error::Error::LzmaError("out of memory for a window page".into()));
++                    }
++                },
++            };
++            let full = std::mem::replace(&mut self.cur, fresh);
++            c.prev = Some((index, full));
++            // Blocks of the page just put that were read back are stale-free
++            // (the bytes are final), nothing to drop.
++        }
++        Ok(())
++    }
++}
++
++impl<S: PageSink> LzBuffer<io::Sink> for PageWindow<'_, S> {
++    fn len(&self) -> usize {
++        self.len
++    }
++    fn last_or(&self, lit: u8) -> u8 {
++        if self.len == 0 {
++            lit
++        } else {
++            self.byte(self.len - 1).unwrap_or(lit)
++        }
++    }
++    fn last_n(&self, dist: usize) -> error::Result<u8> {
++        self.check(dist)?;
++        self.byte(self.len - dist)
++    }
++    fn append_literal(&mut self, lit: u8) -> error::Result<()> {
++        self.push(lit)
++    }
++    fn append_lz(&mut self, len: usize, dist: usize) -> error::Result<()> {
++        self.check(dist)?;
++        {
++            let c = self.c.get_mut();
++            if dist as u64 > u64::from(c.stats.max_dist) {
++                c.stats.max_dist = dist.min(u32::MAX as usize) as u32;
++            }
++        }
++        for _ in 0..len {
++            let b = self.byte(self.len - dist)?;
++            self.push(b)?;
++        }
++        Ok(())
++    }
++    fn get_output(&self) -> &io::Sink {
++        &self.dummy
++    }
++    fn get_output_mut(&mut self) -> &mut io::Sink {
++        &mut self.dummy
++    }
++    fn finish(self) -> io::Result<io::Sink> {
++        Ok(io::sink())
++    }
++    fn into_output(self) -> io::Sink {
++        io::sink()
++    }
++}
++
++/// #122: decode the LZMA-alone stream `input` page by page into `sink`, never
++/// beyond `limit` bytes, with two pages of the window in RAM and older bytes
++/// read back in blocks of `block` bytes, at most `cache_bytes` of them cached
++/// (at least 2: the page being written and the one before it). A match that
++/// reaches an older page reads it back from the sink. The checks are those of
++/// [`lzma_decompress_into`]; the output bytes are the same.
++pub fn lzma_decompress_to_pages<R: io::BufRead, S: PageSink>(
++    input: &mut R,
++    sink: &mut S,
++    limit: usize,
++    block: usize,
++    cache_bytes: usize,
++) -> Result<PagesStats, (IntoError, Option<io::Error>)> {
++    let options = Options {
++        unpacked_size: UnpackedSize::ReadFromHeader,
++        memlimit: Some(limit),
++        allow_incomplete: false,
++    };
++    let params = LzmaParams::read_header(input, &options).map_err(|e| (IntoError::Invalid(e), None))?;
++    if let Some(n) = params.unpacked_size {
++        let n = usize::try_from(n).map_err(|_| (IntoError::TooLong, None))?;
++        if n > limit {
++            return Err((IntoError::TooLong, None));
++        }
++    }
++    let Some(cur) = page_box() else { return Err((IntoError::OutOfMemory, None)) };
++    let mut state = DecoderState::new(params.properties, params.unpacked_size);
++    let mut w = PageWindow {
++        dict_size: params.dict_size as usize,
++        limit,
++        len: 0,
++        cur,
++        c: std::cell::RefCell::new(Cache {
++            sink,
++            prev: None,
++            map: std::collections::HashMap::new(),
++            blocks: Vec::new(),
++            blk: block.clamp(512, OUT_PAGE).next_power_of_two(),
++            nblk: (cache_bytes / block.clamp(512, OUT_PAGE).next_power_of_two()).max(1),
++            last: usize::MAX,
++            tick: 0,
++            stats: PagesStats::default(),
++            io_err: None,
++            oom: false,
++        }),
++        failure: None,
++        dummy: io::sink(),
++    };
++    let mut rc = RangeDecoder::new(input).map_err(|e| {
++        (IntoError::Invalid(error::Error::LzmaError(format!("LZMA stream too short: {}", e))), None)
++    })?;
++    if let Err(e) = state.process(&mut w, &mut rc) {
++        let c = w.c.get_mut();
++        let io = c.io_err.take();
++        let f = w.failure.take().or(if c.oom { Some(IntoError::OutOfMemory) } else { None });
++        return Err((f.unwrap_or(IntoError::Invalid(e)), io));
++    }
++    // The last, partial page.
++    let rest = w.len % OUT_PAGE;
++    let c = w.c.get_mut();
++    if rest != 0 {
++        let index = w.len / OUT_PAGE;
++        if let Err(err) = c.sink.put_page(index, &w.cur[..rest]) {
++            return Err((IntoError::Invalid(error::Error::LzmaError("last page could not be put".into())), Some(err)));
++        }
++        c.stats.put += 1;
++    }
++    c.stats.out = w.len as u64;
++    Ok(c.stats)
++}
++
+ #[cfg(test)]
+ mod test {
+     use super::*;
+@@ -217,6 +566,40 @@ mod test {
+         assert_eq!(out.len(), 100_000);
+     }
+ 
++
++    struct MemSink(Vec<u8>, u32);
++    impl PageSink for MemSink {
++        fn put_page(&mut self, index: usize, data: &[u8]) -> io::Result<()> {
++            assert_eq!(self.0.len(), index * OUT_PAGE);
++            self.0.extend_from_slice(data);
++            Ok(())
++        }
++        fn get_block(&mut self, at: usize, out: &mut [u8]) -> io::Result<()> {
++            self.1 += 1;
++            out.copy_from_slice(&self.0[at..at + out.len()]);
++            Ok(())
++        }
++    }
++
++    #[test]
++    fn pages_equal_the_vector() {
++        // Far repeats: blocks of 300 KB that recur.
++        let block: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
++        let mut data = block.clone();
++        data.extend((0..100_000u32).map(|i| (i % 97) as u8));
++        data.extend_from_slice(&block);
++        let c = roundtrip(&data);
++        for (block, cache) in [(512usize, 512usize), (4096, 65536), (65536, 1 << 20)] {
++            let mut s = MemSink(Vec::new(), 0);
++            let st = lzma_decompress_to_pages(&mut &c[..], &mut s, 1 << 22, block, cache).unwrap();
++            assert_eq!(s.0, data, "block {block}");
++            assert_eq!(st.out as usize, data.len());
++            assert!(s.1 > 0);
++        }
++        let mut s = MemSink(Vec::new(), 0);
++        assert!(matches!(lzma_decompress_to_pages(&mut &c[..], &mut s, data.len() - 1, 4096, 65536), Err((IntoError::TooLong, _))));
++    }
++
+     #[test]
+     fn refuses_garbage() {
+         let mut out = Vec::new();
+diff --git a/p4-deps/lzma-rs-0.3.0/src/lib.rs b/p4-deps/lzma-rs-0.3.0/src/lib.rs
+index 733f6c8..a2cf063 100644
+--- a/p4-deps/lzma-rs-0.3.0/src/lib.rs
++++ b/p4-deps/lzma-rs-0.3.0/src/lib.rs
+@@ -2,7 +2,7 @@
+ #![cfg_attr(docsrs, feature(doc_cfg, doc_cfg_hide))]
+ #![deny(missing_docs)]
+ #![deny(missing_debug_implementations)]
+-#![forbid(unsafe_code)]
++#![deny(unsafe_code)] // #122 lab: forbid -> deny, for the aligned window page (lab.rs) only
+ 
+ #[macro_use]
+ mod macros;

@@ -93,13 +93,14 @@ extern void sgtor_lab_set_warmup(const char *host, uint16_t port, const uint8_t 
 extern void sgtor_lab_probe_fail_first(void);
 extern void sgtor_lab_save_fail(uint32_t n);   /* #114 follow-up (lab) */
 extern int64_t sgtor_lab_compact_tamper(void);   /* #119 (lab) */
+extern void sgtor_lab_card_bench(void);          /* #122 (lab) */
 extern void sgtor_lab_stale_test(void);
 /* #115 (lab115.c): display-like load, CPU/stack/TCP sampler, Tor priorities. */
 extern void lab115_dispload(const char *arg), lab115_cpusample(bool on), lab115_stacks(bool reset), lab115_torprio(const char *arg);
 extern int sd_mount(void);
 extern bool sd_mounted(void);
 /* #104 lab: the card commands (sdcard.c); each prints its own row. */
-extern void sd_info(void), sd_format(void), sd_speed(void), sd_seed(void), sd_slots(void), sd_todir(void);
+extern void sd_info(void), sd_format(void), sd_format16(void), sd_speed(void), sd_seed(void), sd_slots(void), sd_todir(void);
 /* #104: a card this image has not started Tor with yet (no file system, or no
  * marker) holds the start, for the card commands; "torgo" or "torgo sd" goes on. */
 #define SD_MARKER "/sdcard/tor104.go"
@@ -702,11 +703,13 @@ static void tor_job_task(void *arg)
         else if (job == 16) sd_info();
         /* Not while Tor's slots are files on the card. */
         else if (job == 17 && !store_sd_boot) sd_format();
+        else if (job == 36 && !store_sd_boot) sd_format16();   /* #122 lab */
         else if (job == 18) sd_speed();
         else if (job == 19 && !store_sd_boot) sd_seed();
         else if (job == 20) sd_slots();
         else if (job == 27) sd_todir();   /* #114 lab: card store -> tor_dir */
         /* #119 lab: a card writer without the key (one row byte, unkeyed digests recomputed). */
+        else if (job == 35) sgtor_lab_card_bench();   /* #122 lab: card I/O before/after */
         else if (job == 34) printf("SG119 {\"event\":\"compact_tamper\",\"offset\":%lld}\n", (long long)sgtor_lab_compact_tamper());
         else if (job == 25) torfit();
         else if (job == 30) torphone();
@@ -759,10 +762,12 @@ static void console_line(char *line)
     }
     else if (strcmp(line, "sdinfo") == 0) tor_job(16);
     else if (strcmp(line, "sdformat") == 0) tor_job(17);
+    else if (strcmp(line, "sdformat16") == 0) tor_job(36);
     else if (strcmp(line, "sdspeed") == 0) tor_job(18);
     else if (strcmp(line, "sdseed") == 0) tor_job(19);
     else if (strcmp(line, "sdtodir") == 0) tor_job(27);
     else if (strcmp(line, "compacttamper") == 0) tor_job(34);
+    else if (strcmp(line, "cardbench") == 0) tor_job(35);
     else if (strncmp(line, "savefail ", 9) == 0) {
         /* #114 follow-up (lab): the next n directory snapshots fail as out of memory */
         int n = atoi(line + 9);
@@ -883,6 +888,7 @@ static bool sd_hold(void)
         n = 0;
         if (strcmp(line, "sdinfo") == 0) sd_info();
         else if (strcmp(line, "sdformat") == 0) sd_format();
+        else if (strcmp(line, "sdformat16") == 0) sd_format16();
         else if (strcmp(line, "sdspeed") == 0) sd_speed();
         else if (strcmp(line, "sdseed") == 0) sd_seed();
         else if (strcmp(line, "sdls") == 0) sd_slots();
