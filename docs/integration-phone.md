@@ -574,3 +574,42 @@ text place would have been refused); 0.120.1 fixes that.
 | --- | --- |
 | Archive 0.120.0 | 64,338,448 B, SHA-256 `4b060844a7e0c8ad091b2a7fa7f73bfea311ce66f6ddbfbeb2bf594081bf8b08`; Phone link check PASS; **withdrawn** (the text place could stay held after a refresh) |
 | Archive 0.120.1 | 64,340,976 B, SHA-256 `f56158b01abcd42071cab633c7f1eeaa5acb36e9bbe58942a25cbb0edc05959f`, pinned; no lab symbol; Phone link check **PASS** (build only); the save fix with the fix of section 4.1 and the streamed warm start |
+
+## 21. The refresh through the card, and the save check decides first (#121)
+
+Archive **0.121.0** replaces 0.120.1: same API, same region (7 MiB, fixed layout of section 15), same start
+ceiling, same thread stacks. Details: [#121 results](engineering/121-stream-refresh-results.md).
+
+- **A refresh no longer holds the consensus in RAM.** When a directory cache answers with a consensus diff, Tor
+  streams the base from the card, writes the result to a new file in the store's folder (`/sdcard/tor/cnsN.txt`,
+  about 3.6 MB) and computes its SHA3-256 while writing (it must be the digest the diff names, as Arti checks it).
+  The new consensus is then checked and parsed from that file exactly as a stored one at a warm start (section 20:
+  two reads, Arti's own parser and signature checks, router entries in batches of about 64 KiB into the compact
+  rows). The directory in use stays in use until the new one has passed every check; a result that fails is
+  refused as before (Tor asks another cache) and its file is removed. The next save copies the file into a slot
+  (its digest checked again) and the file is removed afterwards; files left by a reset are removed at the next
+  boot. **The card needs about 3.7 MB free in the store's folder** beside the two slots.
+- **The region is not used by a refresh any more** (it held the diff's result, 3.6 MB, and the parsed router
+  list, 1.2 MB). Without a card store (the flash store) the refresh works as in 0.120.1.
+- **The save check takes the region's text place only for a save.** The 60 s check decides first, from the
+  store's newest usable consensus and the save policy; only an actual save (and the compact check once per
+  session) takes the place. Between saves the place stays free, so a refresh never meets a check holding it.
+- **Rows:** `update` gains `to_file`, `refresh_stream` (the streamed check's figures or its error) and
+  `leftovers`; `dir_saved` gains `checks` ([checks, decided without the place, saves, compact checks]).
+- **Cost:** a refresh now takes longer: on the desk board 36.5 s from request to the new directory without load
+  and **124 s under the display load** (13.9 s in 0.120.1 with the text in the region): writing the result to the
+  card and reading it twice at Tor's priority. The directory in use stays in use meanwhile; the new one only
+  arrives later.
+- **Measured on the desk board** (r121a, Phone-like heap with the largest free block outside the region at
+  983,040 B, 7 MiB region): two refreshes went through the card (one during a start, one under the load), the
+  region stayed at **0 B** in both, and both were saved (the save in the text place: at most 1.41 MB used; Tor's
+  heap outside +0.13 / +0.21 MB). The warm start from the save after the refresh reached READY 34.0 s after boot
+  with the region empty. Tor's actual use (region in use, heap outside at its peak, C heap, all thread stacks):
+  **refresh under load 7.89 MB**, warm start 6.67 MB, a save 7.20 MB, at rest 5.46 MB: **under 8 MB in every case
+  but the cold start** (14.52 MB, unchanged: the cold download still holds the whole text in the region).
+- **Region size:** kept at 7 MiB. Only a cold start still needs the text place at full size; the measurements
+  allow 6.25 MiB with the current layout. Do not shrink it before the cold download is streamed too.
+
+| | |
+| --- | --- |
+| Archive 0.121.0 | 64,766,000 B, SHA-256 `62da452d050fa6e7d00eb9122731a6469d979e1fca02602f7df17770f79a5bf0`, pinned; no lab symbol; Phone link check **PASS** (build only); the refresh through the card and the save check that decides first |
