@@ -10,6 +10,10 @@ order:
                       event (SG82/SG92/SG96/SG104 rows; `ready` = phase ready)
   comopen             (first step only) the first open of COM8 after an install
                       resets the board: booked in the ledger, the boot expected
+  comreset            (first step only, #119) the board waits in the ROM loader
+                      (an install with --hold): booked in the ledger, then EN is
+                      pulsed through RTS (DTR low: IO0 high, the app boots) on
+                      the open port, so the capture has the whole boot
 
 The run ends after the last step, at MINUTES, or at a panic or an unexpected
 boot. The receipt holds the steps' times and outcomes only.
@@ -40,11 +44,21 @@ def main():
     folder = root / "runs" / run_label
     folder.mkdir(parents=True)
     comopen = None
+    comreset = False
     if steps and steps[0] == "comopen":
         comopen = r92.reserve(root, f"{run_label}-com-open-reset")
         steps = steps[1:]
+    elif steps and steps[0] == "comreset":
+        comopen = r92.reserve(root, f"{run_label}-com-reset")
+        comreset = True
+        steps = steps[1:]
     dev = r92.Device(folder, r92.read(root / "matched" / label / "identity.json"))
     dev.expect_boot = comopen is not None
+    if comreset:
+        dev.port.dtr = False
+        dev.port.rts = True
+        time.sleep(0.2)
+        dev.port.rts = False
     threading.Thread(target=dev.reader, daemon=True).start()
     t0 = time.monotonic()
     end = t0 + minutes * 60

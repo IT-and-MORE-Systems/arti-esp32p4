@@ -1,0 +1,778 @@
+# lab119.patch: the Arti lab, "lab118 state (end of #118)" (05cced6) to "lab119 state (r119d)" (cc6a7db).
+# The compact file's keyed MAC (p4-tor dirflash, warm; the key in the durable state), the trimmed side
+# tables and their counter (tor-netdir), the lab tamper switch, the host test compact_119.
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 3f680e0..068a046 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -644,6 +644,10 @@ impl CompactBytes {
+     }
+ }
+ 
++/// LAB #119: the last export's side tables: family lists (all, written), policies
++/// (all, written), table bytes (untrimmed, written).
++pub(crate) static LAB_TABLES: [std::sync::atomic::AtomicU32; 6] = [const { std::sync::atomic::AtomicU32::new(0) }; 6];
++
+ /// LAB #118: magic and version of the compact microdescriptor stream.
+ const CMD_MAGIC: &[u8; 8] = b"SGCMD118";
+ /// LAB #118: end mark of the compact microdescriptor stream.
+@@ -686,9 +690,66 @@ impl Mds {
+     /// the export fail instead of a different directory at load). Returns the rows written.
+     pub(crate) fn export(&self, rows: &Rows, w: &mut dyn std::io::Write) -> std::io::Result<usize> {
+         use std::str::FromStr;
++        // Consensus row of each microdescriptor row.
++        let mut rs_of = vec![NONE; self.n_rows];
++        for (rs, &m) in self.md_of.iter().enumerate() {
++            if m != NONE {
++                rs_of[m as usize] = rs as u32;
++            }
++        }
++        // LAB #119: only the table values rows use, each once, numbered in order of first use
++        // (family, IPv4 policy, IPv6 policy of each row in arrival order). That is the
++        // order a directory loaded from the stream interns them in, so its stream
++        // written again is byte-identical. After a refresh the tables still hold the
++        // values of microdescriptors that left; those are not written.
++        // LAB #119: equal values are written once (by their text form, which must read
++        // back equal, checked below): a directory built from the stored texts holds one
++        // policy entry per parsed microdescriptor (the table dedups by the interned
++        // value's address), 14,713 entries for 10,091 rows on the board.
++        // Each index's text is made once, at its first use; only distinct texts are kept.
++        let fam_text = |i: usize| self.t.families[i].iter().map(|id| id.to_string()).collect::<Vec<_>>().join(" ");
++        let pol_text = |i: usize| self.t.policies[i].to_string();
++        let mut fam_new = vec![NONE; self.t.families.len()];
++        let mut pol_new = vec![NONE; self.t.policies.len()];
++        let (mut fam_order, mut pol_order) = (Vec::new(), Vec::new());
++        let (mut fam_seen, mut pol_seen) = (std::collections::HashMap::new(), std::collections::HashMap::new());
++        fn take(i: u32, map: &mut [u32], order: &mut Vec<u32>, text: &dyn Fn(usize) -> String,
++                seen: &mut std::collections::HashMap<String, u32>) -> std::io::Result<u32> {
++            let slot = map.get_mut(i as usize).ok_or_else(|| bad_stream("compact: index"))?;
++            if *slot == NONE {
++                *slot = *seen.entry(text(i as usize)).or_insert_with(|| {
++                    order.push(i);
++                    (order.len() - 1) as u32
++                });
++            }
++            Ok(*slot)
++        }
++        let mut remapped = Vec::with_capacity(self.n_rows);
++        for m in 0..self.n_rows {
++            let row = &self.chunks[m / MD_CHUNK][m % MD_CHUNK];
++            let f = take(row.family, &mut fam_new, &mut fam_order, &fam_text, &mut fam_seen)?;
++            let p4 = take(row.p4, &mut pol_new, &mut pol_order, &pol_text, &mut pol_seen)?;
++            let p6 = take(row.p6, &mut pol_new, &mut pol_order, &pol_text, &mut pol_seen)?;
++            remapped.push((f, p4, p6));
++        }
++        // LAB #119: the table bytes written against all of them (the stream's size
++        // before the trim is the written size plus the difference).
++        {
++            use std::sync::atomic::Ordering::Relaxed;
++            let fam_b = |f: &[HappyFamilyId]| 4 + f.iter().map(|id| 2 + id.to_string().len()).sum::<usize>();
++            let pol_b = |p: &Intern<PortPolicy>| 2 + p.to_string().len();
++            let all = 8 + self.t.families.iter().map(|f| fam_b(f)).sum::<usize>() + self.t.policies.iter().map(|p| pol_b(p)).sum::<usize>();
++            let used = 8 + fam_order.iter().map(|&i| fam_b(&self.t.families[i as usize])).sum::<usize>()
++                + pol_order.iter().map(|&i| pol_b(&self.t.policies[i as usize])).sum::<usize>();
++            let v = [self.t.families.len(), fam_order.len(), self.t.policies.len(), pol_order.len(), all, used];
++            for (a, x) in LAB_TABLES.iter().zip(v) {
++                a.store(u32::try_from(x).unwrap_or(u32::MAX), Relaxed);
++            }
++        }
+         w.write_all(CMD_MAGIC)?;
+-        w.write_all(&(self.t.families.len() as u32).to_le_bytes())?;
+-        for f in &self.t.families {
++        w.write_all(&(fam_order.len() as u32).to_le_bytes())?;
++        for &fi in &fam_order {
++            let f = &self.t.families[fi as usize];
+             w.write_all(&(f.len() as u32).to_le_bytes())?;
+             for id in f.iter() {
+                 let s = id.to_string();
+@@ -698,8 +759,9 @@ impl Mds {
+                 put_str(w, &s)?;
+             }
+         }
+-        w.write_all(&(self.t.policies.len() as u32).to_le_bytes())?;
+-        for p in &self.t.policies {
++        w.write_all(&(pol_order.len() as u32).to_le_bytes())?;
++        for &pi in &pol_order {
++            let p = &self.t.policies[pi as usize];
+             let s = p.to_string();
+             let back = PortPolicy::from_str(&s).map_err(|_| bad_stream("compact: policy does not parse"))?;
+             if back != ***p {
+@@ -707,13 +769,6 @@ impl Mds {
+             }
+             put_str(w, &s)?;
+         }
+-        // Consensus row of each microdescriptor row.
+-        let mut rs_of = vec![NONE; self.n_rows];
+-        for (rs, &m) in self.md_of.iter().enumerate() {
+-            if m != NONE {
+-                rs_of[m as usize] = rs as u32;
+-            }
+-        }
+         w.write_all(&(self.n_rows as u32).to_le_bytes())?;
+         let mut buf = [0u8; CMD_ROW];
+         for (m, &rs) in rs_of.iter().enumerate() {
+@@ -721,12 +776,13 @@ impl Mds {
+                 return Err(bad_stream("compact: row without relay"));
+             }
+             let row = &self.chunks[m / MD_CHUNK][m % MD_CHUNK];
++            let (f, p4, p6) = remapped[m];
+             buf[..32].copy_from_slice(rows.digest(rs as usize));
+             buf[32..64].copy_from_slice(row.ed.as_bytes());
+             buf[64..96].copy_from_slice(row.ntor.as_bytes());
+-            buf[96..100].copy_from_slice(&row.family.to_le_bytes());
+-            buf[100..104].copy_from_slice(&row.p4.to_le_bytes());
+-            buf[104..108].copy_from_slice(&row.p6.to_le_bytes());
++            buf[96..100].copy_from_slice(&f.to_le_bytes());
++            buf[100..104].copy_from_slice(&p4.to_le_bytes());
++            buf[104..108].copy_from_slice(&p6.to_le_bytes());
+             w.write_all(&buf)?;
+         }
+         w.write_all(&CMD_END.to_le_bytes())?;
+diff --git a/crates/tor-netdir/src/lib.rs b/crates/tor-netdir/src/lib.rs
+index 2e80029..654c671 100644
+--- a/crates/tor-netdir/src/lib.rs
++++ b/crates/tor-netdir/src/lib.rs
+@@ -1087,6 +1087,12 @@ impl NetDir {
+         self.mds.export(&self.rows, w)
+     }
+ 
++    /// LAB #119: the last export's side tables: family lists (all, written), policies
++    /// (all, written), table bytes (untrimmed, written).
++    pub fn lab_compact_tables() -> [u32; 6] {
++        std::array::from_fn(|i| compact::LAB_TABLES[i].load(std::sync::atomic::Ordering::Relaxed))
++    }
++
+     /// LAB #118: as [`add_md`](Self::add_md), for a row of a compact stream.
+     fn add_cmd(&mut self, t: &compact::CmdTables, c: &compact::CmdRow) -> bool {
+         if let Some(rsidx) = self.rows.wanted(&c.digest) {
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index bc9b26f..123ddc9 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -1490,13 +1490,71 @@ pub fn export_texts(flash: Arc<dyn Flash>) -> io::Result<(u32, Vec<(u8, String)>
+ 
+ /// #118: write and use the compact form (off: the texts only, as before #118).
+ pub static COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+-const CMAGIC: &[u8; 8] = b"SGTCMP18";
++/// #119: the keyed header (#118's `SGTCMP18` files carry no MAC and are refused).
++const CMAGIC: &[u8; 8] = b"SGTCMP19";
++const CMAGIC_118: &[u8; 8] = b"SGTCMP18";
+ /// Header room; the payload follows.
+ const CHEAD: usize = 4096;
+ /// Payload block size.
+ const CBLOCK: usize = 64 * 1024;
+-/// Most blocks a header can list.
+-const CMAX_BLOCKS: usize = (CHEAD - 8 - 4 * 4 - 32 - 32 - 4) / 32;
++/// Most blocks a header can list (magic, four counts, index digest, whole digest,
++/// CRC, MAC).
++const CMAX_BLOCKS: usize = (CHEAD - 8 - 4 * 4 - 32 - 32 - 4 - 32) / 32;
++/// #119: domain of the MAC (so the key can never stand for anything else).
++const CMAC_DOMAIN: &[u8] = b"simplego-tor compact file mac v1\0";
++
++/// #119: the device's key for the compact files' MAC (HMAC-SHA256, 32 bytes from
++/// the hardware RNG). It is stored only in Tor's durable state (the `tor_state`
++/// NVS partition in internal flash, with the Guards; `warm::load_compact_key`,
++/// `warm::ensure_compact_key`), never on the card, never printed. Held here while
++/// a session runs; zeroed when dropped.
++pub struct MacKey([u8; 32]);
++
++impl MacKey {
++    /// A key from its stored bytes.
++    pub fn from_bytes(b: [u8; 32]) -> Self { MacKey(b) }
++    /// A new key from the system RNG (`esp_fill_random`, the hardware RNG, on the board).
++    pub fn generate() -> io::Result<Self> {
++        use ring::rand::SecureRandom;
++        let mut b = [0u8; 32];
++        ring::rand::SystemRandom::new().fill(&mut b).map_err(|_| io::Error::other("compact: no random"))?;
++        Ok(MacKey(b))
++    }
++    /// The bytes, to store them in the durable state.
++    pub fn bytes(&self) -> &[u8; 32] { &self.0 }
++    fn hmac(&self) -> ring::hmac::Key { ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &self.0) }
++}
++
++impl Drop for MacKey {
++    fn drop(&mut self) {
++        for b in self.0.iter_mut() { unsafe { std::ptr::write_volatile(b, 0) }; }
++    }
++}
++
++impl std::fmt::Debug for MacKey {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("MacKey(..)") }
++}
++
++/// #119: the key of the running session (None: no key in the durable state).
++static MAC_KEY: Mutex<Option<Arc<MacKey>>> = Mutex::new(None);
++
++/// #119: set (or clear) the session's key; called after the durable state is opened.
++pub fn set_mac_key(k: Option<MacKey>) {
++    if let Ok(mut g) = MAC_KEY.lock() { *g = k.map(Arc::new); }
++}
++
++/// #119: true if the session has a key.
++pub fn has_mac_key() -> bool { mac_key().is_some() }
++
++fn mac_key() -> Option<Arc<MacKey>> { MAC_KEY.lock().ok().and_then(|g| g.clone()) }
++
++/// #119: the MAC of a header's covered bytes.
++fn header_mac(key: &MacKey, covered: &[u8]) -> ring::hmac::Tag {
++    let mut c = ring::hmac::Context::with_key(&key.hmac());
++    c.update(CMAC_DOMAIN);
++    c.update(covered);
++    c.sign()
++}
+ 
+ /// #118: a compact file's header.
+ #[derive(Clone, Debug)]
+@@ -1507,10 +1565,16 @@ struct CHeader {
+     payload_len: u32,
+     blocks: Vec<[u8; 32]>,
+     whole: [u8; 32],
++    /// #119: HMAC-SHA256 under the device key over every byte before it (magic,
++    /// slot, generation, length, block count, index digest, the digest of every
++    /// block, the whole payload's digest, CRC). The block digests are SHA-256, so
++    /// the MAC covers every block's bytes.
++    mac: [u8; 32],
+ }
+ 
+ impl CHeader {
+-    fn encode(&self) -> Vec<u8> {
++    /// The bytes the MAC covers (everything before it).
++    fn covered(&self) -> Vec<u8> {
+         let mut b = Vec::with_capacity(CHEAD);
+         b.extend_from_slice(CMAGIC);
+         put_u32(&mut b, self.slot);
+@@ -1524,8 +1588,25 @@ impl CHeader {
+         put_u32(&mut b, c);
+         b
+     }
++    /// Sign with `key` (the MAC field).
++    fn sign(&mut self, key: &MacKey) {
++        let tag = header_mac(key, &self.covered());
++        self.mac.copy_from_slice(tag.as_ref());
++    }
++    /// True if the MAC verifies under `key` (constant-time compare).
++    fn verify(&self, key: &MacKey) -> bool {
++        ring::hmac::verify(&key.hmac(), &[CMAC_DOMAIN, &self.covered()].concat(), &self.mac).is_ok()
++    }
++    fn encode(&self) -> Vec<u8> {
++        let mut b = self.covered();
++        b.extend_from_slice(&self.mac);
++        b
++    }
+     fn decode(b: &[u8]) -> Result<Self, &'static str> {
+-        if b.len() < 8 + 16 + 32 + 32 + 4 || &b[..8] != CMAGIC {
++        if b.len() >= 8 && &b[..8] == CMAGIC_118 {
++            return Err("compact: old format");
++        }
++        if b.len() < 8 + 16 + 32 + 32 + 4 + 32 || &b[..8] != CMAGIC {
+             return Err("compact: no header");
+         }
+         let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+@@ -1534,13 +1615,13 @@ impl CHeader {
+             return Err("compact: header");
+         }
+         let end = 24 + 32 + 32 * n + 32;
+-        if b.len() < end + 4 || crc32(&b[..end]).to_le_bytes() != b[end..end + 4] {
++        if b.len() < end + 4 + 32 || crc32(&b[..end]).to_le_bytes() != b[end..end + 4] {
+             return Err("compact: header crc");
+         }
+         let arr = |i: usize| -> [u8; 32] { let mut a = [0u8; 32]; a.copy_from_slice(&b[i..i + 32]); a };
+         let h = CHeader {
+             slot: u(8), generation: u(12), payload_len: u(16), index_sha: arr(24),
+-            blocks: (0..n).map(|i| arr(56 + 32 * i)).collect(), whole: arr(56 + 32 * n),
++            blocks: (0..n).map(|i| arr(56 + 32 * i)).collect(), whole: arr(56 + 32 * n), mac: arr(end + 4),
+         };
+         if (h.payload_len as usize).div_ceil(CBLOCK) != n || h.payload_len == 0 {
+             return Err("compact: header");
+@@ -1581,11 +1662,31 @@ struct CheckedReader {
+     buf: Vec<u8>,
+     pos: usize,
+     whole: Context,
++    /// #119: the header's MAC was verified (before the first byte is handed out).
++    keyed: bool,
++}
++
++impl CheckedReader {
++    /// #119: verify the header's MAC with the session's key. Checked here, at the
++    /// first read, not at open: the load at boot opens the file before Tor's
++    /// durable state (and so the key) is open; the rows are read only after it.
++    fn check_mac(&mut self) -> io::Result<()> {
++        if self.keyed {
++            return Ok(());
++        }
++        let Some(key) = mac_key() else { return Err(bad("compact: no key")) };
++        if !self.h.verify(&key) {
++            return Err(bad("compact: mac"));
++        }
++        self.keyed = true;
++        Ok(())
++    }
+ }
+ 
+ impl Read for CheckedReader {
+     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+         use std::io::{Seek, SeekFrom};
++        self.check_mac()?;
+         if self.pos == self.buf.len() {
+             if self.block == self.h.blocks.len() {
+                 return Ok(0);
+@@ -1633,7 +1734,7 @@ fn compact_open(flash: &dyn Flash, slot: u32, gn: u32, index_sha: &[u8; 32]) ->
+         return Err("compact: length");
+     }
+     let hd = h.clone();
+-    Ok((CheckedReader { file: f, h, block: 0, buf: Vec::new(), pos: 0, whole: Context::new(&SHA256) }, hd))
++    Ok((CheckedReader { file: f, h, block: 0, buf: Vec::new(), pos: 0, whole: Context::new(&SHA256), keyed: false }, hd))
+ }
+ 
+ /// #118: collects the payload in blocks, writes each at its place and digests it.
+@@ -1695,6 +1796,8 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+     let t = Instant::now();
+     let Some((slot, gn)) = dir.newest() else { return Err(bad("compact: no saved slot")) };
+     let Some(path) = dir.flash.compact_path(slot) else { return Ok(None) };
++    // #119: no file without the device key (`warm::ensure_compact_key` makes it).
++    let Some(key) = mac_key() else { return Err(bad("compact: no key")) };
+     let index_sha = match header(&*dir.flash, slot) {
+         Some(Header::V4(h)) if h.generation == gn => h.index_sha,
+         Some(Header::V3(h)) if h.generation == gn => h.index_sha,
+@@ -1714,7 +1817,9 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+     let whole: [u8; 32] = whole.as_ref().try_into().map_err(|_| bad("digest"))?;
+     f.set_len((CHEAD + payload_len) as u64)?;
+     f.sync_data()?;
+-    let h = CHeader { slot, generation: gn, index_sha, payload_len: payload_len as u32, blocks, whole };
++    let mut h = CHeader { slot, generation: gn, index_sha, payload_len: payload_len as u32, blocks, whole, mac: [0; 32] };
++    h.sign(&key);
++    drop(key);
+     let enc = h.encode();
+     f.seek(SeekFrom::Start(0))?;
+     f.write_all(&enc)?;
+@@ -1779,3 +1884,67 @@ pub fn compact_read_all(dir: &Dir) -> Result<Vec<u8>, String> {
+ pub fn newest_slot(dir: &Dir) -> Option<(u32, u32)> {
+     dir.newest()
+ }
++
++/// #119 (lab and host tests only): what a card writer without the key can do.
++/// Flips one byte of a row in the newest slot's compact file (default: the first
++/// byte of the last row's ntor key; a row is 108 B and the stream ends with a
++/// 4-byte mark), then recomputes that block's SHA-256, the whole payload's
++/// SHA-256 and the header CRC, so every unkeyed check of #118 passes again. The
++/// MAC is left as it was (it cannot be recomputed without the key). Returns
++/// (slot, payload offset).
++#[cfg(any(feature = "lab", feature = "host"))]
++pub fn lab_tamper_compact(dir: &Dir, at: Option<u32>) -> Result<(u32, u32), String> {
++    let (slot, _) = dir.newest().ok_or("no slot")?;
++    let path = dir.flash.compact_path(slot).ok_or("no compact store")?;
++    lab_tamper_compact_file(&path, at).map(|off| (slot, off))
++}
++
++/// #119 (lab and host tests only): as [`lab_tamper_compact`], for the compact file
++/// at `path` (the board's switch: the running store keeps its slot files open, so
++/// it does not reopen them). Returns the payload offset.
++#[cfg(any(feature = "lab", feature = "host"))]
++pub fn lab_tamper_compact_file(path: &std::path::Path, at: Option<u32>) -> Result<u32, String> {
++    use std::io::{Seek, SeekFrom};
++    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path).map_err(|e| format!("open: {e}"))?;
++    let mut b = vec![0u8; CHEAD];
++    f.read_exact(&mut b).map_err(|e| format!("read header: {e}"))?;
++    let mut h = CHeader::decode(&b).map_err(str::to_string)?;
++    let len = h.payload_len as usize;
++    let at = at.map_or_else(|| len.checked_sub(4 + 108 - 64).ok_or("payload too short"), |a| Ok(a as usize))?;
++    if at >= len {
++        return Err("offset beyond the payload".into());
++    }
++    let mut payload = vec![0u8; len];
++    f.seek(SeekFrom::Start(CHEAD as u64)).map_err(|e| e.to_string())?;
++    f.read_exact(&mut payload).map_err(|e| format!("read payload: {e}"))?;
++    payload[at] ^= 0x01;
++    let blk = at / CBLOCK;
++    let range = blk * CBLOCK..((blk + 1) * CBLOCK).min(len);
++    h.blocks[blk].copy_from_slice(ring::digest::digest(&SHA256, &payload[range]).as_ref());
++    h.whole.copy_from_slice(ring::digest::digest(&SHA256, &payload).as_ref());
++    // `encode` recomputes the CRC; `mac` stays the old one.
++    f.seek(SeekFrom::Start((CHEAD + at) as u64)).map_err(|e| e.to_string())?;
++    f.write_all(&payload[at..at + 1]).map_err(|e| format!("write: {e}"))?;
++    f.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
++    f.write_all(&h.encode()).map_err(|e| format!("write header: {e}"))?;
++    f.sync_data().map_err(|e| format!("sync: {e}"))?;
++    Ok(at as u32)
++}
++
++/// #119 (host tests only): the newest compact file read with #118's unkeyed
++/// checks alone (header CRC, binding, block and payload digests), MAC skipped:
++/// shows that a tampered file would have passed #118.
++#[cfg(feature = "host")]
++pub fn compact_read_unkeyed(dir: &Dir) -> Result<Vec<u8>, String> {
++    let (slot, gn) = dir.newest().ok_or("no slot")?;
++    let index_sha = match header(&*dir.flash, slot) {
++        Some(Header::V4(h)) if h.generation == gn => h.index_sha,
++        Some(Header::V3(h)) if h.generation == gn => h.index_sha,
++        _ => return Err("slot header".into()),
++    };
++    let (mut r, _) = compact_open(&*dir.flash, slot, gn, &index_sha).map_err(str::to_string)?;
++    r.keyed = true;
++    let mut v = Vec::new();
++    r.read_to_end(&mut v).map_err(|e| e.to_string())?;
++    Ok(v)
++}
+diff --git a/p4-tor/src/sgtor/board_smp.rs b/p4-tor/src/sgtor/board_smp.rs
+index c80706e..c9324ed 100644
+--- a/p4-tor/src/sgtor/board_smp.rs
++++ b/p4-tor/src/sgtor/board_smp.rs
+@@ -367,6 +367,26 @@ static STALE_TEST: AtomicBool = AtomicBool::new(false);
+ #[unsafe(no_mangle)]
+ pub extern "C" fn sgtor_lab_stale_test() { STALE_TEST.store(true, Relaxed); }
+ 
++/// #119 lab: what a card writer without the key can do: one byte of a row in the
++/// newest slot's compact file flipped, its block digest, the payload digest and the
++/// header CRC recomputed, the MAC left as it was, in every compact file of the card
++/// store (by path: the stopped session may still hold the slot files open). Returns
++/// the offset of the last file altered (or -1; each refusal is printed).
++/// The next start must refuse the file (`compact: mac`) and use the stored texts.
++#[cfg(feature = "lab")]
++#[unsafe(no_mangle)]
++pub extern "C" fn sgtor_lab_compact_tamper() -> i64 {
++    let mut last = -1;
++    for slot in 0..2 {
++        let path = std::path::Path::new(SD_FOLDER).join(format!("compact{slot}.bin"));
++        match dirflash::lab_tamper_compact_file(&path, None) {
++            Ok(off) => { println!("SG119 {{\"event\":\"compact_tamper_file\",\"slot\":{slot},\"offset\":{off}}}"); last = i64::from(off); }
++            Err(e) => println!("SG119 {{\"event\":\"compact_tamper_file\",\"slot\":{slot},\"error\":{:?}}}", e),
++        }
++    }
++    last
++}
++
+ /// #114 follow-up (lab): the next `n` directory snapshots fail as out of memory
+ /// (the save is deferred to a later check). Not in the production archive.
+ #[cfg(feature = "lab")]
+@@ -735,7 +755,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+     step("state_open");
+     let floor = warm::stored_floor(&state)?;
+     let guards = warm::guard_fingerprint(&state)?;
++    // #119: the compact files' MAC key, from the durable state (presence only in rows).
++    let compact_key = warm::load_compact_key(&state);
+     sink.emit(json!({"event":"guards_loaded","floor":floor,"present":guards.is_some(),
++        "compact_key":compact_key.as_ref().is_ok_and(|k| *k),"compact_key_error":compact_key.err(),
+         "sample":guards.as_ref().map(|g| g.0),"confirmed":guards.as_ref().map(|g| g.1),"hash":guards.as_ref().map(|g| g.2.clone())}));
+     let tl = Instant::now();
+     step("dir_load_start");
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index 98e645a..9b4975c 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -47,6 +47,57 @@ pub fn open_state(provision: bool) -> anyhow::Result<DurableStateMgr> {
+         if provision { "provisioning failed" } else { "is absent or unreadable" }))
+ }
+ 
++/// #119: key of the compact files' MAC key in the durable state (with the Guards, in
++/// `tor_state`; never on the card). Removed with the state (an erased partition, a
++/// new provisioning): the card's compact files are then refused and rewritten.
++pub const COMPACT_KEY: &str = "compact_mac_key";
++
++fn hex32(s: &str) -> Option<[u8; 32]> {
++    let b = s.as_bytes();
++    if b.len() != 64 { return None; }
++    let mut out = [0u8; 32];
++    for (i, o) in out.iter_mut().enumerate() {
++        let d = |c: u8| (c as char).to_digit(16).map(|v| v as u8);
++        *o = d(b[2 * i])? << 4 | d(b[2 * i + 1])?;
++    }
++    Some(out)
++}
++
++/// #119: at session start, take the compact key from the durable state (or none).
++/// Returns whether a key is present; never prints it.
++pub fn load_compact_key(state: &DurableStateMgr) -> Result<bool, String> {
++    let r = match state.load::<String>(COMPACT_KEY) {
++        Ok(Some(h)) => hex32(&h).map(dirflash::MacKey::from_bytes).ok_or_else(|| "compact key unreadable".to_string()),
++        Ok(None) => { dirflash::set_mac_key(None); return Ok(false); }
++        Err(e) => Err(format!("compact key unreadable: {e}")),
++    };
++    match r {
++        Ok(k) => { dirflash::set_mac_key(Some(k)); Ok(true) }
++        // An unreadable key: no compact file is trusted; the next save makes a new one.
++        Err(e) => { dirflash::set_mac_key(None); Err(e) }
++    }
++}
++
++/// #119: the key at first need (a compact save): taken from the durable state, or
++/// made from the hardware RNG and stored there first (committed before use).
++/// `Ok(true)`: a new key was made.
++pub fn ensure_compact_key(state: &DurableStateMgr) -> Result<bool, String> {
++    if dirflash::has_mac_key() {
++        return Ok(false);
++    }
++    if load_compact_key(state).unwrap_or(false) {
++        return Ok(false);
++    }
++    let k = dirflash::MacKey::generate().map_err(|e| e.to_string())?;
++    let hex: String = k.bytes().iter().map(|b| format!("{b:02x}")).collect();
++    state.store(COMPACT_KEY, &hex).map_err(|e| format!("compact key not stored: {e}"))?;
++    drop(hex);
++    // Committed to NVS before any file is made with it (the store coalesces writes).
++    state.flush().map_err(|e| format!("compact key not committed: {e}"))?;
++    dirflash::set_mac_key(Some(k));
++    Ok(true)
++}
++
+ /// Refuse a wall clock older than the stored bound. Returns the bound.
+ pub fn check_floor(state: &DurableStateMgr, now: SystemTime) -> anyhow::Result<u64> {
+     let floor: u64 = state.load(FLOOR_KEY).map_err(|e| anyhow!("time bound unreadable: {e}"))?.unwrap_or(0);
+@@ -135,7 +186,7 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             drop(p);
+             // #118: the newest slot has no valid compact file yet (a store saved
+             // before #118, or a compact write that failed): write it once per session.
+-            return compact_catch_up(dir, pause);
++            return compact_catch_up(dir, state, pause);
+         }
+         if summary.newest_usable_valid_after == 0 || summary.microdescs == 0 { return None; }
+     }
+@@ -155,7 +206,7 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             let floor = state.load::<u64>(FLOOR_KEY).ok().flatten().unwrap_or(0);
+             let floor_rc = if saved.newest_va > floor { state.store(FLOOR_KEY, &saved.newest_va).map_err(|e| e.to_string()) } else { Ok(()) };
+             // #118: the compact form of the directory in use, next to the new slot.
+-            let compact = write_compact(dir, pause);
++            let compact = write_compact(dir, state, pause);
+             json!({"event":"dir_saved","saved":saved,"save_heap":save_heap,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err(),
+                    "compact":compact})
+         }
+@@ -164,15 +215,20 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+ }
+ 
+ /// #118: write the compact file of the newest slot from the directory in use.
+-fn write_compact(dir: &dirflash::Dir, pause: &dyn Fn()) -> Value {
++fn write_compact(dir: &dirflash::Dir, state: &DurableStateMgr, pause: &dyn Fn()) -> Value {
+     let Some(nd) = arti_client::lab_observe::dir_pre::current_netdir() else {
+         return json!({"error":"no directory in use"});
+     };
++    // #119: the key first (made and stored at first need); no key, no file.
++    let key_new = match ensure_compact_key(state) {
++        Ok(made) => made,
++        Err(e) => return json!({"error":e}),
++    };
+     let heap_before = crate::alloc::heap().current;
+     let r = dirflash::save_compact(dir, &nd, pause);
+     drop(nd);
+     match r {
+-        Ok(Some(c)) => json!({"saved":c,"heap_before":heap_before,"heap_after":crate::alloc::heap().current}),
++        Ok(Some(c)) => json!({"saved":c,"key_made":key_new,"tables":tor_netdir::NetDir::lab_compact_tables(),"heap_before":heap_before,"heap_after":crate::alloc::heap().current}),
+         Ok(None) => Value::Null,
+         Err(e) => json!({"error":e.to_string()}),
+     }
+@@ -180,7 +236,7 @@ fn write_compact(dir: &dirflash::Dir, pause: &dyn Fn()) -> Value {
+ 
+ /// #118: once per session, if the newest slot lacks a valid compact file.
+ static COMPACT_CAUGHT_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+-fn compact_catch_up(dir: &dirflash::Dir, pause: &dyn Fn()) -> Option<Value> {
++fn compact_catch_up(dir: &dirflash::Dir, state: &DurableStateMgr, pause: &dyn Fn()) -> Option<Value> {
+     use std::sync::atomic::Ordering::Relaxed;
+     // Checked once per session (the first time no save is due).
+     if COMPACT_CAUGHT_UP.load(Relaxed) || arti_client::lab_observe::dir_pre::current_netdir().is_none() {
+@@ -190,7 +246,7 @@ fn compact_catch_up(dir: &dirflash::Dir, pause: &dyn Fn()) -> Option<Value> {
+     if !dirflash::compact_needed(dir) {
+         return None;
+     }
+-    Some(json!({"event":"dir_compact_saved","compact":write_compact(dir, pause)}))
++    Some(json!({"event":"dir_compact_saved","compact":write_compact(dir, state, pause)}))
+ }
+ 
+ /// Observation counters (no identities).
+diff --git a/p4-tor/tests/compact_118.rs b/p4-tor/tests/compact_118.rs
+index ad93e6e..8ad67eb 100644
+--- a/p4-tor/tests/compact_118.rs
++++ b/p4-tor/tests/compact_118.rs
+@@ -36,6 +36,8 @@ fn write(dir: &dirflash::Dir, data: &[u8]) -> dirflash::CompactSaved {
+ 
+ #[test]
+ fn compact_file_checks() {
++    // #119: a compact file is only written with the device key (test key here).
++    dirflash::set_mac_key(Some(dirflash::MacKey::from_bytes([0x5a; 32])));
+     let folder = tmp("a");
+     let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
+     let dir = dirflash::open_dir(flash.clone());
+diff --git a/p4-tor/tests/compact_119.rs b/p4-tor/tests/compact_119.rs
+new file mode 100644
+index 0000000..d095fbc
+--- /dev/null
++++ b/p4-tor/tests/compact_119.rs
+@@ -0,0 +1,180 @@
++//! #119: the compact file's keyed MAC (HMAC-SHA256 under the device key, kept in
++//! Tor's durable state, never on the card). A good file is read; a file with one
++//! changed row whose unkeyed digests were recomputed (a card writer without the
++//! key) is refused, as is a file made under another device's key, a truncated
++//! file, a file of #118's unkeyed format, and any file while the key is missing
++//! (the warm start then uses the stored texts). The key lives in the durable
++//! state: a new state (a Guard state reset, the Tor App removed) has none.
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::dirflash::{self, FileSlots, Flash, MacKey};
++use p4_tor::warm;
++use std::sync::Arc;
++use tor_persist::{DurableStateMgr, StateMgr};
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let p = std::env::temp_dir().join(format!("p4tor-compact119-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    p
++}
++
++fn snapshot(seed: u64) -> Snapshot {
++    let mut s = Snapshot::default();
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3 + seed], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(format!("network-status-version 3 microdesc\n{seed}\n"))), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..50u32 {
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(format!("onion-key\n{i}\n").as_str())) });
++    }
++    s
++}
++
++/// A payload shaped as a stream's tail: rows of 108 B and a 4-byte end mark.
++fn payload(rows: usize) -> Vec<u8> {
++    let mut v: Vec<u8> = (0..rows * 108).map(|i| (i as u8).wrapping_mul(13).wrapping_add(5)).collect();
++    v.extend_from_slice(&0x434d_4445u32.to_le_bytes());
++    v
++}
++
++fn write(dir: &dirflash::Dir, data: &[u8]) -> std::io::Result<Option<dirflash::CompactSaved>> {
++    let mut f = |w: &mut dyn std::io::Write| -> std::io::Result<usize> { w.write_all(data)?; Ok(data.len() / 108) };
++    dirflash::save_compact_with(dir, &|| (), &mut f)
++}
++
++fn contains(hay: &[u8], needle: &[u8]) -> bool { hay.windows(needle.len()).any(|w| w == needle) }
++
++#[test]
++fn compact_mac() {
++    let folder = tmp("card");
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let dir = dirflash::open_dir(flash.clone());
++    dirflash::save_for_test(&dir, &snapshot(1)).unwrap();
++    let (slot, _) = dirflash::newest_slot(&dir).unwrap();
++    let path = folder.join(format!("compact{slot}.bin"));
++    // About 1.3 MB of rows (21 blocks), as on the board.
++    let data = payload(12_000);
++
++    // No key: nothing is written (the session makes the key first).
++    dirflash::set_mac_key(None);
++    let e = write(&dir, &data).unwrap_err();
++    assert!(e.to_string().contains("no key"), "{e}");
++
++    // 1. The key at first need, from the durable state (made from the RNG, stored there).
++    let state_dir = tmp("state-a");
++    std::fs::create_dir_all(&state_dir).unwrap();
++    // SAFETY: this test binary runs this one test.
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", &state_dir) };
++    let state = DurableStateMgr::provision().expect("provision");
++    // On the board the client holds the lock (the time floor is stored the same way).
++    assert!(state.try_lock().unwrap().held());
++    assert!(!warm::load_compact_key(&state).unwrap(), "a new state has no key");
++    assert!(!dirflash::has_mac_key());
++    assert!(warm::ensure_compact_key(&state).unwrap(), "a new key");
++    assert!(!warm::ensure_compact_key(&state).unwrap(), "kept");
++    assert!(dirflash::has_mac_key());
++    let hex: String = state.load(warm::COMPACT_KEY).unwrap().expect("key stored in the durable state");
++    assert_eq!(hex.len(), 64);
++    let key_a: [u8; 32] = std::array::from_fn(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap());
++    assert_ne!(key_a, [0u8; 32]);
++
++    // Good file: written, read back with every check, equal.
++    let saved = write(&dir, &data).unwrap().expect("compact store");
++    assert_eq!(saved.bytes as usize, data.len());
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap(), data);
++    assert!(!dirflash::compact_needed(&dir));
++    let good = std::fs::read(&path).unwrap();
++    assert_eq!(&good[..8], b"SGTCMP19");
++    // The key is not on the card (neither its bytes nor its text).
++    for f in std::fs::read_dir(&folder).unwrap() {
++        let b = std::fs::read(f.unwrap().path()).unwrap();
++        assert!(!contains(&b, &key_a) && !contains(&b, hex.as_bytes()), "key found on the card");
++    }
++    // A reopened state gives the same key (a warm start).
++    drop(state);
++    dirflash::set_mac_key(None);
++    let state = DurableStateMgr::open_existing().expect("reopen");
++    assert!(warm::load_compact_key(&state).unwrap());
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap(), data);
++
++    // 2. One changed row, unkeyed digests and CRC recomputed (a card writer without
++    // the key): #118's checks pass, the MAC refuses it.
++    let (_, at) = dirflash::lab_tamper_compact(&dir, None).unwrap();
++    assert_eq!(at as usize, data.len() - 4 - 108 + 64, "the last row's ntor key");
++    let tampered = dirflash::compact_read_unkeyed(&dir).expect("unkeyed checks pass");
++    assert_ne!(tampered, data);
++    assert_eq!(tampered.iter().zip(&data).filter(|(a, b)| a != b).count(), 1);
++    let e = dirflash::compact_read_all(&dir).unwrap_err();
++    assert!(e.contains("compact: mac"), "{e}");
++    // A byte of a row in the first block too.
++    std::fs::write(&path, &good).unwrap();
++    dirflash::lab_tamper_compact(&dir, Some(100)).unwrap();
++    assert!(dirflash::compact_read_unkeyed(&dir).is_ok());
++    assert!(dirflash::compact_read_all(&dir).unwrap_err().contains("compact: mac"));
++    // Refused before any byte is handed out.
++    {
++        let (loaded, _d) = dirflash::load(flash.clone());
++        assert!(loaded.compact.as_ref().unwrap().offered, "the header is offered; the MAC is checked at the first read");
++        arti_client::lab_observe::dir_pre::compact_drop();
++    }
++    // Marked for rewrite, and the rewrite is good again.
++    assert!(dirflash::compact_needed(&dir));
++    write(&dir, &data).unwrap();
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap(), data);
++
++    // A changed MAC byte alone: refused.
++    let mut bad = good.clone();
++    let n_blocks = data.len().div_ceil(65536);
++    let mac_at = 24 + 32 + 32 * n_blocks + 32 + 4;
++    bad[mac_at] ^= 0x80;
++    std::fs::write(&path, &bad).unwrap();
++    assert!(dirflash::compact_read_all(&dir).unwrap_err().contains("compact: mac"));
++
++    // 3. A file from another device's key: refused.
++    std::fs::write(&path, &good).unwrap();
++    dirflash::set_mac_key(Some(MacKey::from_bytes([0x33; 32])));
++    assert!(dirflash::compact_read_all(&dir).unwrap_err().contains("compact: mac"));
++    assert!(dirflash::compact_needed(&dir));
++    dirflash::set_mac_key(Some(MacKey::from_bytes(key_a)));
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap(), data);
++
++    // 4. Truncated: refused (length), and a header alone.
++    std::fs::write(&path, &good[..good.len() - 1]).unwrap();
++    assert!(dirflash::compact_read_all(&dir).unwrap_err().contains("length"));
++    std::fs::write(&path, &good[..4096]).unwrap();
++    assert!(dirflash::compact_read_all(&dir).is_err());
++    std::fs::write(&path, &good[..100]).unwrap();
++    assert!(dirflash::compact_read_all(&dir).is_err());
++
++    // #118's unkeyed format: refused by its magic.
++    let mut old = good.clone();
++    old[..8].copy_from_slice(b"SGTCMP18");
++    std::fs::write(&path, &old).unwrap();
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap_err(), "compact: old format");
++
++    // 5. Key missing (a new Guard state: the Tor App removed or the state reset):
++    // the file is refused before any byte (the warm start uses the stored texts),
++    // and the next compact save makes a new key and a new file.
++    std::fs::write(&path, &good).unwrap();
++    drop(state);
++    let state_dir_b = tmp("state-b");
++    std::fs::create_dir_all(&state_dir_b).unwrap();
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", &state_dir_b) };
++    let state_b = DurableStateMgr::provision().expect("a new state");
++    assert!(state_b.try_lock().unwrap().held());
++    assert!(!warm::load_compact_key(&state_b).unwrap());
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap_err(), "compact: no key");
++    assert!(dirflash::compact_needed(&dir));
++    assert!(warm::ensure_compact_key(&state_b).unwrap());
++    let hex_b: String = state_b.load(warm::COMPACT_KEY).unwrap().unwrap();
++    assert_ne!(hex_b, hex, "a new key");
++    assert!(dirflash::compact_read_all(&dir).unwrap_err().contains("compact: mac"), "the old device key's file");
++    write(&dir, &data).unwrap();
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap(), data);
++
++    dirflash::set_mac_key(None);
++    drop(state_b);
++    let _ = std::fs::remove_dir_all(&folder);
++    let _ = std::fs::remove_dir_all(&state_dir);
++    let _ = std::fs::remove_dir_all(&state_dir_b);
++}

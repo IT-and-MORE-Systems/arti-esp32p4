@@ -1,0 +1,396 @@
+{
+ "assignment": "#118",
+ "date": "2026-12-15",
+ "board": "COM8 desk (ESP32-P4 v1.3), images r118a (app sha256 f1db864e12772ddbaffec717fe0cfc50447f5855b580a7a37f1f9a30a2b2cd7a) and r118b (776630d76118f0224dba22739e67f292a9d0d95a587b7e4c06000f8c072cef1d, r118a plus the ethpsram switch)",
+ "lab": {
+  "base": "fc229b6",
+  "r118a": "49d26a8",
+  "end": "05cced6"
+ },
+ "merges": {
+  "pr32": {
+   "merge": "b797e5f7368f805ca7c446ba37875dd530a87b90",
+   "parents": [
+    "c6e37beb462c50251e7515d910b489171353df59",
+    "be3b70841f43346fcca500303ed3bf7dc3c8c730"
+   ]
+  },
+  "pr33": {
+   "merge": "5b7ad615572fc15295c98437aed86d16e831307d",
+   "parents": [
+    "b797e5f7368f805ca7c446ba37875dd530a87b90",
+    "9c01c06a1a713062daa42470792bb62444424f75"
+   ]
+  }
+ },
+ "side_by_side": {
+  "private_directory": {
+   "checks": 6021679,
+   "compact_checks": 3812234,
+   "differences": 0
+  },
+  "testnet_default": {
+   "checks": 125880,
+   "compact_checks": 75494,
+   "differences": 0
+  },
+  "testnet_edge_cases": {
+   "checks": 121056,
+   "compact_checks": 72599,
+   "differences": 0
+  },
+  "testnet_zero_weights": {
+   "checks": 125862,
+   "compact_checks": 75494,
+   "differences": 0
+  },
+  "mutation_policy_indexes_swapped": {
+   "caught": true,
+   "differences": [
+    25,
+    21,
+    25
+   ]
+  }
+ },
+ "host_tests": {
+  "compact_118": "pass",
+  "store_103": "pass"
+ },
+ "upstream_tests": {
+  "lab117": {
+   "tor-circmgr": [
+    75,
+    0,
+    0
+   ],
+   "tor-dirmgr": [
+    63,
+    0,
+    0
+   ],
+   "tor-dirmgr_wider": [
+    64,
+    0,
+    0
+   ]
+  },
+  "lab118": {
+   "tor-circmgr": [
+    75,
+    0,
+    0
+   ],
+   "tor-dirmgr": [
+    63,
+    0,
+    0
+   ],
+   "tor-netdir": [
+    46,
+    0,
+    0
+   ],
+   "tor-guardmgr": [
+    43,
+    0,
+    1
+   ],
+   "tor-relay-selection": [
+    17,
+    0,
+    0
+   ],
+   "tor-hsclient": [
+    8,
+    0,
+    0
+   ]
+  },
+  "format": "[passed, failed, ignored]"
+ },
+ "compact_files": [
+  {
+   "run": "t118a",
+   "when": "catch-up, first session of the image",
+   "rows": 10090,
+   "bytes": 1377722,
+   "ms": 14488,
+   "readback_ms": 5467
+  },
+  {
+   "run": "t118w",
+   "when": "after the refresh's save, under the display load",
+   "rows": 10066,
+   "bytes": 1142666,
+   "ms": 36528,
+   "readback_ms": 16595
+  },
+  {
+   "run": "t118c",
+   "when": "after the cold start's first save, under the display load",
+   "rows": 8591,
+   "bytes": 1179546,
+   "ms": 50569,
+   "readback_ms": 16314
+  },
+  {
+   "run": "t118c2",
+   "when": "after the cold start's first save, under the display load",
+   "rows": 8593,
+   "bytes": 1177546,
+   "ms": 50649,
+   "readback_ms": 17324
+  }
+ ],
+ "compact_loads": [
+  {
+   "run": "t118a",
+   "offered": false,
+   "reason": "compact: missing",
+   "ready_ms": 21787
+  },
+  {
+   "run": "t118w",
+   "offered": true,
+   "blocks": 22,
+   "check_ms": 4,
+   "taken": 10090,
+   "missing_after": 0,
+   "import_ms": 2857,
+   "ready_ms": 18026,
+   "first_circuit_ms": 10990
+  },
+  {
+   "run": "t118w2",
+   "offered": true,
+   "blocks": 18,
+   "check_ms": 4,
+   "taken": 8591,
+   "missing_after": 1500,
+   "import_ms": 2508,
+   "ready_ms": 21040
+  }
+ ],
+ "times": {
+  "t117w_ready_ms": 23293,
+  "t117w_first_circuit_ms": 14877,
+  "t118c": {
+   "torgo_ms": 39361,
+   "ready_ms": 373619,
+   "after_torgo_ms": 334258,
+   "first_circuit_ms": 337898,
+   "microdescs_ms": 147779
+  },
+  "t118c2_eth_copy_off": {
+   "torgo_ms": 39696,
+   "ready_ms": 489011,
+   "after_torgo_ms": 449315,
+   "first_circuit_ms": 419890,
+   "second_certs_ms": 343652
+  },
+  "t117c": {
+   "after_torgo_ms": 262300,
+   "first_circuit_ms": 243111,
+   "ready_ms": 301687
+  },
+  "t118w_refresh": {
+   "asked_ms": 742863,
+   "kind": "diff",
+   "bytes": 31552,
+   "update_dur_ms": 91268,
+   "phase_ready_ms": 833795,
+   "save_ms": 112573
+  }
+ },
+ "cpu_microdescs_to_first_circuit_permille": {
+  "t115c3": {
+   "s": 132,
+   "rt": 379,
+   "idle": 22,
+   "fps10": 178,
+   "wnd0": "36/62"
+  },
+  "t117c": {
+   "s": 95,
+   "rt": 400,
+   "load": 432,
+   "idle": 2,
+   "fps10": 168,
+   "wnd0": "20/43"
+  },
+  "t118c": {
+   "s": 190,
+   "rt": 306,
+   "load": 490,
+   "idle": 55,
+   "fps10": 211,
+   "wnd0": "43/87"
+  },
+  "t118c2": {
+   "s": 268,
+   "rt": 333,
+   "load": 500,
+   "idle": 26,
+   "fps10": 206,
+   "wnd0": "83/123"
+  }
+ },
+ "internal_lowest_free": {
+  "t117c": 91928,
+  "t117w": 191352,
+  "t117f": 190936,
+  "t118a": 226944,
+  "t118w": 205912,
+  "t118c": 198900,
+  "t118w2": 224808,
+  "t118c2_eth_copy_off": 107860
+ },
+ "task_wdt_reports": {
+  "t117c": 10,
+  "t117f": 1,
+  "t118a": 0,
+  "t118w": 2,
+  "t118c": 8,
+  "t118w2": 0,
+  "t118c2": 10
+ },
+ "rx_psram_fail": 0,
+ "totals_against_18830000": [
+  {
+   "case": "cold_with_save_t118c",
+   "region": 7340032,
+   "heap_outside_peak": 8624826,
+   "c_heap": 96420,
+   "stacks": 1259520,
+   "total": 17320798,
+   "spare": 1509202,
+   "in_use_with_region_peak": 14820821,
+   "117": {
+    "heap_outside_peak": 9512326,
+    "total": 18202134,
+    "spare": 627866
+   }
+  },
+  {
+   "case": "cold_to_ready_t118c",
+   "region": 7340032,
+   "heap_outside_peak": 7968624,
+   "c_heap": 96420,
+   "stacks": 1259520,
+   "total": 16664596,
+   "spare": 2165404,
+   "in_use_with_region_peak": 14164619,
+   "117": {
+    "heap_outside_peak": 8796466,
+    "total": 17486274,
+    "spare": 1343726
+   }
+  },
+  {
+   "case": "cold_with_save_t118c2_eth_copy_off",
+   "region": 7340032,
+   "heap_outside_peak": 9683725,
+   "c_heap": 96360,
+   "stacks": 1259520,
+   "total": 18379637,
+   "spare": 450363,
+   "in_use_with_region_peak": 15880761
+  },
+  {
+   "case": "cold_to_ready_t118c2_eth_copy_off",
+   "region": 7340032,
+   "heap_outside_peak": 8737527,
+   "c_heap": 96360,
+   "stacks": 1259520,
+   "total": 17433439,
+   "spare": 1396561,
+   "in_use_with_region_peak": 14934563
+  },
+  {
+   "case": "warm_from_compact_t118w",
+   "region": 7340032,
+   "heap_outside_peak": 5403613,
+   "c_heap": 352,
+   "stacks": 1259520,
+   "total": 14003517,
+   "spare": 4826483,
+   "in_use_with_region_peak": 11503146,
+   "117": {
+    "heap_outside_peak": 8120295,
+    "total": 16714099,
+    "spare": 2115901
+   }
+  },
+  {
+   "case": "warm_partial_compact_t118w2",
+   "region": 7340032,
+   "heap_outside_peak": 5855602,
+   "c_heap": 96476,
+   "stacks": 1259520,
+   "total": 14551630,
+   "spare": 4278370,
+   "in_use_with_region_peak": 12051653
+  },
+  {
+   "case": "warm_texts_fallback_t118a",
+   "region": 7340032,
+   "heap_outside_peak": 8225472,
+   "c_heap": 340,
+   "stacks": 1259520,
+   "total": 16825364,
+   "spare": 2004636,
+   "in_use_with_region_peak": 14324993
+  },
+  {
+   "case": "refresh_with_save_t118w",
+   "region": 7340032,
+   "heap_outside_peak": 7746298,
+   "c_heap": 96216,
+   "stacks": 1079296,
+   "total": 16261842,
+   "spare": 2568158,
+   "in_use_with_region_peak": 13761865,
+   "117": {
+    "heap_outside_peak": 8402219,
+    "total": 16911523,
+    "spare": 1918477
+   }
+  },
+  {
+   "case": "at_rest_t118w",
+   "region": 7340032,
+   "heap_outside_peak": 4720307,
+   "c_heap": 352,
+   "stacks": 948224,
+   "total": 13008915,
+   "spare": 5821085,
+   "in_use_with_region_peak": 5668883,
+   "117": {
+    "heap_outside_peak": 6095617,
+    "total": 14378125,
+    "spare": 4451875
+   }
+  }
+ ],
+ "stacks_note": "#117's stack figures plus the status task's 6,144 B, now in PSRAM",
+ "archive": {
+  "version": "0.118.0",
+  "bytes": 64033762,
+  "sha256": "2a375a203313c07fbe1acede5635320a901e441ba1775da040abbd8b9a047480",
+  "link_check": "PASS (build only)"
+ },
+ "boots": {
+  "ledger": [
+   143,
+   144,
+   145,
+   146,
+   147,
+   148,
+   149
+  ],
+  "warm": 5,
+  "cold": 2
+ }
+}
