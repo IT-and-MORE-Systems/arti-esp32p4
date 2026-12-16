@@ -205,7 +205,13 @@ block alive at the end. The policy check itself still takes the place for 1 to 1
 taken before the decision): a refresh starting inside such a window has its text block refused once and Arti
 retries; to be removed by deciding before taking the place (follow-up).
 
-BOARD_R120C
+**On the board** (t120g, r120c, installed with `--hold`, first boot watched): warm start READY **32.3 s** after
+boot (consensus streamed: 3,633,053 B, 10,101 entries, 15.7 s; 10,078 compact rows), region empty during the
+start, Tor's heap outside peak 5,419,390 B. Then 15 minutes of policy checks with the display load on and off:
+the region empty in **37 of 37** samples and the bytes alive in the place **0** in **33 of 33** samples (r120b:
+93,256 B, place held). A requested update under the load found no newer consensus at the caches in that window
+(2 attempts, 0 bytes; the 10-minute wait ended), so the save after a refresh on r120c is shown by the host test
+(case 5) only: **INCONCLUSIVE on the board**.
 
 ## 5. Region and the 8 MB target (steps 4 and 5)
 
@@ -308,8 +314,34 @@ and Tor's heap outside peaks at 7.86 MB.
 | Mutation of the streamed verify | PASS (280 of 280 with stock's verdict; signed part 220 of 220 refused; store digest 280 of 280) |
 | Board: save after a cold start in the text place | PASS (t120d) |
 | Board: warm start from that save, streamed | PASS (t120d) |
-| Board: refresh under load | PASS (a diff, t120e); the save after it: **FAIL** (place held, section 4.1), fixed in r120c |
+| Board: refresh under load | PASS (a diff, t120e); the save after it: **FAIL** (place held, section 4.1), fixed in r120c (host case 5; on the board the place stayed free through 15 min of checks, no refresh came: INCONCLUSIVE) |
 | Board: cold A/B | B1 **FAIL** (lab watcher panic, INCONCLUSIVE); A1, A2, B2 clean |
 | Board: panics, unexpected boots, boot loops | one panic restart (B1), no loop |
 | Archive: no lab export; Phone link check | PASS for 0.120.0 and 0.120.1 |
 | Privacy check on the diff | PASS (`privacy092.py`, base `49b6e35`, private folders 086 to 095, 101 and 116): 11 published files, 100,610 needles, 0 failures |
+
+## Boots (budget 4 cold, 6 warm, plus 1 warm for the save proof)
+
+Each image was installed with `--hold` (no boot) and started by the run's first step (`comreset`), its first
+boot watched to READY. Ledger `PRIVATE/attempts.json` (cap raised to 170 for this assignment).
+
+| Ledger | Run | What | Booked |
+| --- | --- | --- | --- |
+| 160 | t120a | r117a's first boot (warm), READY | warm 1 |
+| 161 | t120a | cold (A1) | cold 1 |
+| 162 | t120b | r120a's first boot (warm), READY 20.4 s, compact file saved in the text place | warm 2 |
+| 163 | t120b | cold (B1): **panic** at Tor's start (idlegap0 stack overflow report), one panic restart (not booked: unexpected), series stopped, board held | cold 2 |
+| 164 | t120c | r117a's first boot (warm) | warm 3 |
+| 165 | t120c | cold (A2) | cold 3 |
+| 166 | t120d | r120b's first boot (warm, streamed) | warm 4 |
+| 167 | t120d | cold (B2), the save proof | cold 4 |
+| 168 | t120d | warm from that save (streamed, compact rows) | warm 5 |
+| 169 | t120g | r120c's first boot (warm), the fix of section 4.1 | warm 6 |
+| - | t120e, t120f | console sessions on the running r120b board (refresh, its save): no boot | - |
+| - | - | r113a (main's normal image) installed with `--hold` (no boot) | - |
+
+**4 of 4 cold, 6 of 7 warm**, one unexpected panic restart (B1), no boot loop. **COM8:** r113a written and verified
+with `--hold`; it runs at its next reset or power-on. tor_state verified unchanged by every install.
+
+Time: 01:44 to 04:15 (about 2 h 31 min) of the 3 hours. Code: lab `a632892` (r120a), `6f78cc6` (r120b), `86b3c3f`
+(r120c). PR: [#35](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/35) (draft).

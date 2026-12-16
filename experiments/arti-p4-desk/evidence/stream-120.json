@@ -246,11 +246,12 @@
     "boots": {
       "ledger": [
         160,
-        168
+        169
       ],
-      "warm": 5,
+      "warm": 6,
       "cold": 4,
-      "unbooked_panic_restarts": 1
+      "unbooked_panic_restarts": 1,
+      "end_image": "r113a (--hold)"
     },
     "refresh_t120e": {
       "kind": "diff",
@@ -339,6 +340,16 @@
         "two_list_places": 6553600,
         "one_list_place": 5111808
       }
+    },
+    "r120c_t120g": {
+      "ready_after_boot_ms": 32319,
+      "stream_ms": 15658,
+      "routers": 10101,
+      "compact_rows": 10078,
+      "outside_peak": 5419390,
+      "region_used_zero_samples": "37/37",
+      "place_bytes_zero_samples": "33/33",
+      "refresh": "none offered in the window (2 attempts, 0 bytes): INCONCLUSIVE"
     }
   },
   "archive": {
