@@ -1,6 +1,6 @@
 # #125 results: microdescriptor responses through the card, the directory in use complete, Tor's card files at most two
 
-Assignment: [#125](125-md-inflight.md). Code and host tests only: no board, COM8 and COM14 not touched, no
+Assignment: [#125](125-md-inflight.md), draft PR [#40](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/40). Code and host tests only: no board, COM8 and COM14 not touched, no
 archive built. Lab: [`lab125.patch`](../../experiments/arti-p4-desk/lab/lab125.patch) against "lab124 state (r124b)"
 (`997482c`), lab commit `31566ba` "lab125 state (r125a)". Desk image **r125a** built, not flashed (section 5).
 
