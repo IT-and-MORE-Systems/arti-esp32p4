@@ -1,0 +1,2047 @@
+# lab120.patch: the Arti lab, "lab119 state (r119d)" (cc6a7db) to "lab120 state (r120c)" (86b3c3f).
+# The directory save in the region's idle text place (p4-tor alloc save_place, dirflash, warm; host test
+# save_place_120; r120c: nothing the store keeps is made in the place); the stored consensus checked and
+# parsed from a stream at a warm start (tor-netdir lab_stream, rows builder, weights from rows,
+# PartialNetDir::lab_new_streamed; tor-dirmgr cache path and store hook; p4-tor loader), the side-by-side
+# case and the mutation test stream_120. Intermediate states: a632892 (r120a), 6f78cc6 (r120b).
+diff --git a/Cargo.lock b/Cargo.lock
+index 8ad2220..9e5fbdc 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4797,6 +4797,7 @@ dependencies = [
+  "tokio",
+  "tokio-util",
+  "tor-chanmgr",
++ "tor-checkable",
+  "tor-error",
+  "tor-general-addr",
+  "tor-hscrypto",
+@@ -8413,6 +8414,7 @@ dependencies = [
+ name = "tor-netdir-sbs"
+ version = "0.0.0"
+ dependencies = [
++ "digest 0.11.3",
+  "rand 0.10.3",
+  "rand_chacha 0.10.0",
+  "serde_json",
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 6c66816..21cc423 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -174,6 +174,41 @@ fn load_and_apply_documents<R: Runtime>(
+     };
+     #[cfg(feature = "lab-compact-cache")]
+     let missing = &sorted[..];
++    // #120: the stored consensus is checked and parsed from a stream (never whole in RAM).
++    let after_stream: Vec<DocId>;
++    let missing = match missing.iter().find_map(|d| match d {
++        DocId::LatestConsensus { flavor: tor_netdoc::doc::netstatus::ConsensusFlavor::Microdesc, cache_usage }
++            if *cache_usage != crate::CacheUsage::MustDownload => Some((*d, cache_usage.pending_requirement())),
++        _ => None,
++    }) {
++        Some((doc, pending)) => {
++            let signed = dirmgr.store.lock().expect("store lock poisoned")
++                .lab_latest_consensus_signed(tor_netdoc::doc::netstatus::ConsensusFlavor::Microdesc, pending);
++            match signed {
++                Some(d) => {
++                    let store = &dirmgr.store;
++                    let mut open = || -> std::io::Result<(Box<dyn std::io::BufRead + Send>, crate::docmeta::ConsensusMeta)> {
++                        let s = store.lock().expect("store lock poisoned");
++                        match s.lab_consensus_reader(&d) {
++                            Ok(Some((r, m, _))) => Ok((r, m)),
++                            Ok(None) => Err(std::io::Error::other("stored consensus gone")),
++                            Err(e) => Err(std::io::Error::other(e.to_string())),
++                        }
++                    };
++                    match state.lab_add_consensus_stream(&mut open, changed) {
++                        None => missing,
++                        Some(r) => {
++                            r?;
++                            after_stream = missing.iter().filter(|x| **x != doc).copied().collect();
++                            &after_stream[..]
++                        }
++                    }
++                }
++                None => missing,
++            }
++        }
++        None => missing,
++    };
+     // #118: microdescriptor rows from the store's checked compact form go in
+     // first; only what they leave missing goes on below (parsed ahead or texts).
+     let after_compact: Vec<DocId>;
+diff --git a/crates/tor-dirmgr/src/lab_pre.rs b/crates/tor-dirmgr/src/lab_pre.rs
+index bdc2a46..ec8c8d8 100644
+--- a/crates/tor-dirmgr/src/lab_pre.rs
++++ b/crates/tor-dirmgr/src/lab_pre.rs
+@@ -238,6 +238,39 @@ pub fn compact_load() -> Option<CompactLoad> {
+     COMPACT_LOAD.lock().unwrap_or_else(|p| p.into_inner()).clone()
+ }
+ 
++/// #120 LAB: the stored consensus is streamed at a warm start (on unless switched off).
++static STREAM_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++/// #120 LAB: switch the streamed load of the stored consensus.
++pub fn set_stream(on: bool) {
++    STREAM_ON.store(on, std::sync::atomic::Ordering::Relaxed);
++}
++/// #120 LAB: the stored consensus is streamed.
++pub fn stream_on() -> bool {
++    STREAM_ON.load(std::sync::atomic::Ordering::Relaxed)
++}
++/// #120 LAB: the outcome of the last streamed load of a stored consensus.
++#[derive(Clone, Debug, Default, serde::Serialize)]
++pub struct StreamLoad {
++    /// Its figures (none when it could not be read at all).
++    pub stats: Option<tor_netdir::lab_stream::StreamStats>,
++    /// Why it was rejected, if it was.
++    pub error: Option<String>,
++    /// Time in ms.
++    pub ms: u64,
++    /// Loads since boot.
++    pub count: u32,
++}
++static STREAM_LOAD: Mutex<Option<StreamLoad>> = Mutex::new(None);
++pub(crate) fn stream_record(stats: Option<tor_netdir::lab_stream::StreamStats>, error: Option<String>, ms: u64) {
++    let mut g = STREAM_LOAD.lock().unwrap_or_else(|p| p.into_inner());
++    let count = g.as_ref().map_or(0, |s| s.count) + 1;
++    *g = Some(StreamLoad { stats, error, ms, count });
++}
++/// #120 LAB: the last streamed load, if one ran.
++pub fn stream_load() -> Option<StreamLoad> {
++    STREAM_LOAD.lock().unwrap_or_else(|p| p.into_inner()).clone()
++}
++
+ /// #118 LAB: the directory manager's current directory (weak: never kept alive here).
+ static NETDIR: Mutex<Option<std::sync::Weak<crate::shared_ref::SharedMutArc<tor_netdir::NetDir>>>> = Mutex::new(None);
+ 
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index f9ea36e..7e84223 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -113,6 +113,16 @@ pub(crate) trait DirState: Send {
+     /// SHA-256 of the exact text that was parsed. Only the microdescriptor
+     /// state takes them (as `add_from_cache` would); others drop them.
+     fn lab_add_microdescs(&mut self, _mds: Vec<(Microdesc, MdDigest)>, _changed: &mut bool) {}
++    /// #120 LAB: the stored consensus, checked and parsed from a stream
++    /// (`tor_netdir::lab_stream`; `open` gives a fresh reader of its text, with
++    /// the store's metadata). Only the consensus state takes it. `None`: not taken.
++    fn lab_add_consensus_stream(
++        &mut self,
++        _open: &mut dyn FnMut() -> std::io::Result<(Box<dyn std::io::BufRead + Send>, ConsensusMeta)>,
++        _changed: &mut bool,
++    ) -> Option<Result<()>> {
++        None
++    }
+     /// #118 LAB: take microdescriptor rows from a checked compact stream (only a
+     /// microdescriptor state whose directory is still partial does). `None`: not taken.
+     fn lab_add_compact(&mut self, _r: &mut dyn std::io::Read, _changed: &mut bool) -> Option<std::io::Result<usize>> {
+@@ -349,6 +359,13 @@ impl<R: Runtime> DirState for GetConsensusState<R> {
+         )?;
+         Ok(())
+     }
++    fn lab_add_consensus_stream(
++        &mut self,
++        open: &mut dyn FnMut() -> std::io::Result<(Box<dyn std::io::BufRead + Send>, ConsensusMeta)>,
++        changed: &mut bool,
++    ) -> Option<Result<()>> {
++        Some(self.lab_set_streamed_consensus(open, changed))
++    }
+     fn add_from_download(
+         &mut self,
+         text: &str,
+@@ -613,7 +630,57 @@ impl<R: Runtime> GetConsensusState<R> {
+             }
+             (meta, parsed)
+         };
++        self.lab_accept_unverified(source, consensus_meta, unvalidated, None, changed)
++    }
+ 
++    /// #120 LAB: the stored consensus from a stream (see `DirState::lab_add_consensus_stream`):
++    /// its digests must be the store's, then it goes on exactly as a parsed one.
++    fn lab_set_streamed_consensus(
++        &mut self,
++        open: &mut dyn FnMut() -> std::io::Result<(Box<dyn std::io::BufRead + Send>, ConsensusMeta)>,
++        changed: &mut bool,
++    ) -> Result<()> {
++        let source = DocSource::LocalCache;
++        let mut stored: Option<ConsensusMeta> = None;
++        let mut reopen = || -> std::io::Result<Box<dyn std::io::BufRead + Send>> {
++            let (r, m) = open()?;
++            if stored.as_ref().is_some_and(|s| s.sha3_256_of_whole() != m.sha3_256_of_whole()) {
++                return Err(std::io::Error::other("another stored consensus"));
++            }
++            stored = Some(m);
++            Ok(r)
++        };
++        let t = std::time::Instant::now();
++        let res = tor_netdir::lab_stream::stream_consensus(&mut reopen, &source.for_parse_input());
++        let stored = stored.ok_or(Error::CacheCorruption("stored consensus not readable"))?;
++        let s = match res {
++            Ok(s) => s,
++            Err(e) => {
++                crate::lab_pre::stream_record(None, Some(e.to_string()), t.elapsed().as_millis() as u64);
++                return Err(Error::CacheCorruption("stored consensus does not check (streamed)"));
++            }
++        };
++        if &s.signed_sha3 != stored.sha3_256_of_signed() || &s.whole_sha3 != stored.sha3_256_of_whole() {
++            crate::lab_pre::stream_record(Some(s.stats), Some("digest differs from the store's".into()), t.elapsed().as_millis() as u64);
++            return Err(Error::CacheCorruption("stored consensus digest differs (streamed)"));
++        }
++        use parse2::NetdocParseableUnverified as _;
++        let lifetime = s.unverified.inspect_unverified().0.preamble.lifetime.clone();
++        let meta = ConsensusMeta::new(lifetime, s.signed_sha3, s.whole_sha3);
++        crate::lab_pre::stream_record(Some(s.stats), None, t.elapsed().as_millis() as u64);
++        self.lab_accept_unverified(source, meta, s.unverified, Some(s.rows), changed).map(|_| ())
++    }
++
++    /// The rest of `set_unverified_consensus_text` (Arti's code, unchanged), for a
++    /// consensus parsed whole or streamed (#120: then its router statuses are `rows`).
++    fn lab_accept_unverified(
++        &mut self,
++        source: DocSource,
++        consensus_meta: ConsensusMeta,
++        unvalidated: MdConsensusUnverified,
++        lab_rows: Option<tor_netdir::LabStreamRows>,
++        changed: &mut bool,
++    ) -> Result<&ConsensusMeta> {
+         // Check out what authorities we believe in, and see if enough
+         // of them are purported to have signed this consensus.
+         let desired_certs = match unvalidated.can_verify(&self.authority_ids, &[]) {
+@@ -646,6 +713,7 @@ impl<R: Runtime> GetConsensusState<R> {
+             protocol_statuses: None,
+             #[cfg(feature = "dirfilter")]
+             filter: self.filter.clone(),
++            lab_rows,
+         });
+ 
+         // Unwrap should be safe because `next` was just assigned
+@@ -706,6 +774,10 @@ struct GetCertsState<R: Runtime> {
+     /// A filter that gets applied to directory objects before we use them.
+     #[cfg(feature = "dirfilter")]
+     filter: Arc<dyn crate::filter::DirFilter>,
++
++    /// #120 LAB: a stored consensus streamed: its router statuses as compact rows
++    /// (the consensus itself has none).
++    lab_rows: Option<tor_netdir::LabStreamRows>,
+ }
+ 
+ impl<R: Runtime> GetCertsState<R> {
+@@ -997,6 +1069,7 @@ impl<R: Runtime> DirState for GetCertsState<R> {
+                 self.prev_netdir,
+                 #[cfg(feature = "dirfilter")]
+                 self.filter,
++                self.lab_rows,
+             )),
+             _ => self,
+         }
+@@ -1217,14 +1290,19 @@ impl<R: Runtime> GetMicrodescsState<R> {
+         config: Arc<DirMgrConfig>,
+         prev_netdir: Option<Arc<dyn PreviousNetDir>>,
+         #[cfg(feature = "dirfilter")] filter: Arc<dyn crate::filter::DirFilter>,
++        lab_rows: Option<tor_netdir::LabStreamRows>,
+     ) -> Self {
+         let reset_time = SystemTime::from(consensus.preamble.lifetime.valid_until)
+             .saturating_add(config.tolerance.post_valid_tolerance());
+-        let n_microdescs = consensus.routers.len();
++        let n_microdescs = lab_rows.as_ref().map_or(consensus.routers.len(), |r| r.len());
+ 
+         let params = &config.override_net_params;
+         #[cfg(not(feature = "geoip"))]
+-        let mut partial_dir = PartialNetDir::new(consensus, Some(params));
++        let mut partial_dir = match lab_rows {
++            // #120: a stored consensus streamed into rows.
++            Some(rows) => PartialNetDir::lab_new_streamed(consensus, rows, Some(params)),
++            None => PartialNetDir::new(consensus, Some(params)),
++        };
+         // TODO(eta): Make this embedded database configurable using the `DirMgrConfig`.
+         #[cfg(feature = "geoip")]
+         let mut partial_dir =
+@@ -2279,6 +2357,7 @@ mod test {
+                     None,
+                     #[cfg(feature = "dirfilter")]
+                     Arc::new(crate::filter::NilFilter),
++                    None,
+                 )
+             }
+             fn d64(s: &str) -> MdDigest {
+diff --git a/crates/tor-dirmgr/src/storage.rs b/crates/tor-dirmgr/src/storage.rs
+index 1d4386f..b5b0d11 100644
+--- a/crates/tor-dirmgr/src/storage.rs
++++ b/crates/tor-dirmgr/src/storage.rs
+@@ -268,6 +268,13 @@ pub(crate) trait Store: Send + 'static {
+         Ok(None)
+     }
+ 
++    /// #120: the signed-part digest of the newest usable consensus of `flavor`
++    /// (`pending` as `latest_consensus`) when this store can stream its text
++    /// (`lab_consensus_reader`); `None`: load the whole text as before.
++    fn lab_latest_consensus_signed(&self, _flavor: ConsensusFlavor, _pending: Option<bool>) -> Option<[u8; 32]> {
++        None
++    }
++
+     /// Return true if this [`Store`] is opened in read-only mode.
+     fn is_readonly(&self) -> bool;
+     /// Try to upgrade from a read-only connection to a read-write connection.
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index 2235ac1..01b0b4d 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -279,6 +279,11 @@ impl Store for RamStore {
+         Ok(Some((reader, c.meta.clone(), len)))
+     }
+ 
++    fn lab_latest_consensus_signed(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Option<[u8; 32]> {
++        if !crate::lab_pre::stream_on() { return None; }
++        self.latest(flavor, pending).map(|c| *c.meta.sha3_256_of_signed())
++    }
++
+     fn mark_consensus_usable(&mut self, cmeta: &ConsensusMeta) -> Result<()> {
+         for c in &mut self.consensuses {
+             if c.meta.sha3_256_of_whole() == cmeta.sha3_256_of_whole() { c.pending = false; }
+diff --git a/crates/tor-netdir-sbs/Cargo.toml b/crates/tor-netdir-sbs/Cargo.toml
+index be3ff86..d185a61 100644
+--- a/crates/tor-netdir-sbs/Cargo.toml
++++ b/crates/tor-netdir-sbs/Cargo.toml
+@@ -17,3 +17,4 @@ tor-protover = { path = "../tor-protover" }
+ rand = "0.10.3"
+ rand_chacha = "0.10.0"
+ serde_json = "1"
++digest = "0.11.3"
+diff --git a/crates/tor-netdir-sbs/src/lib.rs b/crates/tor-netdir-sbs/src/lib.rs
+index de2e38d..2774e72 100644
+--- a/crates/tor-netdir-sbs/src/lib.rs
++++ b/crates/tor-netdir-sbs/src/lib.rs
+@@ -623,3 +623,73 @@ fn first_row_offset(s: &[u8]) -> Option<usize> {
+     at += 4;
+     (nr > 0).then_some(at)
+ }
++
++/// LAB #120: the stored consensus streamed (`tor_netdir::lab_stream`: digests over the
++/// stream, header and footer parsed by stock's parser with the stream's signature
++/// hashes, router entries parsed in batches straight into rows) must give exactly what
++/// stock gives from the whole text: the same signature hashes and signatures, the same
++/// header and footer, and a directory that answers every comparison the same (with the
++/// microdescriptors added in batches as tor-dirmgr does, then a refresh from it).
++pub fn check_streamed(ctext: &str, consensus: &MdConsensus, mds: &[MicrodescAndHash], depth: Depth, diff: &mut Diff) -> serde_json::Value {
++    use cn::MdReceiver as _;
++    use sn::MdReceiver as _;
++    use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++    let bytes = ctext.as_bytes();
++    let mut open = || -> std::io::Result<Box<dyn std::io::BufRead + Send>> {
++        // A small read buffer: lines cross the reads' edges.
++        Ok(Box::new(std::io::BufReader::with_capacity(1000, std::io::Cursor::new(bytes.to_vec()))))
++    };
++    let s = cn::lab_stream::stream_consensus(&mut open, "consensus").expect("streamed");
++    let whole = parse2::parse_netdoc::<tor_netdoc::doc::netstatus::md::NetworkStatusUnverified>(&ParseInput::new(ctext, "consensus")).unwrap();
++    let (wb, ws) = whole.unwrap_unverified();
++    let (sb, ss) = s.unverified.unwrap_unverified();
++    diff.eq("stream.hashes", format!("{:?}", ws.hashes), format!("{:?}", ss.hashes));
++    diff.eq("stream.signatures", format!("{:?}", ws.sigs), format!("{:?}", ss.sigs));
++    // Header and footer: equal, their hash maps (parameters, bandwidth weights) compared sorted.
++    fn sorted<'a>(it: impl Iterator<Item = (&'a String, &'a i32)>) -> Vec<(String, i32)> {
++        let mut v: Vec<(String, i32)> = it.map(|(k, v)| (k.clone(), *v)).collect();
++        v.sort();
++        v
++    }
++    let (mut wp, mut sp) = (wb.preamble.clone(), sb.preamble.clone());
++    diff.eq("stream.params", sorted(wp.params.without_defaults().iter()), sorted(sp.params.without_defaults().iter()));
++    wp.params = Default::default();
++    sp.params = Default::default();
++    diff.eq("stream.preamble", format!("{wp:?}"), format!("{sp:?}"));
++    let (mut wf, mut sf) = (wb.footer.clone(), sb.footer.clone());
++    diff.eq("stream.bandwidth_weights", sorted(wf.consensus.bandwidth_weights.iter()), sorted(sf.consensus.bandwidth_weights.iter()));
++    wf.consensus.bandwidth_weights = Default::default();
++    sf.consensus.bandwidth_weights = Default::default();
++    diff.eq("stream.footer", format!("{wf:?}"), format!("{sf:?}"));
++    diff.eq("stream.routers_left", 0, sb.routers.len());
++    diff.eq("stream.rows", wb.routers.len(), s.rows.len());
++    // The signed part's SHA3-256 as tor-dirmgr's ConsensusMeta computes it.
++    let at = ctext.find("\ndirectory-signature ").unwrap() + 1 + "directory-signature ".len();
++    use digest::Digest as _;
++    let signed: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(&bytes[..at]).into();
++    let whole_d: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(bytes).into();
++    diff.eq("stream.signed_sha3", signed, s.signed_sha3);
++    diff.eq("stream.whole_sha3", whole_d, s.whole_sha3);
++    // The directories, microdescriptors in batches of 500.
++    let mut ps = sn::PartialNetDir::new(consensus.clone(), None);
++    let mut pc = cn::PartialNetDir::lab_new_streamed(sb, s.rows, None);
++    diff.eq("stream.n_missing", ps.n_missing(), pc.n_missing());
++    for ch in mds.chunks(500) {
++        for md in ch {
++            diff.eq("stream.add_microdesc", ps.add_microdesc(md.clone()), pc.add_microdesc(md.clone()));
++        }
++        diff.eq("stream.n_missing", ps.n_missing(), pc.n_missing());
++        diff.eq("stream.have_enough_paths", ps.have_enough_paths(), pc.have_enough_paths());
++    }
++    let (Ok(st), Ok(ct)) = (ps.unwrap_if_sufficient(), pc.unwrap_if_sufficient()) else {
++        diff.eq("stream.sufficient", true, false);
++        return serde_json::Value::Null;
++    };
++    compare_netdirs(&st, &ct, depth, diff);
++    // A refresh from the streamed directory (microdescriptors carried over).
++    let p = refill_pair(consensus, Pair { s: st, c: ct }, diff);
++    if let Some(p) = p {
++        compare_netdirs(&p.s, &p.c, Depth { picks: 200, picks_n: 50, hsdirs: 200, partners: 2, linkspecs: 20 }, diff);
++    }
++    serde_json::to_value(&s.stats).unwrap_or_default()
++}
+diff --git a/crates/tor-netdir-sbs/tests/side_by_side.rs b/crates/tor-netdir-sbs/tests/side_by_side.rs
+index 8a97ea2..f273ca3 100644
+--- a/crates/tor-netdir-sbs/tests/side_by_side.rs
++++ b/crates/tor-netdir-sbs/tests/side_by_side.rs
+@@ -144,9 +144,13 @@ fn private_directory() {
+         .unwrap()
+         .map(|a| a.unwrap().into_microdesc())
+         .collect();
+-    drop((ctext, mtext));
+     let full = Depth { picks: 2000, picks_n: 500, hsdirs: 500, partners: 20, linkspecs: 300 };
+     let mut diff = Diff::default();
++    // #120: the stored consensus streamed into rows, against stock from the whole text.
++    let before = diff.checks;
++    let stats = tor_netdir_sbs::check_streamed(&ctext, &cons, &mds, full, &mut diff);
++    println!("SBS120 {}", serde_json::json!({"case":"private_directory","stream_checks":diff.checks - before,"fails":diff.n_fail,"stats":stats}));
++    drop((ctext, mtext));
+     // 95 % of the microdescriptors into the partial directory in batches of 500, the
+     // rest into the shared directory (tor-dirmgr's copy per batch).
+     let split = mds.len() * 95 / 100;
+diff --git a/crates/tor-netdir/Cargo.toml b/crates/tor-netdir/Cargo.toml
+index 8d3b66b..93e44ad 100644
+--- a/crates/tor-netdir/Cargo.toml
++++ b/crates/tor-netdir/Cargo.toml
+@@ -26,7 +26,6 @@ experimental-api = ["visibility", "__is_experimental"]
+ hs-client = ["hs-common"]
+ hs-service = ["hs-common", "tor-hscrypto/ope"]
+ hs-common = [
+-    "digest",
+     "hex",
+     "time",
+     "tor-hscrypto",
+@@ -59,7 +58,7 @@ __is_experimental = []
+ async-trait = "0.1.92"
+ bitflags = "2"
+ derive_more = { version = "2.1.1", features = ["full"] }
+-digest = { version = "0.11.3", optional = true }
++digest = { version = "0.11.3" }
+ futures = "0.3.34"
+ hex = { version = "0.4", optional = true }
+ humantime = "2"
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 068a046..a78fd75 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -154,47 +154,88 @@ fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K) -> Vec<u32> {
+     out
+ }
+ 
+-impl Rows {
+-    /// Convert the router list of a parsed consensus.
+-    pub(crate) fn from_consensus(routers: &[MdRouterStatus]) -> Self {
+-        assert!(routers.len() < NONE as usize, "more relays than u32 indexes");
+-        let mut protos: Vec<Protocols> = Vec::new();
+-        let mut proto_idx: HashMap<Protocols, u32> = HashMap::new();
+-        let mut addrs = Vec::new();
+-        let mut rare = Vec::new();
+-        let mut rows = Vec::with_capacity(routers.len());
+-        for rs in routers {
+-            let p = match proto_idx.get(rs.protovers()) {
+-                Some(i) => *i,
+-                None => {
+-                    let i = protos.len() as u32;
+-                    protos.push(rs.protovers().clone());
+-                    proto_idx.insert(rs.protovers().clone(), i);
+-                    i
+-                }
+-            };
+-            let first = addrs.len() as u32;
+-            for a in &rs.a {
+-                addrs.push(PAddr::pack(a, &mut rare));
++/// LAB #120: rows built from router statuses that arrive in batches (a stored
++/// consensus parsed in bounded batches); [`Rows::from_consensus`] is this builder
++/// over one slice, so both give the same rows.
++#[derive(Debug, Default, Clone)]
++pub(crate) struct RowsBuilder {
++    /// Rows so far, in consensus order.
++    rows: Vec<CRow>,
++    /// Distinct protocol sets, and their indexes.
++    protos: Vec<Protocols>,
++    proto_idx: HashMap<Protocols, u32>,
++    /// Further addresses, and those that do not pack.
++    addrs: Vec<PAddr>,
++    rare: Vec<SocketAddr>,
++}
++
++impl RowsBuilder {
++    /// A builder with room for `n` rows.
++    pub(crate) fn with_capacity(n: usize) -> Self {
++        RowsBuilder { rows: Vec::with_capacity(n), ..RowsBuilder::default() }
++    }
++
++    /// Rows so far.
++    pub(crate) fn len(&self) -> usize {
++        self.rows.len()
++    }
++
++    /// One router status, after those pushed before.
++    pub(crate) fn push(&mut self, rs: &MdRouterStatus) {
++        assert!(self.rows.len() < NONE as usize - 1, "more relays than u32 indexes");
++        let p = match self.proto_idx.get(rs.protovers()) {
++            Some(i) => *i,
++            None => {
++                let i = self.protos.len() as u32;
++                self.protos.push(rs.protovers().clone());
++                self.proto_idx.insert(rs.protovers().clone(), i);
++                i
+             }
+-            rows.push(CRow {
+-                rsa: *rs.rsa_identity(),
+-                digest: *rs.md_digest(),
+-                ip4: rs.r.ip.octets(),
+-                bw: *rs.bandwidth(),
+-                flags: *rs.flags(),
+-                or_port: rs.r.or_port,
+-                n_addrs: u16::try_from(rs.a.len()).expect("more than 65535 a lines"),
+-                protos: p,
+-                addrs: first,
+-            });
++        };
++        let first = self.addrs.len() as u32;
++        for a in &rs.a {
++            self.addrs.push(PAddr::pack(a, &mut self.rare));
+         }
++        self.rows.push(CRow {
++            rsa: *rs.rsa_identity(),
++            digest: *rs.md_digest(),
++            ip4: rs.r.ip.octets(),
++            bw: *rs.bandwidth(),
++            flags: *rs.flags(),
++            or_port: rs.r.or_port,
++            n_addrs: u16::try_from(rs.a.len()).expect("more than 65535 a lines"),
++            protos: p,
++            addrs: first,
++        });
++    }
++
++    /// The rows, with their indexes.
++    pub(crate) fn finish(self) -> Rows {
++        let RowsBuilder { mut rows, mut protos, mut addrs, rare, .. } = self;
++        rows.shrink_to_fit();
+         addrs.shrink_to_fit();
+         protos.shrink_to_fit();
+         let by_rsa = sorted_last_wins(rows.len(), |i| rows[i].rsa);
+         let wanted = sorted_last_wins(rows.len(), |i| rows[i].digest);
+         Rows { rows, protos, addrs, rare, by_rsa, wanted }
+     }
++}
++
++impl Rows {
++    /// Convert the router list of a parsed consensus.
++    pub(crate) fn from_consensus(routers: &[MdRouterStatus]) -> Self {
++        assert!(routers.len() < NONE as usize, "more relays than u32 indexes");
++        let mut b = RowsBuilder::with_capacity(routers.len());
++        for rs in routers {
++            b.push(rs);
++        }
++        b.finish()
++    }
++
++    /// LAB #120: every row's view, in consensus order.
++    pub(crate) fn views(&self) -> impl Iterator<Item = RsView<'_>> + Clone + '_ {
++        self.rows.iter().map(move |row| RsView { row, t: self })
++    }
+ 
+     /// Number of rows.
+     pub(crate) fn len(&self) -> usize {
+diff --git a/crates/tor-netdir/src/lab_stream.rs b/crates/tor-netdir/src/lab_stream.rs
+new file mode 100644
+index 0000000..9cda7c2
+--- /dev/null
++++ b/crates/tor-netdir/src/lab_stream.rs
+@@ -0,0 +1,332 @@
++//! LAB #120: a stored consensus checked and parsed from a stream, never held
++//! whole in RAM.
++//!
++//! Two passes over the same stored text (`open` gives a fresh reader each time):
++//!
++//! 1. **Digests and layout.** Every line is read once: the SHA3-256 of the whole
++//!    text and of its signed part, and the SHA-1 and SHA-256 of the signed part
++//!    (the bytes up to and including the first `directory-signature ` token:
++//!    what stock Arti's parser hashes for every signature item, and what the
++//!    store's index and the diff requests name). The header (everything before
++//!    the first router entry) and the footer (from `directory-footer` on) are
++//!    kept; the router entries are only counted. Every line must be UTF-8 (the
++//!    whole text is, as stock requires).
++//! 2. **Header and footer.** Header and footer are parsed together by stock
++//!    Arti's own consensus parser (a consensus with no router entry). Its
++//!    signature boundary must fall where the stream found it. The signature
++//!    hashes that parse computed over its own shorter text are replaced by the
++//!    streamed ones over the real signed part, so the signatures are later
++//!    checked against the stored text's real digests, by stock code, unchanged
++//!    (certificates, threshold, lifetime: all in tor-dirmgr as before).
++//! 3. **Router entries.** A second read: the router entries are cut into batches
++//!    of about [`BATCH_BYTES`] at entry boundaries; each batch is parsed by the
++//!    same stock parser as header + batch + footer (every entry checked exactly
++//!    as in the whole document), and its router statuses go straight into
++//!    compact rows. The second read's whole digest must equal the first's (the
++//!    stored text did not change between the reads), and the number of entries
++//!    taken must equal the number counted.
++//!
++//! Any failure rejects the consensus (the caller treats it as a stored
++//! consensus that does not parse or check). The largest text in RAM is one
++//! batch with the header and the footer.
++use std::io::{self, BufRead};
++
++use digest::Digest;
++use tor_llcrypto::d::{Sha1, Sha256, Sha3_256};
++use tor_netdoc::doc::netstatus::md::NetworkStatusUnverified as MdConsensusUnverified;
++use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++
++use crate::LabStreamRows;
++
++/// Router entry text per batch (cut at the next entry boundary after this).
++pub const BATCH_BYTES: usize = 64 * 1024;
++/// The longest line accepted (a consensus line is far shorter).
++const MAX_LINE: usize = 1 << 20;
++/// The largest header and the largest footer accepted.
++const MAX_SIDE: usize = 512 * 1024;
++/// The signed part ends after this token (dir-spec; as `ConsensusMeta`).
++const SIGNED_TAIL: &[u8] = b"directory-signature ";
++
++/// Why a stored consensus was rejected.
++#[derive(Debug, thiserror::Error)]
++#[non_exhaustive]
++pub enum StreamError {
++    /// Reading the stored text failed.
++    #[error("stored consensus: read: {0}")]
++    Io(#[from] io::Error),
++    /// A line is not UTF-8.
++    #[error("stored consensus: not UTF-8")]
++    Utf8,
++    /// The text's layout is not a consensus's (or a part is too large).
++    #[error("stored consensus: layout: {0}")]
++    Layout(&'static str),
++    /// Stock Arti's parser refused the header, the footer or a batch.
++    #[error("stored consensus: parse: {0}")]
++    Parse(String),
++    /// The stored text changed between the two reads.
++    #[error("stored consensus: changed between reads")]
++    Changed,
++}
++
++/// Figures of one streamed load.
++#[derive(Debug, Clone, Default, serde::Serialize)]
++pub struct StreamStats {
++    /// Bytes of the text.
++    pub bytes: u64,
++    /// Router entries.
++    pub routers: u32,
++    /// Batches parsed.
++    pub batches: u32,
++    /// Header and footer bytes.
++    pub header: u32,
++    /// Footer bytes.
++    pub footer: u32,
++    /// The largest text parsed at once (header, one batch, footer).
++    pub largest_parse: u32,
++    /// Milliseconds: first read (digests), header and footer parse, second read (batches).
++    pub ms: [u64; 3],
++}
++
++/// A stored consensus, checked and parsed from a stream.
++#[derive(Debug)]
++pub struct Streamed {
++    /// SHA3-256 of the signed part (the store's and the diff requests' key).
++    pub signed_sha3: [u8; 32],
++    /// SHA3-256 of the whole text.
++    pub whole_sha3: [u8; 32],
++    /// The consensus without its router entries, its signature hashes those of
++    /// the stored text: checked by the caller exactly as a parsed consensus.
++    pub unverified: MdConsensusUnverified,
++    /// The router entries, as compact rows in consensus order.
++    pub rows: LabStreamRows,
++    /// Figures.
++    pub stats: StreamStats,
++}
++
++/// The keyword of a line: up to the first space, tab or line end.
++fn keyword(line: &[u8]) -> &[u8] {
++    let end = line.iter().position(|&b| b == b' ' || b == b'\t' || b == b'\n' || b == b'\r').unwrap_or(line.len());
++    &line[..end]
++}
++
++/// One line (with its newline, if any) into `buf`; 0 at the end.
++fn read_line(r: &mut dyn BufRead, buf: &mut Vec<u8>) -> Result<usize, StreamError> {
++    buf.clear();
++    loop {
++        let avail = r.fill_buf()?;
++        if avail.is_empty() {
++            return Ok(buf.len());
++        }
++        let (take, done) = match avail.iter().position(|&b| b == b'\n') {
++            Some(i) => (i + 1, true),
++            None => (avail.len(), false),
++        };
++        if buf.len() + take > MAX_LINE {
++            return Err(StreamError::Layout("line too long"));
++        }
++        buf.extend_from_slice(&avail[..take]);
++        r.consume(take);
++        if done {
++            return Ok(buf.len());
++        }
++    }
++}
++
++/// Where a line belongs.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Section {
++    Header,
++    Routers,
++    Footer,
++}
++
++impl Section {
++    /// The section after reading a line with keyword `kw`.
++    fn next(self, kw: &[u8]) -> Section {
++        match self {
++            Section::Header if kw == b"r" => Section::Routers,
++            Section::Header | Section::Routers if kw == b"directory-footer" => Section::Footer,
++            s => s,
++        }
++    }
++}
++
++/// Check and parse the stored consensus `open` reads (see the module docs).
++/// `filename` names it in parse errors.
++pub fn stream_consensus(
++    open: &mut dyn FnMut() -> io::Result<Box<dyn BufRead + Send>>,
++    filename: &str,
++) -> Result<Streamed, StreamError> {
++    let _busy = tor_llcrypto::lab_prof::yielding::busy();
++    let mut stats = StreamStats::default();
++    let mut line = Vec::with_capacity(4096);
++
++    // 1. Digests and layout.
++    let t = std::time::Instant::now();
++    let mut r = open()?;
++    let (mut whole, mut s1, mut s256) = (Sha3_256::new(), Sha1::new(), Sha256::new());
++    let mut signed: Option<([u8; 32], Vec<u8>, Vec<u8>)> = None;
++    let (mut header, mut footer) = (Vec::new(), Vec::new());
++    let mut section = Section::Header;
++    let (mut off, mut footer_off, mut sig_off) = (0u64, None::<u64>, 0u64);
++    let mut since_tick = 0usize;
++    loop {
++        let n = read_line(&mut *r, &mut line)?;
++        if n == 0 {
++            break;
++        }
++        std::str::from_utf8(&line).map_err(|_| StreamError::Utf8)?;
++        let kw = keyword(&line);
++        let next = section.next(kw);
++        if next == Section::Footer && section != Section::Footer {
++            footer_off = Some(off);
++        }
++        section = next;
++        if signed.is_none() && kw == b"directory-signature" {
++            // The signed part runs through the token and its space (stock
++            // refuses a first signature item without it).
++            if !line.starts_with(SIGNED_TAIL) {
++                return Err(StreamError::Layout("signature item without arguments"));
++            }
++            whole.update(SIGNED_TAIL);
++            s1.update(SIGNED_TAIL);
++            s256.update(SIGNED_TAIL);
++            signed = Some((whole.clone().finalize().into(), s1.clone().finalize().to_vec(), s256.clone().finalize().to_vec()));
++            whole.update(&line[SIGNED_TAIL.len()..]);
++            sig_off = off;
++        } else {
++            whole.update(&line);
++            if signed.is_none() {
++                s1.update(&line);
++                s256.update(&line);
++            }
++        }
++        match section {
++            Section::Header => header.extend_from_slice(&line),
++            Section::Routers => stats.routers += u32::from(kw == b"r"),
++            Section::Footer => footer.extend_from_slice(&line),
++        }
++        if header.len() > MAX_SIDE || footer.len() > MAX_SIDE {
++            return Err(StreamError::Layout("header or footer too large"));
++        }
++        off += n as u64;
++        since_tick += n;
++        if since_tick >= 64 * 1024 {
++            since_tick = 0;
++            tor_llcrypto::lab_prof::yielding::tick_now();
++        }
++    }
++    drop(r);
++    let whole_sha3: [u8; 32] = whole.finalize().into();
++    let (signed_sha3, sha1, sha256) = signed.ok_or(StreamError::Layout("no signature"))?;
++    let footer_off = footer_off.ok_or(StreamError::Layout("no footer"))?;
++    if sig_off < footer_off {
++        return Err(StreamError::Layout("signature before the footer"));
++    }
++    stats.bytes = off;
++    stats.header = header.len() as u32;
++    stats.footer = footer.len() as u32;
++    stats.ms[0] = t.elapsed().as_millis() as u64;
++
++    // 2. Header and footer, by stock Arti's parser.
++    let t = std::time::Instant::now();
++    let header = String::from_utf8(header).map_err(|_| StreamError::Utf8)?;
++    let footer = String::from_utf8(footer).map_err(|_| StreamError::Utf8)?;
++    let mut text = String::new();
++    text.try_reserve_exact(header.len() + BATCH_BYTES + MAX_LINE.min(64 * 1024) + footer.len())
++        .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    text.push_str(&header);
++    text.push_str(&footer);
++    parse2::multiplicity::lab_set_list_hint(0);
++    let parsed = parse2::parse_netdoc::<MdConsensusUnverified>(&ParseInput::new(&text, filename))
++        .map_err(|e| StreamError::Parse(e.to_string()))?;
++    let (body, mut sigs) = parsed.unwrap_unverified();
++    // The parser's boundary is where the stream found it.
++    if sigs.unsigned_body_len as u64 != header.len() as u64 + (sig_off - footer_off) {
++        return Err(StreamError::Layout("signature boundary"));
++    }
++    if !body.routers.is_empty() {
++        return Err(StreamError::Layout("router entries outside the router section"));
++    }
++    // The hashes stock computed over this shorter text, replaced by those of the
++    // stored text's signed part (only those the signature items asked for).
++    if sigs.hashes.sha1.is_some() {
++        sigs.hashes.sha1 = Some(sha1.as_slice().try_into().map_err(|_| StreamError::Layout("sha1"))?);
++    }
++    if sigs.hashes.sha256.is_some() {
++        sigs.hashes.sha256 = Some(sha256.as_slice().try_into().map_err(|_| StreamError::Layout("sha256"))?);
++    }
++    let unverified = MdConsensusUnverified::from_parts(body, sigs);
++    stats.ms[1] = t.elapsed().as_millis() as u64;
++
++    // 3. Router entries in batches, straight into rows.
++    let t = std::time::Instant::now();
++    let mut rows = LabStreamRows::with_capacity(stats.routers as usize);
++    let mut r = open()?;
++    let mut whole2 = Sha3_256::new();
++    let mut section = Section::Header;
++    text.clear();
++    text.push_str(&header);
++    let base = text.len();
++    let mut in_batch = 0usize;
++    let mut largest = 0usize;
++    let mut flush = |text: &mut String, in_batch: &mut usize, rows: &mut LabStreamRows, stats: &mut StreamStats| -> Result<(), StreamError> {
++        if *in_batch == 0 {
++            return Ok(());
++        }
++        text.push_str(&footer);
++        largest = largest.max(text.len());
++        parse2::multiplicity::lab_set_list_hint(0);
++        let parsed = parse2::parse_netdoc::<MdConsensusUnverified>(&ParseInput::new(text, filename))
++            .map_err(|e| StreamError::Parse(e.to_string()))?;
++        let (body, _) = parsed.unwrap_unverified();
++        if body.routers.len() != *in_batch {
++            return Err(StreamError::Layout("batch entry count"));
++        }
++        rows.push_batch(&body.routers);
++        drop(body);
++        stats.batches += 1;
++        text.truncate(base);
++        *in_batch = 0;
++        tor_llcrypto::lab_prof::yielding::tick_now();
++        Ok(())
++    };
++    loop {
++        let n = read_line(&mut *r, &mut line)?;
++        if n == 0 {
++            break;
++        }
++        whole2.update(&line);
++        let s = std::str::from_utf8(&line).map_err(|_| StreamError::Utf8)?;
++        let kw = keyword(&line);
++        let next = section.next(kw);
++        if next != Section::Routers && section == Section::Routers {
++            flush(&mut text, &mut in_batch, &mut rows, &mut stats)?;
++        }
++        section = next;
++        if section == Section::Routers {
++            if kw == b"r" {
++                if text.len() - base >= BATCH_BYTES {
++                    flush(&mut text, &mut in_batch, &mut rows, &mut stats)?;
++                }
++                in_batch += 1;
++            }
++            if text.len() + s.len() > text.capacity() && text.try_reserve(s.len()).is_err() {
++                return Err(io::Error::from(io::ErrorKind::OutOfMemory).into());
++            }
++            text.push_str(s);
++        }
++    }
++    flush(&mut text, &mut in_batch, &mut rows, &mut stats)?;
++    drop(r);
++    let whole2: [u8; 32] = whole2.finalize().into();
++    if whole2 != whole_sha3 {
++        return Err(StreamError::Changed);
++    }
++    if rows.len() != stats.routers as usize {
++        return Err(StreamError::Layout("router entry count"));
++    }
++    stats.largest_parse = largest as u32;
++    stats.ms[2] = t.elapsed().as_millis() as u64;
++    Ok(Streamed { signed_sha3, whole_sha3, unverified, rows, stats })
++}
+diff --git a/crates/tor-netdir/src/lib.rs b/crates/tor-netdir/src/lib.rs
+index 654c671..c05afbf 100644
+--- a/crates/tor-netdir/src/lib.rs
++++ b/crates/tor-netdir/src/lib.rs
+@@ -52,6 +52,7 @@
+ #![warn(unnameable_types)]
+ 
+ pub mod compact;
++pub mod lab_stream;
+ pub mod details;
+ mod err;
+ #[cfg(feature = "hs-common")]
+@@ -435,6 +436,32 @@ pub struct NetDir {
+     country_codes: Vec<Option<CountryCode>>,
+ }
+ 
++/// LAB #120: the router statuses of a consensus parsed in bounded batches, kept
++/// only as compact rows (see [`PartialNetDir::lab_new_streamed`]).
++#[derive(Debug, Default, Clone)]
++pub struct LabStreamRows(compact::RowsBuilder);
++
++impl LabStreamRows {
++    /// Room for `n` router statuses.
++    pub fn with_capacity(n: usize) -> Self {
++        LabStreamRows(compact::RowsBuilder::with_capacity(n))
++    }
++    /// The next router statuses, in consensus order.
++    pub fn push_batch(&mut self, routers: &[MdRouterStatus]) {
++        for rs in routers {
++            self.0.push(rs);
++        }
++    }
++    /// Router statuses so far.
++    pub fn len(&self) -> usize {
++        self.0.len()
++    }
++    /// No router status so far.
++    pub fn is_empty(&self) -> bool {
++        self.0.len() == 0
++    }
++}
++
+ /// Collection of hidden service directories (or parameters for them)
+ ///
+ /// In [`NetDir`] this is used to store the actual hash rings.
+@@ -942,6 +969,51 @@ impl PartialNetDir {
+         }
+     }
+ 
++    /// LAB #120: a PartialNetDir from a consensus whose router list was parsed
++    /// in batches straight into compact rows (`rows`, in consensus order) and
++    /// whose own router list is empty (the header and the footer, checked as a
++    /// whole consensus is). The same parameters, weights (from the rows: the same
++    /// bandwidth function, total and validation) and HSDir parameters as
++    /// [`new`](Self::new) computes from the whole consensus.
++    pub fn lab_new_streamed(
++        consensus: MdConsensus,
++        rows: LabStreamRows,
++        replacement_params: Option<&netstatus::NetParamValues>,
++    ) -> Self {
++        assert!(consensus.routers.is_empty(), "a streamed consensus keeps its routers in rows only");
++        let mut params = NetParameters::default();
++        let _ = params.saturating_update(consensus.preamble.params.without_defaults().iter());
++        if let Some(replacement) = replacement_params {
++            for u in params.saturating_update(replacement.iter()) {
++                warn!("Unrecognized option: override_net_params.{}", u);
++            }
++        }
++        let rows = rows.0.finish();
++        let weights = weight::WeightSet::from_rows(&rows, &consensus, &params);
++        #[cfg(feature = "hs-common")]
++        let hsdir_rings = Arc::new({
++            let params = HsDirParams::compute(&consensus, &params).expect("Invalid consensus!");
++            params.map(HsDirRing::empty_from_params)
++        });
++        let mds = compact::Mds::new(&rows);
++        let netdir = NetDir {
++            consensus: Arc::new(consensus),
++            params,
++            rows: Arc::new(rows),
++            mds,
++            #[cfg(feature = "hs-common")]
++            hsdir_rings,
++            weights,
++            #[cfg(feature = "geoip")]
++            country_codes: Default::default(),
++        };
++        PartialNetDir {
++            netdir,
++            #[cfg(feature = "hs-common")]
++            prev_netdir: None,
++        }
++    }
++
+     /// Return the declared lifetime of this PartialNetDir.
+     pub fn lifetime(&self) -> &netstatus::Lifetime {
+         self.netdir.lifetime()
+diff --git a/crates/tor-netdir/src/weight.rs b/crates/tor-netdir/src/weight.rs
+index 098e412..6196662 100644
+--- a/crates/tor-netdir/src/weight.rs
++++ b/crates/tor-netdir/src/weight.rs
+@@ -319,6 +319,27 @@ impl WeightSet {
+         Self::from_parts(bandwidth_fn, total_bw, weight_scale, p).validate(consensus)
+     }
+ 
++    /// LAB #120: as [`from_consensus`](Self::from_consensus), over the compact rows
++    /// of the consensus's router list (in consensus order) and the consensus's
++    /// footer (its router list may be empty: a stored consensus streamed into
++    /// rows). The same bandwidth function, total and validation.
++    pub(crate) fn from_rows(rows: &crate::compact::Rows, consensus: &MdConsensus, params: &NetParameters) -> Self {
++        let bandwidth_fn = pick_bandwidth_fn(rows.views().map(|v| v.bandwidth()));
++        let weight_scale = params.bw_weight_scale.into();
++        let total_bw = rows.views().map(|v| u64::from(bandwidth_fn.apply(v.bandwidth()))).sum();
++        let p = &consensus.footer.consensus.bandwidth_weights;
++        let w = Self::from_parts(bandwidth_fn, total_bw, weight_scale, p);
++        {
++            use WeightRole::*;
++            for role in [Guard, Middle, Exit, BeginDir, Unweighted] {
++                let _: u64 = rows.views().map(|v| w.weight_rs_for_role(&v, role)).fold(0_u64, |a, b| {
++                    a.checked_add(b).expect("Incorrect relay weight calculation: total exceeded u64::MAX!")
++                });
++            }
++        }
++        w
++    }
++
+     /// Compute the correct WeightSet given a bandwidth function, a
+     /// weight-scaling parameter, a total amount of bandwidth for all
+     /// relays in the consensus, and a set of bandwidth parameters.
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index accc684..32cab5e 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -1,96 +1,98 @@
+-[package]
+-name = "p4-tor"
+-version = "0.1.0"
+-edition = "2024"
+-publish = false
+-
+-[lib]
+-crate-type = ["rlib", "staticlib"]
+-
+-[features]
+-# Host measurement binary: real Tokio + rustls runtime from tor-rtcompat.
+-host = ["tokio/rt-multi-thread", "tokio/net", "dep:tracing-subscriber", "tracing-subscriber/env-filter", "arti-client/compression"]
+-# #116: the compact directory study (host only): raw document access.
+-host-compact = ["host", "durable", "dep:tor-netdoc", "dep:tor-llcrypto", "dep:tor-protover", "dep:tor-hscrypto", "dep:rand", "dep:rand_chacha", "dep:digest", "dep:tor-netdir-stock"]
+-# RAM guard state and the compact RAM directory store (the device storage design).
+-lab-live = ["arti-client/lab-live"]
+-# #082: durable Guard and timeout state, Guards committed before use.
+-durable = ["lab-live", "arti-client/lab-durable"]
+-# Board entry point (ESP-IDF target).
+-# D3: heap profile by call site (dhat) on the host twin only.
+-profile = ["host", "durable", "dep:dhat"]
+-board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
+-# #105: the lab hooks of the desk image (console rows, lab switches). The
+-# production archive (the Phone package) is built without it.
+-lab = ["board"]
+-
+-[dependencies]
+-anyhow = "1"
+-async-trait = "0.1"
+-futures = "0.3"
+-pin-project = "1"
+-serde_json = "1.0.154"
+-serde = { version = "1", features = ["derive"] }
+-flate2 = "1.1.10"
+-# #103: block inflate without a 32 KiB window on the stack.
+-miniz_oxide = "0.9"
+-ring = "=0.17.14"
+-tor-linkspec = { path = "../crates/tor-linkspec" }
+-tor-netdir = { path = "../crates/tor-netdir" }
+-# LAB #117: stock tor-netdir for the #116 host tool (its reference side); never in the archive.
+-tor-netdir-stock = { path = "../crates/tor-netdir-stock", optional = true, features = ["experimental-api", "hs-client"] }
+-tor-netdoc = { path = "../crates/tor-netdoc", optional = true }
+-tor-llcrypto = { path = "../crates/tor-llcrypto", optional = true }
+-tor-protover = { path = "../crates/tor-protover", optional = true }
+-tor-hscrypto = { path = "../crates/tor-hscrypto", optional = true }
+-rand = { version = "0.10.3", optional = true }
+-rand_chacha = { version = "0.10.0", optional = true }
+-digest = { version = "0.11.3", optional = true }
+-tor-chanmgr = { path = "../crates/tor-chanmgr" }
+-tor-memquota = { path = "../crates/tor-memquota", default-features = false }
+-tor-error = { path = "../crates/tor-error" }
+-tor-persist = { path = "../crates/tor-persist" }
+-socket2 = "0.6"
+-tracing = "0.1"
+-tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros"] }
+-tracing-subscriber = { version = "0.3", optional = true, default-features = false, features = ["fmt", "std"] }
+-tor-rtcompat = { path = "../crates/tor-rtcompat", default-features = false, features = ["tokio", "rustls", "lab-offline"] }
+-tor-general-addr = { path = "../crates/tor-general-addr" }
+-tor-proto = { path = "../crates/tor-proto", features = ["stream-ctrl"] }
+-futures-rustls = { version = "=0.26.0", default-features = false, features = ["ring", "tls12"] }
+-webpki-roots = "=1.0.11"
+-arti-client = { path = "../crates/arti-client", default-features = false, features = ["tokio", "rustls", "onion-service-client", "static-sqlite", "vanguards", "compression"] }
+-
+-dhat = { version = "0.3", optional = true }
+-
+-[dev-dependencies]
+-tokio-util = { version = "0.7.20", features = ["compat"] }
+-lzma-rs = "0.3.0"
+-zstd = { version = "0.14.3", default-features = false }
+-
+-[target.'cfg(target_os = "espidf")'.dependencies]
+-ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
+-
+-[[bin]]
+-name = "host-compact"
+-required-features = ["host-compact"]
+-
+-[[bin]]
+-name = "host-measure"
+-required-features = ["host"]
+-
+-[[bin]]
+-name = "host-warm"
+-required-features = ["host", "durable"]
+-
+-[[bin]]
+-name = "host-smp"
+-required-features = ["host", "durable"]
+-
+-[[bin]]
+-name = "host-time"
+-required-features = ["host", "durable"]
+-
+-[[bin]]
+-name = "host-update"
+-required-features = ["host", "durable"]
++[package]
++name = "p4-tor"
++version = "0.1.0"
++edition = "2024"
++publish = false
++
++[lib]
++crate-type = ["rlib", "staticlib"]
++
++[features]
++# Host measurement binary: real Tokio + rustls runtime from tor-rtcompat.
++host = ["tokio/rt-multi-thread", "tokio/net", "dep:tracing-subscriber", "tracing-subscriber/env-filter", "arti-client/compression"]
++# #116: the compact directory study (host only): raw document access.
++host-compact = ["host", "durable", "dep:tor-netdoc", "dep:tor-llcrypto", "dep:tor-protover", "dep:tor-hscrypto", "dep:rand", "dep:rand_chacha", "dep:digest", "dep:tor-netdir-stock"]
++# RAM guard state and the compact RAM directory store (the device storage design).
++lab-live = ["arti-client/lab-live"]
++# #082: durable Guard and timeout state, Guards committed before use.
++durable = ["lab-live", "arti-client/lab-durable"]
++# Board entry point (ESP-IDF target).
++# D3: heap profile by call site (dhat) on the host twin only.
++profile = ["host", "durable", "dep:dhat"]
++board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
++# #105: the lab hooks of the desk image (console rows, lab switches). The
++# production archive (the Phone package) is built without it.
++lab = ["board"]
++
++[dependencies]
++anyhow = "1"
++async-trait = "0.1"
++futures = "0.3"
++pin-project = "1"
++serde_json = "1.0.154"
++serde = { version = "1", features = ["derive"] }
++flate2 = "1.1.10"
++# #103: block inflate without a 32 KiB window on the stack.
++miniz_oxide = "0.9"
++ring = "=0.17.14"
++tor-linkspec = { path = "../crates/tor-linkspec" }
++tor-netdir = { path = "../crates/tor-netdir" }
++# LAB #117: stock tor-netdir for the #116 host tool (its reference side); never in the archive.
++tor-netdir-stock = { path = "../crates/tor-netdir-stock", optional = true, features = ["experimental-api", "hs-client"] }
++tor-netdoc = { path = "../crates/tor-netdoc", optional = true }
++tor-llcrypto = { path = "../crates/tor-llcrypto", optional = true }
++tor-protover = { path = "../crates/tor-protover", optional = true }
++tor-hscrypto = { path = "../crates/tor-hscrypto", optional = true }
++rand = { version = "0.10.3", optional = true }
++rand_chacha = { version = "0.10.0", optional = true }
++digest = { version = "0.11.3", optional = true }
++tor-chanmgr = { path = "../crates/tor-chanmgr" }
++tor-memquota = { path = "../crates/tor-memquota", default-features = false }
++tor-error = { path = "../crates/tor-error" }
++tor-persist = { path = "../crates/tor-persist" }
++socket2 = "0.6"
++tracing = "0.1"
++tokio = { version = "=1.54.1", features = ["rt", "time", "sync", "macros"] }
++tracing-subscriber = { version = "0.3", optional = true, default-features = false, features = ["fmt", "std"] }
++tor-rtcompat = { path = "../crates/tor-rtcompat", default-features = false, features = ["tokio", "rustls", "lab-offline"] }
++tor-general-addr = { path = "../crates/tor-general-addr" }
++tor-proto = { path = "../crates/tor-proto", features = ["stream-ctrl"] }
++futures-rustls = { version = "=0.26.0", default-features = false, features = ["ring", "tls12"] }
++webpki-roots = "=1.0.11"
++arti-client = { path = "../crates/arti-client", default-features = false, features = ["tokio", "rustls", "onion-service-client", "static-sqlite", "vanguards", "compression"] }
++
++dhat = { version = "0.3", optional = true }
++
++[dev-dependencies]
++# #120: the streamed consensus test checks signatures with stock code.
++tor-checkable = { path = "../crates/tor-checkable" }
++tokio-util = { version = "0.7.20", features = ["compat"] }
++lzma-rs = "0.3.0"
++zstd = { version = "0.14.3", default-features = false }
++
++[target.'cfg(target_os = "espidf")'.dependencies]
++ring = { version = "=0.17.14", features = ["less-safe-getrandom-espidf"] }
++
++[[bin]]
++name = "host-compact"
++required-features = ["host-compact"]
++
++[[bin]]
++name = "host-measure"
++required-features = ["host"]
++
++[[bin]]
++name = "host-warm"
++required-features = ["host", "durable"]
++
++[[bin]]
++name = "host-smp"
++required-features = ["host", "durable"]
++
++[[bin]]
++name = "host-time"
++required-features = ["host", "durable"]
++
++[[bin]]
++name = "host-update"
++required-features = ["host", "durable"]
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index a336d1f..4132ee6 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -381,6 +381,16 @@ fn to_region(size: usize) -> bool {
+     t != 0 && size >= t
+ }
+ 
++/// #120: a block cut from the save's place (counted as a region block), or null (full).
++fn place_alloc(l: &Layout) -> *mut u8 {
++    let p = save_place::alloc(l);
++    if !p.is_null() {
++        ARENA_CUR.fetch_add(l.size(), Relaxed);
++        live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in();
++    }
++    p
++}
++
+ /// #113: a block in the region, or null (refused: recorded as a short block,
+ /// so the start ends with BLOCKED (memory); never the normal heap).
+ fn region_alloc(l: Layout, zeroed: bool) -> *mut u8 {
+@@ -404,6 +414,264 @@ fn region_refused(size: usize, step: u8) {
+     SHORT_COUNT.fetch_add(1, Relaxed);
+ }
+ 
++/// #120: the directory save takes its working memory from the region's text
++/// place while that place is idle. The save's thread asks for the whole text
++/// place once (`begin`) and every block of at least `MIN` bytes it makes while
++/// the scope is open is cut from that place (a bump allocation; the newest
++/// block grows, shrinks and is freed in place). Smaller blocks (rows, a
++/// mutex, lazily made statics) stay on the normal heap, so nothing the save
++/// leaves behind lives in the place. When the scope ends the place goes back
++/// to the region as one block; a block still alive then (none is expected:
++/// the save's results are kept on the normal heap) keeps the place until it is
++/// freed, and is counted. If the place is full a block goes to the normal
++/// heap as before (counted). Without a region nothing of this is used.
++pub mod save_place {
++    use super::region;
++    use std::alloc::Layout;
++    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::{AcqRel, Acquire, Relaxed, Release}};
++
++    /// Blocks from this size on are cut from the place.
++    pub const MIN: usize = 4096;
++    /// The place is held (taken from the region and not yet given back).
++    static HELD: AtomicBool = AtomicBool::new(false);
++    /// The scope is open (the owner's blocks are cut from the place).
++    static ACTIVE: AtomicBool = AtomicBool::new(false);
++    static OWNER: AtomicUsize = AtomicUsize::new(0);
++    static BASE: AtomicUsize = AtomicUsize::new(0);
++    static CAP: AtomicUsize = AtomicUsize::new(0);
++    /// The place's blocks as a stack, oldest first: start offset, end offset,
++    /// alive. Only the owner pushes and pops (a dead block on top is popped, so
++    /// blocks freed out of order leave no hole once those above them are
++    /// gone); another thread's free only marks its block dead.
++    const SLOTS: usize = 512;
++    static S_OFF: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
++    static S_END: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
++    static S_ALIVE: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
++    static DEPTH: AtomicUsize = AtomicUsize::new(0);
++    /// Blocks alive in the place.
++    static LIVE: AtomicUsize = AtomicUsize::new(0);
++    /// Bytes alive in the place (requested sizes) and their peak in this scope.
++    static BYTES: AtomicUsize = AtomicUsize::new(0);
++    static PEAK: AtomicUsize = AtomicUsize::new(0);
++    /// Highest offset reached in this scope (the place's span used).
++    static SPAN: AtomicUsize = AtomicUsize::new(0);
++    /// Blocks that went to the normal heap because the place was full.
++    static OVERFLOW: AtomicUsize = AtomicUsize::new(0);
++    /// Blocks cut from the place in this scope.
++    static CUT: AtomicUsize = AtomicUsize::new(0);
++    /// Blocks alive when the scope ended (the place stayed held for them).
++    static LEFT_AT_END: AtomicUsize = AtomicUsize::new(0);
++    /// Starts that found the place still held (the region was not laid out again).
++    pub(super) static HELD_AT_START: AtomicUsize = AtomicUsize::new(0);
++    /// Since boot: scopes opened, and refused because the text place was taken.
++    static SCOPES: AtomicUsize = AtomicUsize::new(0);
++    static BUSY: AtomicUsize = AtomicUsize::new(0);
++    /// Tor's normal heap (outside the region) at the scope's start and its peak since.
++    pub(super) static NORMAL_AT_BEGIN: AtomicUsize = AtomicUsize::new(0);
++    pub(super) static NORMAL_PEAK: AtomicUsize = AtomicUsize::new(0);
++
++    #[cfg(target_os = "espidf")]
++    unsafe extern "C" {
++        fn xTaskGetCurrentTaskHandle() -> *mut core::ffi::c_void;
++    }
++    /// The calling thread (a FreeRTOS task on the board); never allocates.
++    fn me() -> usize {
++        #[cfg(target_os = "espidf")]
++        { unsafe { xTaskGetCurrentTaskHandle() as usize } }
++        #[cfg(not(target_os = "espidf"))]
++        {
++            thread_local! { static ID: u8 = const { 0 }; }
++            ID.with(|b| b as *const u8 as usize)
++        }
++    }
++
++    /// A region is there (the save then depends on the text place only).
++    pub fn region_present() -> bool { region::threshold() != 0 }
++
++    /// The text place is free now (a start or refresh does not hold it, and no save does).
++    pub fn idle() -> bool {
++        region_present() && !HELD.load(Acquire) && region::largest_free() >= region::text_min()
++    }
++
++    /// The text place is held by a save (open, or waiting for a block to be freed).
++    pub fn held() -> bool { HELD.load(Acquire) }
++
++    /// The open scope; ends it when dropped.
++    pub struct Scope(());
++    impl Drop for Scope {
++        fn drop(&mut self) { end(); }
++    }
++
++    /// Open the scope on the calling thread: `Ok(None)` without a region (the
++    /// save runs on the normal heap as before), `Err(())` if the text place is
++    /// taken (the save waits).
++    pub fn begin() -> Result<Option<Scope>, ()> {
++        if !region_present() { return Ok(None); }
++        if HELD.load(Acquire) { BUSY.fetch_add(1, Relaxed); return Err(()); }
++        let cap = region::largest_free();
++        if cap < region::text_min() { BUSY.fetch_add(1, Relaxed); return Err(()); }
++        let p = region::alloc(cap, 16, super::STEP.load(Relaxed));
++        if p.is_null() { BUSY.fetch_add(1, Relaxed); return Err(()); }
++        BASE.store(p as usize, Relaxed);
++        CAP.store(cap, Relaxed);
++        DEPTH.store(0, Relaxed);
++        LIVE.store(0, Relaxed);
++        BYTES.store(0, Relaxed);
++        PEAK.store(0, Relaxed);
++        SPAN.store(0, Relaxed);
++        OVERFLOW.store(0, Relaxed);
++        CUT.store(0, Relaxed);
++        LEFT_AT_END.store(0, Relaxed);
++        PAUSED.store(false, Relaxed);
++        MIN_NOW.store(MIN, Relaxed);
++        let normal = super::CURRENT.load(Relaxed).saturating_sub(super::ARENA_CUR.load(Relaxed));
++        NORMAL_AT_BEGIN.store(normal, Relaxed);
++        NORMAL_PEAK.store(normal, Relaxed);
++        OWNER.store(me(), Relaxed);
++        HELD.store(true, Release);
++        ACTIVE.store(true, Release);
++        SCOPES.fetch_add(1, Relaxed);
++        Ok(Some(Scope(())))
++    }
++
++    fn end() {
++        ACTIVE.store(false, Release);
++        LEFT_AT_END.store(LIVE.load(Acquire), Relaxed);
++        try_release();
++    }
++
++    /// Give the place back once the scope is closed and no block lives in it.
++    fn try_release() {
++        if ACTIVE.load(Acquire) || LIVE.load(Acquire) != 0 { return; }
++        if HELD.compare_exchange(true, false, AcqRel, Acquire).is_ok() {
++            let base = BASE.load(Relaxed) as *mut u8;
++            region::free(base, CAP.load(Relaxed), 16);
++        }
++    }
++
++    /// `p` lies in the held place.
++    pub(super) fn owns(p: *mut u8) -> bool {
++        if !HELD.load(Acquire) { return false; }
++        let (b, c) = (BASE.load(Relaxed), CAP.load(Relaxed));
++        (p as usize) >= b && (p as usize) < b + c
++    }
++
++    /// The calling thread's request of `l` goes to the place.
++    pub(super) fn wants(l: &Layout) -> bool {
++        l.size() >= MIN_NOW.load(Relaxed) && ACTIVE.load(Acquire) && !PAUSED.load(Relaxed) && OWNER.load(Relaxed) == me()
++    }
++
++    /// The size from which blocks are cut from the place now (`MIN`, or
++    /// `LARGE_ONLY` inside `large_only`).
++    static MIN_NOW: AtomicUsize = AtomicUsize::new(MIN);
++    /// #120 (r120c): blocks made by code that may keep some of them (the store's
++    /// snapshot export makes packed-text blocks the store keeps) go to the place
++    /// only from this size: the snapshot's vectors.
++    pub const LARGE_ONLY: usize = 256 * 1024;
++    /// Run `f` with only blocks of `LARGE_ONLY` or more cut from the place.
++    pub fn large_only<R>(f: impl FnOnce() -> R) -> R {
++        let mine = ACTIVE.load(Acquire) && OWNER.load(Relaxed) == me();
++        let was = if mine { MIN_NOW.swap(LARGE_ONLY, Relaxed) } else { 0 };
++        let r = f();
++        if mine { MIN_NOW.store(was, Relaxed); }
++        r
++    }
++
++    /// Set by the owner while it makes what outlives the save (`outside`).
++    static PAUSED: AtomicBool = AtomicBool::new(false);
++    /// Run `f` with its blocks on the normal heap: what the save keeps after
++    /// it ends (the slot's block table, the store's re-pointed entries, the
++    /// durable state's values).
++    pub fn outside<R>(f: impl FnOnce() -> R) -> R {
++        let mine = ACTIVE.load(Acquire) && OWNER.load(Relaxed) == me();
++        let was = mine && PAUSED.swap(true, Relaxed);
++        let r = f();
++        if mine { PAUSED.store(was, Relaxed); }
++        r
++    }
++
++    fn counted(add: usize, sub: usize) {
++        let now = BYTES.fetch_add(add, Relaxed) + add - sub;
++        if sub != 0 { BYTES.fetch_sub(sub, Relaxed); }
++        PEAK.fetch_max(now, Relaxed);
++    }
++
++    fn owner_open() -> bool { ACTIVE.load(Acquire) && OWNER.load(Relaxed) == me() }
++
++    /// Pop dead blocks off the top (owner only).
++    fn pop_dead() {
++        let mut n = DEPTH.load(Relaxed);
++        while n > 0 && !S_ALIVE[n - 1].load(Acquire) { n -= 1; }
++        DEPTH.store(n, Release);
++    }
++
++    /// Cut a block (only the owner calls this: the stack grows on one thread).
++    pub(super) fn alloc(l: &Layout) -> *mut u8 {
++        pop_dead();
++        let (b, cap) = (BASE.load(Relaxed), CAP.load(Relaxed));
++        let n = DEPTH.load(Relaxed);
++        let top = if n == 0 { 0 } else { S_END[n - 1].load(Relaxed) };
++        let at = (b + top).next_multiple_of(l.align().max(16)) - b;
++        let end = at.checked_add(l.size()).filter(|&e| e <= cap);
++        let (Some(end), true) = (end, n < SLOTS) else {
++            OVERFLOW.fetch_add(1, Relaxed);
++            return std::ptr::null_mut();
++        };
++        S_OFF[n].store(at, Relaxed);
++        S_END[n].store(end, Relaxed);
++        S_ALIVE[n].store(true, Release);
++        DEPTH.store(n + 1, Release);
++        SPAN.fetch_max(end, Relaxed);
++        LIVE.fetch_add(1, AcqRel);
++        CUT.fetch_add(1, Relaxed);
++        counted(l.size(), 0);
++        (b + at) as *mut u8
++    }
++
++    /// Free a block of the place (any thread).
++    pub(super) fn free(p: *mut u8, size: usize) {
++        let off = p as usize - BASE.load(Relaxed);
++        let n = DEPTH.load(Acquire);
++        if let Some(i) = (0..n).rev().find(|&i| S_OFF[i].load(Relaxed) == off && S_ALIVE[i].load(Acquire)) {
++            S_ALIVE[i].store(false, Release);
++        }
++        if owner_open() { pop_dead(); }
++        counted(0, size);
++        if LIVE.fetch_sub(1, AcqRel) == 1 { try_release(); }
++    }
++
++    /// Resize in place: the newest block (the owner, scope open) up to the
++    /// place's end; any block when it shrinks (its tail stays unused until the
++    /// blocks above it are gone). `false`: the caller moves it.
++    pub(super) fn resize_in_place(p: *mut u8, old: usize, new: usize) -> bool {
++        let off = p as usize - BASE.load(Relaxed);
++        if owner_open() {
++            pop_dead();
++            let n = DEPTH.load(Relaxed);
++            if n > 0 && S_OFF[n - 1].load(Relaxed) == off {
++                let end = off + new;
++                if end > CAP.load(Relaxed) { return false; }
++                S_END[n - 1].store(end, Relaxed);
++                SPAN.fetch_max(end, Relaxed);
++                if new > old { counted(new - old, 0) } else { counted(0, old - new) }
++                return true;
++            }
++        }
++        if new <= old { counted(0, old - new); return true; }
++        false
++    }
++
++    /// The save's figures: (scopes, refused busy, bytes peak in the place,
++    /// span used, place size, blocks cut, overflow blocks, blocks alive at the
++    /// end, normal heap at begin, its peak during the scope, held now, starts
++    /// that found it held).
++    pub fn stats() -> [usize; 12] {
++        [SCOPES.load(Relaxed), BUSY.load(Relaxed), PEAK.load(Relaxed), SPAN.load(Relaxed), CAP.load(Relaxed),
++         CUT.load(Relaxed), OVERFLOW.load(Relaxed), LEFT_AT_END.load(Relaxed), NORMAL_AT_BEGIN.load(Relaxed),
++         NORMAL_PEAK.load(Relaxed), usize::from(HELD.load(Relaxed)), HELD_AT_START.load(Relaxed)]
++    }
++}
++
+ /// #113: a start begins: the region is laid out again (it is empty).
+ /// #114: the directory's texts grow in steps in the text place (no first
+ /// guess) when there is a region whose text place starts where the texts open.
+@@ -411,7 +679,11 @@ fn region_begin() {
+     let t = region::threshold();
+     use arti_client::lab_observe::prof::text_place;
+     text_place::set(t != 0 && region::text_min() == text_place::OPEN && t <= text_place::OPEN);
+-    if t != 0 { region::begin(); }
++    // #120: a save still holding the text place (a block of it alive): the
++    // region is not laid out again (that would hand the place out twice).
++    if t != 0 {
++        if save_place::held() { save_place::HELD_AT_START.fetch_add(1, Relaxed); } else { region::begin(); }
++    }
+ }
+ 
+ /// #113: (normal heap now, normal heap peak, region bytes live now, region refusals).
+@@ -515,6 +787,7 @@ fn note(size: usize, delta_in: usize, delta_out: usize) {
+     // region is bounded by its own size): without a region that is all of it.
+     let normal = now.saturating_sub(ARENA_CUR.load(Relaxed));
+     NORMAL_PEAK.fetch_max(normal, Relaxed);
++    save_place::NORMAL_PEAK.fetch_max(normal, Relaxed);
+     let ceil = CEILING.load(Relaxed);
+     if ceil != 0 && normal > ceil {
+         CEILING_HIT.fetch_max(normal, Relaxed);
+@@ -544,6 +817,10 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(l.size());
++        if save_place::wants(&l) {
++            let p = place_alloc(&l);
++            if !p.is_null() { return p; }
++        }
+         if to_region(l.size()) { return region_alloc(l, false); }
+         if !fits(l.size()) { return std::ptr::null_mut(); }
+         let p = unsafe { self.0.alloc(l) };
+@@ -557,6 +834,10 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(l.size());
++        if save_place::wants(&l) {
++            let p = place_alloc(&l);
++            if !p.is_null() { unsafe { std::ptr::write_bytes(p, 0, l.size()) }; return p; }
++        }
+         if to_region(l.size()) { return region_alloc(l, true); }
+         if !fits(l.size()) { return std::ptr::null_mut(); }
+         let p = unsafe { self.0.alloc_zeroed(l) };
+@@ -568,6 +849,15 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+         p
+     }
+     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
++        // #120: a block of the save's place (checked first: it lies in the region).
++        if save_place::owns(p) {
++            live_remove(p as usize, l.size());
++            ARENA_CUR.fetch_sub(l.size(), Relaxed);
++            CURRENT.fetch_sub(l.size(), Relaxed);
++            BLOCKS.fetch_sub(1, Relaxed);
++            save_place::free(p, l.size());
++            return;
++        }
+         if region::owns(p) {
+             live_remove(p as usize, l.size());
+             region::free(p, l.size(), l.align());
+@@ -586,6 +876,33 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+         #[cfg(not(target_os = "espidf"))]
+         sites::note(new);
++        // #120: a block of the save's place: in place when it can be, else moved.
++        if save_place::owns(p) {
++            if save_place::resize_in_place(p, l.size(), new) {
++                if new >= l.size() { ARENA_CUR.fetch_add(new - l.size(), Relaxed); } else { ARENA_CUR.fetch_sub(l.size() - new, Relaxed); }
++                live_remove(p as usize, l.size()); live_add(p as usize, new); note(new, new, l.size());
++                return p;
++            }
++            let Ok(nl) = Layout::from_size_align(new, l.align()) else { return std::ptr::null_mut() };
++            let q = unsafe { self.alloc(nl) };
++            if q.is_null() { return q; }
++            unsafe { std::ptr::copy_nonoverlapping(p, q, l.size().min(new)) };
++            unsafe { self.dealloc(p, l) };
++            return q;
++        }
++        // #120: a normal block of the save's thread that grows to the place's size goes there.
++        if new > l.size() {
++            if let Ok(nl) = Layout::from_size_align(new, l.align()) {
++                if save_place::wants(&nl) {
++                    let q = place_alloc(&nl);
++                    if !q.is_null() {
++                        unsafe { std::ptr::copy_nonoverlapping(p, q, l.size()) };
++                        unsafe { self.dealloc(p, l) };
++                        return q;
++                    }
++                }
++            }
++        }
+         // #113: a block of the region stays in the region (a shrink in place).
+         if region::owns(p) {
+             BIGGEST.fetch_max(new, Relaxed);
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 123ddc9..a63727f 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -330,6 +330,9 @@ impl Dir {
+     fn with_block<R>(&self, slot: u32, t: &Table, i: u32, f: impl FnOnce(&[u8]) -> R) -> io::Result<R> {
+         let mut c = self.cache.lock().map_err(|_| bad("cache lock"))?;
+         if !c.as_ref().is_some_and(|x| x.0 == slot && x.1 == i) {
++            // #120 (r120c): the inflated block stays cached after a save: never in
++            // the save's place.
++            crate::alloc::save_place::outside(|| -> io::Result<()> {
+             let &(off, len) = t.blocks.get(i as usize).ok_or_else(|| bad("block index"))?;
+             let want = (t.raw as usize - i as usize * BLOCK_RAW).min(BLOCK_RAW);
+             if len as usize > 2 * BLOCK_RAW {
+@@ -346,6 +349,8 @@ impl Dir {
+                 return Err(bad("block size"));
+             }
+             *c = Some((slot, i, raw));
++            Ok(())
++            })?;
+         }
+         Ok(f(&c.as_ref().ok_or_else(|| bad("cache"))?.2))
+     }
+@@ -479,6 +484,8 @@ pub struct Loaded {
+     pub decode_ms: u64,
+     /// #118: the compact file of the loaded slot: offered, or why not.
+     pub compact: Option<CompactState>,
++    /// #120: the consensus text was left on the card for the streamed check.
++    pub streamed: bool,
+ }
+ 
+ /// Reader over a flash range in chunks (bounded RAM, through the owner).
+@@ -851,10 +858,19 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+     // kept for the first reader (Arti loads it right away).
+     let t = Instant::now();
+     let mut kept = Vec::new();
++    // #120: the consensus text stays on the card: tor-dirmgr checks and parses it
++    // from a stream (both digests of the index are checked against the streamed
++    // text there, as they are here otherwise), never whole in RAM.
++    let streamed = dir_pre::stream_on();
++    out.streamed = streamed;
+     for mut c in std::mem::take(&mut snap.consensuses) {
+         // #105: the start was cancelled.
+         if STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) { return Err("cancelled"); }
+         let ConsText::Flash { off, len, raw, .. } = c.text.clone() else { continue };
++        if streamed {
++            kept.push(c);
++            continue;
++        }
+         let inflated = {
+             let _p = arti_client::lab_observe::prof::span_bytes(1, raw as usize);
+             inflate_exact(&**flash, base + off, len, raw)
+@@ -1211,11 +1227,17 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         let _ = flash.erase(base, 4096);
+         return Err(io::Error::new(io::ErrorKind::InvalidData, "directory snapshot readback"));
+     }
+-    if compress {
+-        dir.set_table(slot, Some(Arc::new(Table { blocks: table, raw: raw_pos })));
+-    }
+-    dir.set(slot, Some(generation));
+-    let freed = dir_snapshot::commit(snap, &at);
++    // #120: what the store keeps after the save goes to the normal heap (the
++    // save's working blocks may live in the region's text place).
++    let freed = crate::alloc::save_place::outside(|| {
++        if compress {
++            let blocks: Vec<(u32, u32)> = table.to_vec();
++            dir.set_table(slot, Some(Arc::new(Table { blocks, raw: raw_pos })));
++        }
++        dir.set(slot, Some(generation));
++        dir_snapshot::commit(snap, &at)
++    });
++    drop(table);
+     Ok(Saved {
+         slot, generation, written: end - HEAD, consensus_bytes: cons_len, md_bytes: md_len,
+         md_raw: if compress { raw_pos } else { md_len }, format: if compress { 4 } else { 3 }, index_bytes: index_len,
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index 9b4975c..d2a52b0 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -159,11 +159,39 @@ pub struct DirPolicy {
+ /// Write a snapshot if the policy says so (or `force`). Returns the report row.
+ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &DurableStateMgr,
+                   force: bool, pause: &dyn Fn()) -> Option<Value> {
++    // #120: with a region the save's working memory is cut from the text place
++    // (idle: no start or refresh holds it), given back as one block at the end.
++    // A taken place: the save waits (the caller checks again shortly).
++    let place = match crate::alloc::save_place::begin() {
++        Ok(p) => p,
++        Err(()) => return Some(json!({"event":"dir_save_waiting","reason":"text place taken",
++                                      "place":crate::alloc::save_place::stats().to_vec()})),
++    };
++    let r = maybe_save_inner(dir, policy, state, force, pause);
++    let in_place = place.is_some();
++    drop(place);
++    r.map(|mut row| {
++        if in_place {
++            // [scopes, refused busy, peak bytes in the place, span used, place size,
++            //  blocks cut, overflow blocks, alive at end, normal heap at begin, its peak,
++            //  held now, starts that found it held]
++            let s = crate::alloc::save_place::stats();
++            row["place"] = json!({"peak":s[2],"span":s[3],"size":s[4],"cut":s[5],"overflow":s[6],"alive_at_end":s[7],
++                                  "normal_before":s[8],"normal_peak":s[9],"held_after":s[10] != 0,"scopes":s[0],"busy":s[1]});
++        }
++        row
++    })
++}
++
++fn maybe_save_inner(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &DurableStateMgr,
++                    force: bool, pause: &dyn Fn()) -> Option<Value> {
+     // #114: Tor's heap before the snapshot is taken (its vector is part of the save's need).
+     let heap_pre_snapshot = crate::alloc::heap().current;
+     // #114 follow-up: out of memory for the snapshot defers the save (the policy
+     // is untouched, so the next check tries again); never an abort.
+-    let snap = match dirflash::try_current() {
++    // #120 (r120c): the store's export may make blocks the store keeps (a
++    // packed-text block): only the snapshot's own vectors go to the place.
++    let snap = match crate::alloc::save_place::large_only(dirflash::try_current) {
+         Ok(Some(s)) => s,
+         Ok(None) => return None,
+         Err(e) => {
+@@ -204,7 +232,7 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             p.saves += 1;
+             // Raise the stored time bound (owner handle; coalesced write).
+             let floor = state.load::<u64>(FLOOR_KEY).ok().flatten().unwrap_or(0);
+-            let floor_rc = if saved.newest_va > floor { state.store(FLOOR_KEY, &saved.newest_va).map_err(|e| e.to_string()) } else { Ok(()) };
++            let floor_rc = crate::alloc::save_place::outside(|| if saved.newest_va > floor { state.store(FLOOR_KEY, &saved.newest_va).map_err(|e| e.to_string()) } else { Ok(()) });
+             // #118: the compact form of the directory in use, next to the new slot.
+             let compact = write_compact(dir, state, pause);
+             json!({"event":"dir_saved","saved":saved,"save_heap":save_heap,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err(),
+@@ -220,7 +248,7 @@ fn write_compact(dir: &dirflash::Dir, state: &DurableStateMgr, pause: &dyn Fn())
+         return json!({"error":"no directory in use"});
+     };
+     // #119: the key first (made and stored at first need); no key, no file.
+-    let key_new = match ensure_compact_key(state) {
++    let key_new = match crate::alloc::save_place::outside(|| ensure_compact_key(state)) {
+         Ok(made) => made,
+         Err(e) => return json!({"error":e}),
+     };
+diff --git a/p4-tor/tests/save_place_120.rs b/p4-tor/tests/save_place_120.rs
+new file mode 100644
+index 0000000..9044ce7
+--- /dev/null
++++ b/p4-tor/tests/save_place_120.rs
+@@ -0,0 +1,169 @@
++//! #120: the directory save works in the region's text place while that place
++//! is idle (`alloc::save_place`), on the host's pretended region: the save
++//! thread's blocks of 4 KiB or more are cut from the place, smaller ones and
++//! other threads' blocks stay where they were; what the save keeps
++//! (`outside`) goes to the normal heap; the place goes back as one block at
++//! the end; a taken place makes the save wait; a block alive at the end keeps
++//! the place (and a start does not lay the region out again) until it is
++//! freed; a full place sends further blocks to the normal heap. Then a whole
++//! slot save and a compact file written inside the scope: nothing alive at the
++//! end, the slot reads back. One test: the allocator's state is global.
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::alloc::{self, region, save_place, Counting};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::alloc::System;
++use std::sync::Arc;
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++
++const MIB: usize = 1 << 20;
++const REGION: usize = 7 * MIB;
++
++fn snapshot(n: u32) -> Snapshot {
++    let mut s = Snapshot::default();
++    let mut cons = String::from("network-status-version 3 microdesc\n");
++    while cons.len() < 600_000 {
++        cons.push_str("r relay AAAAAAAAAAAAAAAAAAAAAAAAAAA 2026-12-16 00:00:00 192.0.2.1 9001 0\nm sha\ns Fast Running\n");
++    }
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(cons)), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..n {
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        let text = format!("onion-key\nntor-onion-key {i:043}\nfamily-ids ed25519:{i:043}\np accept 80,443\nid ed25519 {i:043}\n");
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(text.as_str())) });
++    }
++    s
++}
++
++#[test]
++fn save_in_text_place() {
++    // Without a region: no place, the save runs as before.
++    region::sim(0, 0);
++    alloc::start_mark();
++    assert!(!save_place::region_present());
++    assert!(save_place::begin().unwrap().is_none());
++
++    region::sim(REGION, MIB);
++    alloc::start_mark();
++    let (text_len, ..) = region::layout();
++    assert!(save_place::idle(), "an empty region: the text place is idle");
++
++    // 1. A start holds the text place: the save waits.
++    let mut text: Vec<u8> = Vec::with_capacity(3_000_000);
++    text.resize(3_000_000, 1);
++    assert_eq!(region::place(text.as_ptr()), Some(0));
++    assert!(!save_place::idle());
++    assert!(save_place::begin().is_err());
++    drop(text);
++    assert!(save_place::idle(), "free again after the start");
++
++    // 2. The scope: big blocks of this thread go to the place, small ones and other threads' do not.
++    let normal0 = alloc::normal().0;
++    let scope = save_place::begin().unwrap().expect("a region");
++    assert!(save_place::held() && !save_place::idle());
++    assert_eq!(region::stats().2, 1, "the place is one region block");
++    assert_eq!(save_place::stats()[4], text_len, "the whole text place");
++    let big: Vec<u8> = vec![3u8; 650_000];
++    let mut grow: Vec<u32> = Vec::new();
++    for i in 0..300_000u32 { grow.push(i); } // grows in place (newest block)
++    let small: Vec<u8> = vec![1u8; 1000];
++    let other = std::thread::spawn(|| { let v: Vec<u8> = vec![9u8; 200_000]; (alloc::normal().0, v.len()) }).join().unwrap();
++    assert!(other.0 >= normal0 + 200_000, "another thread's block is on the normal heap");
++    let kept: Vec<u8> = save_place::outside(|| vec![4u8; 100_000]);
++    let n_scope = alloc::normal().0;
++    assert!(n_scope < normal0 + 1000 + 100_000 + 8192, "only the small and the kept block are outside: {} -> {}", normal0, n_scope);
++    assert!(big.iter().all(|&b| b == 3));
++    assert!(grow.iter().enumerate().all(|(i, &x)| x == i as u32));
++    let s = save_place::stats();
++    assert!(s[2] >= 650_000 + 1_200_000, "peak in the place {}", s[2]);
++    assert_eq!(s[6], 0, "no overflow");
++    // A block larger than what is left goes to the normal heap or a list place (counted).
++    // (Below the region's threshold: a larger block would go to the region as before.)
++    let left = text_len - s[3];
++    let filler: Vec<u8> = vec![0u8; left - 500_000];
++    assert_eq!(save_place::stats()[6], 0);
++    let n_before = alloc::normal().0;
++    let over: Vec<u8> = vec![5u8; 500_016];
++    assert_eq!(save_place::stats()[6], 1, "overflow counted");
++    assert!(alloc::normal().0 >= n_before + 500_016, "the overflow block is on the normal heap");
++    drop(over);
++    drop(filler);
++    drop(big);
++    drop(grow);
++    drop(small);
++    drop(scope);
++    assert!(!save_place::held(), "nothing alive: the place went back at once");
++    assert!(save_place::idle());
++    assert_eq!(region::stats().2, 0);
++    drop(kept);
++
++    // 3. A block alive at the end keeps the place until it is freed; a start meanwhile
++    //    does not lay the region out again.
++    let scope = save_place::begin().unwrap().unwrap();
++    let survivor: Vec<u8> = vec![6u8; 50_000];
++    drop(scope);
++    assert_eq!(save_place::stats()[7], 1, "one block alive at the end");
++    assert!(save_place::held() && !save_place::idle());
++    alloc::start_mark();
++    assert_eq!(save_place::stats()[11], 1, "the start found the place held");
++    let mut t: Vec<u8> = Vec::new();
++    assert!(t.try_reserve_exact(3 * MIB).is_err(), "the text place is still the save's");
++    assert!(survivor.iter().all(|&b| b == 6));
++    drop(survivor);
++    assert!(!save_place::held(), "released with the last block");
++    assert!(t.try_reserve_exact(3 * MIB).is_ok());
++    drop(t);
++    alloc::start_mark();
++
++    // 4. A whole slot save and a compact file inside the scope.
++    dirflash::set_mac_key(Some(dirflash::MacKey::from_bytes([0x5a; 32])));
++    let folder = std::env::temp_dir().join(format!("p4tor-save120-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&folder);
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let dir = dirflash::open_dir(flash.clone());
++    let snap = snapshot(8000);
++    let normal_before = alloc::normal().0;
++    let scope = save_place::begin().unwrap().unwrap();
++    let saved = dirflash::save_for_test(&dir, &snap).expect("slot save");
++    let payload: Vec<u8> = (0..900_000u32).map(|i| i as u8).collect();
++    let mut f = |w: &mut dyn std::io::Write| -> std::io::Result<usize> { w.write_all(&payload)?; Ok(1) };
++    let c = dirflash::save_compact_with(&dir, &|| (), &mut f).expect("compact").expect("a compact store");
++    drop(payload);
++    let during = save_place::stats();
++    drop(scope);
++    let s = save_place::stats();
++    assert_eq!(s[7], 0, "nothing of the save alive at the end");
++    assert!(!save_place::held());
++    assert_eq!(s[6], 0, "the place held every working block");
++    println!("save: written {} B, place peak {} B (span {} of {}), blocks cut {}, normal heap {} -> peak {} (+{}), compact {} B",
++             saved.written, during[2], during[3], during[4], during[5], s[8], s[9], s[9] - s[8], c.bytes);
++    assert!(s[9] - s[8] < 256 * 1024, "the save's working memory outside the region: {}", s[9] - s[8]);
++    // The store reads back (the table and the slot went to the normal heap).
++    drop(snap);
++    let (dir2, gn, back, _) = dirflash::inspect(flash.clone()).expect("a valid slot");
++    assert_eq!(gn, saved.generation);
++    assert_eq!(back.microdescs.len(), 8000);
++    drop(dir2);
++    assert_eq!(dirflash::compact_read_all(&dir).unwrap().len(), 900_000);
++    let _ = normal_before;
++
++    // 5. (r120c) A save whose texts come from the stored slot (as every save after
++    //    a refresh: read through the slot's block cache, which outlives the save):
++    //    nothing of it stays in the place. Before r120c the cached 64 KiB block did
++    //    and kept the place held.
++    let (dir3, _, snap3, _) = dirflash::inspect(flash.clone()).expect("a valid slot");
++    let scope = save_place::begin().unwrap().unwrap();
++    let saved3 = dirflash::save_for_test(&dir3, &snap3).expect("a save from the slot's texts");
++    drop(scope);
++    let s = save_place::stats();
++    assert!(saved3.copied_bytes > 0, "texts were copied from the old slot");
++    assert_eq!(s[7], 0, "nothing of a save from the slot's texts alive at the end");
++    assert!(!save_place::held(), "the place went back");
++    println!("save from the slot: copied {} B, place peak {} B, normal heap +{}", saved3.copied_bytes, s[2], s[9] - s[8]);
++    drop((dir3, snap3));
++    drop(dir);
++    let _ = std::fs::remove_dir_all(&folder);
++}
+diff --git a/p4-tor/tests/stream_120.rs b/p4-tor/tests/stream_120.rs
+new file mode 100644
+index 0000000..b3b894a
+--- /dev/null
++++ b/p4-tor/tests/stream_120.rs
+@@ -0,0 +1,130 @@
++//! #120 (host, feature host-compact): the stored consensus streamed
++//! (`tor_netdir::lab_stream`) is accepted by stock Arti's signature check exactly
++//! when the whole text is, on a real directory: the private store copy
++//! (`SG_DIR_117`: `dir-copy.bin` with its authority certificates, and
++//! `consensus-md.txt`, the same consensus as text). Mutation check: one byte
++//! changed anywhere in the consensus (header, router entries, footer, signatures)
++//! gets the same verdict from the streamed path as from stock (parse and
++//! signature check); in the signed part every change is rejected by both; in the
++//! signature section stock tolerates a broken signature while enough authorities
++//! remain, so there the store's whole-text digest (checked as today's load does)
++//! rejects it; a text that changes between the two reads is rejected. Nothing of the directory is printed (counts only).
++use std::io::BufRead;
++use std::sync::Arc;
++use tor_checkable::Timebound as _;
++use tor_llcrypto::pk::rsa::RsaIdentity;
++use tor_netdoc::doc::authcert::{AuthCert, AuthCertUnverified};
++use tor_netdoc::doc::netstatus::md::NetworkStatusUnverified as MdUnverified;
++use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++
++fn streamed(first: &[u8], second: &[u8]) -> Result<tor_netdir::lab_stream::Streamed, String> {
++    let (a, b) = (first.to_vec(), second.to_vec());
++    let mut n = 0;
++    let mut open = move || -> std::io::Result<Box<dyn BufRead + Send>> {
++        n += 1;
++        let v = if n == 1 { a.clone() } else { b.clone() };
++        Ok(Box::new(std::io::BufReader::with_capacity(4096, std::io::Cursor::new(v))))
++    };
++    tor_netdir::lab_stream::stream_consensus(&mut open, "stored").map_err(|e| e.to_string())
++}
++
++/// Accepted by the streamed path: streamed, then stock's signature check.
++fn stream_accepts(text: &[u8], ids: &[RsaIdentity], certs: &[AuthCert]) -> Result<(), String> {
++    let s = streamed(text, text)?;
++    s.unverified.verify(ids, certs).map(|_| ()).map_err(|e| format!("verify: {e}"))
++}
++
++/// Accepted by stock: the whole text parsed, then the same signature check.
++fn stock_accepts(text: &[u8], ids: &[RsaIdentity], certs: &[AuthCert]) -> bool {
++    let Ok(t) = std::str::from_utf8(text) else { return false };
++    let Ok(p) = parse2::parse_netdoc::<MdUnverified>(&ParseInput::new(t, "stored")) else { return false };
++    p.verify(ids, certs).is_ok()
++}
++
++/// Another byte of the same kind (digit, letter of the same case, base64, else a space<->tab swap).
++fn other(b: u8) -> u8 {
++    match b {
++        b'0'..=b'8' => b + 1,
++        b'9' => b'0',
++        b'a'..=b'y' | b'A'..=b'Y' => b + 1,
++        b'z' => b'a',
++        b'Z' => b'A',
++        b'+' => b'/',
++        b'/' => b'+',
++        b' ' => b'\t',
++        b'\n' => b' ',
++        _ => b'x',
++    }
++}
++
++#[test]
++fn streamed_consensus_signatures_and_mutations() {
++    let dir = std::path::PathBuf::from(std::env::var("SG_DIR_117").expect("SG_DIR_117: the private directory copy"));
++    let tmp = std::env::temp_dir().join(format!("p4tor-stream120-{}.bin", std::process::id()));
++    std::fs::copy(dir.join("dir-copy.bin"), &tmp).unwrap();
++    let flash: Arc<dyn p4_tor::dirflash::Flash> = Arc::new(p4_tor::dirflash::FileFlash::open(&tmp).unwrap());
++    let (_, _, snap, _) = p4_tor::dirflash::inspect(flash).expect("a valid slot");
++    let ids: Vec<RsaIdentity> = snap.certs.iter().filter_map(|c| RsaIdentity::from_bytes(&c.id)).collect();
++    let certs: Vec<AuthCert> = snap.certs.iter().filter_map(|c| {
++        let p = parse2::parse_netdoc::<AuthCertUnverified>(&ParseInput::new(&c.text, "cert")).ok()?;
++        Some(p.verify(&ids).ok()?.dangerously_assume_timely())
++    }).collect();
++    drop(snap);
++    let _ = std::fs::remove_file(&tmp);
++    assert!(certs.len() >= 5, "certificates: {}", certs.len());
++    let text = std::fs::read(dir.join("consensus-md.txt")).unwrap();
++
++    // The real consensus: both accept.
++    assert!(stock_accepts(&text, &ids, &certs), "stock accepts the stored consensus");
++    stream_accepts(&text, &ids, &certs).expect("the streamed path accepts it");
++
++    // One byte changed: header, router section, footer and signatures, evenly spread.
++    let t = std::str::from_utf8(&text).unwrap();
++    let r0 = t.find("\nr ").unwrap() + 1;
++    let f0 = t.find("\ndirectory-footer").unwrap() + 1;
++    let s0 = t.find("\ndirectory-signature ").unwrap() + 1;
++    let mut at: Vec<usize> = Vec::new();
++    for (lo, hi, n) in [(0, r0, 40), (r0, f0, 160), (f0, s0, 20), (s0, text.len(), 60)] {
++        for k in 0..n {
++            at.push(lo + (hi - lo) * k / n + (hi - lo) / (2 * n));
++        }
++    }
++    let signed_end = s0 + "directory-signature ".len();
++    let whole0 = streamed(&text, &text).unwrap().whole_sha3;
++    let (mut by_parse, mut by_verify, mut accepted, mut same, mut signed_part, mut by_digest) = (0, 0, 0, 0, 0, 0);
++    for &i in &at {
++        let mut m = text.clone();
++        m[i] = other(m[i]);
++        let st = stream_accepts(&m, &ids, &certs);
++        match &st {
++            Ok(()) => accepted += 1,
++            Err(e) if e.starts_with("verify") => by_verify += 1,
++            Err(_) => by_parse += 1,
++        }
++        // The same verdict as stock's whole-text parse and signature check.
++        if st.is_ok() == stock_accepts(&m, &ids, &certs) {
++            same += 1;
++        }
++        // In the signed part: rejected by the parse or the signatures, as stock.
++        if i < signed_end {
++            signed_part += 1;
++            assert!(st.is_err(), "a changed byte in the signed part was accepted (offset class {})", i * 10 / text.len());
++        }
++        // The store's digest of the whole text (checked before any use, as today's
++        // load checks it) differs for every change.
++        if streamed(&m, &m).map(|s| s.whole_sha3 != whole0).unwrap_or(true) {
++            by_digest += 1;
++        }
++    }
++    println!("STREAM120 {{\"mutations\":{},\"in_signed_part\":{signed_part},\"rejected_parse\":{by_parse},\"rejected_signature\":{by_verify},\"passed_signatures\":{accepted},\"same_verdict_as_stock\":{same},\"rejected_by_store_digest\":{by_digest}}}", at.len());
++    assert_eq!(same, at.len(), "the streamed verdict differs from stock's");
++    assert_eq!(by_digest, at.len(), "a change kept the whole digest");
++
++    // The text changes between the two reads (a router entry): rejected.
++    let mut m = text.clone();
++    let i = r0 + (f0 - r0) / 2;
++    m[i] = other(m[i]);
++    let e = streamed(&text, &m).unwrap_err();
++    assert!(e.contains("changed between reads"), "{e}");
++    println!("STREAM120 {{\"changed_between_reads\":\"rejected\"}}");
++}

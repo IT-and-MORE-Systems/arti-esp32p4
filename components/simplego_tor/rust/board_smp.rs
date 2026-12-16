@@ -139,6 +139,9 @@ const MEMORY_MAX: usize = 8 * 1024 * 1024;
 /// Shortest time between two snapshot saves of one session (#084: flash wear).
 /// A new consensus comes about once an hour.
 const DIR_INTERVAL: Duration = Duration::from_secs(600);
+/// #120: with a region these no longer apply: the save's working memory comes
+/// from the region's idle text place (`alloc::save_place`). Kept for a device
+/// without a region.
 /// #114: what a directory save needs free in PSRAM outside Tor's region (the
 /// fixed 5 MiB of #088 kept the first save after a cold start from ever
 /// running on the Phone's heap). Measured on the desk board (#113, #114): the
@@ -1067,6 +1070,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         sink.emit(json!({"event":"tor_ready","warm":warm_start,"since_start_ms":t0.elapsed().as_millis() as u64,
             "stale_refused":arti_client::lab_observe::dir::stale_refusals(),
             "compact_load":arti_client::lab_observe::dir_pre::compact_load(),
+            "stream_load":arti_client::lab_observe::dir_pre::stream_load(),
             "bootstrap_ms":boot.as_millis() as u64,"utc_ms":lock(&tc).now_ms(Instant::now()),
             "connects":counters.connects.load(Relaxed),"observe":warm::observe(),"res":sink.resources()}));
         board::stacks(11);
@@ -1092,6 +1096,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 let pause = || std::thread::sleep(Duration::from_millis(20));
                 let mut next = Instant::now() + Duration::from_secs(20);
                 let mut deferred = 0u32;
+                let mut waited = 0u32;
                 let mut seen_complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
                 while !snap_stop.load(Relaxed) {
                     std::thread::sleep(Duration::from_millis(500));
@@ -1099,11 +1104,23 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     let after_update = complete != seen_complete;
                     seen_complete = complete;
                     if !after_update && Instant::now() < next { continue; }
-                    next = Instant::now() + Duration::from_secs(60);
                     // (free, lowest free since boot, largest free block, failures)
                     let (free, _, largest, _) = board::psram();
-                    if free < SAVE_NEED_FREE || largest < SAVE_NEED_LARGEST { deferred += 1; continue; }
+                    if crate::alloc::save_place::region_present() {
+                        // #120: with a region the save works in the region's text
+                        // place; it waits only while a start or refresh holds that
+                        // place, and runs right after (checked every 0.5 s).
+                        if !crate::alloc::save_place::idle() { waited += 1; next = Instant::now(); continue; }
+                    } else if free < SAVE_NEED_FREE || largest < SAVE_NEED_LARGEST {
+                        next = Instant::now() + Duration::from_secs(60);
+                        deferred += 1;
+                        continue;
+                    }
+                    next = Instant::now() + Duration::from_secs(60);
                     if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, false, &pause) {
+                        // Taken between the check and the save: check again shortly.
+                        if row["event"] == "dir_save_waiting" { next = Instant::now(); waited += 1; continue; }
+                        row["waited_text_place"] = json!(waited);
                         row["deferred_low_memory"] = json!(deferred);
                         row["psram_before"] = json!([free, largest]);
                         row["need"] = json!([SAVE_NEED_FREE, SAVE_NEED_LARGEST]);

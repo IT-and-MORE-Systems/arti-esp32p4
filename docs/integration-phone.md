@@ -529,3 +529,48 @@ Details: [#119 results](engineering/119-compact-mac-results.md).
 | | |
 | --- | --- |
 | Archive 0.119.0 | 64,098,264 B, SHA-256 `9c1e9cc36a6284232fa821222a4dd02e17ac4c03899957d1463cbfd4dd82b32b`; Phone link check **PASS** (build only) |
+
+## 20. The save in the region's idle text place, and the stored consensus streamed (#120)
+
+Archive **0.120.1** replaces 0.119.0: same API, same region (7 MiB, fixed layout of section 15), same start
+ceiling, same thread stacks, same card layout. Details: [#120 results](engineering/120-stream-consensus-results.md).
+**Do not use 0.120.0**: in it a save or a policy check after a refresh could leave a block in the region's text
+place, which then stayed held for a long time (at least 28 minutes on the desk: saves waited, and a refresh needing the
+text place would have been refused); 0.120.1 fixes that.
+
+- **The save no longer needs free memory outside the region.** On the Phone the save rule of 0.114.0 to 0.119.0
+  (2 MiB free and a 768 KiB block outside the region) was rarely met after use (the heap fragments), so the
+  directory was seldom saved and warm starts fetched a whole consensus. With a region, the save now takes its
+  working memory (the snapshot, the slot's chunks and index, the deflate state, the compact file export) from the
+  region's **text place** while it is idle, and gives it back as one block when the save ends. It waits only while
+  a start or a refresh holds that place (checked every 0.5 s) and runs right after. What the save keeps (the
+  store's entries, the slot's block table, the durable state's values) stays on the normal heap. Nothing the save
+  writes or checks changed. Without a region (`simplego_tor_set_arena` not called) the old rule applies.
+- **Rows** (`dir_saved`, `dir_compact_saved`) now carry `place` (the save's peak inside the place, the bytes used,
+  blocks, `overflow` blocks that went to the normal heap because the place was full, blocks alive at the end,
+  Tor's heap outside at the save's start and its peak) and `waited_text_place`.
+- **A warm start no longer holds the stored consensus in RAM.** Tor reads it twice from the card as a stream: the
+  first read computes its digests (SHA3-256 of the whole and of the signed part, and the SHA-1 and SHA-256 its
+  signatures are checked over); its header and footer are parsed by Arti's own parser and its signatures,
+  certificates and lifetime are checked by Arti's own code with those digests; the second read parses the router
+  entries in batches of about 64 KiB straight into the compact rows. The text must not change between the two
+  reads. The region is not used by a warm start any more (the stored text took its text place, 3.6 MB, and the
+  parsed router list a list place, 1.2 MB). A stored consensus that fails any check is refused as before and Tor
+  fetches one. Row: `tor_ready.stream_load`.
+- **Cost:** the two reads and the batch parse take about 15 s on the desk board, so a warm start reaches READY
+  about 32 s after boot instead of 18 to 20 s.
+- **Not yet streamed:** a refresh still applies a consensus diff into the region's text place (the base is
+  streamed from the card, the result is held whole), and a cold start still downloads the whole consensus into it.
+- **Measured on the desk board** (r120b, Phone-like heap with the largest free block outside the region at
+  983,040 B, 7 MiB region): the save right after a cold start used at most **1.39 MB inside** the text place and
+  raised Tor's heap outside by 0.39 MB (all threads; 1.09 MB before); the warm start from it reached READY 31.8 s
+  after boot with the region empty. Tor's actual use (region in use, heap outside at its peak, C heap, all thread
+  stacks): **warm start 6.82 MB, at rest 5.84 MB**; a refresh 14.05 MB and a cold start 14.52 MB (the whole text and
+  its parse are still in the region there).
+- **Region size:** kept at 7 MiB. The measured blocks would fit 6.25 MiB with the current layout; do not shrink it
+  before the refresh and the cold download are streamed too.
+
+| | |
+| --- | --- |
+| Archive 0.120.0 | 64,338,448 B, SHA-256 `4b060844a7e0c8ad091b2a7fa7f73bfea311ce66f6ddbfbeb2bf594081bf8b08`; Phone link check PASS; **withdrawn** (the text place could stay held after a refresh) |
+| Archive 0.120.1 | 64,340,976 B, SHA-256 `f56158b01abcd42071cab633c7f1eeaa5acb36e9bbe58942a25cbb0edc05959f`, pinned; no lab symbol; Phone link check **PASS** (build only); the save fix with the fix of section 4.1 and the streamed warm start |
