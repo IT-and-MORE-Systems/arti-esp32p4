@@ -1,0 +1,300 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 59641e8..40288f8 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -8420,6 +8420,7 @@ dependencies = [
+  "rand 0.10.3",
+  "rand_chacha 0.10.0",
+  "serde_json",
++ "tor-basic-utils",
+  "tor-consdiff",
+  "tor-hscrypto",
+  "tor-linkspec",
+diff --git a/crates/tor-netdir-sbs/Cargo.toml b/crates/tor-netdir-sbs/Cargo.toml
+index 9401208..cdaff17 100644
+--- a/crates/tor-netdir-sbs/Cargo.toml
++++ b/crates/tor-netdir-sbs/Cargo.toml
+@@ -10,6 +10,7 @@ description = "LAB #117: stock tor-netdir and the compact tor-netdir side by sid
+ tor-netdir = { path = "../tor-netdir", features = ["hs-client", "testing"] }
+ tor-netdir-stock = { path = "../tor-netdir-stock", features = ["hs-client", "testing"] }
+ tor-netdoc = { path = "../tor-netdoc" }
++tor-basic-utils = { path = "../tor-basic-utils" }
+ tor-linkspec = { path = "../tor-linkspec" }
+ tor-llcrypto = { path = "../tor-llcrypto" }
+ tor-consdiff = { path = "../tor-consdiff" }
+diff --git a/crates/tor-netdir-sbs/tests/side_by_side.rs b/crates/tor-netdir-sbs/tests/side_by_side.rs
+index 49e28ae..c60b9c8 100644
+--- a/crates/tor-netdir-sbs/tests/side_by_side.rs
++++ b/crates/tor-netdir-sbs/tests/side_by_side.rs
+@@ -181,3 +181,43 @@ fn private_directory() {
+     println!("SBS118 {}", serde_json::json!({"case":"private_directory","compact_checks":diff.checks - before,"fails":diff.n_fail}));
+     diff.assert_ok("private_directory");
+ }
++
++/// #124: equal exit policies as separate allocations, as the board's parsed
++/// microdescriptors hold them (#119: 14,713 table entries for 185 values; #123:
++/// 12,541 to 14,732). The compact directory's table keeps each value once (found
++/// by value), and the directory answers exactly as stock.
++#[test]
++fn policies_by_value_124() {
++    use std::collections::HashSet;
++    use std::sync::Arc;
++    use tor_basic_utils::intern::Intern;
++    let (cons, mut mds) = sn::testnet::construct_network().unwrap();
++    let values: HashSet<String> = mds
++        .iter()
++        .flat_map(|m| [m.md.ipv4_policy.to_string(), m.md.ipv6_policy.to_string()])
++        .collect();
++    for m in &mut mds {
++        let p4 = (**m.md.ipv4_policy).clone();
++        let p6 = (**m.md.ipv6_policy).clone();
++        m.md.ipv4_policy = Intern::new_uncached_uninterned(Arc::new(p4));
++        m.md.ipv6_policy = Intern::new_uncached_uninterned(Arc::new(p6));
++    }
++    let allocs: HashSet<usize> = mds
++        .iter()
++        .flat_map(|m| [&**m.md.ipv4_policy as *const _ as usize, &**m.md.ipv6_policy as *const _ as usize])
++        .collect();
++    assert_eq!(allocs.len(), mds.len() * 2, "every policy its own allocation");
++    let mut diff = Diff::default();
++    let p = build_pair(&cons, &mds, 7, 30, SMALL, &mut diff).expect("directory not sufficient");
++    compare_netdirs(&p.s, &p.c, SMALL, &mut diff);
++    let _ = tor_netdir_sbs::compact_stream(&p.c);
++    let t = tor_netdir::NetDir::lab_compact_tables();
++    println!(
++        "SBS124 {}",
++        serde_json::json!({"case":"policies_by_value","mds":mds.len(),"distinct":values.len(),"tables":t,"checks":diff.checks,"fails":diff.n_fail})
++    );
++    // [families all, written, policies all, written, bytes all, written]
++    assert_eq!(t[2], t[3], "a policy value held more than once");
++    assert!(t[2] as usize <= values.len(), "policies {} for {} values", t[2], values.len());
++    diff.assert_ok("policies_by_value_124");
++}
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index a78fd75..5fe326d 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -393,9 +393,16 @@ pub(crate) struct MdTables {
+     fam_idx: HashMap<Arc<[HappyFamilyId]>, u32>,
+     /// Exit policies, as interned upstream.
+     policies: Vec<Intern<PortPolicy>>,
+-    /// Lookup for `policies` by the interned value's address (the table holds it, so the
+-    /// address stays unique).
+-    pol_idx: HashMap<usize, u32>,
++    /// Lookup for `policies` by value.
++    ///
++    /// LAB #124: by value, no longer by the interned value's address. Parsed
++    /// microdescriptors on the board do not share their interned policies, so a
++    /// directory built from texts kept one entry (and one live `Arc`) per parsed
++    /// microdescriptor: 12,541 to 14,732 entries for 171 to 185 values (#123),
++    /// about 0.8 MB of Tor's heap, and a refresh's first new value copied the whole
++    /// shared table. A row's policy is now the table's first equal value: the same
++    /// value (`PortPolicy` equality is stock's), so every answer is unchanged.
++    pol_idx: HashMap<Intern<PortPolicy>, u32>,
+ }
+ 
+ impl MdTables {
+@@ -405,7 +412,7 @@ impl MdTables {
+     }
+     /// Index of `p`, if present.
+     fn find_policy(&self, p: &Intern<PortPolicy>) -> Option<u32> {
+-        self.pol_idx.get(&policy_key(p)).copied()
++        self.pol_idx.get(p).copied()
+     }
+     /// Index of `f`, added if new.
+     fn put_family(&mut self, f: &[HappyFamilyId]) -> u32 {
+@@ -425,7 +432,7 @@ impl MdTables {
+         }
+         let i = u32::try_from(self.policies.len()).expect("policy table full");
+         self.policies.push(p.clone());
+-        self.pol_idx.insert(policy_key(p), i);
++        self.pol_idx.insert(p.clone(), i);
+         i
+     }
+     /// Bytes held (approximate for the maps: entries times their size).
+@@ -435,16 +442,10 @@ impl MdTables {
+         fam + self.families.capacity() * size_of::<Arc<[HappyFamilyId]>>()
+             + self.fam_idx.capacity() * (size_of::<Arc<[HappyFamilyId]>>() + 5)
+             + self.policies.capacity() * size_of::<Intern<PortPolicy>>()
+-            + self.pol_idx.capacity() * (size_of::<usize>() + 5)
++            + self.pol_idx.capacity() * (size_of::<Intern<PortPolicy>>() + 5)
+     }
+ }
+ 
+-/// Key of an interned policy: its address.
+-fn policy_key(p: &Intern<PortPolicy>) -> usize {
+-    let r: &PortPolicy = p;
+-    r as *const PortPolicy as usize
+-}
+-
+ /// A microdescriptor, as stock's `&MicrodescAndHash` was used.
+ #[derive(Clone, Copy)]
+ pub(crate) struct MdView<'a> {
+diff --git a/crates/tor-proto/src/channel/reactor.rs b/crates/tor-proto/src/channel/reactor.rs
+index 27c58e0..6f5fc95 100644
+--- a/crates/tor-proto/src/channel/reactor.rs
++++ b/crates/tor-proto/src/channel/reactor.rs
+@@ -249,8 +249,6 @@ impl<R: Runtime> Reactor<R> {
+     pub async fn run(mut self) -> Result<()> {
+         trace!(channel_id = %self, "Running reactor");
+         let result: Result<()> = loop {
+-            // #123 (lab): the idle gate (sleeps only while a core's idle task is starved).
+-            tor_llcrypto::lab_prof::yielding::gate();
+             match self.run_once().await {
+                 Ok(()) => (),
+                 Err(ReactorError::Shutdown) => break Ok(()),
+diff --git a/crates/tor-proto/src/client/reactor.rs b/crates/tor-proto/src/client/reactor.rs
+index b549b20..f12b03e 100644
+--- a/crates/tor-proto/src/client/reactor.rs
++++ b/crates/tor-proto/src/client/reactor.rs
+@@ -707,8 +707,6 @@ impl Reactor {
+     pub async fn run(mut self) -> Result<()> {
+         trace!(tunnel_id = %self.tunnel_id, "Running tunnel reactor");
+         let result: Result<()> = loop {
+-            // #123 (lab): the idle gate (sleeps only while a core's idle task is starved).
+-            tor_llcrypto::lab_prof::yielding::gate();
+             match self.run_once().await {
+                 Ok(()) => (),
+                 Err(ReactorError::Shutdown) => break Ok(()),
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index 3059d18..d5dba9a 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -196,13 +196,78 @@ pub fn save_checks() -> [u32; 5] {
+     CHECKS.each_ref().map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+ }
+ 
++/// #124: the longest a due save waits for the microdescriptors the directory in
++/// use still misses (counted from the first check that found it waiting).
++pub const MD_WAIT: Duration = Duration::from_secs(300);
++/// #124: since when due saves have waited for missing microdescriptors.
++static MD_WAIT_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
++/// #124: [checks that waited, the last wait's length (ms), microdescriptors
++/// missing when the last save went ahead, waits that reached `MD_WAIT`].
++static MD_WAIT_STATS: [std::sync::atomic::AtomicU32; 4] = [const { std::sync::atomic::AtomicU32::new(0) }; 4];
++pub fn md_wait_stats() -> [u32; 4] {
++    MD_WAIT_STATS.each_ref().map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
++}
++
++/// #124: whether a due save waits: the directory in use misses `missing`
++/// microdescriptors (Arti is still fetching them) and the wait that began at
++/// `since` (set at its first check) is shorter than `max`. A directory without
++/// missing microdescriptors ends the wait. Right after a cold start (or a
++/// refresh) the save otherwise ran while the last responses were still in
++/// flight and parsed beside it (#123: up to 0.95 MB more of Tor's heap).
++pub fn md_hold(missing: usize, since: &mut Option<Instant>, now: Instant, max: Duration) -> bool {
++    if missing == 0 {
++        *since = None;
++        return false;
++    }
++    let s = *since.get_or_insert(now);
++    now.saturating_duration_since(s) < max
++}
++
++/// #124: a save goes ahead: record the wait (its length, the microdescriptors
++/// still missing, whether it reached [`MD_WAIT`]) and end it.
++fn md_wait_end() {
++    use std::sync::atomic::Ordering::Relaxed;
++    let missing = arti_client::lab_observe::dir_pre::current_netdir().map(|nd| {
++        use tor_netdir::MdReceiver as _;
++        nd.n_missing()
++    });
++    let Ok(mut since) = MD_WAIT_SINCE.lock() else { return };
++    let ms = since.map_or(0, |s| Instant::now().saturating_duration_since(s).as_millis().min(u128::from(u32::MAX)) as u32);
++    MD_WAIT_STATS[1].store(ms, Relaxed);
++    let m = missing.unwrap_or(0);
++    MD_WAIT_STATS[2].store(u32::try_from(m).unwrap_or(u32::MAX), Relaxed);
++    if m != 0 { MD_WAIT_STATS[3].fetch_add(1, Relaxed); }
++    *since = None;
++}
++
+ /// #121: [`decide`] for the live store and this session.
++/// #124: a due save (not forced) waits while the directory in use misses
++/// microdescriptors, at most [`MD_WAIT`] ([`md_hold`]).
+ pub fn save_due(policy: &Mutex<DirPolicy>, force: bool) -> Due {
+     use std::sync::atomic::Ordering::Relaxed;
+     let store_va = arti_client::lab_observe::dir_snapshot::newest_usable_va();
+-    let left = !COMPACT_CAUGHT_UP.load(Relaxed) && arti_client::lab_observe::dir_pre::current_netdir().is_some();
+-    let Ok(p) = policy.lock() else { return Due::Save };
+-    decide(store_va, &p, force, left)
++    let nd = arti_client::lab_observe::dir_pre::current_netdir();
++    let left = !COMPACT_CAUGHT_UP.load(Relaxed) && nd.is_some();
++    let due = {
++        let Ok(p) = policy.lock() else { return Due::Save };
++        decide(store_va, &p, force, left)
++    };
++    if due == Due::Save && !force {
++        if let Some(nd) = nd {
++            use tor_netdir::MdReceiver as _;
++            let missing = nd.n_missing();
++            drop(nd);
++            let Ok(mut since) = MD_WAIT_SINCE.lock() else { return due };
++            // A wait that reached the limit stays reached (both checks of one round,
++            // the snapshot thread's and `maybe_save`'s, let the save go ahead); it
++            // ends at the save itself ([`md_wait_end`]) or when nothing is missing.
++            if md_hold(missing, &mut since, Instant::now(), MD_WAIT) {
++                MD_WAIT_STATS[0].fetch_add(1, Relaxed);
++                return Due::Nothing;
++            }
++        }
++    }
++    due
+ }
+ 
+ /// Write a snapshot if the policy says so (or `force`). Returns the report row.
+@@ -255,6 +320,8 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             //  held now, starts that found it held]
+             let s = crate::alloc::save_place::stats();
+             row["checks"] = json!(save_checks());
++            // #124: [waited checks, last wait ms, missing at the save, waits that reached the limit]
++            row["md_wait"] = json!(md_wait_stats());
+             row["place"] = json!({"peak":s[2],"span":s[3],"size":s[4],"cut":s[5],"overflow":s[6],"alive_at_end":s[7],
+                                   "normal_before":s[8],"normal_peak":s[9],"held_after":s[10] != 0,"scopes":s[0],"busy":s[1]});
+         }
+@@ -297,6 +364,9 @@ fn maybe_save_inner(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Dura
+         }
+         if summary.newest_usable_valid_after == 0 || summary.microdescs == 0 { return None; }
+     }
++    // #124: the save goes ahead: the wait's length and what is still missing; the
++    // next wait counts from its own first check.
++    md_wait_end();
+     // Heap of the save itself: before, peak during, after (#086 F).
+     let heap_before = crate::alloc::window_start();
+     let result = dirflash::save(dir, &snap, pause);
+diff --git a/p4-tor/tests/save_wait_124.rs b/p4-tor/tests/save_wait_124.rs
+new file mode 100644
+index 0000000..56d3091
+--- /dev/null
++++ b/p4-tor/tests/save_wait_124.rs
+@@ -0,0 +1,31 @@
++//! #124: a due save waits while the directory in use still misses
++//! microdescriptors (`warm::md_hold`), at most `warm::MD_WAIT`: a directory
++//! without missing microdescriptors ends the wait at once; a wait that reaches
++//! the limit lets the save go ahead; the next wait counts from its own start.
++use p4_tor::warm::{md_hold, MD_WAIT};
++use std::time::{Duration, Instant};
++
++#[test]
++fn save_waits_for_missing_microdescs() {
++    let t0 = Instant::now();
++    let mut since = None;
++    // Nothing missing: no wait, nothing recorded.
++    assert!(!md_hold(0, &mut since, t0, MD_WAIT));
++    assert!(since.is_none());
++    // Missing: the wait begins at the first check and holds below the limit.
++    assert!(md_hold(1500, &mut since, t0, MD_WAIT));
++    assert_eq!(since, Some(t0));
++    assert!(md_hold(800, &mut since, t0 + Duration::from_secs(120), MD_WAIT));
++    assert!(md_hold(3, &mut since, t0 + MD_WAIT - Duration::from_millis(1), MD_WAIT));
++    // At the limit the save goes ahead, even with microdescriptors missing.
++    assert!(!md_hold(3, &mut since, t0 + MD_WAIT, MD_WAIT));
++    assert!(!md_hold(3, &mut since, t0 + 2 * MD_WAIT, MD_WAIT));
++    // Complete: the wait ends and is forgotten; a later refresh waits from its own start.
++    assert!(!md_hold(0, &mut since, t0 + 3 * MD_WAIT, MD_WAIT));
++    assert!(since.is_none());
++    let t1 = t0 + 4 * MD_WAIT;
++    assert!(md_hold(8, &mut since, t1, MD_WAIT));
++    assert_eq!(since, Some(t1));
++    assert!(!md_hold(0, &mut since, t1 + Duration::from_secs(9), MD_WAIT));
++    assert_eq!(MD_WAIT, Duration::from_secs(300));
++}
