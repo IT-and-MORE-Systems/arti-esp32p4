@@ -1,0 +1,368 @@
+{
+  "assignment": 120,
+  "note": "Sizes, counts and times only (private captures stay private). 1 MB = 10^6 bytes. Images: r117a (main 5b7ad61's code), r120a (lab a632892: save in the text place), r120b (lab 6f78cc6: and the streamed warm start), r120c (lab 86b3c3f: nothing the store keeps is made in the save's place). Phone-like heap 12,288 KiB, region 7,340,032 B (text place 4,456,448 B, list places 1,441,792 B), Tor priority 3.",
+  "merge": {
+    "pr": 34,
+    "commit": "49b6e35fc026bf01a09f7b976f0b1929e4e0b327",
+    "parents": [
+      "5b7ad615572fc15295c98437aed86d16e831307d",
+      "3ed793b407649ea4aa564194fe1fc438701ae538"
+    ]
+  },
+  "host": {
+    "save_place_120": {
+      "pass": true,
+      "slot_save_mds": 8000,
+      "compact_bytes": 900000,
+      "place_peak": 969632,
+      "place_span": 969632,
+      "outside_delta": 2339,
+      "alive_at_end": 0,
+      "overflow": 0
+    },
+    "side_by_side": {
+      "cases": 4,
+      "differences": 0,
+      "private_checks": 7794148,
+      "streamed_checks": 1772469,
+      "stream": {
+        "bytes": 3630677,
+        "routers": 10116,
+        "batches": 56,
+        "header": 4152,
+        "footer": 5126,
+        "largest_parse": 75180,
+        "ms": [
+          39,
+          0,
+          65
+        ]
+      },
+      "first_run": "2 differences (header and footer Debug in HashMap order); compared sorted: 0"
+    },
+    "mutation_stream_120": {
+      "changes": 280,
+      "same_verdict_as_stock": 280,
+      "in_signed_part": 220,
+      "signed_part_accepted": 0,
+      "refused_parse": 43,
+      "refused_signature": 177,
+      "signature_section_passed_signatures": 52,
+      "refused_by_store_digest": 280,
+      "changed_between_reads": "refused"
+    },
+    "other": {
+      "store_103": "pass",
+      "compact_118": "pass",
+      "compact_119": "pass",
+      "arena_114": "pass",
+      "provision_112": "pass",
+      "tor_dirmgr_lib": "pass"
+    }
+  },
+  "board": {
+    "save_proof": {
+      "t120b_first_boot_r120a_compact": {
+        "place_peak": 944876,
+        "place_span": 949284,
+        "place": 4456448,
+        "blocks": 13,
+        "overflow": 0,
+        "alive_at_end": 0,
+        "outside_before": 5299529,
+        "outside_peak": 5383077,
+        "waited_text_place": 0,
+        "psram_free_outside": 9090688,
+        "largest_outside": 983040,
+        "compact_bytes": 1145721
+      },
+      "t120d_first_boot_r120b_compact": {
+        "place_peak": 945660,
+        "place_span": 950068,
+        "blocks": 13,
+        "overflow": 0,
+        "alive_at_end": 0,
+        "outside_before": 5312208,
+        "outside_peak": 5395372,
+        "waited_text_place": 0,
+        "compact_bytes": 1146693
+      },
+      "t120d_cold_save_r120b": {
+        "place_peak": 1393568,
+        "place_span": 2472560,
+        "place": 4456448,
+        "blocks": 765,
+        "overflow": 0,
+        "alive_at_end": 0,
+        "held_after": false,
+        "outside_before": 7407137,
+        "outside_peak": 7795821,
+        "waited_text_place": 0,
+        "psram_free_outside": 6961280,
+        "largest_outside": 983040,
+        "slot_written": 2470973,
+        "save_ms": 127963,
+        "compact_bytes": 1091010,
+        "text_place_held_ms": [
+          297504,
+          495474
+        ]
+      },
+      "t120c_cold_save_r117a_before_fix": {
+        "outside_before": 8489858,
+        "outside_peak": 9579567,
+        "slot_written": 2471766,
+        "save_ms": 125417,
+        "psram_free_outside": 6455028,
+        "largest_outside": 983040
+      },
+      "t120d_warm_from_save": {
+        "ready_after_boot_ms": 31826,
+        "compact_rows_taken": 9602,
+        "mds_from_texts": 500,
+        "stream_ms": 15376
+      }
+    },
+    "warm_streamed": {
+      "t120d_first_boot": {
+        "ready_after_boot_ms": 32481,
+        "stream": {
+          "bytes": 3633578,
+          "routers": 10102,
+          "batches": 56,
+          "largest_parse": 75377,
+          "ms": [
+            7519,
+            9,
+            8956
+          ],
+          "total_ms": 16486
+        },
+        "compact": null,
+        "region_peak_during_start": 0,
+        "outside_peak": 8078579
+      },
+      "t120d_warm_from_save": {
+        "ready_after_boot_ms": 31826,
+        "stream": {
+          "bytes": 3633578,
+          "routers": 10102,
+          "batches": 56,
+          "largest_parse": 75377,
+          "ms": [
+            6667,
+            9,
+            8699
+          ],
+          "total_ms": 15376
+        },
+        "region_during_start": 0,
+        "outside_peak": 5569712,
+        "c_heap_peak": 316
+      },
+      "t120b_first_boot_r120a_whole_text": {
+        "ready_after_boot_ms": 20430,
+        "region_blocks": [
+          [
+            3630548,
+            "text"
+          ],
+          [
+            1211160,
+            "list"
+          ]
+        ]
+      }
+    },
+    "rest": {
+      "t120d": {
+        "outside": [
+          4456301,
+          4586648
+        ],
+        "region": 0,
+        "c_heap": 316
+      }
+    },
+    "ab": [
+      {
+        "run": "t120a",
+        "label": "A1",
+        "image": "r117a",
+        "ready_after_torgo_ms": 254656,
+        "first_circuit_ms": 218849,
+        "consensus_ms": 87445,
+        "microdescs_ms": 111917,
+        "md_rt": 411,
+        "md_load": 421,
+        "md_idle": 4,
+        "start_rt": 326,
+        "start_load": 471,
+        "fps10": 170,
+        "wdt": 9,
+        "internal_lowest": 113460
+      },
+      {
+        "run": "t120b",
+        "label": "B1",
+        "image": "r120a",
+        "result": "FAIL: stack overflow reported in task idlegap0 at Tor's start after the cold boot (panic restart); cause INCONCLUSIVE"
+      },
+      {
+        "run": "t120c",
+        "label": "A2",
+        "image": "r117a",
+        "ready_after_torgo_ms": 308434,
+        "first_circuit_ms": 262830,
+        "consensus_ms": 89092,
+        "microdescs_ms": 154687,
+        "md_rt": 346,
+        "md_load": 464,
+        "md_idle": 33,
+        "start_rt": 309,
+        "start_load": 482,
+        "fps10": 198,
+        "wdt": 8,
+        "internal_lowest": 81104
+      },
+      {
+        "run": "t120d",
+        "label": "B2",
+        "image": "r120b",
+        "ready_after_torgo_ms": 263533,
+        "first_circuit_ms": 229364,
+        "consensus_ms": 88503,
+        "microdescs_ms": 120678,
+        "md_rt": 394,
+        "md_load": 436,
+        "md_idle": 15,
+        "start_rt": 328,
+        "start_load": 475,
+        "fps10": 173,
+        "wdt": 7,
+        "internal_lowest": 184960
+      }
+    ],
+    "boots": {
+      "ledger": [
+        160,
+        169
+      ],
+      "warm": 6,
+      "cold": 4,
+      "unbooked_panic_restarts": 1,
+      "end_image": "r113a (--hold)"
+    },
+    "refresh_t120e": {
+      "kind": "diff",
+      "bytes": 30411,
+      "encoding": "x-tor-lzma",
+      "base_streamed": true,
+      "stages_ms": {
+        "base": 361,
+        "applied": 7222,
+        "parsed": 10515,
+        "complete": 13897
+      },
+      "region_peak": 4845173,
+      "region_blocks": [
+        [
+          3633578,
+          "text"
+        ],
+        [
+          1212120,
+          "list"
+        ]
+      ],
+      "outside_peak": 7855379,
+      "c_heap_peak": 96348,
+      "stage_peak_with_region": 10813636
+    },
+    "defect_r120b": {
+      "what": "a policy check after the refresh left blocks in the save's place; the place stayed held",
+      "place_taken_ms": 1420542,
+      "still_held_ms": 3106590,
+      "bytes_alive_in_place": 93256,
+      "save_rows": 0,
+      "cause": [
+        "Dir::with_block cache of the last inflated 64 KiB block (saves copying texts from the old slot)",
+        "blocks the store keeps made during the snapshot export (packing)"
+      ],
+      "fix": "r120c: block cache outside the place; snapshot export cuts only blocks >= 262144 B",
+      "host_case5": {
+        "copied_bytes": 1627586,
+        "place_peak": 614238,
+        "outside_delta": 195082,
+        "alive_at_end": 0,
+        "alive_at_end_with_fix_reverted": 1
+      }
+    },
+    "budget_table": {
+      "stacks_all_tor_threads": 1253376,
+      "warm_streamed": {
+        "region": 0,
+        "outside": 5569712,
+        "c_heap": 316,
+        "total": 6823404
+      },
+      "rest": {
+        "region": 0,
+        "outside": 4586648,
+        "c_heap": 316,
+        "total": 5840340
+      },
+      "save_after_cold": {
+        "region": 1393568,
+        "outside": 7795821,
+        "c_heap": 96388,
+        "total": 10539153
+      },
+      "refresh": {
+        "region": 4845173,
+        "outside": 7855379,
+        "c_heap": 96348,
+        "total": 14050276
+      },
+      "cold": {
+        "region": 4845818,
+        "outside": 8324124,
+        "c_heap": 96388,
+        "total": 14519706
+      },
+      "warm_r120a_whole_text": {
+        "region": 4841708,
+        "outside": 8151078,
+        "c_heap": 372,
+        "total": 14246534
+      },
+      "region_size_allowed": {
+        "two_list_places": 6553600,
+        "one_list_place": 5111808
+      }
+    },
+    "r120c_t120g": {
+      "ready_after_boot_ms": 32319,
+      "stream_ms": 15658,
+      "routers": 10101,
+      "compact_rows": 10078,
+      "outside_peak": 5419390,
+      "region_used_zero_samples": "37/37",
+      "place_bytes_zero_samples": "33/33",
+      "refresh": "none offered in the window (2 attempts, 0 bytes): INCONCLUSIVE"
+    }
+  },
+  "archive": {
+    "0.120.0": {
+      "bytes": 64338448,
+      "sha256": "4b060844a7e0c8ad091b2a7fa7f73bfea311ce66f6ddbfbeb2bf594081bf8b08",
+      "link_check": "pass",
+      "status": "withdrawn (defect of section 4.1)"
+    },
+    "0.120.1": {
+      "bytes": 64340976,
+      "sha256": "f56158b01abcd42071cab633c7f1eeaa5acb36e9bbe58942a25cbb0edc05959f",
+      "link_check": "pass"
+    }
+  }
+}

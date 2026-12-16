@@ -394,3 +394,15 @@ waits in the ROM loader and opening the port does not start it; `comreset` books
 `sum119.py PRIVATE/runs/RUN...`: one start's phases and CPU shares (microdescriptor phase, whole start).
 Numbers: [`evidence/compact-119.json`](evidence/compact-119.json). Results:
 [#119](../../docs/engineering/119-compact-mac-results.md).
+
+**#120 (r120a, r120b; lab `lab/lab120.patch`):** the directory save takes its working memory from the region's
+idle text place (`alloc::save_place`; save rows `place`, `waited_text_place`; with a region the save waits only
+while a start or refresh holds the text place). A warm start checks and parses the stored consensus from a stream
+of the card (`tor_netdir::lab_stream`; row `tor_ready.stream_load`; `dir_loaded.loaded.streamed`). Host tests:
+`save_place_120` (features `host,durable`), `stream_120` (feature `host-compact`, `SG_DIR_117` with `dir-copy.bin`
+and `consensus-md.txt`), the side-by-side case `check_streamed`. `series120.py PRIVATE PLAN,... RUN,...`: install
+with `--hold`, then `console114.py` with the plan's steps; stops and holds the board on a panic, an unexpected boot
+or a first boot without READY. `sum120.py PRIVATE/runs/RUN`: per boot READY, region blocks and peak, Tor's heap
+outside, C heap, the last `torstk`, the stream load, the save rows, the update rows and the warm / update / rest
+windows around `dir_update_asked`. Numbers: [`evidence/stream-120.json`](evidence/stream-120.json). Results:
+[#120](../../docs/engineering/120-stream-consensus-results.md).
