@@ -273,7 +273,7 @@ section 2):
 | Board: refresh under the load | **INCONCLUSIVE** (two waits, no refresh: section 6) |
 | Board: panics, unexpected boots, boot loops | none |
 | Archive 0.124.1: no lab exports; Phone link check | PASS; 0.124.0 built, pinned and withdrawn (section 2) |
-| Privacy check on the diff | @@PRIVACY@@ |
+| Privacy check on the diff | PASS (`privacy092.py`, base `967f6b7`, private folders 086, 088, 090, 092, 095, 101, 116 and 122): 9 published files, 104,979 needles, 0 failures. The branch's first push (the code commit) went out before the check; the check then ran on it: 7 files, 0 failures |
 
 ## Boots (budget 3 cold, 4 warm)
 
