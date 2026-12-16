@@ -258,4 +258,4 @@ Evidence: [`md-123.json`](../../experiments/arti-p4-desk/evidence/md-123.json) (
 counts and times only). **COM8:** r113a (main's normal image) written and verified with `--hold`; it runs at its
 next reset or power-on. tor_state verified unchanged by every install.
 
-Time: 14:48 to 16:18 (about 1 h 30 min) of the 2 h 30 min. Code: lab `2652115` (r123a), `d48be48` (r123b). PR: PR_LINK (draft).
+Time: 14:48 to 16:18 (about 1 h 30 min) of the 2 h 30 min. Code: lab `2652115` (r123a), `d48be48` (r123b). PR: [#38](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/38) (draft).
