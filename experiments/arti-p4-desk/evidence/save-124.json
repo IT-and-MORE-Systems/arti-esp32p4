@@ -1,0 +1,2260 @@
+{
+ "assignment": 124,
+ "images": [
+  "r124a",
+  "r124b"
+ ],
+ "note": "sum124.py per run: sizes, counts and times only",
+ "runs": [
+  {
+   "run": "t124a",
+   "boots": [
+    {
+     "ready_ms": 32420,
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 20575,
+      "compact_load": {
+       "error": null,
+       "missing_after": 22,
+       "ms": 2014,
+       "taken": 10095,
+       "used": true
+      },
+      "stream_load": {
+       "count": 1,
+       "error": null,
+       "ms": 15070,
+       "stats": {
+        "batches": 56,
+        "bytes": 3638870,
+        "footer": 5296,
+        "header": 4152,
+        "largest_parse": 75341,
+        "ms": [
+         6531,
+         9,
+         8529
+        ],
+        "routers": 10117
+       }
+      }
+     },
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 4874608,
+      "outside_now_min": 1408720,
+      "outside_peak_since_start": 5423251,
+      "c_heap_peak": 96548,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 0,
+      "outside_lowest_free": 9348204,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 222648
+     },
+     "card": [],
+     "start_stages": [
+      {
+       "stage": "verified",
+       "ms": 0,
+       "peak_before": 2638373
+      },
+      {
+       "stage": "partial",
+       "ms": 0,
+       "peak_before": 2490391
+      },
+      {
+       "stage": "replaced",
+       "ms": 0,
+       "peak_before": 5423251
+      }
+     ],
+     "phases": {
+      "connecting": {
+       "first_ms": 15075,
+       "last_ms": 15075,
+       "heap_max": 2365695,
+       "phase_peak_max": 2366886
+      },
+      "certificates": {
+       "first_ms": 15949,
+       "last_ms": 15949,
+       "heap_max": 2364174,
+       "phase_peak_max": 2364174
+      },
+      "microdescriptors": {
+       "first_ms": 18599,
+       "last_ms": 18599,
+       "heap_max": 4164158,
+       "phase_peak_max": 4164201
+      },
+      "ready": {
+       "first_ms": 18997,
+       "last_ms": 18997,
+       "heap_max": 4133357,
+       "phase_peak_max": 4133389
+      }
+     },
+     "heap_peak_bootstrap": 5423251,
+     "mdcard_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "gate_last": [
+      25,
+      5
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 0,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      1,
+      1,
+      0,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     },
+     "saves": [],
+     "updates": [],
+     "mem_tor_last": {
+      "heap": [
+       4873616,
+       5423251
+      ],
+      "normal": [
+       4874608,
+       5423251
+      ],
+      "c_heap": [
+       156,
+       96548
+      ],
+      "blocks": [
+       3370,
+       3507
+      ],
+      "peak_top": [
+       [
+        809360,
+        "bootstrap_start"
+       ],
+       [
+        671744,
+        "bootstrap_start"
+       ],
+       [
+        524288,
+        "bootstrap_start"
+       ],
+       [
+        414797,
+        "bootstrap_start"
+       ],
+       [
+        294912,
+        "bootstrap_start"
+       ],
+       [
+        123192,
+        "bootstrap_start"
+       ],
+       [
+        113520,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "preload_start"
+       ],
+       [
+        66564,
+        "preload_start"
+       ],
+       [
+        66564,
+        "preload_start"
+       ]
+      ],
+      "save_checks": [
+       1,
+       1,
+       0,
+       0,
+       1
+      ]
+     }
+    },
+    {
+     "ready_ms": 118443,
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 74752,
+      "compact_load": null,
+      "stream_load": null
+     },
+     "updates": [
+      {
+       "dur_ms": 72432,
+       "kind": "full",
+       "bytes": 0,
+       "stages": [
+        {
+         "heap": 275277,
+         "ms": 0,
+         "peak_before": 334082,
+         "stage": "request"
+        },
+        {
+         "heap": 499044,
+         "ms": 23677,
+         "peak_before": 3087558,
+         "stage": "response"
+        },
+        {
+         "heap": 499172,
+         "ms": 23681,
+         "peak_before": 499708,
+         "stage": "expanded"
+        },
+        {
+         "heap": 1482344,
+         "ms": 39225,
+         "peak_before": 1744212,
+         "stage": "parsed"
+        },
+        {
+         "heap": 1482952,
+         "ms": 39227,
+         "peak_before": 1482984,
+         "stage": "stored"
+        },
+        {
+         "heap": 1482952,
+         "ms": 39227,
+         "peak_before": 1482952,
+         "stage": "added"
+        },
+        {
+         "heap": 1545996,
+         "ms": 41464,
+         "peak_before": 1630451,
+         "stage": "verified"
+        },
+        {
+         "heap": 1660151,
+         "ms": 41857,
+         "peak_before": 1660151,
+         "stage": "partial"
+        },
+        {
+         "heap": 4763993,
+         "ms": 71892,
+         "peak_before": 5822947,
+         "stage": "replaced"
+        },
+        {
+         "heap": 4118426,
+         "ms": 71913,
+         "peak_before": 4789379,
+         "stage": "complete"
+        }
+       ],
+       "heap_peak": 5962436,
+       "c_peak": 96564,
+       "internal": [
+        223996,
+        213708,
+        163840
+       ]
+      }
+     ],
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 5044289,
+      "outside_now_min": 244615,
+      "outside_peak_since_start": 5822947,
+      "c_heap_peak": 96564,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 9198176,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 213708
+     },
+     "card": [
+      {
+       "base_ms": 0,
+       "body": [
+        2700,
+        4096,
+        2097152,
+        56
+       ],
+       "count": 1,
+       "kind": "body",
+       "parse_card": [
+        0,
+        0,
+        0,
+        943971,
+        7100,
+        116,
+        0,
+        6784
+       ],
+       "parse_ms": 15543,
+       "write_card": [
+        2743686,
+        3550,
+        56,
+        3393529,
+        10800,
+        2700,
+        0,
+        0
+       ],
+       "write_ms": 22973
+      }
+     ],
+     "start_stages": [
+      {
+       "stage": "request",
+       "ms": 0,
+       "peak_before": 334082
+      },
+      {
+       "stage": "response",
+       "ms": 23677,
+       "peak_before": 3087558
+      },
+      {
+       "stage": "expanded",
+       "ms": 23681,
+       "peak_before": 499708
+      },
+      {
+       "stage": "parsed",
+       "ms": 39225,
+       "peak_before": 1744212
+      },
+      {
+       "stage": "stored",
+       "ms": 39227,
+       "peak_before": 1482984
+      },
+      {
+       "stage": "added",
+       "ms": 39227,
+       "peak_before": 1482952
+      },
+      {
+       "stage": "verified",
+       "ms": 41464,
+       "peak_before": 1630451
+      },
+      {
+       "stage": "partial",
+       "ms": 41857,
+       "peak_before": 1660151
+      },
+      {
+       "stage": "replaced",
+       "ms": 71892,
+       "peak_before": 5822947
+      },
+      {
+       "stage": "complete",
+       "ms": 71913,
+       "peak_before": 4789379
+      }
+     ],
+     "phases": {
+      "consensus": {
+       "first_ms": 60,
+       "last_ms": 60,
+       "heap_max": 279570,
+       "phase_peak_max": 279570
+      },
+      "certificates": {
+       "first_ms": 39279,
+       "last_ms": 41515,
+       "heap_max": 1533942,
+       "phase_peak_max": 1533942
+      },
+      "microdescriptors": {
+       "first_ms": 43071,
+       "last_ms": 71462,
+       "heap_max": 5344674,
+       "phase_peak_max": 5344690
+      },
+      "ready": {
+       "first_ms": 72236,
+       "last_ms": 72236,
+       "heap_max": 4222203,
+       "phase_peak_max": 4222203
+      }
+     },
+     "heap_peak_bootstrap": 5822947,
+     "mdcard_last": [
+      10108,
+      4804828,
+      73,
+      4354769,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+     ],
+     "gate_last": [
+      1010,
+      204
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 0,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      8,
+      7,
+      1,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     },
+     "saves": [],
+     "mem_tor_last": {
+      "heap": [
+       4433540,
+       5962436
+      ],
+      "normal": [
+       4436062,
+       5822947
+      ],
+      "c_heap": [
+       0,
+       96564
+      ],
+      "blocks": [
+       3981,
+       5156
+      ],
+      "peak_top": [
+       [
+        808640,
+        "bootstrap_start"
+       ],
+       [
+        646912,
+        "warmup_end"
+       ],
+       [
+        550720,
+        "warmup_end"
+       ],
+       [
+        207972,
+        "bootstrap_start"
+       ],
+       [
+        131072,
+        "warmup_end"
+       ],
+       [
+        113420,
+        "bootstrap_start"
+       ],
+       [
+        73728,
+        "bootstrap_start"
+       ],
+       [
+        67588,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ]
+      ],
+      "save_checks": [
+       8,
+       7,
+       1,
+       0,
+       1
+      ]
+     }
+    }
+   ],
+   "saves_raw": [
+    {
+     "boot": 1,
+     "place": {
+      "alive_at_end": 0,
+      "busy": 0,
+      "cut": 546,
+      "held_after": false,
+      "normal_before": 4542624,
+      "normal_peak": 4625772,
+      "overflow": 0,
+      "peak": 1394240,
+      "scopes": 1,
+      "size": 4456448,
+      "span": 1525312
+     },
+     "md_wait": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "tables": [
+      340,
+      340,
+      185,
+      185,
+      55490,
+      55490
+     ],
+     "rows": 10108,
+     "save_heap": null,
+     "internal": [
+      225504,
+      216316,
+      163840
+     ],
+     "c_heap": null,
+     "wdt": null,
+     "cut": true,
+     "place_plus_normal_plus_stacks": 7273388
+    }
+   ]
+  },
+  {
+   "run": "t124b",
+   "boots": [
+    {
+     "ready_ms": 465316,
+     "updates": [
+      {
+       "dur_ms": 0,
+       "kind": "full",
+       "bytes": 0,
+       "stages": [
+        {
+         "heap": 276670,
+         "ms": 0,
+         "peak_before": 331860,
+         "stage": "request"
+        },
+        {
+         "heap": 427027,
+         "ms": 76197,
+         "peak_before": 3096993,
+         "stage": "response"
+        },
+        {
+         "heap": 427155,
+         "ms": 76228,
+         "peak_before": 427691,
+         "stage": "expanded"
+        },
+        {
+         "heap": 1365417,
+         "ms": 145641,
+         "peak_before": 1627269,
+         "stage": "parsed"
+        },
+        {
+         "heap": 1366025,
+         "ms": 145669,
+         "peak_before": 1366057,
+         "stage": "stored"
+        },
+        {
+         "heap": 1366025,
+         "ms": 145670,
+         "peak_before": 1366025,
+         "stage": "added"
+        }
+       ],
+       "heap_peak": 3096993,
+       "c_peak": 96496,
+       "internal": [
+        214152,
+        209816,
+        147456
+       ]
+      },
+      {
+       "dur_ms": 0,
+       "kind": "full",
+       "bytes": 0,
+       "stages": [
+        {
+         "heap": 276670,
+         "ms": 0,
+         "peak_before": 331860,
+         "stage": "request"
+        },
+        {
+         "heap": 427027,
+         "ms": 76197,
+         "peak_before": 3096993,
+         "stage": "response"
+        },
+        {
+         "heap": 427155,
+         "ms": 76228,
+         "peak_before": 427691,
+         "stage": "expanded"
+        },
+        {
+         "heap": 1365417,
+         "ms": 145641,
+         "peak_before": 1627269,
+         "stage": "parsed"
+        },
+        {
+         "heap": 1366025,
+         "ms": 145669,
+         "peak_before": 1366057,
+         "stage": "stored"
+        },
+        {
+         "heap": 1366025,
+         "ms": 145670,
+         "peak_before": 1366025,
+         "stage": "added"
+        },
+        {
+         "heap": 1586615,
+         "ms": 151027,
+         "peak_before": 1659242,
+         "stage": "verified"
+        },
+        {
+         "heap": 1688894,
+         "ms": 152588,
+         "peak_before": 1689684,
+         "stage": "partial"
+        },
+        {
+         "heap": 4132556,
+         "ms": 309291,
+         "peak_before": 4793778,
+         "stage": "replaced"
+        }
+       ],
+       "heap_peak": 4793778,
+       "c_peak": 95648,
+       "internal": [
+        196424,
+        194660,
+        131072
+       ]
+      }
+     ],
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 314645,
+      "compact_load": null,
+      "stream_load": null
+     },
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 4606778,
+      "outside_now_min": 2262,
+      "outside_peak_since_start": 4956797,
+      "c_heap_peak": 96496,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 0,
+      "outside_lowest_free": 9853948,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 188596
+     },
+     "card": [
+      {
+       "base_ms": 0,
+       "body": [
+        2700,
+        4096,
+        2097152,
+        56
+       ],
+       "count": 1,
+       "kind": "body",
+       "parse_card": [
+        0,
+        0,
+        0,
+        1698587,
+        7100,
+        116,
+        0,
+        10130
+       ],
+       "parse_ms": 69407,
+       "write_card": [
+        3102220,
+        3550,
+        56,
+        12826444,
+        10800,
+        2700,
+        0,
+        0
+       ],
+       "write_ms": 72919
+      },
+      {
+       "base_ms": 0,
+       "body": [
+        2700,
+        4096,
+        2097152,
+        56
+       ],
+       "count": 1,
+       "kind": "body",
+       "parse_card": [
+        0,
+        0,
+        0,
+        1698587,
+        7100,
+        116,
+        0,
+        10130
+       ],
+       "parse_ms": 69407,
+       "write_card": [
+        3102220,
+        3550,
+        56,
+        12826444,
+        10800,
+        2700,
+        0,
+        0
+       ],
+       "write_ms": 72919
+      }
+     ],
+     "start_stages": [
+      {
+       "stage": "request",
+       "ms": 0,
+       "peak_before": 331860
+      },
+      {
+       "stage": "response",
+       "ms": 76197,
+       "peak_before": 3096993
+      },
+      {
+       "stage": "expanded",
+       "ms": 76228,
+       "peak_before": 427691
+      },
+      {
+       "stage": "parsed",
+       "ms": 145641,
+       "peak_before": 1627269
+      },
+      {
+       "stage": "stored",
+       "ms": 145669,
+       "peak_before": 1366057
+      },
+      {
+       "stage": "added",
+       "ms": 145670,
+       "peak_before": 1366025
+      },
+      {
+       "stage": "verified",
+       "ms": 151027,
+       "peak_before": 1659242
+      },
+      {
+       "stage": "partial",
+       "ms": 152588,
+       "peak_before": 1689684
+      },
+      {
+       "stage": "replaced",
+       "ms": 309291,
+       "peak_before": 4793778
+      }
+     ],
+     "phases": {
+      "connecting": {
+       "first_ms": 12,
+       "last_ms": 12,
+       "heap_max": 274011,
+       "phase_peak_max": 274043
+      },
+      "consensus": {
+       "first_ms": 73,
+       "last_ms": 73,
+       "heap_max": 280835,
+       "phase_peak_max": 280835
+      },
+      "certificates": {
+       "first_ms": 145719,
+       "last_ms": 151336,
+       "heap_max": 1562685,
+       "phase_peak_max": 1562685
+      },
+      "microdescriptors": {
+       "first_ms": 156104,
+       "last_ms": 303160,
+       "heap_max": 3967029,
+       "phase_peak_max": 3967220
+      },
+      "ready": {
+       "first_ms": 310832,
+       "last_ms": 310832,
+       "heap_max": 4094166,
+       "phase_peak_max": 4094166
+      }
+     },
+     "heap_peak_bootstrap": 4793778,
+     "mdcard_last": [
+      8608,
+      4082143,
+      62,
+      5323060,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+     ],
+     "gate_last": [
+      5730,
+      1151
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 8,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      13,
+      13,
+      0,
+      0,
+      0
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 10,
+      "running": [
+       {
+        "ms": 67910,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: tor-rt"
+        ]
+       },
+       {
+        "ms": 87910,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: lv_draw1"
+        ]
+       },
+       {
+        "ms": 107910,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: lv_draw0"
+        ]
+       },
+       {
+        "ms": 127910,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: lv_draw1"
+        ]
+       },
+       {
+        "ms": 147910,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: lv_draw0"
+        ]
+       },
+       {
+        "ms": 167910,
+        "cpu": [
+         "CPU 0: lv_draw1",
+         "CPU 1: IDLE1"
+        ]
+       },
+       {
+        "ms": 187910,
+        "cpu": [
+         "CPU 0: lv_draw1",
+         "CPU 1: lv_load"
+        ]
+       },
+       {
+        "ms": 232822,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: tor-rt"
+        ]
+       },
+       {
+        "ms": 378653,
+        "cpu": [
+         "CPU 0: lv_draw0",
+         "CPU 1: IDLE1"
+        ]
+       },
+       {
+        "ms": 398653,
+        "cpu": [
+         "CPU 0: lv_draw0",
+         "CPU 1: IDLE1"
+        ]
+       }
+      ]
+     },
+     "saves": [],
+     "mem_tor_last": {
+      "heap": [
+       4500933,
+       4956797
+      ],
+      "normal": [
+       4501926,
+       4956797
+      ],
+      "c_heap": [
+       0,
+       96496
+      ],
+      "blocks": [
+       4132,
+       5732
+      ],
+      "peak_top": [
+       [
+        808640,
+        "bootstrap_start"
+       ],
+       [
+        209808,
+        "bootstrap_start"
+       ],
+       [
+        131072,
+        "warmup_end"
+       ],
+       [
+        113420,
+        "bootstrap_start"
+       ],
+       [
+        73728,
+        "bootstrap_start"
+       ],
+       [
+        67588,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ]
+      ],
+      "save_checks": [
+       13,
+       13,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ],
+   "saves_raw": []
+  },
+  {
+   "run": "t124c",
+   "boots": [
+    {
+     "ready_ms": null,
+     "update_asked_ms": 1208429,
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 4640294,
+      "outside_now_min": 4444392,
+      "outside_peak_since_start": 4956797,
+      "c_heap_peak": 96496,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 0,
+      "outside_lowest_free": 9863840,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 181432
+     },
+     "warm_window": {
+      "from_ms": 0,
+      "to_ms": 1208429,
+      "outside_now_max": 4501910,
+      "outside_now_min": 4458010,
+      "outside_peak_since_start": 4956797,
+      "c_heap_peak": 96496,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 0,
+      "outside_lowest_free": 10040256,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 181432
+     },
+     "update_window": {
+      "from_ms": 1208429,
+      "to_ms": 2288429,
+      "outside_now_max": 4640294,
+      "outside_now_min": 4444392,
+      "outside_peak_since_start": 4956797,
+      "c_heap_peak": 96496,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 0,
+      "outside_lowest_free": 9863840,
+      "outside_lowest_largest": 983040
+     },
+     "rest_window": {
+      "from_ms": 2348429,
+      "to_ms": null
+     },
+     "card": [],
+     "start_stages": [],
+     "phases": {},
+     "heap_peak_bootstrap": null,
+     "mdcard_last": null,
+     "gate_last": null,
+     "pack_last": null,
+     "wdt_last": null,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      23,
+      23,
+      0,
+      0,
+      0
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     },
+     "saves": [],
+     "updates": [],
+     "mem_tor_last": {
+      "heap": [
+       4639301,
+       4956797
+      ],
+      "normal": [
+       4640294,
+       4956797
+      ],
+      "c_heap": [
+       0,
+       96496
+      ],
+      "blocks": [
+       4435,
+       5963
+      ],
+      "peak_top": [
+       [
+        808640,
+        "bootstrap_start"
+       ],
+       [
+        209808,
+        "bootstrap_start"
+       ],
+       [
+        131072,
+        "warmup_end"
+       ],
+       [
+        113420,
+        "bootstrap_start"
+       ],
+       [
+        73728,
+        "bootstrap_start"
+       ],
+       [
+        67588,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ],
+       [
+        66564,
+        "bootstrap_start"
+       ]
+      ],
+      "save_checks": [
+       23,
+       23,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ],
+   "saves_raw": []
+  },
+  {
+   "run": "t124f",
+   "boots": [
+    {
+     "ready_ms": 310576,
+     "updates": [
+      {
+       "dur_ms": 0,
+       "kind": "full",
+       "bytes": 0,
+       "stages": [
+        {
+         "heap": 277074,
+         "ms": 0,
+         "peak_before": 331104,
+         "stage": "request"
+        },
+        {
+         "heap": 391060,
+         "ms": 74434,
+         "peak_before": 3085470,
+         "stage": "response"
+        },
+        {
+         "heap": 391188,
+         "ms": 74476,
+         "peak_before": 391724,
+         "stage": "expanded"
+        },
+        {
+         "heap": 1328250,
+         "ms": 138144,
+         "peak_before": 1590298,
+         "stage": "parsed"
+        },
+        {
+         "heap": 1328858,
+         "ms": 138151,
+         "peak_before": 1328890,
+         "stage": "stored"
+        },
+        {
+         "heap": 1328858,
+         "ms": 138152,
+         "peak_before": 1328858,
+         "stage": "added"
+        },
+        {
+         "heap": 1608408,
+         "ms": 142629,
+         "peak_before": 1697757,
+         "stage": "verified"
+        },
+        {
+         "heap": 1722155,
+         "ms": 143942,
+         "peak_before": 1722182,
+         "stage": "partial"
+        }
+       ],
+       "heap_peak": 3302170,
+       "c_peak": 96472,
+       "internal": [
+        213148,
+        208944,
+        147456
+       ]
+      },
+      {
+       "dur_ms": 0,
+       "kind": "full",
+       "bytes": 0,
+       "stages": [
+        {
+         "heap": 277074,
+         "ms": 0,
+         "peak_before": 331104,
+         "stage": "request"
+        },
+        {
+         "heap": 391060,
+         "ms": 74434,
+         "peak_before": 3085470,
+         "stage": "response"
+        },
+        {
+         "heap": 391188,
+         "ms": 74476,
+         "peak_before": 391724,
+         "stage": "expanded"
+        },
+        {
+         "heap": 1328250,
+         "ms": 138144,
+         "peak_before": 1590298,
+         "stage": "parsed"
+        },
+        {
+         "heap": 1328858,
+         "ms": 138151,
+         "peak_before": 1328890,
+         "stage": "stored"
+        },
+        {
+         "heap": 1328858,
+         "ms": 138152,
+         "peak_before": 1328858,
+         "stage": "added"
+        },
+        {
+         "heap": 1608408,
+         "ms": 142629,
+         "peak_before": 1697757,
+         "stage": "verified"
+        },
+        {
+         "heap": 1722155,
+         "ms": 143942,
+         "peak_before": 1722182,
+         "stage": "partial"
+        },
+        {
+         "heap": 5110227,
+         "ms": 235724,
+         "peak_before": 6773181,
+         "stage": "replaced"
+        },
+        {
+         "heap": 4781470,
+         "ms": 246007,
+         "peak_before": 5761558,
+         "stage": "complete"
+        }
+       ],
+       "heap_peak": 6773181,
+       "c_peak": 96308,
+       "internal": [
+        203184,
+        196624,
+        139264
+       ]
+      }
+     ],
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 242170,
+      "compact_load": null,
+      "stream_load": null
+     },
+     "saves": [
+      {
+       "ms": 787168,
+       "place_peak": 1392560,
+       "span": 1523632,
+       "normal_before": 5180461,
+       "normal_peak": 5357999,
+       "save_heap": {
+        "after": 5181447,
+        "before": 5827557,
+        "peak": 6750559,
+        "pre_snapshot": 5180461
+       },
+       "md_wait": [
+        10,
+        303846,
+        1093,
+        1
+       ],
+       "checks": [
+        6,
+        5,
+        1,
+        0,
+        0
+       ],
+       "tables": [
+        329,
+        329,
+        176,
+        176,
+        52810,
+        52810
+       ],
+       "rows": 9000,
+       "save_ms": 186076,
+       "microdescs": 10093,
+       "internal": [
+        197620,
+        188644,
+        131072
+       ],
+       "wdt": 4,
+       "tor_total_wo_c": 8003935
+      }
+     ],
+     "region_blocks": [
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 576546,
+       "freed_ms": 787285,
+       "step": 15
+      },
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 576546,
+       "freed_ms": 787285,
+       "step": 15
+      }
+     ],
+     "tor_stacks_bytes": 428032,
+     "tor_stacks_threads": 11,
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 5841033,
+      "outside_now_min": 2262,
+      "outside_peak_since_start": 6773181,
+      "c_heap_peak": 96472,
+      "region_used_max": 4456448,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 8472536,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 188644
+     },
+     "card": [
+      {
+       "base_ms": 0,
+       "body": [
+        2664,
+        4096,
+        2097152,
+        56
+       ],
+       "count": 1,
+       "kind": "body",
+       "parse_card": [
+        0,
+        0,
+        0,
+        1693409,
+        7090,
+        116,
+        0,
+        11809
+       ],
+       "parse_ms": 63661,
+       "write_card": [
+        3184469,
+        3545,
+        56,
+        12096599,
+        10656,
+        2664,
+        0,
+        0
+       ],
+       "write_ms": 71025
+      },
+      {
+       "base_ms": 0,
+       "body": [
+        2664,
+        4096,
+        2097152,
+        56
+       ],
+       "count": 1,
+       "kind": "body",
+       "parse_card": [
+        0,
+        0,
+        0,
+        1693409,
+        7090,
+        116,
+        0,
+        11809
+       ],
+       "parse_ms": 63661,
+       "write_card": [
+        3184469,
+        3545,
+        56,
+        12096599,
+        10656,
+        2664,
+        0,
+        0
+       ],
+       "write_ms": 71025
+      }
+     ],
+     "start_stages": [
+      {
+       "stage": "request",
+       "ms": 0,
+       "peak_before": 331104
+      },
+      {
+       "stage": "response",
+       "ms": 74434,
+       "peak_before": 3085470
+      },
+      {
+       "stage": "expanded",
+       "ms": 74476,
+       "peak_before": 391724
+      },
+      {
+       "stage": "parsed",
+       "ms": 138144,
+       "peak_before": 1590298
+      },
+      {
+       "stage": "stored",
+       "ms": 138151,
+       "peak_before": 1328890
+      },
+      {
+       "stage": "added",
+       "ms": 138152,
+       "peak_before": 1328858
+      },
+      {
+       "stage": "verified",
+       "ms": 142629,
+       "peak_before": 1697757
+      },
+      {
+       "stage": "partial",
+       "ms": 143942,
+       "peak_before": 1722182
+      },
+      {
+       "stage": "replaced",
+       "ms": 235724,
+       "peak_before": 6773181
+      }
+     ],
+     "phases": {
+      "connecting": {
+       "first_ms": 10,
+       "last_ms": 10,
+       "heap_max": 277286,
+       "phase_peak_max": 277456
+      },
+      "consensus": {
+       "first_ms": 65,
+       "last_ms": 65,
+       "heap_max": 281904,
+       "phase_peak_max": 281904
+      },
+      "certificates": {
+       "first_ms": 138276,
+       "last_ms": 142774,
+       "heap_max": 1596034,
+       "phase_peak_max": 1596034
+      },
+      "microdescriptors": {
+       "first_ms": 147429,
+       "last_ms": 234063,
+       "heap_max": 6158594,
+       "phase_peak_max": 6158719
+      },
+      "ready": {
+       "first_ms": 237543,
+       "last_ms": 237543,
+       "heap_max": 5351293,
+       "phase_peak_max": 5351293
+      }
+     },
+     "heap_peak_bootstrap": 6773181,
+     "mdcard_last": [
+      9000,
+      4276512,
+      65,
+      5931052,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+     ],
+     "gate_last": [
+      4551,
+      933
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 4,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      7,
+      6,
+      1,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 4,
+      "running": [
+       {
+        "ms": 46123,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: lv_load"
+        ]
+       },
+       {
+        "ms": 66123,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: tor-rt"
+        ]
+       },
+       {
+        "ms": 86123,
+        "cpu": [
+         "CPU 0: lv_draw1",
+         "CPU 1: IDLE1"
+        ]
+       },
+       {
+        "ms": 216427,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: tor-rt"
+        ]
+       }
+      ]
+     },
+     "mem_tor_last": {
+      "heap": [
+       5181024,
+       6773181
+      ],
+      "normal": [
+       5182022,
+       6773181
+      ],
+      "c_heap": [
+       0,
+       96472
+      ],
+      "blocks": [
+       6151,
+       7807
+      ],
+      "peak_top": [
+       [
+        807440,
+        "bootstrap_start"
+       ],
+       [
+        671744,
+        "bootstrap_start"
+       ],
+       [
+        454040,
+        "bootstrap_start"
+       ],
+       [
+        246524,
+        "bootstrap_start"
+       ],
+       [
+        244502,
+        "bootstrap_start"
+       ],
+       [
+        243148,
+        "bootstrap_start"
+       ],
+       [
+        240995,
+        "bootstrap_start"
+       ],
+       [
+        238762,
+        "bootstrap_start"
+       ],
+       [
+        236991,
+        "bootstrap_start"
+       ],
+       [
+        235461,
+        "bootstrap_start"
+       ]
+      ],
+      "save_checks": [
+       7,
+       6,
+       1,
+       0,
+       1
+      ]
+     }
+    }
+   ],
+   "saves_raw": [
+    {
+     "boot": 0,
+     "place": {
+      "alive_at_end": 0,
+      "busy": 0,
+      "cut": 546,
+      "held_after": false,
+      "normal_before": 5180461,
+      "normal_peak": 5357999,
+      "overflow": 0,
+      "peak": 1392560,
+      "scopes": 1,
+      "size": 4456448,
+      "span": 1523632
+     },
+     "md_wait": [
+      10,
+      303846,
+      1093,
+      1
+     ],
+     "tables": [
+      329,
+      329,
+      176,
+      176,
+      52810,
+      52810
+     ],
+     "rows": 9000,
+     "save_heap": {
+      "after": 5181447,
+      "before": 5827557,
+      "peak": 6750559,
+      "pre_snapshot": 5180461
+     },
+     "internal": [
+      197620,
+      188644,
+      131072
+     ],
+     "c_heap": null,
+     "wdt": 4,
+     "cut": false,
+     "place_plus_normal_plus_stacks": 8003935
+    }
+   ]
+  },
+  {
+   "run": "t124g",
+   "boots": [
+    {
+     "ready_ms": null,
+     "region_blocks": [
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 576546,
+       "freed_ms": 787285,
+       "step": 15
+      },
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 576546,
+       "freed_ms": 787285,
+       "step": 15
+      },
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 576546,
+       "freed_ms": 787285,
+       "step": 15
+      }
+     ],
+     "update_asked_ms": 2564384,
+     "updates": [
+      {
+       "dur_ms": 3903,
+       "kind": "full",
+       "bytes": 0,
+       "stages": [
+        {
+         "heap": 277074,
+         "ms": 0,
+         "peak_before": 331104,
+         "stage": "request"
+        },
+        {
+         "heap": 391060,
+         "ms": 74434,
+         "peak_before": 3085470,
+         "stage": "response"
+        },
+        {
+         "heap": 391188,
+         "ms": 74476,
+         "peak_before": 391724,
+         "stage": "expanded"
+        },
+        {
+         "heap": 1328250,
+         "ms": 138144,
+         "peak_before": 1590298,
+         "stage": "parsed"
+        },
+        {
+         "heap": 1328858,
+         "ms": 138151,
+         "peak_before": 1328890,
+         "stage": "stored"
+        },
+        {
+         "heap": 1328858,
+         "ms": 138152,
+         "peak_before": 1328858,
+         "stage": "added"
+        },
+        {
+         "heap": 1608408,
+         "ms": 142629,
+         "peak_before": 1697757,
+         "stage": "verified"
+        },
+        {
+         "heap": 1722155,
+         "ms": 143942,
+         "peak_before": 1722182,
+         "stage": "partial"
+        },
+        {
+         "heap": 5110227,
+         "ms": 235724,
+         "peak_before": 6773181,
+         "stage": "replaced"
+        },
+        {
+         "heap": 4781470,
+         "ms": 246007,
+         "peak_before": 5761558,
+         "stage": "complete"
+        }
+       ],
+       "heap_peak": 6773181,
+       "c_peak": 96308,
+       "internal": [
+        197604,
+        188644,
+        131072
+       ]
+      }
+     ],
+     "tor_stacks_bytes": 428032,
+     "tor_stacks_threads": 11,
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 5163499,
+      "outside_now_min": 4599800,
+      "outside_peak_since_start": 6773181,
+      "c_heap_peak": 96472,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 9390596,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 188644
+     },
+     "warm_window": {
+      "from_ms": 0,
+      "to_ms": 2564384,
+      "outside_now_max": 5163499,
+      "outside_now_min": 5163499,
+      "outside_peak_since_start": 6773181,
+      "c_heap_peak": 96472,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 9390596,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 188644
+     },
+     "update_window": {
+      "from_ms": 2564384,
+      "to_ms": 3644384,
+      "outside_now_max": 4709884,
+      "outside_now_min": 4599800,
+      "outside_peak_since_start": 6773181,
+      "c_heap_peak": 96472,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 9855728,
+      "outside_lowest_largest": 983040
+     },
+     "rest_window": {
+      "from_ms": 3704384,
+      "to_ms": null,
+      "outside_now_max": 4609088,
+      "outside_now_min": 4607976,
+      "outside_peak_since_start": 6773181,
+      "c_heap_peak": 96472,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 9960396,
+      "outside_lowest_largest": 983040
+     },
+     "card": [
+      {
+       "base_ms": 0,
+       "body": [
+        2664,
+        4096,
+        2097152,
+        56
+       ],
+       "count": 1,
+       "kind": "body",
+       "parse_card": [
+        0,
+        0,
+        0,
+        1693409,
+        7090,
+        116,
+        0,
+        11809
+       ],
+       "parse_ms": 63661,
+       "write_card": [
+        3184469,
+        3545,
+        56,
+        12096599,
+        10656,
+        2664,
+        0,
+        0
+       ],
+       "write_ms": 71025
+      }
+     ],
+     "start_stages": [],
+     "phases": {},
+     "heap_peak_bootstrap": null,
+     "mdcard_last": null,
+     "gate_last": null,
+     "pack_last": null,
+     "wdt_last": null,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      58,
+      57,
+      1,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     },
+     "saves": [],
+     "mem_tor_last": {
+      "heap": [
+       4608090,
+       6773181
+      ],
+      "normal": [
+       4609088,
+       6773181
+      ],
+      "c_heap": [
+       0,
+       96472
+      ],
+      "blocks": [
+       3911,
+       7807
+      ],
+      "peak_top": [
+       [
+        807440,
+        "bootstrap_start"
+       ],
+       [
+        671744,
+        "bootstrap_start"
+       ],
+       [
+        454040,
+        "bootstrap_start"
+       ],
+       [
+        246524,
+        "bootstrap_start"
+       ],
+       [
+        244502,
+        "bootstrap_start"
+       ],
+       [
+        243148,
+        "bootstrap_start"
+       ],
+       [
+        240995,
+        "bootstrap_start"
+       ],
+       [
+        238762,
+        "bootstrap_start"
+       ],
+       [
+        236991,
+        "bootstrap_start"
+       ],
+       [
+        235461,
+        "bootstrap_start"
+       ]
+      ],
+      "save_checks": [
+       58,
+       57,
+       1,
+       0,
+       1
+      ]
+     }
+    }
+   ],
+   "saves_raw": []
+  },
+  {
+   "run": "t124h",
+   "boots": [
+    {
+     "ready_ms": 31094,
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 21137,
+      "compact_load": {
+       "error": null,
+       "missing_after": 1093,
+       "ms": 1752,
+       "taken": 9000,
+       "used": true
+      },
+      "stream_load": {
+       "count": 1,
+       "error": null,
+       "ms": 14857,
+       "stats": {
+        "batches": 56,
+        "bytes": 3630735,
+        "footer": 5296,
+        "header": 4152,
+        "largest_parse": 75354,
+        "ms": [
+         6383,
+         9,
+         8462
+        ],
+        "routers": 10093
+       }
+      }
+     },
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 4681508,
+      "outside_now_min": 1336706,
+      "outside_peak_since_start": 5664728,
+      "c_heap_peak": 308,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 0,
+      "outside_lowest_free": 9717560,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 225260
+     },
+     "card": [],
+     "start_stages": [
+      {
+       "stage": "verified",
+       "ms": 0,
+       "peak_before": 2635503
+      },
+      {
+       "stage": "partial",
+       "ms": 0,
+       "peak_before": 2486964
+      },
+      {
+       "stage": "replaced",
+       "ms": 0,
+       "peak_before": 5664728
+      },
+      {
+       "stage": "complete",
+       "ms": 0,
+       "peak_before": 4227964
+      }
+     ],
+     "phases": {
+      "connecting": {
+       "first_ms": 14861,
+       "last_ms": 14861,
+       "heap_max": 2353227,
+       "phase_peak_max": 2353227
+      },
+      "certificates": {
+       "first_ms": 15705,
+       "last_ms": 15705,
+       "heap_max": 2360816,
+       "phase_peak_max": 2360816
+      },
+      "ready": {
+       "first_ms": 18636,
+       "last_ms": 18636,
+       "heap_max": 4225689,
+       "phase_peak_max": 4225753
+      }
+     },
+     "heap_peak_bootstrap": 5664728,
+     "mdcard_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "gate_last": [
+      0,
+      0
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 0,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      1,
+      1,
+      0,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     },
+     "saves": [],
+     "updates": [],
+     "mem_tor_last": {
+      "heap": [
+       4680509,
+       5664728
+      ],
+      "normal": [
+       4681507,
+       5664728
+      ],
+      "c_heap": [
+       244,
+       308
+      ],
+      "blocks": [
+       3095,
+       3218
+      ],
+      "peak_top": [
+       [
+        807440,
+        "bootstrap_start"
+       ],
+       [
+        671744,
+        "bootstrap_start"
+       ],
+       [
+        524288,
+        "bootstrap_start"
+       ],
+       [
+        413813,
+        "bootstrap_start"
+       ],
+       [
+        220284,
+        "bootstrap_start"
+       ],
+       [
+        113240,
+        "bootstrap_start"
+       ],
+       [
+        98760,
+        "bootstrap_start"
+       ],
+       [
+        95712,
+        "bootstrap_start"
+       ],
+       [
+        83968,
+        "bootstrap_start"
+       ],
+       [
+        67588,
+        "bootstrap_start"
+       ]
+      ],
+      "save_checks": [
+       1,
+       1,
+       0,
+       0,
+       1
+      ]
+     }
+    }
+   ],
+   "saves_raw": []
+  }
+ ]
+}

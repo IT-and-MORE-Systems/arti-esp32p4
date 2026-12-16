@@ -686,3 +686,36 @@ ceiling, same thread stacks. Details: [#123 results](engineering/123-stream-micr
 | | |
 | --- | --- |
 | Archive 0.123.0 | 64,955,316 B, SHA-256 `a0f5574975711e39b64dcf3abe30a75cf79fd0b1ea650f4f61e701a4b49b47a8`, pinned; no lab symbol; Phone link check **PASS** (build only); microdescriptor texts through the card, the idle gate at the archive's yield points |
+
+## 24. The save after a cold start, the refresh and the cold peak under 8 MB (#124)
+
+Archive **0.124.1** replaces 0.123.0 (0.124.0 was pinned and withdrawn in #124: its save wait could hold a save
+for as long as microdescriptors stayed missing). Same API, same region (7 MiB, fixed layout of section 15), same
+start ceiling, same thread stacks, the same idle gate (section 23; no gate in the cell reactors). Details:
+[#124 results](engineering/124-save-under-8-results.md).
+
+- **The directory's policy table holds each exit policy once.** A directory built from downloaded texts (every
+  cold start) kept one table entry and one allocation per parsed microdescriptor (about 14,700 for 185 values,
+  about 0.8 MB of Tor's heap), and a refresh after it copied that table while both directories lived. The table
+  now finds a policy by its value (stock's equality); every answer is unchanged (side-by-side against stock,
+  0 differences).
+- **A due save waits for the missing microdescriptors**, at most 300 s from its first check: right after a
+  cold start (or a refresh) the save otherwise ran while the last microdescriptor responses were still arriving
+  and being parsed beside it. When Arti cannot get the rest (it gives up after its download attempts and tries
+  again later), the save goes ahead after the 300 s. Nothing for the device to do.
+- **Rows:** `dir_saved` gains `md_wait`: [checks that held the save, the last wait in ms, microdescriptors still
+  missing when the save went ahead, saves that went ahead at the limit]. `dir_saved.compact.tables` now shows
+  each policy once.
+- **Measured on the desk board** (Phone-like heap, 7 MiB region, card FAT16 with 16 KiB clusters; Tor's total =
+  region in use + heap outside at its peak + C heap + stacks): cold start without load **7.17 MB (met**, #123:
+  8.48 MB), the save right after it **7.37 MB (met)**; cold start under the display load **6.31 MB (met)** with
+  slow directory connections, **8.12 MB (not met)** with a fast network (microdescriptor responses arriving
+  together), the save right after the latter **8.10 MB (not met)**; a refresh under the load could not be measured in #124 (no newer consensus reached the board in two waits). The region is 0 B during every
+  start; the save spans at most 1.53 MB of the text place. #123's save totals counted the place twice (corrected:
+  8.36 to 8.82 MB).
+- **Region size:** kept at 7 MiB; the measurements allow about 4.25 MiB with the current layout (unchanged).
+
+| | |
+| --- | --- |
+| Archive 0.124.1 | 64,978,508 B, SHA-256 `cdd62012fd3d1a547d5d8d4be62c982f08c34e911acc45a576d06290bbab7d9f`, pinned; no lab symbol; Phone link check **PASS** (build only) |
+| Archive 0.124.0 (withdrawn) | 64,978,164 B, SHA-256 `430291985c4a1b7bdd640e4a92b63e666524d63fa368d0cd499dc083396d7f9b`; do not use (the save wait above, before its fix) |
