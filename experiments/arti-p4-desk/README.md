@@ -407,3 +407,12 @@ or a first boot without READY. `sum120.py PRIVATE/runs/RUN`: per boot READY, reg
 outside, C heap, the last `torstk`, the stream load, the save rows, the update rows and the warm / update / rest
 windows around `dir_update_asked`. Numbers: [`evidence/stream-120.json`](evidence/stream-120.json). Results:
 [#120](../../docs/engineering/120-stream-consensus-results.md).
+
+**#125 (r125a, built, not flashed; lab `lab/lab125.patch` against "lab124 state (r124b)"):** microdescriptor
+response bodies through the card (`tor-dirclient` `lab_card::SpoolWriter`/`SpoolFile`, files `mdrN.txt`, one
+decode at a time, read back at apply; switch `lab_card::set_md_spool`), the late microdescriptors handed to the
+directory in use (`tor-dirmgr` `state.rs` `get_netdir_change`), Tor's card files under two permits
+(`lab_card::gate`; `FileSlots` and `MdFile` hold no handle between operations; a diff apply reserves both). Rows
+`res.mdspool`, `res.cardfiles`, `dir_saved.cardfiles`. Host tests: `md_spool_125_*` (tor-dirclient, run with
+`--test-threads=1`), `late_microdescs_reach_netdir_125` (tor-dirmgr `--lib`), `files_125` (p4-tor,
+`host-compact`). Results: [#125](../../docs/engineering/125-md-inflight-results.md).

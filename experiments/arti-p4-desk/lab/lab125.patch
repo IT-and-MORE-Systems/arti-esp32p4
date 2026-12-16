@@ -1,0 +1,1476 @@
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index 1934dff..07ac491 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -131,11 +131,177 @@ pub fn timed_open<T>(f: impl FnOnce() -> T) -> T {
+     r
+ }
+ 
++/// #125: Tor's open files on the card, at most [`gate::MAX_OPEN`] at once.
++///
++/// The desk card mount allows 4 open files for the whole image; Tor takes at
++/// most two of them. Every card file of Tor is opened under a [`gate::Permit`]
++/// (held while the file is open). A phase that needs two files at once (a
++/// diff applied from one file into another, a save) reserves both first
++/// ([`gate::reserve`]), so two such phases never wait on each other; files the
++/// reserving thread opens draw from its reservation. A wait longer than
++/// [`gate::WAIT_MAX`] goes ahead anyway and is counted (`over`), so a mistake
++/// shows in the counters instead of a hang.
++pub mod gate {
++    use std::cell::RefCell;
++    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++    use std::sync::{Arc, Condvar, Mutex};
++    use std::time::{Duration, Instant};
++
++    /// Most card files Tor holds open at once.
++    pub const MAX_OPEN: u32 = 2;
++    /// Longest wait for a permit before going ahead (counted as `over`).
++    pub const WAIT_MAX: Duration = Duration::from_secs(30);
++
++    /// Permits out (files open or reserved).
++    static OUT: Mutex<u32> = Mutex::new(0);
++    static CV: Condvar = Condvar::new();
++    /// [permits out now, peak, waits, over (went ahead after WAIT_MAX), refused tries, reservations].
++    pub static COUNTS: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
++
++    thread_local! {
++        /// This thread's reservation: permits still free in it.
++        static SPARE: RefCell<Option<Arc<AtomicU32>>> = const { RefCell::new(None) };
++    }
++
++    /// The counters (see [`COUNTS`]).
++    pub fn counts() -> [u32; 6] {
++        std::array::from_fn(|i| COUNTS[i].load(Relaxed))
++    }
++    /// Restart the peak at the number out now (tests, a new phase).
++    pub fn reset_peak() {
++        let out = *OUT.lock().unwrap_or_else(|e| e.into_inner());
++        COUNTS[1].store(out, Relaxed);
++    }
++
++    fn take_global(n: u32, wait: bool) -> bool {
++        let mut out = OUT.lock().unwrap_or_else(|e| e.into_inner());
++        if *out + n > MAX_OPEN {
++            if !wait {
++                COUNTS[4].fetch_add(1, Relaxed);
++                return false;
++            }
++            COUNTS[2].fetch_add(1, Relaxed);
++            let end = Instant::now() + WAIT_MAX;
++            while *out + n > MAX_OPEN {
++                let now = Instant::now();
++                if now >= end {
++                    COUNTS[3].fetch_add(1, Relaxed);
++                    break;
++                }
++                out = CV.wait_timeout(out, end - now).unwrap_or_else(|e| e.into_inner()).0;
++            }
++        }
++        *out += n;
++        COUNTS[0].store(*out, Relaxed);
++        COUNTS[1].fetch_max(*out, Relaxed);
++        true
++    }
++    fn give_global(n: u32) {
++        let mut out = OUT.lock().unwrap_or_else(|e| e.into_inner());
++        *out = out.saturating_sub(n);
++        COUNTS[0].store(*out, Relaxed);
++        CV.notify_all();
++    }
++
++    /// The right to have one card file open.
++    #[derive(Debug)]
++    pub struct Permit(Option<Arc<AtomicU32>>);
++
++    impl Drop for Permit {
++        fn drop(&mut self) {
++            match self.0.take() {
++                Some(spare) => {
++                    spare.fetch_add(1, Relaxed);
++                }
++                None => give_global(1),
++            }
++        }
++    }
++
++    fn from_reserve() -> Option<Permit> {
++        SPARE.with(|s| {
++            let s = s.borrow();
++            let spare = s.as_ref()?;
++            spare.fetch_update(Relaxed, Relaxed, |n| n.checked_sub(1)).ok()?;
++            Some(Permit(Some(Arc::clone(spare))))
++        })
++    }
++
++    /// A permit: from this thread's reservation, else one of Tor's (waits
++    /// while Tor holds [`MAX_OPEN`]).
++    pub fn acquire() -> Permit {
++        if let Some(p) = from_reserve() {
++            return p;
++        }
++        take_global(1, true);
++        Permit(None)
++    }
++
++    /// A permit if one is free now.
++    pub fn try_acquire() -> Option<Permit> {
++        if let Some(p) = from_reserve() {
++            return Some(p);
++        }
++        take_global(1, false).then_some(Permit(None))
++    }
++
++    /// `n` permits for this thread at once (released when this goes).
++    #[derive(Debug)]
++    pub struct Reserve {
++        n: u32,
++        prev: Option<Arc<AtomicU32>>,
++    }
++
++    /// Reserve `n` permits for the files this thread opens until the result is
++    /// dropped. Inside a reservation of this thread, nothing more is reserved.
++    pub fn reserve(n: u32) -> Reserve {
++        let nested = SPARE.with(|s| s.borrow().is_some());
++        if nested {
++            return Reserve { n: 0, prev: SPARE.with(|s| s.borrow().clone()) };
++        }
++        take_global(n, true);
++        COUNTS[5].fetch_add(1, Relaxed);
++        let spare = Arc::new(AtomicU32::new(n));
++        let prev = SPARE.with(|s| s.borrow_mut().replace(spare));
++        Reserve { n, prev }
++    }
++
++    impl Drop for Reserve {
++        fn drop(&mut self) {
++            if self.n == 0 {
++                return;
++            }
++            SPARE.with(|s| *s.borrow_mut() = self.prev.take());
++            give_global(self.n);
++        }
++    }
++
++    static STRICT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    /// Tests: a file that would be Tor's third open one is refused at once
++    /// (as the card mount refuses a file beyond its limit) instead of waited for.
++    pub fn set_strict(on: bool) {
++        STRICT.store(on, Relaxed);
++    }
++
++    /// Open a file under a permit (the permit goes with the file).
++    pub fn open<T>(f: impl FnOnce() -> std::io::Result<T>) -> std::io::Result<(T, Permit)> {
++        let p = if STRICT.load(Relaxed) {
++            try_acquire().ok_or_else(|| std::io::Error::other("too many open card files"))?
++        } else {
++            acquire()
++        };
++        let t = super::timed_open(f)?;
++        Ok((t, p))
++    }
++}
++
+ /// A file written through one aligned 64 KiB buffer: whole buffers at offsets
+ /// that are multiples of 64 KiB, the rest at [`CardWriter::finish`], then one
+ /// sync. Optionally the SHA3-256 of everything written.
+ pub struct CardWriter {
+     f: std::fs::File,
++    /// #125: the file's permit (see [`gate`]).
++    _permit: gate::Permit,
+     buf: Box<Page>,
+     fill: usize,
+     len: u64,
+@@ -145,8 +311,12 @@ pub struct CardWriter {
+ impl CardWriter {
+     /// A writer at the start of `f` (an empty file); `sha3`: digest it.
+     pub fn new(f: std::fs::File, sha3: bool) -> io::Result<CardWriter> {
++        Self::with_permit(f, sha3, gate::acquire())
++    }
++    /// #125: as [`CardWriter::new`] for a file opened under `permit`.
++    pub fn with_permit(f: std::fs::File, sha3: bool, permit: gate::Permit) -> io::Result<CardWriter> {
+         let buf = page().ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
+-        Ok(CardWriter { f, buf, fill: 0, len: 0, sha: sha3.then(tor_llcrypto::d::Sha3_256::new) })
++        Ok(CardWriter { f, _permit: permit, buf, fill: 0, len: 0, sha: sha3.then(tor_llcrypto::d::Sha3_256::new) })
+     }
+     /// Bytes written so far.
+     pub fn len(&self) -> u64 {
+@@ -154,14 +324,19 @@ impl CardWriter {
+     }
+     /// Write what is buffered, sync, and return the file, its length and (if
+     /// asked) its SHA3-256.
+-    pub fn finish(mut self) -> io::Result<(std::fs::File, u64, [u8; 32])> {
++    pub fn finish(self) -> io::Result<(std::fs::File, u64, [u8; 32])> {
++        let (f, len, d, _permit) = self.finish_permit()?;
++        Ok((f, len, d))
++    }
++    /// #125: as [`CardWriter::finish`], with the file's permit (keep it while the file is open).
++    pub fn finish_permit(mut self) -> io::Result<(std::fs::File, u64, [u8; 32], gate::Permit)> {
+         if self.fill > 0 {
+             timed_write(&mut self.f, &self.buf[..self.fill])?;
+             self.fill = 0;
+         }
+         timed_sync(&self.f)?;
+         let d = self.sha.take().map(|s| s.finalize().into()).unwrap_or([0; 32]);
+-        Ok((self.f, self.len, d))
++        Ok((self.f, self.len, d, self._permit))
+     }
+ }
+ 
+@@ -189,6 +364,8 @@ impl Write for CardWriter {
+ /// A file read through one aligned 64 KiB buffer (whole buffers from offset 0).
+ pub struct CardReader {
+     f: std::fs::File,
++    /// #125: the file's permit (see [`gate`]).
++    _permit: gate::Permit,
+     buf: Box<Page>,
+     pos: usize,
+     end: usize,
+@@ -197,9 +374,9 @@ pub struct CardReader {
+ impl CardReader {
+     /// Open `path` for reading.
+     pub fn open(path: &std::path::Path) -> io::Result<CardReader> {
+-        let f = timed_open(|| std::fs::File::open(path))?;
++        let (f, _permit) = gate::open(|| std::fs::File::open(path))?;
+         let buf = page().ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
+-        Ok(CardReader { f, buf, pos: 0, end: 0 })
++        Ok(CardReader { f, _permit, buf, pos: 0, end: 0 })
+     }
+ }
+ 
+@@ -312,7 +489,7 @@ impl BodyFile {
+     }
+     /// The first bytes of the file (to tell a diff from a consensus).
+     pub fn head(&self, n: usize) -> io::Result<Vec<u8>> {
+-        let mut f = std::fs::File::open(&self.path)?;
++        let (mut f, _permit) = gate::open(|| std::fs::File::open(&self.path))?;
+         let mut v = vec![0u8; n];
+         let mut got = 0;
+         while got < n {
+@@ -327,7 +504,10 @@ impl BodyFile {
+     }
+     /// The whole file as text, its digest checked (a diff is small).
+     pub fn read_checked(&self) -> io::Result<String> {
+-        let s = std::fs::read_to_string(&self.path)?;
++        let s = {
++            let _permit = gate::acquire();
++            std::fs::read_to_string(&self.path)?
++        };
+         let d: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(s.as_bytes()).into();
+         if d != self.whole || s.len() as u64 != self.len {
+             return Err(io::Error::new(io::ErrorKind::InvalidData, "body file changed on the card"));
+@@ -349,6 +529,8 @@ impl Drop for BodyFile {
+ pub(crate) struct FileSink {
+     path: PathBuf,
+     f: std::fs::File,
++    /// #125: the file's permit (see [`gate`]).
++    _permit: gate::Permit,
+     sha: tor_llcrypto::d::Sha3_256,
+     len: u64,
+     done: bool,
+@@ -360,10 +542,10 @@ impl FileSink {
+         let dir = BODY_DIR.read().ok()?.clone()?;
+         let n = BODY_SEQ.fetch_add(1, Relaxed) % 10_000;
+         let path = dir.join(format!("{BODY_PREFIX}{n}.txt"));
+-        let f = timed_open(|| {
++        let f = gate::open(|| {
+             std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)
+         });
+-        Some(f.map(|f| FileSink { path, f, sha: tor_llcrypto::d::Sha3_256::new(), len: 0, done: false }))
++        Some(f.map(|(f, _permit)| FileSink { path, f, _permit, sha: tor_llcrypto::d::Sha3_256::new(), len: 0, done: false }))
+     }
+ 
+     /// Sync and close: the body file (removed again if this fails).
+@@ -431,3 +613,182 @@ pub fn decode_to_file_for_test(body: &[u8], dir: &std::path::Path, block: usize,
+     };
+     sink.finish(stats).map_err(|e| e.to_string())
+ }
++
++// ---------------------------------------------------------------------------
++// #125: microdescriptor response bodies on the card.
++//
++// A microdescriptor response is read off the network into a file on the card
++// (`mdrN.txt`, one 64 KiB piece in RAM per request in flight), decoded there
++// one response at a time (`DECODE`: the wire bytes and the decoded text of one
++// response are in RAM together, as before, but never two responses), and the
++// decoded text goes back into the same file. The directory manager reads it
++// back when it applies the response (`DirResponse::lab_load_spool`). Arti's
++// parallel requests are unchanged; what they bring waits on the card.
++
++static MD_SPOOL: AtomicBool = AtomicBool::new(true);
++/// File name prefix of a spooled body (8.3 names: "mdr" and up to 5 digits).
++pub const SPOOL_PREFIX: &str = "mdr";
++static SPOOL_SEQ: AtomicU32 = AtomicU32::new(0);
++/// [bodies spooled, wire bytes, text bytes, card writes, permit waits (10 ms
++/// steps), most bodies decoded in RAM at once, bodies read back, refused on
++/// read (changed on the card)].
++pub static SPOOL: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
++/// Bodies being decoded in RAM now.
++static DECODING: AtomicU32 = AtomicU32::new(0);
++/// One response decoded at a time.
++pub(crate) static DECODE: futures::lock::Mutex<()> = futures::lock::Mutex::new(());
++
++/// #125: microdescriptor bodies go to the card (default on; only when a body
++/// folder is set, see [`set_body_dir`]).
++pub fn set_md_spool(on: bool) {
++    MD_SPOOL.store(on, Relaxed);
++}
++/// #125: whether microdescriptor bodies go to the card now.
++pub fn md_spool_on() -> bool {
++    MD_SPOOL.load(Relaxed) && body_dir_set()
++}
++/// #125: the counters (see [`SPOOL`]).
++pub fn spool_stats() -> [u32; 8] {
++    std::array::from_fn(|i| SPOOL[i].load(Relaxed))
++}
++fn spool_count(i: usize, n: u64) {
++    SPOOL[i].fetch_add(u32::try_from(n).unwrap_or(u32::MAX), Relaxed);
++}
++
++/// #125: a body decoded in RAM (counted while it lives).
++pub(crate) struct Decoding;
++impl Decoding {
++    pub(crate) fn start() -> Decoding {
++        let n = DECODING.fetch_add(1, Relaxed) + 1;
++        SPOOL[5].fetch_max(n, Relaxed);
++        Decoding
++    }
++}
++impl Drop for Decoding {
++    fn drop(&mut self) {
++        DECODING.fetch_sub(1, Relaxed);
++    }
++}
++
++/// #125: a decoded microdescriptor body in a file on the card; removed when this goes.
++#[derive(Debug)]
++pub struct SpoolFile {
++    /// Its path.
++    pub path: PathBuf,
++    /// Its length.
++    pub len: u64,
++    whole: [u8; 32],
++}
++
++impl SpoolFile {
++    /// The whole text, its length and SHA3-256 checked.
++    pub fn read_checked(&self) -> io::Result<Vec<u8>> {
++        let v = {
++            let (mut f, _permit) = gate::open(|| std::fs::File::open(&self.path))?;
++            let mut v = Vec::new();
++            v.try_reserve_exact(self.len as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++            f.read_to_end(&mut v)?;
++            v
++        };
++        let d: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(&v).into();
++        if d != self.whole || v.len() as u64 != self.len {
++            spool_count(7, 1);
++            return Err(io::Error::new(io::ErrorKind::InvalidData, "microdescriptor body changed on the card"));
++        }
++        spool_count(6, 1);
++        Ok(v)
++    }
++}
++
++impl Drop for SpoolFile {
++    fn drop(&mut self) {
++        let _ = timed_open(|| std::fs::remove_file(&self.path));
++    }
++}
++
++/// #125: a spool file being written (the wire bytes, then the text). Each
++/// write opens the file under a permit and closes it again.
++pub(crate) struct SpoolWriter {
++    path: PathBuf,
++    len: u64,
++    sha: tor_llcrypto::d::Sha3_256,
++    made: bool,
++}
++
++impl SpoolWriter {
++    /// A new spool file name in the body folder; `None`: no folder or switched off.
++    pub(crate) fn new() -> Option<SpoolWriter> {
++        if !MD_SPOOL.load(Relaxed) {
++            return None;
++        }
++        let dir = BODY_DIR.read().ok()?.clone()?;
++        let n = SPOOL_SEQ.fetch_add(1, Relaxed) % 100_000;
++        Some(SpoolWriter { path: dir.join(format!("{SPOOL_PREFIX}{n}.txt")), len: 0, sha: tor_llcrypto::d::Sha3_256::new(), made: false })
++    }
++
++    /// Bytes written.
++    pub(crate) fn len(&self) -> u64 {
++        self.len
++    }
++
++    /// Append `data` (the file is created by the first call).
++    pub(crate) fn append(&mut self, data: &[u8], _permit: &gate::Permit) -> io::Result<()> {
++        let made = self.made;
++        let mut f = timed_open(|| {
++            std::fs::OpenOptions::new().write(true).create(true).truncate(!made).append(made).open(&self.path)
++        })?;
++        self.made = true;
++        timed_write(&mut f, data)?;
++        drop(f);
++        self.sha.update(data);
++        self.len += data.len() as u64;
++        spool_count(3, 1);
++        spool_count(1, data.len() as u64);
++        Ok(())
++    }
++
++    /// What was written, read back (its length and digest checked).
++    pub(crate) fn read_back(&mut self, _permit: &gate::Permit) -> io::Result<Vec<u8>> {
++        let mut v = Vec::new();
++        if self.made {
++            let mut f = timed_open(|| std::fs::File::open(&self.path))?;
++            v.try_reserve_exact(self.len as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++            f.read_to_end(&mut v)?;
++        }
++        let d: [u8; 32] = std::mem::take(&mut self.sha).finalize().into();
++        let want: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(&v).into();
++        if d != want || v.len() as u64 != self.len {
++            spool_count(7, 1);
++            return Err(io::Error::new(io::ErrorKind::InvalidData, "microdescriptor body changed on the card"));
++        }
++        Ok(v)
++    }
++
++    /// Replace the file's content by `text`: the spooled body.
++    pub(crate) fn into_text(mut self, text: &[u8], _permit: &gate::Permit) -> io::Result<SpoolFile> {
++        {
++            let mut f = timed_open(|| std::fs::File::create(&self.path))?;
++            self.made = true;
++            timed_write(&mut f, text)?;
++        }
++        spool_count(0, 1);
++        spool_count(2, text.len() as u64);
++        let whole: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(text).into();
++        let path = std::mem::take(&mut self.path);
++        self.made = false;
++        Ok(SpoolFile { path, len: text.len() as u64, whole })
++    }
++}
++
++impl Drop for SpoolWriter {
++    fn drop(&mut self) {
++        if self.made {
++            let _ = timed_open(|| std::fs::remove_file(&self.path));
++        }
++    }
++}
++
++/// #125: count one 10 ms wait for a permit.
++pub(crate) fn spool_wait() {
++    spool_count(4, 1);
++}
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 995166e..f6ee117 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -341,6 +341,66 @@ where
+         lab::note_consensus_encoding(header.encoding.as_deref());
+         lab::trace::begin();
+     }
++    // #125 lab: a microdescriptor body read into a file on the card, then
++    // decoded one response at a time by the same decoders and limits as
++    // below (the one-shot decoders for xz and zstd, Arti's stream decoders for
++    // deflate and identity), and its text put back into that file. Errors are
++    // the same errors at the same point (before this function returns), so
++    // the directory manager counts them as before.
++    #[cfg(feature = "xz")]
++    if req_kind == 2 && crate::lab_card::md_spool_on() {
++        if let Some(mut sp) = crate::lab_card::SpoolWriter::new() {
++            let encoding = header.encoding.as_deref();
++            let one = lab::one_shot(encoding, anonymized);
++            if one.is_none() {
++                // An encoding Arti does not decode fails before the body, as below.
++                get_decoder(futures::io::Cursor::new(&[][..]), encoding, anonymized).map_err(wrap_err)?;
++            }
++            let mut none = Vec::new();
++            let read = read_body_inner(runtime, &mut buffered, maxlen, &mut none, false, Some(&mut sp)).await;
++            let wire = sp.len();
++            let _one_at_a_time = crate::lab_card::DECODE.lock().await;
++            let permit = spool_permit(runtime).await.map_err(wrap_err)?;
++            let decoding = crate::lab_card::Decoding::start();
++            let t = std::time::Instant::now();
++            let mut result = Vec::new();
++            let ok: RequestResult<()> = match sp.read_back(&permit) {
++                Err(e) => Err(RequestError::IoError(Arc::new(e))),
++                Ok(compressed) => match one {
++                    Some(kind) => match read {
++                        Ok(()) => lab::decode(kind, &compressed, maxlen, &mut result, false),
++                        Err(e) => Err(e),
++                    },
++                    None => {
++                        let dec = match get_decoder(futures::io::Cursor::new(compressed), encoding, anonymized) {
++                            Ok(d) => read_and_decompress(runtime, d, maxlen, &mut result).await,
++                            Err(e) => Err(e),
++                        };
++                        // A cut body: the error of the read, the text decoded up to it.
++                        match read {
++                            Err(e) => Err(e),
++                            Ok(()) => dec,
++                        }
++                    }
++                },
++            };
++            note(200, t.elapsed(), wire, result.len() as u64);
++            let ok = match (partial_ok, ok, result.len()) {
++                (true, Err(e), n) if n > 0 => Err(e),
++                (_, Err(e), _) => return Err(wrap_err(e)),
++                (_, Ok(()), _) => Ok(()),
++            };
++            let file = sp
++                .into_text(&result, &permit)
++                .map_err(|e| wrap_err(RequestError::IoError(Arc::new(e))))?;
++            drop(result);
++            drop(decoding);
++            drop(permit);
++            let mut r = DirResponse::new(method, 200, None, ok.err(), vec![], source);
++            r.lab_set_spool(file);
++            return Ok(r);
++        }
++    }
+     let mut result = Vec::new();
+     // #122 lab: a consensus decoded into a file on the card.
+     #[allow(unused_mut)]
+@@ -574,16 +634,61 @@ where
+ /// and timed exactly as before, but not kept (a consensus body that a decoder
+ /// thread already writes to the card): one piece is reused, `result` stays empty.
+ async fn read_and_decompress_keep<S, SP>(
++    runtime: &SP,
++    stream: S,
++    maxlen: usize,
++    result: &mut Vec<u8>,
++    keep: bool,
++) -> RequestResult<()>
++where
++    S: AsyncRead + Unpin,
++    SP: SleepProvider,
++{
++    read_body_inner(runtime, stream, maxlen, result, keep, None).await
++}
++
++/// #125: a permit for one card file, waited for in 10 ms steps (at most 60 s).
++#[cfg(feature = "xz")]
++async fn spool_permit<SP: SleepProvider>(runtime: &SP) -> RequestResult<crate::lab_card::gate::Permit> {
++    for _ in 0..6000 {
++        if let Some(p) = crate::lab_card::gate::try_acquire() {
++            return Ok(p);
++        }
++        crate::lab_card::spool_wait();
++        runtime.sleep(Duration::from_millis(10)).await;
++    }
++    Err(RequestError::IoError(Arc::new(std::io::Error::from(std::io::ErrorKind::TimedOut))))
++}
++
++/// #125: put `data` into the spool file.
++#[cfg(feature = "xz")]
++async fn spool_put<SP: SleepProvider>(runtime: &SP, sp: &mut crate::lab_card::SpoolWriter, data: &[u8]) -> RequestResult<()> {
++    let p = spool_permit(runtime).await?;
++    sp.append(data, &p).map_err(|e| RequestError::IoError(Arc::new(e)))
++}
++
++/// The spool writer type (a placeholder without the lab's card files).
++#[cfg(feature = "xz")]
++type SpoolW = crate::lab_card::SpoolWriter;
++#[cfg(not(feature = "xz"))]
++type SpoolW = ();
++
++/// [`read_and_decompress_keep`]; #125: with `spool`, the bytes go to that
++/// file on the card piece by piece (read, counted, timed and limited exactly
++/// as before; `result` stays empty).
++async fn read_body_inner<S, SP>(
+     runtime: &SP,
+     mut stream: S,
+     maxlen: usize,
+     result: &mut Vec<u8>,
+     keep: bool,
++    #[allow(unused_mut)] mut spool: Option<&mut SpoolW>,
+ ) -> RequestResult<()>
+ where
+     S: AsyncRead + Unpin,
+     SP: SleepProvider,
+ {
++    let keep = keep && spool.is_none();
+     // #084: the body is collected in 64 KiB pieces and joined into one block of
+     // exactly its final size at the end. A growing Vec would double its block
+     // (a 4 MiB block for a 3.6 MiB consensus, and a copy of the old one); the
+@@ -612,6 +717,13 @@ where
+ 
+     let status: RequestResult<()> = loop {
+         if !keep && fill == PIECE && !pieces.is_empty() {
++            // #125: a full piece goes to the spool file before it is reused.
++            #[cfg(feature = "xz")]
++            if let Some(sp) = spool.as_deref_mut() {
++                if let Err(e) = spool_put(runtime, sp, &pieces[0]).await {
++                    break Err(e);
++                }
++            }
+             fill = 0;
+         }
+         if fill == PIECE {
+@@ -668,6 +780,20 @@ where
+     };
+ 
+     tr.finish();
++    // #125: the last piece (also of a cut body: a partial response keeps what came).
++    #[cfg(feature = "xz")]
++    if let Some(sp) = spool.as_deref_mut() {
++        let room = maxlen.saturating_sub(sp.len() as usize);
++        let n = if pieces.is_empty() { 0 } else { fill.min(PIECE).min(room) };
++        if n > 0 {
++            if let Err(e) = spool_put(runtime, sp, &pieces[0][..n]).await {
++                result.clear();
++                return status.and(Err(e));
++            }
++        }
++    }
++    #[cfg(not(feature = "xz"))]
++    let _ = spool;
+     if !keep {
+         result.clear();
+         return status;
+@@ -1877,4 +2003,187 @@ mod test {
+             }
+         ));
+     }
++
++    // ---- #125: microdescriptor bodies through the card ----
++
++    /// What a response gave: status, body, partial, error (Debug), and whether it was spooled.
++    #[cfg(feature = "xz")]
++    type Seen = std::result::Result<(u16, Vec<u8>, bool, Option<String>, bool), String>;
++
++    #[cfg(feature = "xz")]
++    fn seen(r: Result<DirResponse>) -> Seen {
++        match r {
++            Err(e) => Err(format!("{e:?}")),
++            Ok(mut d) => {
++                let had = d.lab_has_spool();
++                d.lab_load_spool().map_err(|e| format!("load: {e}"))?;
++                Ok((d.status_code(), d.output_unchecked().to_vec(), d.is_partial(), d.error().map(|e| format!("{e:?}")), had))
++            }
++        }
++    }
++
++    #[cfg(feature = "xz")]
++    fn md_req(n: usize) -> request::MicrodescRequest {
++        (0..n).map(|i| [i as u8; 32]).collect()
++    }
++
++    #[cfg(feature = "xz")]
++    fn spool_dir(name: &str) -> std::path::PathBuf {
++        let d = std::env::temp_dir().join(format!("dirclient125-{name}-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
++        std::fs::create_dir_all(&d).unwrap();
++        d
++    }
++
++    #[cfg(feature = "xz")]
++    fn left_files(d: &std::path::Path) -> usize {
++        std::fs::read_dir(d).unwrap().count()
++    }
++
++    #[cfg(feature = "xz")]
++    fn http(enc: Option<&str>, body: &[u8]) -> Vec<u8> {
++        let mut v: Vec<u8> = b"HTTP/1.0 200 OK\r\n".to_vec();
++        if let Some(e) = enc {
++            v.extend(format!("Content-Encoding: {e}\r\n").as_bytes());
++        }
++        v.extend(b"\r\n");
++        v.extend(body);
++        v
++    }
++
++    #[cfg(feature = "xz")]
++    fn md_text(n: usize) -> Vec<u8> {
++        let mut t = Vec::new();
++        for i in 0..n {
++            t.extend(format!("onion-key\n-----BEGIN RSA PUBLIC KEY-----\nMIGJAoGBA{i:08}\n-----END RSA PUBLIC KEY-----\nntor-onion-key {i:043}=\nfamily $AAAA{i:036}\np accept 80,443\nid ed25519 {i:043}\n").as_bytes());
++        }
++        t
++    }
++
++    /// The same response through RAM (stock's path in the lab) and through the
++    /// card: the same outcome, the same body, the same partial flag and error.
++    #[cfg(feature = "xz")]
++    fn same_both_ways(name: &str, n_md: usize, response: &[u8]) -> (Seen, Seen) {
++        let d = spool_dir(name);
++        crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++        eprintln!("125 {name}: ram");
++        let ram = seen(run_download_test(md_req(n_md), response).0);
++        eprintln!("125 {name}: card");
++        crate::lab_card::set_body_dir(Some(d.clone()), 4096, 512 * 1024);
++        crate::lab_card::gate::reset_peak();
++        let card = seen(run_download_test(md_req(n_md), response).0);
++        crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++        let strip = |s: &Seen| s.clone().map(|(a, b, c, e, _)| (a, b, c, e));
++        assert_eq!(strip(&ram), strip(&card), "{name}: RAM and card differ");
++        if let Ok(x) = &ram {
++            assert!(!x.4, "{name}: spooled with no body folder");
++        }
++        if let Ok(x) = &card {
++            assert!(x.4, "{name}: a 200 body that was not spooled");
++        }
++        assert_eq!(left_files(&d), 0, "{name}: files left on the card");
++        let g = crate::lab_card::gate::counts();
++        assert_eq!(g[0], 0, "{name}: card permits still out");
++        assert!(g[1] <= crate::lab_card::gate::MAX_OPEN, "{name}: peak {}", g[1]);
++        let _ = std::fs::remove_dir_all(&d);
++        (ram, card)
++    }
++
++    #[cfg(feature = "xz")]
++    static SPOOL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
++
++    #[cfg(feature = "xz")]
++    #[test]
++    fn md_spool_125_against_ram() {
++        let _l = SPOOL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
++        let fish = hex::decode("789cf3cf4b5548cb2cce500829cf8730825253200ca79c52881c00e5970c88").unwrap();
++        let cut = hex::decode("789cf3cf4b5548cb2cce500829cf8730825253200ca79c52881c00e5").unwrap();
++        let mut fish_cut = fish.clone();
++        fish_cut.extend(&cut);
++        let text = md_text(1500);
++        let z = zstd::bulk::compress(&text, 3).unwrap();
++        let mut z_bad = z.clone();
++        let mid = z_bad.len() / 2;
++        z_bad[mid] ^= 0x55;
++        let z_cut = z[..z.len() / 2].to_vec();
++        let mut ok = 0;
++        for (name, n, resp) in [
++            ("identity", 2, http(None, b"This is where the descs would go.")),
++            ("identity-big", 60, http(Some("identity"), &text[..300_000.min(text.len())])),
++            ("deflate", 2, http(Some("deflate"), &fish)),
++            ("deflate-cut-1", 1, http(Some("deflate"), &fish_cut)),
++            ("deflate-cut-2", 2, http(Some("deflate"), &fish_cut)),
++            ("zstd", 60, http(Some("x-zstd"), &z)),
++            ("zstd-bad", 60, http(Some("x-zstd"), &z_bad)),
++            ("zstd-cut", 60, http(Some("x-zstd"), &z_cut)),
++            // Just over the limit (8 KiB per microdescriptor): the test stream
++            // cannot take much more once the client stops reading.
++            ("too-long-1", 1, http(None, &text[..8 * 1024 + 200])),
++            ("too-long-2", 2, http(None, &text[..16 * 1024 + 200])),
++            ("unknown-encoding", 2, http(Some("x-foo"), b"abc")),
++            ("bad-utf8", 2, http(None, &[0, 159, 146, 150])),
++        ] {
++            let (ram, _card) = same_both_ways(name, n, &resp);
++            if ram.is_ok() {
++                ok += 1;
++            }
++        }
++        assert!(ok >= 6, "{ok}");
++        let st = crate::lab_card::spool_stats();
++        assert!(st[5] <= 1, "two bodies decoded at once: {st:?}");
++    }
++
++    /// A body changed on the card between its write and its read is refused.
++    #[cfg(feature = "xz")]
++    #[test]
++    fn md_spool_125_changed_on_card() {
++        let _l = SPOOL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
++        let d = spool_dir("changed");
++        crate::lab_card::set_body_dir(Some(d.clone()), 4096, 512 * 1024);
++        let text = md_text(200);
++        let (r, _) = run_download_test(md_req(20), &http(None, &text));
++        crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++        let mut r = r.unwrap();
++        assert!(r.lab_has_spool());
++        let f = std::fs::read_dir(&d).unwrap().next().unwrap().unwrap().path();
++        let mut v = std::fs::read(&f).unwrap();
++        v[100] ^= 1;
++        std::fs::write(&f, &v).unwrap();
++        let e = r.lab_load_spool().unwrap_err();
++        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
++        assert_eq!(left_files(&d), 0);
++        let _ = std::fs::remove_dir_all(&d);
++    }
++
++    /// Seven responses arriving together: never two bodies decoded in RAM at
++    /// once, every body as sent, at most two card files open.
++    #[cfg(feature = "xz")]
++    #[test]
++    fn md_spool_125_seven_at_once() {
++        let _l = SPOOL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
++        let d = spool_dir("seven");
++        crate::lab_card::set_body_dir(Some(d.clone()), 4096, 512 * 1024);
++        crate::lab_card::gate::reset_peak();
++        let text = std::sync::Arc::new(md_text(1500));
++        let z = std::sync::Arc::new(zstd::bulk::compress(&text, 3).unwrap());
++        let hs: Vec<_> = (0..7).map(|_| {
++            let (text, z) = (text.clone(), z.clone());
++            std::thread::spawn(move || {
++                let (r, _) = run_download_test(md_req(60), &http(Some("x-zstd"), &z));
++                let s = seen(r).unwrap();
++                assert!(s.4);
++                assert_eq!(&s.1, &*text);
++            })
++        }).collect();
++        for h in hs {
++            h.join().unwrap();
++        }
++        crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++        let st = crate::lab_card::spool_stats();
++        assert!(st[5] <= 1, "two bodies decoded at once: {st:?}");
++        let g = crate::lab_card::gate::counts();
++        assert!(g[1] <= 2 && g[0] == 0 && g[3] == 0, "{g:?}");
++        assert_eq!(left_files(&d), 0);
++        let _ = std::fs::remove_dir_all(&d);
++    }
+ }
+diff --git a/crates/tor-dirclient/src/response.rs b/crates/tor-dirclient/src/response.rs
+index 5f5ce2b..968d7ce 100644
+--- a/crates/tor-dirclient/src/response.rs
++++ b/crates/tor-dirclient/src/response.rs
+@@ -28,6 +28,10 @@ pub struct DirResponse {
+     /// #122 lab: the body was decoded into this file on the card (`output` is empty).
+     #[cfg(feature = "xz")]
+     lab_file: Option<std::sync::Arc<crate::lab_card::BodyFile>>,
++    /// #125 lab: a microdescriptor body in this file on the card (`output` is
++    /// empty until [`DirResponse::lab_load_spool`]).
++    #[cfg(feature = "xz")]
++    lab_spool: Option<std::sync::Arc<crate::lab_card::SpoolFile>>,
+ }
+ 
+ /// Information about the source of a directory response.
+@@ -62,9 +66,33 @@ impl DirResponse {
+             source,
+             #[cfg(feature = "xz")]
+             lab_file: None,
++            #[cfg(feature = "xz")]
++            lab_spool: None,
+         }
+     }
+ 
++    /// #125 lab: the body is in this file on the card.
++    #[cfg(feature = "xz")]
++    pub(crate) fn lab_set_spool(&mut self, f: crate::lab_card::SpoolFile) {
++        self.lab_spool = Some(std::sync::Arc::new(f));
++    }
++
++    /// #125 lab: whether the body is still on the card.
++    #[cfg(feature = "xz")]
++    pub fn lab_has_spool(&self) -> bool {
++        self.lab_spool.is_some()
++    }
++
++    /// #125 lab: read a body kept on the card into `output` (its SHA3-256
++    /// checked) and remove the file. Without a file: nothing to do.
++    #[cfg(feature = "xz")]
++    pub fn lab_load_spool(&mut self) -> std::io::Result<()> {
++        if let Some(f) = self.lab_spool.take() {
++            self.output = f.read_checked()?;
++        }
++        Ok(())
++    }
++
+     /// #122 lab: the body is in this file on the card.
+     #[cfg(feature = "xz")]
+     pub(crate) fn lab_set_file(&mut self, f: std::sync::Arc<crate::lab_card::BodyFile>) {
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index f3c6541..5c7a261 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -755,6 +755,15 @@ async fn lab_apply_response<R: Runtime>(
+     // #122: a consensus body decoded into a file on the card while it arrived.
+     #[cfg(feature = "lab-compact-cache")]
+     let mut dir_response = dir_response;
++    // #125: a microdescriptor body kept on the card is read back here, when
++    // it is applied (one at a time), its digest checked; the file goes.
++    #[cfg(feature = "lab-compact-cache")]
++    if dir_response.lab_has_spool() {
++        if let Err(e) = dir_response.lab_load_spool() {
++            warn!("Could not read a microdescriptor response back from the card: {}", e);
++            return Ok(());
++        }
++    }
+     #[cfg(feature = "lab-compact-cache")]
+     let body_file = dir_response.lab_take_file();
+     #[cfg(not(feature = "lab-compact-cache"))]
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 93bf701..fd63f1c 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -1200,6 +1200,9 @@ impl<R: Runtime> DirMgr<R> {
+             return Ok(Err(text));
+         }
+         let Some(old_d) = creq.old_consensus_digests().next() else { return Ok(Err(text)) };
++        // #125: the base and the result are two card files open at once:
++        // both permits first (see `tor_dirclient::lab_card::gate`).
++        let _two = tor_dirclient::lab_card::gate::reserve(2);
+         let streamed = {
+             let s = self.store.lock().expect("Directory storage lock poisoned");
+             s.lab_consensus_reader(old_d)?
+@@ -1207,13 +1210,13 @@ impl<R: Runtime> DirMgr<R> {
+         let Some((mut reader, meta, len)) = streamed else { return Ok(Err(text)) };
+         let Some(made) = snap::new_refresh_file() else { return Ok(Err(text)) };
+         lab::note_consensus(true, text.len());
+-        let (path, file) = made.map_err(|_| Error::Unwanted("could not create the refresh file"))?;
++        let (path, file, permit) = made.map_err(|_| Error::Unwanted("could not create the refresh file"))?;
+         // Removed again on every error below (its Drop).
+         let mut out = ConsFile { path, len: 0, whole: [0; 32] };
+         lab::stage(2);
+         info!("Applying a consensus diff (result to the card)");
+         // #122: one aligned 64 KiB buffer, whole buffers at 64 KiB offsets, one sync.
+-        let mut w = tor_dirclient::lab_card::CardWriter::new(file, false)
++        let mut w = tor_dirclient::lab_card::CardWriter::with_permit(file, false, permit)
+             .map_err(|_| Error::Unwanted("no memory for the refresh file's buffer"))?;
+         let applied = tor_consdiff::lab_apply_diff_to(
+             &mut lab::TimedBase(&mut *reader),
+@@ -1228,8 +1231,9 @@ impl<R: Runtime> DirMgr<R> {
+         if &applied.input_sha3 != meta.sha3_256_of_whole() {
+             return Err(Error::CacheCorruption("diff base does not match its digest"));
+         }
+-        let (file, _, _) = w.finish().map_err(|_| Error::Unwanted("could not write the refresh file"))?;
++        let (file, _, _, permit) = w.finish_permit().map_err(|_| Error::Unwanted("could not write the refresh file"))?;
+         drop(file);
++        drop(permit);
+         out.len = applied.output_bytes;
+         out.whole = applied.output_sha3;
+         lab::DIFFS_APPLIED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 3801e86..088935a 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -1582,8 +1582,12 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+                         consensus_meta: &self.meta,
+                     })
+                 } else {
+-                    collected_microdescs
+-                        .is_empty()
++                    // #125 lab: microdescriptors that arrive after the
++                    // directory was taken go to it when there are some (the
++                    // condition was inverted: they were collected and never
++                    // added, so the directory in use stayed incomplete until
++                    // the next consensus).
++                    (!collected_microdescs.is_empty())
+                         .then_some(NetDirChange::AddMicrodescs(collected_microdescs))
+                 }
+             }
+@@ -2399,6 +2403,91 @@ mod test {
+         });
+     }
+ 
++    /// #125: microdescriptors that arrive after the caller took the directory
++    /// (the state yields, the directory is in use) reach the directory in use.
++    #[test]
++    fn late_microdescs_reach_netdir_125() {
++        use parse2::NetdocParseableUnverified as _;
++        tor_rtcompat::test_with_one_runtime!(|rt| async move {
++            /// Construct a GetCertsState with our test data
++            fn new_getmicrodescs_state(rt: impl Runtime) -> GetMicrodescsState<impl Runtime> {
++                let rt = make_time_shifted_runtime(test_time(), rt);
++                let cfg = make_dirmgr_config(Some(test_authorities()));
++                let consensus = parse2::parse_netdoc::<MdConsensusUnverified>(&ParseInput::new(
++                    CONSENSUS2, "~",
++                ))
++                .unwrap();
++                let consensus = consensus.unwrap_unverified().0;
++                // (Using junk values for hashes here, but that's ok in the context of this test)
++                let meta = ConsensusMeta::from_text_and_lifetime(
++                    "",
++                    "",
++                    consensus.preamble.lifetime.clone(),
++                );
++                GetMicrodescsState::new(
++                    CacheUsage::CacheOkay,
++                    consensus,
++                    meta,
++                    rt,
++                    cfg,
++                    None,
++                    #[cfg(feature = "dirfilter")]
++                    Arc::new(crate::filter::NilFilter),
++                    None,
++                )
++            }
++            fn d64(s: &str) -> MdDigest {
++                use base64ct::{Base64Unpadded, Encoding as _};
++                Base64Unpadded::decode_vec(s).unwrap().try_into().unwrap()
++            }
++
++            let mut state = new_getmicrodescs_state(rt.clone());
++            let md_text = microdescs();
++            let md1 = d64("LOXRj8YZP0kwpEAsYOvBZWZWGoWv5b/Bp2Mz2Us8d8g");
++            let md2 = d64("iOhVp33NyZxMRDMHsVNq575rkpRViIJ9LN9yn++nPG0");
++            let md3 = d64("/Cd07b3Bl0K0jX2/1cAvsYXJJMi5d8UBU+oWKaLxoGo");
++            let md4 = d64("z+oOlR7Ga6cg9OoC/A3D3Ey9Rtc4OldhKlpQblMfQKo");
++            let (_tempdir, store) = temp_store();
++            let doc1: crate::storage::InputString = md_text.get(&md1).unwrap().clone().into();
++            let mut changed = false;
++            state
++                .add_from_cache(vec![(DocId::Microdesc(md1), doc1.into())].into_iter().collect(), &mut changed)
++                .unwrap();
++            // The caller took the directory while three microdescriptors were missing.
++            state.partial = PendingNetDir::Yielding {
++                netdir: None,
++                collected_microdescs: vec![],
++                missing_microdescs: [md2, md3, md4].into_iter().collect(),
++                replace_dir_time: SystemTime::now() + std::time::Duration::from_secs(3600),
++            };
++            // Nothing collected: no change.
++            assert!(state.get_netdir_change().is_none());
++            let mut req = tor_dirclient::request::MicrodescRequest::new();
++            let mut response = "".to_owned();
++            for md_digest in [md2, md3, md4] {
++                response.push_str(md_text.get(&md_digest).unwrap());
++                req.push(md_digest);
++            }
++            let req = ClientRequest::Microdescs(req);
++            let mut changed = false;
++            state
++                .add_from_download(response.as_str(), &req, DocSource::DirServer { source: None }, Some(&store), &mut changed)
++                .unwrap();
++            assert!(changed);
++            match state.get_netdir_change() {
++                Some(NetDirChange::AddMicrodescs(mds)) => {
++                    let got: HashSet<MdDigest> = mds.drain(..).map(|m| *m.digest()).collect();
++                    assert_eq!(got, [md2, md3, md4].into_iter().collect::<HashSet<_>>());
++                }
++                x => panic!("the late microdescriptors were not offered to the directory in use: {:?}", x),
++            }
++            // Handed over: nothing more.
++            assert!(state.get_netdir_change().is_none());
++            assert!(state.is_ready(Readiness::Complete));
++            assert!(state.missing_docs().is_empty());
++        });
++    }
++
+     #[test]
+     fn get_microdescs_state() {
+         use parse2::NetdocParseableUnverified as _;
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 2b9d62f..9d28f3e 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -130,7 +130,8 @@ pub struct MdFile {
+ }
+ 
+ struct MdFileInner {
+-    f: std::fs::File,
++    /// #125: no handle is held: each write and read opens the file under a
++    /// permit (`tor_dirclient::lab_card::gate`) and closes it again.
+     /// Bytes not yet written; they start at `flushed`.
+     buf: Vec<u8>,
+     flushed: u64,
+@@ -178,11 +179,13 @@ impl MdFile {
+     pub fn create(dir: &std::path::Path) -> io::Result<Arc<MdFile>> {
+         let n = MD_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 100_000;
+         let path = dir.join(format!("{MD_PREFIX}{n}.txt"));
+-        let f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)?;
++        drop(tor_dirclient::lab_card::gate::open(|| {
++            std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)
++        })?);
+         let mut buf = Vec::new();
+         buf.try_reserve_exact(MD_PAGE + 8 * 1024).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+         md_count(8, 1);
+-        Ok(Arc::new(MdFile { path, inner: Mutex::new(MdFileInner { f, buf, flushed: 0, broken: false }) }))
++        Ok(Arc::new(MdFile { path, inner: Mutex::new(MdFileInner { buf, flushed: 0, broken: false }) }))
+     }
+ 
+     /// Bytes in the file (written or buffered).
+@@ -204,11 +207,16 @@ impl MdFile {
+             return Err(io::Error::from(io::ErrorKind::OutOfMemory));
+         }
+         g.buf.extend_from_slice(text);
+-        if g.buf.len() >= MD_PAGE {
++        // #125: written when a card file permit is free now; else the buffer
++        // waits for the next text (a store lock is held here: never wait).
++        let permit = if g.buf.len() >= MD_PAGE { tor_dirclient::lab_card::gate::try_acquire() } else { None };
++        if let Some(permit) = permit {
+             let t = std::time::Instant::now();
+             let at = g.flushed;
+             let g = &mut *g;
+-            let r = g.f.seek(SeekFrom::Start(at)).and_then(|_| g.f.write_all(&g.buf));
++            let r = std::fs::OpenOptions::new().write(true).open(&self.path)
++                .and_then(|mut f| f.seek(SeekFrom::Start(at)).and_then(|_| f.write_all(&g.buf)));
++            drop(permit);
+             md_count(3, md_us(t));
+             md_count(2, 1);
+             if let Err(e) = r {
+@@ -239,7 +247,8 @@ impl MdFile {
+         if from_file > 0 {
+             let t = std::time::Instant::now();
+             let g = &mut *g;
+-            let r = g.f.seek(SeekFrom::Start(off)).and_then(|_| g.f.read_exact(&mut out[..from_file]));
++            let r = tor_dirclient::lab_card::gate::open(|| std::fs::File::open(&self.path))
++                .and_then(|(mut f, _permit)| f.seek(SeekFrom::Start(off)).and_then(|_| f.read_exact(&mut out[..from_file])));
+             md_count(6, md_us(t));
+             md_count(5, 1);
+             r?;
+@@ -332,7 +341,9 @@ pub fn set_refresh_dir(dir: Option<std::path::PathBuf>) -> usize {
+                 let n = e.file_name();
+                 let n = n.to_string_lossy().to_ascii_lowercase();
+                 // #123: microdescriptor files ("mds*.txt") a previous session left go too.
+-                if (n.starts_with(REFRESH_PREFIX) || n.starts_with(MD_PREFIX)) && n.ends_with(".txt")
++                // #125: and spooled microdescriptor bodies ("mdr*.txt").
++                if (n.starts_with(REFRESH_PREFIX) || n.starts_with(MD_PREFIX)
++                    || n.starts_with(tor_dirclient::lab_card::SPOOL_PREFIX)) && n.ends_with(".txt")
+                     && std::fs::remove_file(e.path()).is_ok() {
+                     removed += 1;
+                 }
+@@ -351,11 +362,11 @@ pub fn refresh_dir_set() -> bool {
+ }
+ 
+ /// #121: a new, empty refresh file.
+-pub(crate) fn new_refresh_file() -> Option<io::Result<(std::path::PathBuf, std::fs::File)>> {
++pub(crate) fn new_refresh_file() -> Option<io::Result<(std::path::PathBuf, std::fs::File, tor_dirclient::lab_card::gate::Permit)>> {
+     let dir = REFRESH_DIR.read().ok()?.clone()?;
+     let n = REFRESH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 100_000;
+     let path = dir.join(format!("{REFRESH_PREFIX}{n}.txt"));
+-    Some(std::fs::File::create(&path).map(|f| (path, f)))
++    Some(tor_dirclient::lab_card::gate::open(|| std::fs::File::create(&path)).map(|(f, p)| (path, f, p)))
+ }
+ 
+ /// Read access to the committed flash slots (installed by the board).
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 8915fc4..6dcf4ff 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -142,7 +142,10 @@ impl client::Sink for Board {
+                "open":self.wire.open.load(Relaxed),"open_peak":self.wire.open_peak.load(Relaxed),
+                "link_up":self.link.is_up(),"link_waited":self.link.waited.load(Relaxed),
+                "link_refused":self.link.refused.load(Relaxed),"wdt":unsafe { tor_wdt_events() },"gate":idle_gate(),
+-               "pack":arti_client::lab_observe::dir_pack::stats(),"mdcard":arti_client::lab_observe::dir_snapshot::md_card_stats()})
++               "pack":arti_client::lab_observe::dir_pack::stats(),"mdcard":arti_client::lab_observe::dir_snapshot::md_card_stats(),
++               // #125: microdescriptor bodies on the card; Tor's card files (now, peak, waits, over, refused, reservations).
++               "mdspool":arti_client::lab_observe::dir::dirclient_card::spool_stats(),
++               "cardfiles":arti_client::lab_observe::dir::dirclient_card::gate::counts()})
+     }
+ }
+ 
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index a6442a0..5702ffe 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -1358,23 +1358,34 @@ impl Flash for FileFlash {
+ /// (the other slot stays valid), as on flash. Erasing is needed only for the
+ /// header (the file is overwritten in place).
+ pub struct FileSlots {
+-    files: [Mutex<std::fs::File>; 2],
++    /// #125: no handle is held: each call opens its slot file under a card
++    /// file permit (`dirclient_card::gate`, Tor holds at most two card files
++    /// open) and closes it again; the lock keeps a slot's calls in order.
++    files: [Mutex<std::path::PathBuf>; 2],
+     /// #118: the folder (the compact files live next to the slots).
+     folder: std::path::PathBuf,
+ }
++use arti_client::lab_observe::dir::dirclient_card::gate as card_gate;
+ impl FileSlots {
+     pub fn open(folder: &std::path::Path) -> io::Result<Self> {
+         std::fs::create_dir_all(folder)?;
+-        let open = |n: &str| std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(folder.join(n));
+-        Ok(FileSlots { files: [Mutex::new(open("slot0.bin")?), Mutex::new(open("slot1.bin")?)], folder: folder.to_path_buf() })
++        let make = |n: &str| -> io::Result<Mutex<std::path::PathBuf>> {
++            let p = folder.join(n);
++            drop(card_gate::open(|| std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&p))?);
++            Ok(Mutex::new(p))
++        };
++        Ok(FileSlots { files: [make("slot0.bin")?, make("slot1.bin")?], folder: folder.to_path_buf() })
+     }
+-    fn at(&self, off: u32, len: usize) -> io::Result<(&Mutex<std::fs::File>, u64)> {
++    fn at(&self, off: u32, len: usize) -> io::Result<(&Mutex<std::path::PathBuf>, u64)> {
+         let s = off / SLOT;
+         if s > 1 || u64::from(off % SLOT) + len as u64 > u64::from(SLOT) {
+             return Err(bad("file slot range"));
+         }
+         Ok((&self.files[s as usize], u64::from(off % SLOT)))
+     }
++    fn file(path: &std::path::Path, write: bool) -> io::Result<(std::fs::File, card_gate::Permit)> {
++        card_gate::open(|| std::fs::OpenOptions::new().read(true).write(write).open(path))
++    }
+ }
+ impl Flash for FileSlots {
+     fn size(&self) -> u32 { 2 * SLOT }
+@@ -1386,8 +1397,9 @@ impl Flash for FileSlots {
+     }
+     fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> {
+         use std::io::{Seek, SeekFrom};
+-        let (f, rel) = self.at(off, buf.len())?;
+-        let mut f = f.lock().map_err(|_| bad("file lock"))?;
++        let (p, rel) = self.at(off, buf.len())?;
++        let p = p.lock().map_err(|_| bad("file lock"))?;
++        let (mut f, _permit) = Self::file(&p, false)?;
+         let have = f.metadata()?.len().saturating_sub(rel).min(buf.len() as u64) as usize;
+         if have > 0 {
+             f.seek(SeekFrom::Start(rel))?;
+@@ -1398,22 +1410,26 @@ impl Flash for FileSlots {
+     }
+     fn erase(&self, off: u32, len: u32) -> io::Result<()> {
+         use std::io::{Seek, SeekFrom};
+-        let (f, rel) = self.at(off, len as usize)?;
++        let (p, rel) = self.at(off, len as usize)?;
+         if rel != 0 {
+             return Ok(());
+         }
+         // The header: make the slot invalid now, durably.
+-        let mut f = f.lock().map_err(|_| bad("file lock"))?;
++        let p = p.lock().map_err(|_| bad("file lock"))?;
++        let (mut f, _permit) = Self::file(&p, true)?;
+         f.seek(SeekFrom::Start(0))?;
+         f.write_all(&vec![0xff; len as usize])?;
+         f.sync_data()
+     }
+     fn write(&self, off: u32, data: &[u8]) -> io::Result<()> {
+         use std::io::{Seek, SeekFrom};
+-        let (f, rel) = self.at(off, data.len())?;
+-        let mut f = f.lock().map_err(|_| bad("file lock"))?;
++        let (p, rel) = self.at(off, data.len())?;
++        let p = p.lock().map_err(|_| bad("file lock"))?;
++        let (mut f, _permit) = Self::file(&p, true)?;
+         if rel == 0 {
+-            // The header comes last: the payload is on the card first.
++            // The header comes last: the payload is on the card first (every
++            // earlier write closed its handle, which writes it out; the sync
++            // makes it durable).
+             f.sync_data()?;
+         }
+         f.seek(SeekFrom::Start(rel))?;
+@@ -1718,6 +1734,8 @@ pub struct CompactSaved {
+ /// against its digest before any of its bytes is handed out, the whole payload's
+ /// digest at the end.
+ struct CheckedReader {
++    /// #125: the file's card permit.
++    _permit: card_gate::Permit,
+     file: std::fs::File,
+     h: CHeader,
+     block: usize,
+@@ -1781,7 +1799,7 @@ impl Read for CheckedReader {
+ /// whose index has the digest `index_sha`.
+ fn compact_open(flash: &dyn Flash, slot: u32, gn: u32, index_sha: &[u8; 32]) -> Result<(CheckedReader, CHeader), &'static str> {
+     let path = flash.compact_path(slot).ok_or("compact: no compact store")?;
+-    let mut f = std::fs::File::open(&path).map_err(|_| "compact: missing")?;
++    let (mut f, permit) = card_gate::open(|| std::fs::File::open(&path)).map_err(|_| "compact: missing")?;
+     let mut b = vec![0u8; CHEAD];
+     let len = f.metadata().map_err(|_| "compact: read error")?.len();
+     if len < CHEAD as u64 {
+@@ -1796,7 +1814,7 @@ fn compact_open(flash: &dyn Flash, slot: u32, gn: u32, index_sha: &[u8; 32]) ->
+         return Err("compact: length");
+     }
+     let hd = h.clone();
+-    Ok((CheckedReader { file: f, h, block: 0, buf: Vec::new(), pos: 0, whole: Context::new(&SHA256), keyed: false }, hd))
++    Ok((CheckedReader { file: f, _permit: permit, h, block: 0, buf: Vec::new(), pos: 0, whole: Context::new(&SHA256), keyed: false }, hd))
+ }
+ 
+ /// #118: collects the payload in blocks, writes each at its place and digests it.
+@@ -1865,7 +1883,7 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+         Some(Header::V3(h)) if h.generation == gn => h.index_sha,
+         _ => return Err(bad("compact: slot header")),
+     };
+-    let mut f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
++    let (mut f, f_permit) = card_gate::open(|| std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path))?;
+     // The old header goes first (durably): a torn write leaves no valid file.
+     f.seek(SeekFrom::Start(0))?;
+     f.write_all(&[0u8; CHEAD])?;
+@@ -1887,6 +1905,7 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+     f.write_all(&enc)?;
+     f.sync_data()?;
+     drop(f);
++    drop(f_permit);
+     // Read back: header and every block as a load would.
+     let t_rb = Instant::now();
+     let ok = match compact_open(&*dir.flash, slot, gn, &index_sha) {
+@@ -1895,7 +1914,7 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+     };
+     let readback_ms = t_rb.elapsed().as_millis() as u64;
+     if !ok {
+-        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&path) {
++        if let Ok((mut f, _permit)) = card_gate::open(|| std::fs::OpenOptions::new().write(true).open(&path)) {
+             let _ = f.write_all(&[0u8; CHEAD]);
+             let _ = f.sync_data();
+         }
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index d5dba9a..e620a27 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -322,6 +322,8 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             row["checks"] = json!(save_checks());
+             // #124: [waited checks, last wait ms, missing at the save, waits that reached the limit]
+             row["md_wait"] = json!(md_wait_stats());
++            // #125: Tor's card files at the save (now, peak, waits, over, refused, reservations).
++            row["cardfiles"] = json!(arti_client::lab_observe::dir::dirclient_card::gate::counts());
+             row["place"] = json!({"peak":s[2],"span":s[3],"size":s[4],"cut":s[5],"overflow":s[6],"alive_at_end":s[7],
+                                   "normal_before":s[8],"normal_peak":s[9],"held_after":s[10] != 0,"scopes":s[0],"busy":s[1]});
+         }
+diff --git a/p4-tor/tests/files_125.rs b/p4-tor/tests/files_125.rs
+new file mode 100644
+index 0000000..339b0fb
+--- /dev/null
++++ b/p4-tor/tests/files_125.rs
+@@ -0,0 +1,175 @@
++//! #125: Tor's card files. Every card file of Tor is opened under a permit
++//! (`dirclient_card::gate`, at most two at once); the store's slot files and
++//! the microdescriptor file hold no handle between operations, so an unsaved
++//! cold start leaves no card file open, and a refresh right after it (two
++//! files at once: its base and its result) works with only two files allowed
++//! (strict mode: a third open fails at once, as the card mount refuses it).
++use arti_client::lab_observe::dir::dirclient_card::{self as card, gate};
++use arti_client::lab_observe::dir_snapshot::{self as snap, ConsFile, DocText, MdFile, SnapMd, Snapshot};
++use digest::Digest as _;
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::io::Write;
++use std::sync::Arc;
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let d = std::env::temp_dir().join(format!("files125-{name}-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    d
++}
++
++fn sha3(b: &[u8]) -> [u8; 32] {
++    tor_llcrypto::d::Sha3_256::digest(b).into()
++}
++
++/// Microdescriptor-like texts and their SHA-256 (the store's digest).
++fn texts(n: usize) -> Vec<(String, [u8; 32])> {
++    (0..n).map(|i| {
++        let t = format!("onion-key\n-----BEGIN RSA PUBLIC KEY-----\nMIGJAoGBA{i:08}\n-----END RSA PUBLIC KEY-----\nntor-onion-key {i:043}=\np accept 80,443\nid ed25519 {i:043}\n");
++        let d: [u8; 32] = tor_llcrypto::d::Sha256::digest(t.as_bytes()).into();
++        (t, d)
++    }).collect()
++}
++
++/// The cold start's consensus, decoded into a body file (as #122 leaves it).
++fn cold_file(d: &std::path::Path) -> ConsFile {
++    let mut text = Vec::new();
++    for i in 0..12_000 {
++        writeln!(text, "r relay{i} AAAA{i:016} 2026-12-16 10:00:00 198.51.100.{} 9001 0\nm {i:043}\ns Fast Running Valid", i % 250).unwrap();
++    }
++    let path = d.join("cnsd0.txt");
++    std::fs::write(&path, &text).unwrap();
++    ConsFile { path, len: text.len() as u64, whole: sha3(&text) }
++}
++
++/// A refresh as `lab_expand_diff_to_file` does it on the card: both permits
++/// reserved, the base read through a `CardReader`, the result written through
++/// a `CardWriter` into a new refresh file. Returns the result.
++fn refresh(base: &ConsFile, d: &std::path::Path, n: u32) -> std::io::Result<ConsFile> {
++    let _two = gate::reserve(2);
++    let mut rd = base.reader()?;
++    let path = d.join(format!("cns{n}.txt"));
++    let (f, p) = gate::open(|| std::fs::File::create(&path))?;
++    let mut w = card::CardWriter::with_permit(f, true, p)?;
++    std::io::copy(&mut rd, &mut w)?;
++    drop(rd);
++    let (f, len, whole, p) = w.finish_permit()?;
++    drop(f);
++    drop(p);
++    Ok(ConsFile { path, len, whole })
++}
++
++fn md_snapshot(f: &Arc<MdFile>, mds: &[(String, [u8; 32])]) -> Snapshot {
++    let mut s = Snapshot::default();
++    for (i, (t, d)) in mds.iter().enumerate() {
++        let off = f.append(t.as_bytes()).unwrap();
++        s.microdescs.push(SnapMd { digest: *d, listed: 7, seq: i as u32, text: DocText::Card { file: Arc::clone(f), off, len: t.len() as u32 } });
++    }
++    s
++}
++
++#[test]
++fn refresh_right_after_unsaved_cold_start_125() {
++    let d = tmp("unsaved");
++    snap::set_refresh_dir(Some(d.clone()));
++    gate::set_strict(true);
++    gate::reset_peak();
++    let over0 = gate::counts()[3];
++    // The unsaved cold start: the store's slot files, the consensus body file,
++    // the microdescriptor file with its texts (more than one 64 KiB write).
++    let slots: Arc<dyn Flash> = Arc::new(FileSlots::open(&d).unwrap());
++    let cold = cold_file(&d);
++    let mdf = MdFile::create(&d).unwrap();
++    let mds = texts(2000);
++    let snapshot = md_snapshot(&mdf, &mds);
++    assert!(snap::md_card_stats()[2] > 0, "no microdescriptor text reached the card");
++    // Nothing of it holds a card file open (#124: three stayed open).
++    assert_eq!(gate::counts()[0], 0, "card files held open after the cold start: {:?}", gate::counts());
++    // The refresh, with only two files allowed.
++    let r = refresh(&cold, &d, 1).expect("the refresh after an unsaved cold start");
++    assert_eq!((r.len, r.whole), (cold.len, cold.whole));
++    assert_eq!(gate::counts()[0], 0);
++    // Its result parsed from the card the way the refresh does (two reads).
++    let mut rd = r.reader().unwrap();
++    let mut back = Vec::new();
++    std::io::Read::read_to_end(&mut rd, &mut back).unwrap();
++    drop(rd);
++    assert_eq!(sha3(&back), r.whole);
++    // And the save that follows: texts from the card file into a slot.
++    dirflash::save_for_test(&dirflash::open_dir(Arc::clone(&slots)), &snapshot).expect("save with two files allowed");
++    let (_, _, back, _) = dirflash::inspect(Arc::clone(&slots)).expect("a valid slot");
++    assert_eq!(back.microdescs.len(), mds.len());
++    let g = gate::counts();
++    assert!(g[1] <= gate::MAX_OPEN, "peak {g:?}");
++    assert_eq!(g[0], 0);
++    assert_eq!(g[3], over0, "a wait ran out");
++    eprintln!("files125 unsaved cold start then refresh: peak {} card files, counters {g:?}", g[1]);
++    gate::set_strict(false);
++    drop((snapshot, mdf, r, cold, slots));
++    snap::set_refresh_dir(None);
++    let _ = std::fs::remove_dir_all(&d);
++}
++
++/// Refreshes, saves, microdescriptor writes and reads at the same time: never
++/// more than two card files open, no wait runs out, every result intact.
++#[test]
++fn phases_together_stay_at_two_125() {
++    let d = tmp("together");
++    snap::set_refresh_dir(Some(d.clone()));
++    gate::set_strict(false);
++    gate::reset_peak();
++    let over0 = gate::counts()[3];
++    let cold = Arc::new(cold_file(&d));
++    let mut hs = Vec::new();
++    {
++        let (cold, d) = (Arc::clone(&cold), d.clone());
++        hs.push(std::thread::spawn(move || {
++            for n in 0..4 {
++                let r = refresh(&cold, &d, 10 + n).expect("refresh");
++                assert_eq!(r.whole, cold.whole);
++            }
++        }));
++    }
++    {
++        let d = d.clone();
++        hs.push(std::thread::spawn(move || {
++            let slots: Arc<dyn Flash> = Arc::new(FileSlots::open(&d.join("slots")).unwrap());
++            let mdf = MdFile::create(&d).unwrap();
++            let mds = texts(1500);
++            let s = md_snapshot(&mdf, &mds);
++            for _ in 0..2 {
++                dirflash::save_for_test(&dirflash::open_dir(Arc::clone(&slots)), &s).expect("save");
++            }
++        }));
++    }
++    {
++        let d = d.clone();
++        hs.push(std::thread::spawn(move || {
++            let mdf = MdFile::create(&d).unwrap();
++            for (t, _) in texts(4000) {
++                mdf.append(t.as_bytes()).unwrap();
++            }
++        }));
++    }
++    {
++        let cold = Arc::clone(&cold);
++        hs.push(std::thread::spawn(move || {
++            for _ in 0..4 {
++                let mut v = Vec::new();
++                std::io::Read::read_to_end(&mut cold.reader().unwrap(), &mut v).unwrap();
++                assert_eq!(sha3(&v), cold.whole);
++            }
++        }));
++    }
++    for h in hs {
++        h.join().unwrap();
++    }
++    let g = gate::counts();
++    assert!(g[1] <= gate::MAX_OPEN, "peak {g:?}");
++    assert_eq!(g[0], 0);
++    assert_eq!(g[3], over0, "a wait ran out: {g:?}");
++    eprintln!("files125 phases together: peak {} card files, counters {g:?}", g[1]);
++    drop(cold);
++    snap::set_refresh_dir(None);
++    let _ = std::fs::remove_dir_all(&d);
++}
