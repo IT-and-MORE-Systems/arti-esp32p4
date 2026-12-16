@@ -652,3 +652,37 @@ ceiling, same thread stacks. Details: [#122 results](engineering/122-stream-cold
 | | |
 | --- | --- |
 | Archive 0.122.0 | 64,933,268 B, SHA-256 `5754580303635bfcaddc388b15f30b2ba98aa6ec49412179bb8216c458513e81`, pinned; no lab symbol; Phone link check **PASS** (build only); the cold download through the card, card I/O in whole 64 KiB buffers, the compact check that decides first |
+
+## 23. Microdescriptors through the card at a cold start, the idle gate (#123)
+
+Archive **0.123.0** replaces 0.122.0: same API, same region (7 MiB, fixed layout of section 15), same start
+ceiling, same thread stacks. Details: [#123 results](engineering/123-stream-microdescs-results.md).
+
+- **A cold start no longer keeps the microdescriptor texts in RAM.** After Arti's own checks (stock's parser; each
+  document's SHA-256 must be a digest that was asked for) the store appends each text to a file in the store's
+  folder (`/sdcard/tor/mdsN.txt`, 64 KiB writes) and keeps only its place; every read, and the save, checks the
+  text's SHA-256 against its digest again. The save copies the texts from the card into the slot; the file is
+  removed once no text refers to it (a reset's leftover at the next start). **The card needs about 4.9 MB more
+  free space** in the store's folder until the first save after a cold start (in addition to section 22's 3.7 MB
+  for the consensus file, which is gone by then).
+- **The idle gate:** each core's idle task stamps when it last ran; Tor's yield points sleep their thread a tick
+  at a time (at most 5, at most once per thread every 100 ms) while an idle task has not run for 1 s. Thread
+  priorities are unchanged. It needs nothing from the device (`sg_tor_threads.c` registers the idle hooks when Tor
+  starts). On the desk under the display model it did **not** bring the task watchdog's IDLE0 reports to zero
+  (6 in a cold start, #122: 14): while the display's frames are late, they take core 0 when Tor steps back.
+  The Phone's watchdog timeout decides how many reports the same load gives there; the desk uses 20 s.
+- **Rows:** the `bootstrap` row's `res` gains `mdcard` (texts and bytes to the card, card writes and their time,
+  texts read back, card reads and their time, texts refused by their digest, files made, texts kept in RAM after a
+  card error) and `gate` (ticks slept, sleeps).
+- **Measured on the desk board** (Phone-like heap, 7 MiB region, card FAT16 with 16 KiB clusters): cold starts
+  with **the region at 0 B**; Tor's actual use **cold under the display load 7.42 / 7.33 MB (met)**, **without
+  load 8.48 MB (not met)**, **the save right after a cold start 9.63 to 10.04 MB (not met)**; warm start 6.96 MB.
+  Cold start READY after `torgo`: 86.6 s without load, 304.9 s under the load (#122: 82.9 / 309.6 s). A refresh
+  under the load (a diff, through the card) took 119.9 s, 5.1 s of it on the card, and was saved; **Tor's total
+  during it 9.47 MB: not met** (the swap of the old and the new directory; #121: 7.89 MB).
+- **Region size:** kept at 7 MiB. The save, its only user, now spans at most 1.53 MB of the text place; the
+  measurements allow about 4.25 MiB with the current layout.
+
+| | |
+| --- | --- |
+| Archive 0.123.0 | 64,955,316 B, SHA-256 `a0f5574975711e39b64dcf3abe30a75cf79fd0b1ea650f4f61e701a4b49b47a8`, pinned; no lab symbol; Phone link check **PASS** (build only); microdescriptor texts through the card, the idle gate at the archive's yield points |

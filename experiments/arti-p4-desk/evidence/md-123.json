@@ -1,0 +1,1391 @@
+{
+ "assignment": "123",
+ "images": [
+  "r123a",
+  "r123b"
+ ],
+ "note": "sum123.py per run: sizes, counts and times only",
+ "runs": [
+  {
+   "run": "t123a",
+   "boots": [
+    {
+     "ready_ms": 62753,
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 51367,
+      "compact_load": {
+       "error": null,
+       "missing_after": 1000,
+       "ms": 1711,
+       "taken": 9104,
+       "used": true
+      },
+      "stream_load": {
+       "count": 1,
+       "error": null,
+       "ms": 15064,
+       "stats": {
+        "batches": 56,
+        "bytes": 3634442,
+        "footer": 5296,
+        "header": 4152,
+        "largest_parse": 75356,
+        "ms": [
+         6534,
+         9,
+         8518
+        ],
+        "routers": 10104
+       }
+      }
+     },
+     "region_blocks": [
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 76051,
+       "freed_ms": 0,
+       "step": 15
+      }
+     ],
+     "saves": [
+      {
+       "event": "dir_saved",
+       "ms": null,
+       "place": {
+        "alive_at_end": 0,
+        "busy": 0,
+        "cut": 555,
+        "held_after": false,
+        "normal_before": 4292647,
+        "normal_peak": 4711833,
+        "overflow": 0,
+        "peak": 1400288,
+        "scopes": 1,
+        "size": 4456448,
+        "span": 1531360
+       },
+       "waited_text_place": 0,
+       "psram_before": [
+        10254584,
+        983040
+       ],
+       "save_heap": {
+        "after": 4317027,
+        "before": 4944159,
+        "peak": 5723569,
+        "pre_snapshot": 4292647
+       },
+       "written": 2332673,
+       "save_ms": 19604,
+       "compact_bytes": 1141503
+      }
+     ],
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 4344320,
+      "outside_now_min": 1376356,
+      "outside_peak_since_start": 6395534,
+      "c_heap_peak": 96536,
+      "region_used_max": 4456448,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 9987824,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 222648
+     },
+     "card": [],
+     "start_stages": [
+      {
+       "stage": "request",
+       "ms": 0,
+       "peak_before": 4341105
+      },
+      {
+       "stage": "response",
+       "ms": 1583,
+       "peak_before": 4131195
+      },
+      {
+       "stage": "base",
+       "ms": 1700,
+       "peak_before": 4009886
+      },
+      {
+       "stage": "applied",
+       "ms": 10887,
+       "peak_before": 4576290
+      },
+      {
+       "stage": "expanded",
+       "ms": 10901,
+       "peak_before": 3889511
+      },
+      {
+       "stage": "parsed",
+       "ms": 26949,
+       "peak_before": 5323853
+      },
+      {
+       "stage": "stored",
+       "ms": 26951,
+       "peak_before": 5050891
+      },
+      {
+       "stage": "added",
+       "ms": 26951,
+       "peak_before": 5050827
+      },
+      {
+       "stage": "verified",
+       "ms": 27885,
+       "peak_before": 5109955
+      },
+      {
+       "stage": "partial",
+       "ms": 29404,
+       "peak_before": 6395534
+      },
+      {
+       "stage": "replaced",
+       "ms": 29412,
+       "peak_before": 6228826
+      },
+      {
+       "stage": "complete",
+       "ms": 30016,
+       "peak_before": 4243901
+      }
+     ],
+     "phases": {
+      "connecting": {
+       "first_ms": 15069,
+       "last_ms": 15069,
+       "heap_max": 2357673,
+       "phase_peak_max": 2357673
+      },
+      "certificates": {
+       "first_ms": 15941,
+       "last_ms": 15941,
+       "heap_max": 2362932,
+       "phase_peak_max": 2362932
+      },
+      "microdescriptors": {
+       "first_ms": 18873,
+       "last_ms": 18873,
+       "heap_max": 3756803,
+       "phase_peak_max": 3756803
+      },
+      "consensus": {
+       "first_ms": 19271,
+       "last_ms": 19271,
+       "heap_max": 3723310,
+       "phase_peak_max": 3723374
+      }
+     },
+     "heap_peak_bootstrap": 5648271,
+     "mdcard_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "gate_last": [
+      26,
+      6
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 0,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      1,
+      0,
+      1,
+      0,
+      0
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     }
+    },
+    {
+     "ready_ms": 120181,
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 74372,
+      "compact_load": null,
+      "stream_load": null
+     },
+     "saves": [
+      {
+       "event": "dir_saved",
+       "ms": null,
+       "place": {
+        "alive_at_end": 0,
+        "busy": 0,
+        "cut": 554,
+        "held_after": false,
+        "normal_before": 5261496,
+        "normal_peak": 5618050,
+        "overflow": 0,
+        "peak": 1394800,
+        "scopes": 1,
+        "size": 4456448,
+        "span": 1525872
+       },
+       "waited_text_place": 0,
+       "psram_before": [
+        8737188,
+        983040
+       ],
+       "save_heap": {
+        "after": 5465898,
+        "before": 5901039,
+        "peak": 6885292,
+        "pre_snapshot": 5261496
+       },
+       "written": 2324658,
+       "save_ms": 25141,
+       "compact_bytes": 1024883
+      }
+     ],
+     "region_blocks": [
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 113347,
+       "freed_ms": 144530,
+       "step": 14
+      }
+     ],
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 5846879,
+      "outside_now_min": 31562,
+      "outside_peak_since_start": 7131049,
+      "c_heap_peak": 96564,
+      "region_used_max": 4456448,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 8496608,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 216364
+     },
+     "card": [],
+     "start_stages": [
+      {
+       "stage": "request",
+       "ms": 0,
+       "peak_before": 333988
+      },
+      {
+       "stage": "response",
+       "ms": 23874,
+       "peak_before": 3088412
+      },
+      {
+       "stage": "expanded",
+       "ms": 23877,
+       "peak_before": 502232
+      },
+      {
+       "stage": "parsed",
+       "ms": 39394,
+       "peak_before": 1747072
+      },
+      {
+       "stage": "stored",
+       "ms": 39396,
+       "peak_before": 1485908
+      },
+      {
+       "stage": "added",
+       "ms": 39396,
+       "peak_before": 1485876
+      },
+      {
+       "stage": "verified",
+       "ms": 41657,
+       "peak_before": 1633247
+      },
+      {
+       "stage": "partial",
+       "ms": 42050,
+       "peak_before": 1663047
+      },
+      {
+       "stage": "replaced",
+       "ms": 71514,
+       "peak_before": 7131049
+      }
+     ],
+     "phases": {
+      "consensus": {
+       "first_ms": 78,
+       "last_ms": 78,
+       "heap_max": 327572,
+       "phase_peak_max": 327572
+      },
+      "certificates": {
+       "first_ms": 39449,
+       "last_ms": 41707,
+       "heap_max": 1536806,
+       "phase_peak_max": 1536806
+      },
+      "microdescriptors": {
+       "first_ms": 43219,
+       "last_ms": 71065,
+       "heap_max": 6553870,
+       "phase_peak_max": 6553963
+      },
+      "ready": {
+       "first_ms": 71967,
+       "last_ms": 71967,
+       "heap_max": 6039005,
+       "phase_peak_max": 6039005
+      }
+     },
+     "heap_peak_bootstrap": 7131049,
+     "mdcard_last": [
+      9000,
+      4277705,
+      65,
+      3841981,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+     ],
+     "gate_last": [
+      5078,
+      1020
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 0,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      2,
+      1,
+      1,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     }
+    },
+    {
+     "ready_ms": 496582,
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 406091,
+      "compact_load": null,
+      "stream_load": null
+     },
+     "saves": [
+      {
+       "event": "dir_saved",
+       "ms": null,
+       "place": {
+        "alive_at_end": 0,
+        "busy": 0,
+        "cut": 554,
+        "held_after": false,
+        "normal_before": 5343783,
+        "normal_peak": 6075446,
+        "overflow": 0,
+        "peak": 1394800,
+        "scopes": 1,
+        "size": 4456448,
+        "span": 1525872
+       },
+       "waited_text_place": 0,
+       "psram_before": [
+        8686876,
+        983040
+       ],
+       "save_heap": {
+        "after": 5795359,
+        "before": 6307343,
+        "peak": 7230492,
+        "pre_snapshot": 5343783
+       },
+       "written": 2325069,
+       "save_ms": 217163,
+       "compact_bytes": 981854
+      }
+     ],
+     "region_blocks": [
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 468470,
+       "freed_ms": 744124,
+       "step": 14
+      },
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 468470,
+       "freed_ms": 744124,
+       "step": 14
+      }
+     ],
+     "tor_stacks_bytes": 360448,
+     "tor_stacks_threads": 6,
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 5950439,
+      "outside_now_min": 3912,
+      "outside_peak_since_start": 6075446,
+      "c_heap_peak": 95864,
+      "region_used_max": 4456448,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 8473812,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 181692
+     },
+     "card": [],
+     "start_stages": [
+      {
+       "stage": "request",
+       "ms": 0,
+       "peak_before": 310976
+      },
+      {
+       "stage": "response",
+       "ms": 87864,
+       "peak_before": 2992884
+      },
+      {
+       "stage": "expanded",
+       "ms": 87881,
+       "peak_before": 334116
+      },
+      {
+       "stage": "parsed",
+       "ms": 145764,
+       "peak_before": 1533126
+      },
+      {
+       "stage": "stored",
+       "ms": 145767,
+       "peak_before": 1271946
+      },
+      {
+       "stage": "added",
+       "ms": 145767,
+       "peak_before": 1271914
+      },
+      {
+       "stage": "verified",
+       "ms": 150072,
+       "peak_before": 1578907
+      },
+      {
+       "stage": "partial",
+       "ms": 151316,
+       "peak_before": 1620659
+      },
+      {
+       "stage": "replaced",
+       "ms": 250087,
+       "peak_before": 5958277
+      }
+     ],
+     "phases": {
+      "connecting": {
+       "first_ms": 37,
+       "last_ms": 37,
+       "heap_max": 276948,
+       "phase_peak_max": 276948
+      },
+      "consensus": {
+       "first_ms": 106,
+       "last_ms": 106,
+       "heap_max": 283051,
+       "phase_peak_max": 303131
+      },
+      "certificates": {
+       "first_ms": 294672,
+       "last_ms": 298985,
+       "heap_max": 1482738,
+       "phase_peak_max": 1482738
+      },
+      "microdescriptors": {
+       "first_ms": 303205,
+       "last_ms": 383545,
+       "heap_max": 5294752,
+       "phase_peak_max": 5294752
+      },
+      "ready": {
+       "first_ms": 400605,
+       "last_ms": 400605,
+       "heap_max": 5378793,
+       "phase_peak_max": 5378793
+      }
+     },
+     "heap_peak_bootstrap": 5958277,
+     "mdcard_last": [
+      8613,
+      4081014,
+      62,
+      5684063,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+     ],
+     "gate_last": [
+      29676,
+      6108
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 2,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      3,
+      2,
+      1,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 2,
+      "running": [
+       {
+        "ms": 68145,
+        "cpu": [
+         "CPU 0: lv_draw0",
+         "CPU 1: tor-rt"
+        ]
+       },
+       {
+        "ms": 88145,
+        "cpu": [
+         "CPU 0: lv_draw0",
+         "CPU 1: IDLE1"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ready_ms": 33823,
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 21186,
+      "compact_load": {
+       "error": null,
+       "missing_after": 1500,
+       "ms": 1615,
+       "taken": 8613,
+       "used": true
+      },
+      "stream_load": {
+       "count": 1,
+       "error": null,
+       "ms": 14864,
+       "stats": {
+        "batches": 56,
+        "bytes": 3637401,
+        "footer": 5296,
+        "header": 4152,
+        "largest_parse": 75363,
+        "ms": [
+         6417,
+         9,
+         8436
+        ],
+        "routers": 10113
+       }
+      }
+     },
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 4653532,
+      "outside_now_min": 1335730,
+      "outside_peak_since_start": 5709665,
+      "c_heap_peak": 308,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 0,
+      "outside_lowest_free": 9734540,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 225856
+     },
+     "card": [],
+     "start_stages": [
+      {
+       "stage": "verified",
+       "ms": 0,
+       "peak_before": 2638137
+      },
+      {
+       "stage": "partial",
+       "ms": 0,
+       "peak_before": 2490090
+      },
+      {
+       "stage": "replaced",
+       "ms": 0,
+       "peak_before": 5709665
+      },
+      {
+       "stage": "complete",
+       "ms": 0,
+       "peak_before": 4233907
+      }
+     ],
+     "phases": {
+      "connecting": {
+       "first_ms": 14870,
+       "last_ms": 14870,
+       "heap_max": 2353660,
+       "phase_peak_max": 2353876
+      },
+      "certificates": {
+       "first_ms": 15717,
+       "last_ms": 15717,
+       "heap_max": 2363822,
+       "phase_peak_max": 2363822
+      },
+      "ready": {
+       "first_ms": 18730,
+       "last_ms": 18730,
+       "heap_max": 4229335,
+       "phase_peak_max": 4229399
+      }
+     },
+     "heap_peak_bootstrap": 5709665,
+     "mdcard_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "gate_last": [
+      6,
+      2
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 0,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      1,
+      1,
+      0,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     }
+    }
+   ]
+  },
+  {
+   "run": "t123b",
+   "boots": [
+    {
+     "ready_ms": 32580,
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 21621,
+      "compact_load": {
+       "error": null,
+       "missing_after": 1500,
+       "ms": 1641,
+       "taken": 8613,
+       "used": true
+      },
+      "stream_load": {
+       "count": 1,
+       "error": null,
+       "ms": 15233,
+       "stats": {
+        "batches": 56,
+        "bytes": 3637401,
+        "footer": 5296,
+        "header": 4152,
+        "largest_parse": 75363,
+        "ms": [
+         6659,
+         9,
+         8564
+        ],
+        "routers": 10113
+       }
+      }
+     },
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 4759563,
+      "outside_now_min": 1335653,
+      "outside_peak_since_start": 5707550,
+      "c_heap_peak": 308,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 0,
+      "outside_lowest_free": 9684140,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 225196
+     },
+     "card": [],
+     "start_stages": [
+      {
+       "stage": "verified",
+       "ms": 0,
+       "peak_before": 2635694
+      },
+      {
+       "stage": "partial",
+       "ms": 0,
+       "peak_before": 2487620
+      },
+      {
+       "stage": "replaced",
+       "ms": 0,
+       "peak_before": 5707550
+      },
+      {
+       "stage": "complete",
+       "ms": 0,
+       "peak_before": 4229559
+      }
+     ],
+     "phases": {
+      "connecting": {
+       "first_ms": 15239,
+       "last_ms": 15239,
+       "heap_max": 2350872,
+       "phase_peak_max": 2351088
+      },
+      "certificates": {
+       "first_ms": 16114,
+       "last_ms": 16114,
+       "heap_max": 2361379,
+       "phase_peak_max": 2361379
+      },
+      "ready": {
+       "first_ms": 19176,
+       "last_ms": 19176,
+       "heap_max": 4227284,
+       "phase_peak_max": 4227348
+      }
+     },
+     "heap_peak_bootstrap": 5707550,
+     "mdcard_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "gate_last": [
+      130,
+      26
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 0,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      1,
+      1,
+      0,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     }
+    },
+    {
+     "ready_ms": 344138,
+     "tor_ready": {
+      "warm": true,
+      "since_start_ms": 255248,
+      "compact_load": null,
+      "stream_load": null
+     },
+     "updates": [
+      {
+       "kind": "full",
+       "bytes": 0,
+       "stage_peak_max": 5576491,
+       "stages": [
+        "request",
+        "response",
+        "expanded",
+        "parsed",
+        "stored",
+        "added",
+        "verified",
+        "partial",
+        "replaced",
+        "complete"
+       ]
+      }
+     ],
+     "saves": [
+      {
+       "event": "dir_saved",
+       "ms": null,
+       "place": {
+        "alive_at_end": 0,
+        "busy": 0,
+        "cut": 554,
+        "held_after": false,
+        "normal_before": 5026753,
+        "normal_peak": 5979602,
+        "overflow": 0,
+        "peak": 1394800,
+        "scopes": 1,
+        "size": 4456448,
+        "span": 1525872
+       },
+       "waited_text_place": 0,
+       "psram_before": [
+        8967652,
+        983040
+       ],
+       "save_heap": {
+        "after": 5637596,
+        "before": 6035493,
+        "peak": 7299293,
+        "pre_snapshot": 5026753
+       },
+       "written": 2324073,
+       "save_ms": 210605,
+       "compact_bytes": 982828
+      }
+     ],
+     "region_blocks": [
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 314698,
+       "freed_ms": 583116,
+       "step": 14
+      },
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 314698,
+       "freed_ms": 583116,
+       "step": 14
+      }
+     ],
+     "tor_stacks_bytes": 428032,
+     "tor_stacks_threads": 11,
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 5781002,
+      "outside_now_min": 2262,
+      "outside_peak_since_start": 5979602,
+      "c_heap_peak": 96300,
+      "region_used_max": 4456448,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 8631464,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 187268
+     },
+     "card": [
+      {
+       "base_ms": 0,
+       "body": [
+        2687,
+        4096,
+        2097152,
+        56
+       ],
+       "count": 1,
+       "kind": "body",
+       "parse_card": [
+        0,
+        0,
+        0,
+        1765475,
+        7104,
+        116,
+        0,
+        7412
+       ],
+       "parse_ms": 62506,
+       "write_card": [
+        3138821,
+        3552,
+        56,
+        12308402,
+        10748,
+        2687,
+        0,
+        0
+       ],
+       "write_ms": 71228
+      }
+     ],
+     "start_stages": [
+      {
+       "stage": "request",
+       "ms": 0,
+       "peak_before": 330890
+      },
+      {
+       "stage": "response",
+       "ms": 73655,
+       "peak_before": 3065801
+      },
+      {
+       "stage": "expanded",
+       "ms": 73670,
+       "peak_before": 392677
+      },
+      {
+       "stage": "parsed",
+       "ms": 136180,
+       "peak_before": 1592607
+      },
+      {
+       "stage": "stored",
+       "ms": 136188,
+       "peak_before": 1331443
+      },
+      {
+       "stage": "added",
+       "ms": 136188,
+       "peak_before": 1331411
+      },
+      {
+       "stage": "verified",
+       "ms": 141169,
+       "peak_before": 1623407
+      },
+      {
+       "stage": "partial",
+       "ms": 142431,
+       "peak_before": 1653949
+      },
+      {
+       "stage": "replaced",
+       "ms": 247863,
+       "peak_before": 5378118
+      }
+     ],
+     "phases": {
+      "connecting": {
+       "first_ms": 16,
+       "last_ms": 16,
+       "heap_max": 272747,
+       "phase_peak_max": 272747
+      },
+      "consensus": {
+       "first_ms": 108,
+       "last_ms": 108,
+       "heap_max": 281725,
+       "phase_peak_max": 281853
+      },
+      "certificates": {
+       "first_ms": 136335,
+       "last_ms": 141293,
+       "heap_max": 1526918,
+       "phase_peak_max": 1526918
+      },
+      "microdescriptors": {
+       "first_ms": 145875,
+       "last_ms": 231546,
+       "heap_max": 4886490,
+       "phase_peak_max": 4886727
+      },
+      "ready": {
+       "first_ms": 250829,
+       "last_ms": 250829,
+       "heap_max": 4841955,
+       "phase_peak_max": 4841955
+      }
+     },
+     "heap_peak_bootstrap": 5378118,
+     "mdcard_last": [
+      8613,
+      4081653,
+      62,
+      6225396,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+     ],
+     "gate_last": [
+      11070,
+      2260
+     ],
+     "pack_last": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wdt_last": 6,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      2,
+      1,
+      1,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 6,
+      "running": [
+       {
+        "ms": 67774,
+        "cpu": [
+         "CPU 0: lv_draw0",
+         "CPU 1: IDLE1"
+        ]
+       },
+       {
+        "ms": 87774,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: lv_load"
+        ]
+       },
+       {
+        "ms": 107774,
+        "cpu": [
+         "CPU 0: lv_draw0",
+         "CPU 1: tor-rt"
+        ]
+       },
+       {
+        "ms": 127774,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: lv_load"
+        ]
+       },
+       {
+        "ms": 147774,
+        "cpu": [
+         "CPU 0: tor-rt",
+         "CPU 1: lv_load"
+        ]
+       },
+       {
+        "ms": 167774,
+        "cpu": [
+         "CPU 0: lv_load",
+         "CPU 1: tor-rt"
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "run": "t123c",
+   "boots": [
+    {
+     "ready_ms": 1612678,
+     "region_blocks": [
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 314698,
+       "freed_ms": 583116,
+       "step": 14
+      },
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 314698,
+       "freed_ms": 583116,
+       "step": 14
+      },
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 1669267,
+       "freed_ms": 1890232,
+       "step": 15
+      },
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 314698,
+       "freed_ms": 583116,
+       "step": 14
+      },
+      {
+       "size": 4456448,
+       "place": 0,
+       "task": "tor-dirsnap",
+       "made_ms": 1669267,
+       "freed_ms": 1890232,
+       "step": 15
+      }
+     ],
+     "update_asked_ms": 1492514,
+     "updates": [
+      {
+       "kind": "diff",
+       "bytes": 29470,
+       "stage_peak_max": 8121267,
+       "stages": [
+        "request",
+        "response",
+        "base",
+        "applied",
+        "expanded",
+        "parsed",
+        "stored",
+        "added",
+        "verified",
+        "partial",
+        "replaced"
+       ]
+      }
+     ],
+     "saves": [
+      {
+       "event": "dir_saved",
+       "ms": null,
+       "place": {
+        "alive_at_end": 0,
+        "busy": 0,
+        "cut": 554,
+        "held_after": false,
+        "normal_before": 5431664,
+        "normal_peak": 5698142,
+        "overflow": 0,
+        "peak": 1395696,
+        "scopes": 2,
+        "size": 4456448,
+        "span": 1526768
+       },
+       "waited_text_place": 0,
+       "psram_before": [
+        9035436,
+        983040
+       ],
+       "save_heap": {
+        "after": 5426121,
+        "before": 6074040,
+        "peak": 6927300,
+        "pre_snapshot": 5431664
+       },
+       "written": 2325370,
+       "save_ms": 173740,
+       "compact_bytes": 1145823
+      }
+     ],
+     "tor_stacks_bytes": 598016,
+     "tor_stacks_threads": 8,
+     "whole": {
+      "from_ms": 0,
+      "to_ms": null,
+      "outside_now_max": 6273410,
+      "outside_now_min": 5095917,
+      "outside_peak_since_start": 8121267,
+      "c_heap_peak": 96300,
+      "region_used_max": 4456448,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 7995204,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 185712
+     },
+     "warm_window": {
+      "from_ms": 0,
+      "to_ms": 1492514,
+      "outside_now_max": 5637699,
+      "outside_now_min": 5637699,
+      "outside_peak_since_start": 5979602,
+      "c_heap_peak": 96300,
+      "region_used_max": 0,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 8811476,
+      "outside_lowest_largest": 983040,
+      "internal_lowest": 185712
+     },
+     "update_window": {
+      "from_ms": 1492514,
+      "to_ms": 2572514,
+      "outside_now_max": 6273410,
+      "outside_now_min": 5095917,
+      "outside_peak_since_start": 8121267,
+      "c_heap_peak": 96300,
+      "region_used_max": 4456448,
+      "region_used_last": 0,
+      "region_peak_since_start": 4456448,
+      "outside_lowest_free": 7995204,
+      "outside_lowest_largest": 983040
+     },
+     "rest_window": {
+      "from_ms": 2632514,
+      "to_ms": null
+     },
+     "card": [
+      {
+       "base_ms": 2639,
+       "body": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "count": 2,
+       "kind": "diff",
+       "parse_card": [
+        0,
+        0,
+        0,
+        1865063,
+        7106,
+        116,
+        0,
+        15605
+       ],
+       "parse_ms": 70968,
+       "write_card": [
+        3227451,
+        3553,
+        56,
+        0,
+        0,
+        0,
+        4495,
+        0
+       ],
+       "write_ms": 31525
+      }
+     ],
+     "start_stages": [],
+     "phases": {},
+     "heap_peak_bootstrap": null,
+     "mdcard_last": null,
+     "gate_last": null,
+     "pack_last": null,
+     "wdt_last": null,
+     "tor_start_ms": null,
+     "save_checks_last": [
+      22,
+      20,
+      2,
+      0,
+      1
+     ],
+     "panic": false,
+     "task_wdt": {
+      "reports": 0,
+      "running": []
+     }
+    }
+   ]
+  }
+ ]
+}
