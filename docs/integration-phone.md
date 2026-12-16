@@ -613,3 +613,30 @@ ceiling, same thread stacks. Details: [#121 results](engineering/121-stream-refr
 | | |
 | --- | --- |
 | Archive 0.121.0 | 64,766,000 B, SHA-256 `62da452d050fa6e7d00eb9122731a6469d979e1fca02602f7df17770f79a5bf0`, pinned; no lab symbol; Phone link check **PASS** (build only); the refresh through the card and the save check that decides first |
+
+## 22. The cold download through the card, card I/O, the compact check decides first (#122)
+
+Archive **0.122.0** replaces 0.121.0: same API, same region (7 MiB, fixed layout of section 15), same start
+ceiling, same thread stacks. Details: [#122 results](engineering/122-stream-cold-results.md).
+
+- **A cold start no longer holds the consensus in RAM.** The downloaded consensus (`x-tor-lzma`, about 0.76 MB on
+  the wire, 3.6 MB of text) is decoded while it arrives straight into a new file in the store's folder
+  (`/sdcard/tor/cnsdN.txt`), its SHA3-256 computed while writing; then checked and parsed from that file exactly
+  as a refresh's result (section 21: two reads, Arti's own parser and signature checks, router entries into the
+  compact rows). The decoder keeps 2 x 64 KiB of its window in RAM and reads older bytes back from the file in
+  4 KiB blocks, 2 MiB of them cached. A download that fails or is cut leaves no file (removed at once; a reset's
+  leftover is removed at the next boot). Request headers and the progress-based timeout are unchanged. **The card
+  needs about 3.7 MB more free space** in the store's folder during a cold start (the same as a refresh).
+- **The region is not used by a cold start any more** (it held the downloaded text, 3.6 MB, and the parsed router
+  list, 1.2 MB). Its only user left is the save (the text place, about 1.4 MB used).
+- **The card's format decides Tor's card time.** FatFs moves at most one cluster per card command: on a card
+  formatted with 1 KiB clusters writing 3.6 MB takes about 10 s and a 4 KiB read-back about 28 ms under load; with
+  16 KiB clusters 2.5 s and 1.1 ms. **Format the Phone's card with clusters of 16 KiB or more** (SDHC cards as the SD
+  Association's formatter leaves them have 32 KiB; an operating system's formatter may choose 4 KiB: check, and
+  ask for 16 or 32 KiB). Tor's reads and writes are whole 64 KiB
+  buffers, one sync per file.
+- **The compact check decides first:** the once-per-session check of the compact file runs outside the region's
+  text place; the place is taken only to write a missing compact file.
+- **Rows:** `update` gains `bodies_to_file` and `card` (per phase: total and card time of writing and of the
+  streamed check and parse, the base's read time, the decoder's read-backs); `dir_saved.checks` has a fifth
+  counter (compact checks that found nothing); a `dir_compact_checked` row when the check found nothing.
