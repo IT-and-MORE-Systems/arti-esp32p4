@@ -271,4 +271,4 @@ sizes, counts and times only).
   lacks its compact file; it could decide first too.
 - **The cold download** (#116 step 4's other half): the last case over 8 MB and the last user of the text place.
 
-Time: 09:12 to 10:22 (about 1 h 10 min) of the 2 h 30 min. Code: lab `136a326` (r121a). PR: see the PR's page.
+Time: 09:12 to 10:22 (about 1 h 10 min) of the 2 h 30 min. Code: lab `136a326` (r121a). PR: [#36](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/36) (draft).
