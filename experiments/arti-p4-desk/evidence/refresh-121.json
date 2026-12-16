@@ -1,0 +1,300 @@
+{
+ "assignment": "#121",
+ "image": "r121a",
+ "note": "sum120.py per run: sizes, counts and times only",
+ "t121a": {
+  "run": "t121a",
+  "boots": [
+   {
+    "ready_ms": 68213,
+    "tor_ready": {
+     "warm": true,
+     "since_start_ms": 58023,
+     "compact_load": {
+      "error": null,
+      "missing_after": 23,
+      "ms": 2137,
+      "taken": 10078,
+      "used": true
+     },
+     "stream_load": {
+      "count": 1,
+      "error": null,
+      "ms": 15392,
+      "stats": {
+       "batches": 56,
+       "bytes": 3633053,
+       "footer": 5296,
+       "header": 4152,
+       "largest_parse": 75351,
+       "ms": [
+        6684,
+        9,
+        8697
+       ],
+       "routers": 10101
+      }
+     }
+    },
+    "saves": [
+     {
+      "event": "dir_saved",
+      "ms": null,
+      "place": {
+       "alive_at_end": 0,
+       "busy": 0,
+       "cut": 554,
+       "held_after": false,
+       "normal_before": 4376661,
+       "normal_peak": 4505603,
+       "overflow": 0,
+       "peak": 1404656,
+       "scopes": 1,
+       "size": 4456448,
+       "span": 1535728
+      },
+      "waited_text_place": 0,
+      "psram_before": [
+       10177944,
+       983040
+      ],
+      "save_heap": {
+       "after": 4311746,
+       "before": 5030669,
+       "peak": 5735271,
+       "pre_snapshot": 4376661
+      },
+      "written": 2334214,
+      "save_ms": 43645,
+      "compact_bytes": 1137399
+     }
+    ],
+    "updates": [
+     {
+      "kind": "diff",
+      "bytes": 112152,
+      "stage_peak_max": 6417521,
+      "stages": [
+       "request",
+       "response",
+       "base",
+       "applied",
+       "expanded",
+       "parsed",
+       "stored",
+       "added",
+       "verified",
+       "partial",
+       "replaced",
+       "complete"
+      ]
+     }
+    ],
+    "whole": {
+     "from_ms": 0,
+     "to_ms": null,
+     "outside_now_max": 4488008,
+     "outside_now_min": 1335588,
+     "outside_peak_since_start": 6417521,
+     "c_heap_peak": 96548,
+     "region_used_max": 4456448,
+     "region_used_last": 0,
+     "region_peak_since_start": 4456448,
+     "outside_lowest_free": 10063024,
+     "outside_lowest_largest": 983040,
+     "internal_lowest": 227784
+    }
+   }
+  ]
+ },
+ "t121b": {
+  "run": "t121b",
+  "boots": [
+   {
+    "ready_ms": 1798072,
+    "update_asked_ms": 1674240,
+    "updates": [
+     {
+      "kind": "diff",
+      "bytes": 32455,
+      "stage_peak_max": 6543748,
+      "stages": [
+       "request",
+       "response",
+       "base",
+       "applied",
+       "expanded",
+       "parsed",
+       "stored",
+       "added",
+       "verified",
+       "partial",
+       "replaced",
+       "complete"
+      ]
+     }
+    ],
+    "saves": [
+     {
+      "event": "dir_saved",
+      "ms": null,
+      "place": {
+       "alive_at_end": 0,
+       "busy": 0,
+       "cut": 554,
+       "held_after": false,
+       "normal_before": 4227889,
+       "normal_peak": 4440003,
+       "overflow": 0,
+       "peak": 1405552,
+       "scopes": 3,
+       "size": 4456448,
+       "span": 1536624
+      },
+      "waited_text_place": 0,
+      "psram_before": [
+       7826500,
+       983040
+      ],
+      "save_heap": {
+       "after": 4185428,
+       "before": 4862348,
+       "peak": 5634621,
+       "pre_snapshot": 4227889
+      },
+      "written": 2335707,
+      "save_ms": 234890,
+      "compact_bytes": 1145490
+     }
+    ],
+    "tor_stacks_bytes": 366592,
+    "tor_stacks_threads": 9,
+    "whole": {
+     "from_ms": 0,
+     "to_ms": null,
+     "outside_now_max": 5312260,
+     "outside_now_min": 4182749,
+     "outside_peak_since_start": 6543748,
+     "c_heap_peak": 96548,
+     "region_used_max": 4456448,
+     "region_used_last": 0,
+     "region_peak_since_start": 4456448,
+     "outside_lowest_free": 6728212,
+     "outside_lowest_largest": 983040,
+     "internal_lowest": 205720
+    },
+    "warm_window": {
+     "from_ms": 0,
+     "to_ms": 1674240,
+     "outside_now_max": 4224258,
+     "outside_now_min": 4224242,
+     "outside_peak_since_start": 6417521,
+     "c_heap_peak": 96548,
+     "region_used_max": 0,
+     "region_used_last": 0,
+     "region_peak_since_start": 4456448,
+     "outside_lowest_free": 8036176,
+     "outside_lowest_largest": 983040,
+     "internal_lowest": 205720
+    },
+    "update_window": {
+     "from_ms": 1674240,
+     "to_ms": 2754240,
+     "outside_now_max": 5312260,
+     "outside_now_min": 4182749,
+     "outside_peak_since_start": 6543748,
+     "c_heap_peak": 96548,
+     "region_used_max": 4456448,
+     "region_used_last": 0,
+     "region_peak_since_start": 4456448,
+     "outside_lowest_free": 6728212,
+     "outside_lowest_largest": 983040
+    },
+    "rest_window": {
+     "from_ms": 2814240,
+     "to_ms": null
+    }
+   }
+  ]
+ },
+ "t121c": {
+  "run": "t121c",
+  "boots": [
+   {
+    "ready_ms": 33973,
+    "dir_loaded": {
+     "keys": [
+      "discarded",
+      "event",
+      "ignored",
+      "loaded",
+      "ms",
+      "preloaded",
+      "res",
+      "store"
+     ],
+     "generation": 4,
+     "streamed": true,
+     "decode_ms": 0,
+     "read_ms": 321
+    },
+    "tor_ready": {
+     "warm": true,
+     "since_start_ms": 21183,
+     "compact_load": {
+      "error": null,
+      "missing_after": 8,
+      "ms": 2158,
+      "taken": 10091,
+      "used": true
+     },
+     "stream_load": {
+      "count": 1,
+      "error": null,
+      "ms": 15411,
+      "stats": {
+       "batches": 56,
+       "bytes": 3632940,
+       "footer": 5296,
+       "header": 4152,
+       "largest_parse": 75333,
+       "ms": [
+        6720,
+        9,
+        8681
+       ],
+       "routers": 10099
+      }
+     }
+    },
+    "updates": [
+     {
+      "kind": "full",
+      "bytes": 0,
+      "stage_peak_max": 5420621,
+      "stages": [
+       "verified",
+       "partial",
+       "replaced",
+       "complete"
+      ]
+     }
+    ],
+    "whole": {
+     "from_ms": 0,
+     "to_ms": null,
+     "outside_now_max": 4817181,
+     "outside_now_min": 1360682,
+     "outside_peak_since_start": 5420621,
+     "c_heap_peak": 296,
+     "region_used_max": 0,
+     "region_used_last": 0,
+     "region_peak_since_start": 4456448,
+     "outside_lowest_free": 9741892,
+     "outside_lowest_largest": 983040,
+     "internal_lowest": 228320
+    }
+   }
+  ]
+ }
+}

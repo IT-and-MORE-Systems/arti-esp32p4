@@ -1,0 +1,1658 @@
+# lab121.patch: the Arti lab, "lab120 state (r120c)" (86b3c3f) to "lab121 state (r121a)" (136a326).
+# The save check decides before it takes the region's text place (p4-tor warm::decide / save_due, the
+# store's newest usable valid-after without an export; host test save_check_121); a consensus diff's result
+# written to a file on the card with its SHA3-256 computed while writing (tor-consdiff lab_apply_diff_to),
+# then checked and parsed from a stream of that file (tor-dirmgr: bootstrap lab_refresh_to_file, state
+# lab_add_downloaded_stream, store ConsText::File, refresh_dir; p4-tor: the save copies the file checked,
+# the store's folder), the side-by-side case check_refresh and the mutation test refresh_121.
+diff --git a/Cargo.lock b/Cargo.lock
+index 9e5fbdc..c957c96 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4798,6 +4798,7 @@ dependencies = [
+  "tokio-util",
+  "tor-chanmgr",
+  "tor-checkable",
++ "tor-consdiff",
+  "tor-error",
+  "tor-general-addr",
+  "tor-hscrypto",
+@@ -8418,6 +8419,7 @@ dependencies = [
+  "rand 0.10.3",
+  "rand_chacha 0.10.0",
+  "serde_json",
++ "tor-consdiff",
+  "tor-hscrypto",
+  "tor-linkspec",
+  "tor-llcrypto",
+diff --git a/crates/tor-consdiff/src/lib.rs b/crates/tor-consdiff/src/lib.rs
+index 43370b2..44153f1 100644
+--- a/crates/tor-consdiff/src/lib.rs
++++ b/crates/tor-consdiff/src/lib.rs
+@@ -402,6 +402,136 @@ pub fn lab_apply_diff_stream(
+     check_digest_in: Option<[u8; 32]>,
+     size_strictness: DiffSizeStrictness,
+ ) -> Result<LabApplied> {
++    use tor_llcrypto::d::Sha3_256;
++    let steps = tor_llcrypto::lab_prof::text_place::on();
++    let mut out = StrOut { out: String::new(), steps, input_bytes };
++    let (input_sha3, input_lines, d2) = lab_apply_core(input, input_bytes, diff, check_digest_in, size_strictness, &mut out)?;
++    let mut out = out.out;
++    let mut d = Sha3_256::new();
++    d.update(out.as_bytes());
++    if d.finalize().as_slice() != d2.as_slice() {
++        return Err(Error::CantApply("Wrong digest after applying diff"));
++    }
++    out.shrink_to_fit();
++    Ok(LabApplied { text: out, input_sha3, input_lines })
++}
++
++/// Result of [`lab_apply_diff_to`] (#121 laboratory).
++#[derive(Debug, Clone)]
++#[non_exhaustive]
++pub struct LabAppliedTo {
++    /// SHA3-256 of the whole result as it was written; it matched the diff's
++    /// target digest.
++    pub output_sha3: [u8; 32],
++    /// Bytes written.
++    pub output_bytes: u64,
++    /// SHA3-256 of the whole input as it was read.
++    pub input_sha3: [u8; 32],
++    /// Lines of the input.
++    pub input_lines: usize,
++}
++
++/// #121 laboratory: as [`lab_apply_diff_stream`], but the result is written
++/// line by line to `output` (a file on the card) instead of one string, and
++/// its SHA3-256 is computed while writing. The checks are the same ones, in
++/// the same order: the diff header, the base digest named by the diff, the
++/// command syntax and order, every line number against the document, the
++/// size limits, and the digest of the result ([`DiffResult::check_digest`]'s
++/// rule: every line followed by "\n"). On an error the caller discards what
++/// was written. Neither the input nor the result is held whole.
++pub fn lab_apply_diff_to(
++    input: &mut dyn std::io::BufRead,
++    input_bytes: usize,
++    diff: &str,
++    check_digest_in: Option<[u8; 32]>,
++    size_strictness: DiffSizeStrictness,
++    output: &mut dyn std::io::Write,
++) -> Result<LabAppliedTo> {
++    use tor_llcrypto::d::Sha3_256;
++    let mut out = WriteOut { w: output, sha: Sha3_256::new(), n: 0 };
++    let (input_sha3, input_lines, d2) = lab_apply_core(input, input_bytes, diff, check_digest_in, size_strictness, &mut out)?;
++    out.w.flush().map_err(|_| Error::CantApply("could not write the result"))?;
++    let output_sha3: [u8; 32] = out.sha.finalize().into();
++    if output_sha3 != d2 {
++        return Err(Error::CantApply("Wrong digest after applying diff"));
++    }
++    Ok(LabAppliedTo { output_sha3, output_bytes: out.n, input_sha3, input_lines })
++}
++
++/// Where the lines of a streamed apply go (#121).
++trait LabOut {
++    /// Called once, before the first line, with the bytes the diff inserts.
++    fn begin(&mut self, inserted: usize) -> Result<()>;
++    /// Append `s` and a line end.
++    fn put(&mut self, s: &str) -> Result<()>;
++}
++
++/// One string (#088); with a text place (#114) reserved at the base's size
++/// plus one step and grown in steps there.
++struct StrOut {
++    out: String,
++    steps: bool,
++    input_bytes: usize,
++}
++impl LabOut for StrOut {
++    fn begin(&mut self, inserted: usize) -> Result<()> {
++        // #114: with a text place (Tor's region) the result is reserved at the
++        // base's size plus one step, and grows in steps there (in place): the
++        // upper bound (input plus every inserted line, nothing removed) can pass
++        // the place for a diff over many hours. Without one, as before.
++        let first = if self.steps {
++            self.input_bytes.saturating_add(inserted.min(tor_llcrypto::lab_prof::text_place::STEP))
++        } else {
++            self.input_bytes.saturating_add(inserted)
++        };
++        self.out.try_reserve_exact(first)
++            .map_err(|_| Error::CantApply("not enough memory for the result"))
++    }
++    fn put(&mut self, s: &str) -> Result<()> {
++        let out = &mut self.out;
++        if self.steps && out.len() + s.len() + 1 > out.capacity() {
++            let want = tor_llcrypto::lab_prof::text_place::grow_to(out.capacity(), out.len() + s.len() + 1);
++            out.try_reserve_exact(want - out.len())
++                .map_err(|_| Error::CantApply("not enough memory for the result"))?;
++        }
++        out.push_str(s);
++        out.push('\n');
++        Ok(())
++    }
++}
++
++/// A writer, hashed as it is written (#121).
++struct WriteOut<'w> {
++    w: &'w mut dyn std::io::Write,
++    sha: tor_llcrypto::d::Sha3_256,
++    n: u64,
++}
++impl LabOut for WriteOut<'_> {
++    fn begin(&mut self, _inserted: usize) -> Result<()> {
++        Ok(())
++    }
++    fn put(&mut self, s: &str) -> Result<()> {
++        use digest::Digest as _;
++        self.sha.update(s.as_bytes());
++        self.sha.update(b"\n");
++        self.w.write_all(s.as_bytes()).and_then(|()| self.w.write_all(b"\n"))
++            .map_err(|_| Error::CantApply("could not write the result"))?;
++        self.n += s.len() as u64 + 1;
++        Ok(())
++    }
++}
++
++/// The apply itself (#088, shared since #121): every check but the result
++/// digest, which the caller checks over what `out` received. Returns the
++/// input's SHA3-256, its lines, and the target digest named by the diff.
++fn lab_apply_core(
++    input: &mut dyn std::io::BufRead,
++    input_bytes: usize,
++    diff: &str,
++    check_digest_in: Option<[u8; 32]>,
++    size_strictness: DiffSizeStrictness,
++    out: &mut dyn LabOut,
++) -> Result<([u8; 32], usize, [u8; 32])> {
+     use tor_llcrypto::d::Sha3_256;
+     let diff_bytes = diff.len();
+     let diff_lines = count_nl(diff);
+@@ -432,30 +562,7 @@ pub fn lab_apply_diff_stream(
+ 
+     let inserted: usize = commands.iter().filter_map(|c| c.lines())
+         .flat_map(|l| l.iter()).map(|l| l.len() + 1).sum();
+-    let mut out = String::new();
+-    // #114: with a text place (Tor's region) the result is reserved at the
+-    // base's size plus one step, and grows in steps there (in place): the
+-    // upper bound (input plus every inserted line, nothing removed) can pass
+-    // the place for a diff over many hours. Without one, as before.
+-    let steps = tor_llcrypto::lab_prof::text_place::on();
+-    let first = if steps {
+-        input_bytes.saturating_add(inserted.min(tor_llcrypto::lab_prof::text_place::STEP))
+-    } else {
+-        input_bytes.saturating_add(inserted)
+-    };
+-    out.try_reserve_exact(first)
+-        .map_err(|_| Error::CantApply("not enough memory for the result"))?;
+-    /// Append `s` and a line end; with `steps`, room is made fallibly first.
+-    fn put(out: &mut String, s: &str, steps: bool) -> Result<()> {
+-        if steps && out.len() + s.len() + 1 > out.capacity() {
+-            let want = tor_llcrypto::lab_prof::text_place::grow_to(out.capacity(), out.len() + s.len() + 1);
+-            out.try_reserve_exact(want - out.len())
+-                .map_err(|_| Error::CantApply("not enough memory for the result"))?;
+-        }
+-        out.push_str(s);
+-        out.push('\n');
+-        Ok(())
+-    }
++    out.begin(inserted)?;
+ 
+     struct Lines<'r> {
+         input: &'r mut dyn std::io::BufRead,
+@@ -488,10 +595,10 @@ pub fn lab_apply_diff_stream(
+             std::str::from_utf8(line).map(Some).map_err(|_| Error::CantApply("base document is not UTF-8"))
+         }
+         /// Copy input lines until `last` (1-indexed) has been copied.
+-        fn copy_through(&mut self, last: usize, out: &mut String, what: &'static str, steps: bool) -> Result<()> {
++        fn copy_through(&mut self, last: usize, out: &mut dyn LabOut, what: &'static str) -> Result<()> {
+             while self.n < last {
+                 match self.next()? {
+-                    Some(l) => put(out, l, steps)?,
++                    Some(l) => out.put(l)?,
+                     None => return Err(Error::CantApply(what)),
+                 }
+             }
+@@ -515,38 +622,32 @@ pub fn lab_apply_diff_stream(
+         match command {
+             DiffCommand::Delete { low, high } | DiffCommand::Replace { low, high, .. } => {
+                 // `apply_transformation` checks the line after the range first.
+-                lines.copy_through(low - 1, &mut out, END, steps)?;
++                lines.copy_through(low - 1, out, END)?;
+                 lines.skip_through(*high, END)?;
+             }
+             DiffCommand::DeleteToEnd { low } => {
+-                lines.copy_through(low - 1, &mut out, START, steps)?;
++                lines.copy_through(low - 1, out, START)?;
+                 // The first removed line must exist.
+                 lines.skip_through(*low, START)?;
+                 while lines.next()?.is_some() {}
+             }
+             DiffCommand::Insert { pos, .. } => {
+-                lines.copy_through(*pos, &mut out, END, steps)?;
++                lines.copy_through(*pos, out, END)?;
+             }
+         }
+         if let Some(new) = command.lines() {
+             for l in new {
+-                put(&mut out, l, steps)?;
++                out.put(l)?;
+             }
+         }
+     }
+     while let Some(l) = lines.next()? {
+-        put(&mut out, l, steps)?;
++        out.put(l)?;
+     }
+     let input_lines = lines.n;
+     let input_sha3: [u8; 32] = lines.sha.finalize().into();
+     size_strictness.check(input_bytes, input_lines, diff_bytes, diff_lines)?;
+-    let mut d = Sha3_256::new();
+-    d.update(out.as_bytes());
+-    if d.finalize().as_slice() != d2.as_slice() {
+-        return Err(Error::CantApply("Wrong digest after applying diff"));
+-    }
+-    out.shrink_to_fit();
+-    Ok(LabApplied { text: out, input_sha3, input_lines })
++    Ok((input_sha3, input_lines, d2))
+ }
+ 
+ /// A degree of strictness to apply when checking the size of a diff versus
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 21cc423..6f24591 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -770,6 +770,48 @@ async fn lab_apply_response<R: Runtime>(
+             return Ok(());
+         }
+     };
++    // #121: a diff's result goes to a file on the card and is then checked and
++    // parsed from a stream of that file: the whole consensus is never in RAM.
++    // The base stays in the store (and in use) until the new one has passed
++    // every check. Not applicable (no card directory, no streamable base): as before.
++    #[cfg(feature = "lab-compact-cache")]
++    let text = if consensus_req && tor_consdiff::looks_like_diff(&text)
++        && crate::storage::lab_snapshot::refresh_dir_set() && crate::lab_pre::stream_on()
++    {
++        match lab_refresh_to_file(dirmgr, state, &client_req, text, source.clone()).await {
++            Err(text) => text,
++            Ok(LabRefresh::Expand(e)) => {
++                warn_report!(e, "Error when expanding directory text");
++                if let Some(source) = source {
++                    *n_errors += 1;
++                    note_cache_error(dirmgr.circmgr()?.deref(), &source, &e);
++                }
++                propagate_fatal_errors!(Err(e));
++                return Ok(());
++            }
++            Ok(LabRefresh::Added(outcome, changed)) => {
++                if !changed {
++                    debug_assert!(outcome.is_err());
++                }
++                if let Some(source) = source {
++                    if let Err(e) = &outcome {
++                        *n_errors += 1;
++                        note_cache_error(dirmgr.circmgr()?.deref(), &source, e);
++                    } else {
++                        note_cache_success(dirmgr.circmgr()?.deref(), &source);
++                    }
++                }
++                if let Err(e) = &outcome {
++                    dirmgr.note_errors(attempt_id, 1);
++                    warn_report!(e, "error while adding directory info");
++                }
++                propagate_fatal_errors!(outcome);
++                return Ok(());
++            }
++        }
++    } else {
++        text
++    };
+     // #090: a consensus diff is applied on a blocking task, so the executor
+     // threads keep serving streams and timers while it runs (12 s on the board).
+     let expanded = if consensus_req && tor_consdiff::looks_like_diff(&text) {
+@@ -897,6 +939,81 @@ async fn lab_apply_response<R: Runtime>(
+     Ok(())
+ }
+ 
++/// #121 LAB: what [`lab_refresh_to_file`] did.
++#[cfg(feature = "lab-compact-cache")]
++enum LabRefresh {
++    /// Applying the diff failed (as `expand_response_text` failing).
++    Expand(crate::Error),
++    /// The result was offered to the state: its outcome, and whether it changed.
++    Added(Result<()>, bool),
++}
++
++/// #121 LAB: apply a consensus diff with its result written to the card (on a
++/// blocking task), check and parse that file from a stream (on a blocking
++/// task), and give it to the state. `Err(text)`: not applicable here.
++#[cfg(feature = "lab-compact-cache")]
++async fn lab_refresh_to_file<R: Runtime>(
++    dirmgr: &Arc<DirMgr<R>>,
++    state: &mut Box<dyn DirState>,
++    client_req: &ClientRequest,
++    text: String,
++    source: Option<tor_dirclient::SourceInfo>,
++) -> StdResult<LabRefresh, String> {
++    use std::sync::atomic::Ordering::Relaxed;
++    let (dm, req) = (Arc::clone(dirmgr), client_req.clone());
++    let t = std::time::Instant::now();
++    let (tx, rx) = futures::channel::oneshot::channel();
++    crate::lab::DIFF_EPOCH.fetch_add(1, Relaxed);
++    crate::lab::DIFF_ACTIVE.store(true, Relaxed);
++    drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
++        let _ = tx.send(dm.lab_expand_diff_to_file(&req, text));
++    }));
++    let r = rx.await;
++    crate::lab::DIFF_ACTIVE.store(false, Relaxed);
++    crate::lab::note_blocking_diff(t.elapsed());
++    let file = match r {
++        Err(_) => return Ok(LabRefresh::Expand(crate::Error::Unwanted("consensus diff task ended without a result"))),
++        Ok(Err(e)) => return Ok(LabRefresh::Expand(e)),
++        Ok(Ok(Err(text))) => return Err(text),
++        Ok(Ok(Ok(file))) => file,
++    };
++    crate::lab::stage(4);
++    let doc_source = DocSource::DirServer { source };
++    let name = doc_source.for_parse_input();
++    let f2 = Arc::clone(&file);
++    let started = std::time::Instant::now();
++    let (tx, rx) = futures::channel::oneshot::channel();
++    crate::lab::PARSE_ACTIVE.store(true, Relaxed);
++    drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
++        let mut open = || f2.reader();
++        let _ = tx.send(tor_netdir::lab_stream::stream_consensus(&mut open, &name));
++    }));
++    let r = rx.await;
++    crate::lab::PARSE_ACTIVE.store(false, Relaxed);
++    crate::lab::note_blocking_parse(started.elapsed());
++    let ms = started.elapsed().as_millis() as u64;
++    let streamed = match r {
++        Ok(Ok(s)) => {
++            crate::lab_pre::refresh_record(Some(s.stats.clone()), None, ms);
++            s
++        }
++        Ok(Err(e)) => {
++            crate::lab_pre::refresh_record(None, Some(e.to_string()), ms);
++            return Ok(LabRefresh::Added(Err(crate::Error::Unwanted("consensus from the diff does not check (streamed)")), false));
++        }
++        Err(_) => return Ok(LabRefresh::Added(Err(crate::Error::Unwanted("consensus parse task ended without a result")), false)),
++    };
++    let mut changed = false;
++    let outcome = {
++        let _p = tor_llcrypto::lab_prof::span_bytes(25, file.len as usize);
++        state
++            .lab_add_downloaded_stream(streamed, file, client_req, doc_source, Some(&dirmgr.store), &mut changed)
++            .unwrap_or(Err(crate::Error::Unwanted("Received a consensus we did not ask for")))
++    };
++    crate::lab::stage(7);
++    Ok(LabRefresh::Added(outcome, changed))
++}
++
+ /// #099 LAB: one round with each response applied as it arrives.
+ ///
+ /// The requests are those `fetch_multiple` makes, launched by a task of their
+diff --git a/crates/tor-dirmgr/src/lab_pre.rs b/crates/tor-dirmgr/src/lab_pre.rs
+index ec8c8d8..e7ecff6 100644
+--- a/crates/tor-dirmgr/src/lab_pre.rs
++++ b/crates/tor-dirmgr/src/lab_pre.rs
+@@ -271,6 +271,19 @@ pub fn stream_load() -> Option<StreamLoad> {
+     STREAM_LOAD.lock().unwrap_or_else(|p| p.into_inner()).clone()
+ }
+ 
++/// #121 LAB: the last refresh whose diff result went to the card and was
++/// then checked and parsed from a stream (the same figures as a stored load).
++static REFRESH_LOAD: Mutex<Option<StreamLoad>> = Mutex::new(None);
++pub(crate) fn refresh_record(stats: Option<tor_netdir::lab_stream::StreamStats>, error: Option<String>, ms: u64) {
++    let mut g = REFRESH_LOAD.lock().unwrap_or_else(|p| p.into_inner());
++    let count = g.as_ref().map_or(0, |s| s.count) + 1;
++    *g = Some(StreamLoad { stats, error, ms, count });
++}
++/// #121 LAB: the last streamed refresh, if one ran.
++pub fn refresh_load() -> Option<StreamLoad> {
++    REFRESH_LOAD.lock().unwrap_or_else(|p| p.into_inner()).clone()
++}
++
+ /// #118 LAB: the directory manager's current directory (weak: never kept alive here).
+ static NETDIR: Mutex<Option<std::sync::Weak<crate::shared_ref::SharedMutArc<tor_netdir::NetDir>>>> = Mutex::new(None);
+ 
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 40cb45e..4172c4b 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -1180,6 +1180,64 @@ impl<R: Runtime> DirMgr<R> {
+         Ok(text)
+     }
+ 
++    /// #121 LAB: apply a consensus diff with its base streamed from the store
++    /// and its result written to a new file on the card (`refresh_dir`), the
++    /// result's SHA3-256 computed while writing. The checks are those of
++    /// `expand_response_text` (the base digest named by the diff, every command
++    /// against the document, the result digest, the whole digest of the base
++    /// read). `Ok(Err(text))`: this path does not apply (no card directory, no
++    /// streamable base, not a diff): the caller goes on with the text as before.
++    #[cfg(feature = "lab-compact-cache")]
++    #[allow(clippy::type_complexity)]
++    fn lab_expand_diff_to_file(
++        &self,
++        req: &ClientRequest,
++        text: String,
++    ) -> Result<std::result::Result<Arc<crate::storage::lab_snapshot::ConsFile>, String>> {
++        use crate::storage::lab_snapshot::{self as snap, ConsFile};
++        let ClientRequest::Consensus(creq) = req else { return Ok(Err(text)) };
++        if !snap::refresh_dir_set() || !tor_consdiff::looks_like_diff(&text) {
++            return Ok(Err(text));
++        }
++        let Some(old_d) = creq.old_consensus_digests().next() else { return Ok(Err(text)) };
++        let streamed = {
++            let s = self.store.lock().expect("Directory storage lock poisoned");
++            s.lab_consensus_reader(old_d)?
++        };
++        let Some((mut reader, meta, len)) = streamed else { return Ok(Err(text)) };
++        let Some(made) = snap::new_refresh_file() else { return Ok(Err(text)) };
++        lab::note_consensus(true, text.len());
++        let (path, file) = made.map_err(|_| Error::Unwanted("could not create the refresh file"))?;
++        // Removed again on every error below (its Drop).
++        let mut out = ConsFile { path, len: 0, whole: [0; 32] };
++        lab::stage(2);
++        info!("Applying a consensus diff (result to the card)");
++        let mut w = std::io::BufWriter::with_capacity(16 * 1024, file);
++        let applied = tor_consdiff::lab_apply_diff_to(
++            &mut *reader,
++            len,
++            &text,
++            Some(*meta.sha3_256_of_signed()),
++            tor_consdiff::DiffSizeStrictness::Apply,
++            &mut w,
++        )?;
++        drop(reader);
++        drop(text);
++        if &applied.input_sha3 != meta.sha3_256_of_whole() {
++            return Err(Error::CacheCorruption("diff base does not match its digest"));
++        }
++        let file = w.into_inner().map_err(|_| Error::Unwanted("could not write the refresh file"))?;
++        file.sync_all().map_err(|_| Error::Unwanted("could not write the refresh file"))?;
++        drop(file);
++        out.len = applied.output_bytes;
++        out.whole = applied.output_sha3;
++        lab::DIFFS_APPLIED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        lab::DIFFS_STREAMED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        lab::DIFFS_TO_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        lab::stage(3);
++        Ok(Ok(Arc::new(out)))
++    }
++
+     /// If `state` has netdir changes to apply, apply them to our netdir.
+     fn apply_netdir_changes(
+         self: &Arc<Self>,
+@@ -1800,6 +1858,8 @@ pub mod lab {
+     pub static COMPLETE: AtomicU32 = AtomicU32::new(0);
+     /// #088: diffs applied by streaming the base (no whole base text in RAM).
+     pub static DIFFS_STREAMED: AtomicU32 = AtomicU32::new(0);
++    /// #121: diffs whose result was written to a file on the card.
++    pub static DIFFS_TO_FILE: AtomicU32 = AtomicU32::new(0);
+     /// #090: diffs applied on a blocking task, and the last one's duration (ms).
+     pub static BLOCKING_DIFFS: AtomicU32 = AtomicU32::new(0);
+     /// #090: true while a diff is being applied on its blocking task; the epoch
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 7e84223..3801e86 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -123,6 +123,22 @@ pub(crate) trait DirState: Send {
+     ) -> Option<Result<()>> {
+         None
+     }
++    /// #121 LAB: a downloaded consensus (a diff's result in a file on the card),
++    /// checked and parsed from a stream (`stream`); only the consensus state
++    /// takes it, with the checks of `add_from_download`, and stores the file
++    /// as its text. `None`: not taken.
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_add_downloaded_stream(
++        &mut self,
++        _stream: tor_netdir::lab_stream::Streamed,
++        _file: Arc<crate::storage::lab_snapshot::ConsFile>,
++        _request: &ClientRequest,
++        _source: DocSource,
++        _storage: Option<&Mutex<DynStore>>,
++        _changed: &mut bool,
++    ) -> Option<Result<()>> {
++        None
++    }
+     /// #118 LAB: take microdescriptor rows from a checked compact stream (only a
+     /// microdescriptor state whose directory is still partial does). `None`: not taken.
+     fn lab_add_compact(&mut self, _r: &mut dyn std::io::Read, _changed: &mut bool) -> Option<std::io::Result<usize>> {
+@@ -366,6 +382,18 @@ impl<R: Runtime> DirState for GetConsensusState<R> {
+     ) -> Option<Result<()>> {
+         Some(self.lab_set_streamed_consensus(open, changed))
+     }
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_add_downloaded_stream(
++        &mut self,
++        stream: tor_netdir::lab_stream::Streamed,
++        file: Arc<crate::storage::lab_snapshot::ConsFile>,
++        request: &ClientRequest,
++        source: DocSource,
++        storage: Option<&Mutex<DynStore>>,
++        changed: &mut bool,
++    ) -> Option<Result<()>> {
++        Some(self.lab_set_downloaded_stream(stream, file, request, source, storage, changed))
++    }
+     fn add_from_download(
+         &mut self,
+         text: &str,
+@@ -671,6 +699,48 @@ impl<R: Runtime> GetConsensusState<R> {
+         self.lab_accept_unverified(source, meta, s.unverified, Some(s.rows), changed).map(|_| ())
+     }
+ 
++    /// #121 LAB: `add_from_download` for a consensus checked and parsed from a
++    /// stream of its file (a diff's result): the same checks in the same order
++    /// (the requested cutoff, the device's floor, then the authorities exactly
++    /// as for a parsed one), then the store keeps the file as its text.
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_set_downloaded_stream(
++        &mut self,
++        s: tor_netdir::lab_stream::Streamed,
++        file: Arc<crate::storage::lab_snapshot::ConsFile>,
++        request: &ClientRequest,
++        source: DocSource,
++        storage: Option<&Mutex<DynStore>>,
++        changed: &mut bool,
++    ) -> Result<()> {
++        use parse2::NetdocParseableUnverified as _;
++        if s.whole_sha3 != file.whole {
++            return Err(Error::Unwanted("consensus file changed after it was written"));
++        }
++        let cutoff = match request {
++            ClientRequest::Consensus(r) => r.last_consensus_date(),
++            _ => None,
++        };
++        let lifetime = s.unverified.inspect_unverified().0.preamble.lifetime.clone();
++        if let Some(cutoff) = cutoff {
++            if lifetime.valid_after() < cutoff {
++                return Err(Error::Unwanted("consensus was older than requested"));
++            }
++        }
++        if matches!(source, DocSource::DirServer { .. }) && crate::lab::refuse_stale(lifetime.valid_after()) {
++            return Err(Error::Unwanted("consensus older than the device's floor"));
++        }
++        let meta = ConsensusMeta::new(lifetime, s.signed_sha3, s.whole_sha3);
++        let meta = self.lab_accept_unverified(source, meta, s.unverified, Some(s.rows), changed)?.clone();
++        crate::lab::stage(5);
++        if let Some(store) = storage {
++            let mut w = store.lock().expect("Directory storage lock poisoned");
++            w.lab_store_consensus_file(&meta, ConsensusFlavor::Microdesc, true, file)?;
++        }
++        crate::lab::stage(6);
++        Ok(())
++    }
++
+     /// The rest of `set_unverified_consensus_text` (Arti's code, unchanged), for a
+     /// consensus parsed whole or streamed (#120: then its router statuses are `rows`).
+     fn lab_accept_unverified(
+diff --git a/crates/tor-dirmgr/src/storage.rs b/crates/tor-dirmgr/src/storage.rs
+index b5b0d11..cb31996 100644
+--- a/crates/tor-dirmgr/src/storage.rs
++++ b/crates/tor-dirmgr/src/storage.rs
+@@ -275,6 +275,26 @@ pub(crate) trait Store: Send + 'static {
+         None
+     }
+ 
++    /// #121: keep a consensus whose text is a file on the card (a refresh's
++    /// diff result), as `store_consensus` keeps a text. Stores that keep no
++    /// such file refuse it (the caller then does not write one).
++    #[cfg(feature = "lab-compact-cache")]
++    fn lab_store_consensus_file(
++        &mut self,
++        _cmeta: &ConsensusMeta,
++        _flavor: ConsensusFlavor,
++        _pending: bool,
++        _file: std::sync::Arc<lab_snapshot::ConsFile>,
++    ) -> Result<()> {
++        Err(crate::Error::Unwanted("this store keeps no consensus file"))
++    }
++
++    /// #121: the valid-after (Unix seconds) of the newest usable microdesc
++    /// consensus, read without exporting anything; `None`: this store cannot say.
++    fn lab_newest_usable_va(&self) -> Option<u64> {
++        None
++    }
++
+     /// Return true if this [`Store`] is opened in read-only mode.
+     fn is_readonly(&self) -> bool;
+     /// Try to upgrade from a read-only connection to a read-write connection.
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 31ddefe..1f3ddf2 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -54,6 +54,103 @@ pub enum ConsText {
+     Flash { gn: u32, off: u32, len: u32, raw: u32 },
+     /// #109: in PSRAM, raw until it is deflated.
+     Packed(Arc<super::lab_pack::Cons>),
++    /// #121: a file on the card, written by a streamed diff apply (the whole
++    /// consensus is never in RAM). Removed when the last reference goes.
++    File(Arc<ConsFile>),
++}
++
++/// #121: a consensus kept as a plain text file on the card (`refresh_dir`).
++#[derive(Debug)]
++pub struct ConsFile {
++    /// Its path.
++    pub path: std::path::PathBuf,
++    /// Its length in bytes.
++    pub len: u64,
++    /// SHA3-256 of its whole text, computed while it was written.
++    pub whole: [u8; 32],
++}
++
++impl ConsFile {
++    /// A fresh reader of the file.
++    pub fn reader(&self) -> io::Result<Box<dyn io::BufRead + Send>> {
++        Ok(Box::new(io::BufReader::with_capacity(8 * 1024, std::fs::File::open(&self.path)?)))
++    }
++    /// Copy the file into `out` in pieces of 8 KiB; its length and SHA3-256 must
++    /// still be those computed when it was written. Returns the bytes copied.
++    pub fn copy_checked(&self, out: &mut dyn io::Write) -> io::Result<u64> {
++        use digest::Digest as _;
++        let mut rd = self.reader()?;
++        let mut sha = tor_llcrypto::d::Sha3_256::new();
++        let mut buf = vec![0u8; 8 * 1024];
++        let mut n = 0u64;
++        loop {
++            let k = rd.read(&mut buf)?;
++            if k == 0 {
++                break;
++            }
++            sha.update(&buf[..k]);
++            out.write_all(&buf[..k])?;
++            n += k as u64;
++        }
++        let d: [u8; 32] = sha.finalize().into();
++        if d != self.whole || n != self.len {
++            return Err(bad("refresh file changed on the card"));
++        }
++        Ok(n)
++    }
++    /// The whole text, its SHA3-256 checked (a fallback only: the streamed paths never call it).
++    pub fn read_checked(&self) -> Option<String> {
++        use digest::Digest as _;
++        let s = std::fs::read_to_string(&self.path).ok()?;
++        let d: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(s.as_bytes()).into();
++        (d == self.whole).then_some(s)
++    }
++}
++
++impl Drop for ConsFile {
++    fn drop(&mut self) {
++        let _ = std::fs::remove_file(&self.path);
++    }
++}
++
++static REFRESH_DIR: RwLock<Option<std::path::PathBuf>> = RwLock::new(None);
++static REFRESH_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// File name prefix of a refresh result (8.3 names: "cns" and up to 5 digits).
++const REFRESH_PREFIX: &str = "cns";
++
++/// #121: where a consensus diff's result is written (a directory on the card);
++/// `None`: the result is one string as before. Files a previous session left
++/// there are removed. Returns how many were removed.
++pub fn set_refresh_dir(dir: Option<std::path::PathBuf>) -> usize {
++    let mut removed = 0;
++    if let Some(d) = &dir {
++        if let Ok(rd) = std::fs::read_dir(d) {
++            for e in rd.flatten() {
++                let n = e.file_name();
++                let n = n.to_string_lossy().to_ascii_lowercase();
++                if n.starts_with(REFRESH_PREFIX) && n.ends_with(".txt") && std::fs::remove_file(e.path()).is_ok() {
++                    removed += 1;
++                }
++            }
++        }
++    }
++    if let Ok(mut g) = REFRESH_DIR.write() {
++        *g = dir;
++    }
++    removed
++}
++
++/// #121: whether a refresh writes its result to the card.
++pub fn refresh_dir_set() -> bool {
++    REFRESH_DIR.read().is_ok_and(|g| g.is_some())
++}
++
++/// #121: a new, empty refresh file.
++pub(crate) fn new_refresh_file() -> Option<io::Result<(std::path::PathBuf, std::fs::File)>> {
++    let dir = REFRESH_DIR.read().ok()?.clone()?;
++    let n = REFRESH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 100_000;
++    let path = dir.join(format!("{REFRESH_PREFIX}{n}.txt"));
++    Some(std::fs::File::create(&path).map(|f| (path, f)))
+ }
+ 
+ /// Read access to the committed flash slots (installed by the board).
+@@ -274,6 +371,7 @@ impl Snapshot {
+                     ram += a.len() as u64;
+                 }
+                 ConsText::Flash { raw, .. } => text += u64::from(*raw),
++                ConsText::File(f) => text += f.len,
+                 ConsText::Packed(p) => {
+                     text += u64::from(p.len());
+                     packed_text += u64::from(p.len());
+@@ -545,6 +643,14 @@ pub fn current() -> Option<Snapshot> {
+ }
+ 
+ /// #114 follow-up: as [`current`], with out of memory told apart from "no store".
++/// #121: the valid-after (Unix seconds) of the live store's newest usable
++/// microdesc consensus, read without exporting anything (no store: `None`).
++pub fn newest_usable_va() -> Option<u64> {
++    let store = LIVE.lock().ok().and_then(|l| l.as_ref().and_then(Weak::upgrade))?;
++    let guard = store.lock().ok()?;
++    guard.lab_newest_usable_va()
++}
++
+ pub fn try_current() -> Result<Option<Snapshot>, NoMemory> {
+     let Some(store) = LIVE.lock().ok().and_then(|l| l.as_ref().and_then(Weak::upgrade)) else { return Ok(None) };
+     let Ok(guard) = store.lock() else { return Ok(None) };
+@@ -580,7 +686,7 @@ impl RamStore {
+                 match &x.text {
+                     ConsText::Ram(a) => freed += a.len() as u64,
+                     ConsText::Packed(p) => freed += p.ram_bytes() as u64,
+-                    ConsText::Flash { .. } => {}
++                    ConsText::Flash { .. } | ConsText::File(_) => {}
+                 }
+                 x.text = ConsText::Flash { gn: at.gn, off, len, raw };
+                 if let Ok(mut w) = x.warm.lock() {
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index 01b0b4d..afd35f9 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -101,7 +101,7 @@ impl RamStore {
+         self.consensuses.iter().map(|c| match &c.text {
+             ConsText::Ram(a) => a.len(),
+             ConsText::Packed(p) => p.ram_bytes(),
+-            ConsText::Flash { .. } => 0,
++            ConsText::Flash { .. } | ConsText::File(_) => 0,
+         } + c.warm.lock().map_or(0, |w| w.as_ref().map_or(0, String::len))).sum::<usize>()
+             + self.authcerts.values().map(|(_, t)| t.len()).sum::<usize>()
+             + self.microdescs.values().map(|m| match &m.text {
+@@ -115,6 +115,7 @@ impl RamStore {
+     fn available(c: &Consensus) -> bool {
+         match &c.text {
+             ConsText::Ram(_) | ConsText::Packed(_) => true,
++            ConsText::File(f) => f.path.exists(),
+             ConsText::Flash { gn, .. } => {
+                 c.warm.lock().is_ok_and(|w| w.is_some()) || backing().is_some_and(|b| b.has(*gn))
+             }
+@@ -143,6 +144,11 @@ impl RamStore {
+                 let (_, whole) = super::lab_snapshot::consensus_digests(&s)?;
+                 (&whole == c.meta.sha3_256_of_whole()).then_some(s)
+             }
++            // #121: read whole only as a fallback; its digest checked as written.
++            ConsText::File(f) => {
++                let s = f.read_checked()?;
++                (&f.whole == c.meta.sha3_256_of_whole()).then_some(s)
++            }
+             ConsText::Flash { gn, off, len, raw } => {
+                 let s = backing()?.read_consensus(*gn, *off, *len, *raw).ok()?;
+                 // The base must match the metadata in use.
+@@ -263,6 +269,10 @@ impl Store for RamStore {
+                 Some(r) => r,
+                 None => return Ok(None),
+             },
++            ConsText::File(f) => match f.reader() {
++                Ok(r) => r,
++                Err(_) => return Ok(None),
++            },
+             ConsText::Flash { gn, off, len, raw } => {
+                 let Some(b) = backing() else { return Ok(None) };
+                 match b.consensus_reader(*gn, *off, *len, *raw) {
+@@ -275,10 +285,30 @@ impl Store for RamStore {
+             ConsText::Ram(a) => a.len(),
+             ConsText::Packed(p) => p.len() as usize,
+             ConsText::Flash { raw, .. } => *raw as usize,
++            ConsText::File(f) => f.len as usize,
+         };
+         Ok(Some((reader, c.meta.clone(), len)))
+     }
+ 
++    fn lab_store_consensus_file(&mut self, cmeta: &ConsensusMeta, flavor: ConsensusFlavor, pending: bool,
++                                file: Arc<super::lab_snapshot::ConsFile>) -> Result<()> {
++        if &file.whole != cmeta.sha3_256_of_whole() {
++            return Err(crate::Error::Unwanted("consensus file does not match its digest"));
++        }
++        self.consensuses.retain(|c| c.meta.sha3_256_of_whole() != cmeta.sha3_256_of_whole());
++        self.consensuses.push(Consensus { meta: cmeta.clone(), flavor, pending, text: ConsText::File(file), warm: Mutex::new(None) });
++        self.prune();
++        Ok(())
++    }
++
++    fn lab_newest_usable_va(&self) -> Option<u64> {
++        Some(self.consensuses.iter()
++            .filter(|c| !c.pending && c.flavor == ConsensusFlavor::Microdesc)
++            .map(|c| super::lab_snapshot::secs(c.meta.lifetime().valid_after()))
++            .max()
++            .unwrap_or(0))
++    }
++
+     fn lab_latest_consensus_signed(&self, flavor: ConsensusFlavor, pending: Option<bool>) -> Option<[u8; 32]> {
+         if !crate::lab_pre::stream_on() { return None; }
+         self.latest(flavor, pending).map(|c| *c.meta.sha3_256_of_signed())
+diff --git a/crates/tor-netdir-sbs/Cargo.toml b/crates/tor-netdir-sbs/Cargo.toml
+index d185a61..9401208 100644
+--- a/crates/tor-netdir-sbs/Cargo.toml
++++ b/crates/tor-netdir-sbs/Cargo.toml
+@@ -12,6 +12,7 @@ tor-netdir-stock = { path = "../tor-netdir-stock", features = ["hs-client", "tes
+ tor-netdoc = { path = "../tor-netdoc" }
+ tor-linkspec = { path = "../tor-linkspec" }
+ tor-llcrypto = { path = "../tor-llcrypto" }
++tor-consdiff = { path = "../tor-consdiff" }
+ tor-hscrypto = { path = "../tor-hscrypto" }
+ tor-protover = { path = "../tor-protover" }
+ rand = "0.10.3"
+diff --git a/crates/tor-netdir-sbs/src/lib.rs b/crates/tor-netdir-sbs/src/lib.rs
+index 2774e72..280782a 100644
+--- a/crates/tor-netdir-sbs/src/lib.rs
++++ b/crates/tor-netdir-sbs/src/lib.rs
+@@ -693,3 +693,182 @@ pub fn check_streamed(ctext: &str, consensus: &MdConsensus, mds: &[MicrodescAndH
+     }
+     serde_json::to_value(&s.stats).unwrap_or_default()
+ }
++
++/// LAB #121: an older consensus made from the real one `real`, as a base for a
++/// diff to `real` (lab and stock alike; its signatures are left as they are,
++/// a base's signatures are not checked again at a refresh): valid-after one
++/// second later, every 37th router entry missing (added by the diff), every
++/// 41st entry with a neighbour that `real` lacks (removed by the diff), every
++/// 11th entry with another bandwidth, every 29th entry with another
++/// microdescriptor digest (the refresh must fetch it again).
++pub fn older_base(real: &str) -> String {
++    let mut out = String::with_capacity(real.len() + 4096);
++    let mut i = 0usize;
++    let mut entry: Vec<String> = Vec::new();
++    fn flush(entry: &mut Vec<String>, i: usize, out: &mut String) {
++        if entry.is_empty() {
++            return;
++        }
++        let mut lines = std::mem::take(entry);
++        if i % 37 == 5 {
++            return;
++        }
++        for l in &mut lines {
++            if i % 11 == 3 && l.starts_with("w Bandwidth=") {
++                let rest = &l["w Bandwidth=".len()..];
++                let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
++                let bw: u64 = rest[..end].parse().unwrap_or(0);
++                *l = format!("w Bandwidth={}{}", bw + 1, &rest[end..]);
++            }
++            if i % 29 == 7 && l.starts_with("m ") {
++                let mut b = l.clone().into_bytes();
++                b[2] = if b[2] == b'A' { b'B' } else { b'A' };
++                *l = String::from_utf8(b).unwrap();
++            }
++        }
++        for l in &lines {
++            out.push_str(l);
++            out.push('\n');
++        }
++        if i % 41 == 9 {
++            // A neighbour: the same entry under an identity one step higher in its second-to-last character.
++            for (k, l) in lines.iter().enumerate() {
++                if k == 0 {
++                    let mut f: Vec<&str> = l.split(' ').collect();
++                    let id = f[2].to_string();
++                    let mut b = id.into_bytes();
++                    let last = b.len() - 2; // the last character carries 2 bits only
++                    b[last] = match b[last] { b'A'..=b'Y' | b'a'..=b'y' | b'0'..=b'8' => b[last] + 1, c => c };
++                    let id = String::from_utf8(b).unwrap();
++                    f[2] = &id;
++                    out.push_str(&f.join(" "));
++                } else {
++                    out.push_str(l);
++                }
++                out.push('\n');
++            }
++        }
++    }
++    let mut in_routers = false;
++    for l in real.split_inclusive('\n') {
++        let line = l.strip_suffix('\n').unwrap_or(l);
++        if line.starts_with("r ") {
++            flush(&mut entry, i, &mut out);
++            if in_routers {
++                i += 1;
++            }
++            in_routers = true;
++            entry.push(line.to_string());
++            continue;
++        }
++        if line.starts_with("directory-footer") {
++            flush(&mut entry, i, &mut out);
++            in_routers = false;
++        }
++        if in_routers {
++            entry.push(line.to_string());
++            continue;
++        }
++        if let Some(t) = line.strip_prefix("valid-after ") {
++            out.push_str(&format!("valid-after {}01\n", &t[..t.len() - 2]));
++            continue;
++        }
++        out.push_str(l);
++    }
++    flush(&mut entry, i, &mut out);
++    out
++}
++
++/// LAB #121: a refresh through the card against stock Arti, for the same base and
++/// diff: the diff from `base` to `real` (stock's generator) applied by stock
++/// (`apply_diff`, `check_digest`, the whole result parsed) and by the lab (the base
++/// read with a small buffer, the result written to a file and hashed while
++/// written, then checked and parsed from a stream of that file); both directories
++/// built with the previous one (from `base`, every microdescriptor) carried over,
++/// the missing microdescriptors added in batches of 500, then compared in full.
++pub fn check_refresh(real: &str, mds: &[MicrodescAndHash], depth: Depth, diff: &mut Diff) -> serde_json::Value {
++    use cn::MdReceiver as _;
++    use sn::MdReceiver as _;
++    use digest::Digest as _;
++    use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++    let base = older_base(real);
++    let parse = |t: &str| {
++        parse2::parse_netdoc::<tor_netdoc::doc::netstatus::md::NetworkStatusUnverified>(&ParseInput::new(t, "consensus"))
++            .unwrap()
++            .unwrap_unverified()
++            .0
++    };
++    let base_cons = parse(&base);
++    let signed_of = |t: &str| -> [u8; 32] {
++        let at = t.find("\ndirectory-signature ").unwrap() + 1 + "directory-signature ".len();
++        tor_llcrypto::d::Sha3_256::digest(&t.as_bytes()[..at]).into()
++    };
++    let dtext = tor_consdiff::gen_cons_diff(&base, real, tor_consdiff::DiffSizeStrictness::Apply).expect("diff");
++    // Stock.
++    let r = tor_consdiff::apply_diff(&base, &dtext, Some(signed_of(&base)), tor_consdiff::DiffSizeStrictness::Apply).expect("stock apply");
++    r.check_digest().expect("stock digest");
++    let stock_text = r.to_string();
++    diff.eq("refresh.stock_result_is_real", true, stock_text == real);
++    // Lab: to a file.
++    let path = std::env::temp_dir().join(format!("sbs121-{}.txt", std::process::id()));
++    let applied = {
++        let f = std::fs::File::create(&path).unwrap();
++        let mut w = std::io::BufWriter::with_capacity(16 * 1024, f);
++        let mut rd = std::io::BufReader::with_capacity(1000, std::io::Cursor::new(base.as_bytes().to_vec()));
++        let a = tor_consdiff::lab_apply_diff_to(&mut rd, base.len(), &dtext, Some(signed_of(&base)),
++                                                tor_consdiff::DiffSizeStrictness::Apply, &mut w).expect("lab apply");
++        std::io::Write::flush(&mut w).unwrap();
++        a
++    };
++    let file = std::fs::read(&path).unwrap();
++    diff.eq("refresh.file_is_stock_result", true, file == stock_text.as_bytes());
++    let whole: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(stock_text.as_bytes()).into();
++    diff.eq("refresh.output_sha3", whole, applied.output_sha3);
++    diff.eq("refresh.output_bytes", stock_text.len() as u64, applied.output_bytes);
++    let base_whole: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(base.as_bytes()).into();
++    diff.eq("refresh.input_sha3", base_whole, applied.input_sha3);
++    drop(file);
++    let p2 = path.clone();
++    let mut open = || -> std::io::Result<Box<dyn std::io::BufRead + Send>> {
++        Ok(Box::new(std::io::BufReader::with_capacity(1000, std::fs::File::open(&p2)?)))
++    };
++    let s = cn::lab_stream::stream_consensus(&mut open, "consensus").expect("streamed");
++    let _ = std::fs::remove_file(&path);
++    diff.eq("refresh.stream_whole", whole, s.whole_sha3);
++    diff.eq("refresh.stream_signed", signed_of(&stock_text), s.signed_sha3);
++    let whole_parsed = parse2::parse_netdoc::<tor_netdoc::doc::netstatus::md::NetworkStatusUnverified>(&ParseInput::new(&stock_text, "consensus")).unwrap();
++    let (wb, ws) = whole_parsed.unwrap_unverified();
++    let (sb, ss) = s.unverified.unwrap_unverified();
++    diff.eq("refresh.hashes", format!("{:?}", ws.hashes), format!("{:?}", ss.hashes));
++    diff.eq("refresh.signatures", format!("{:?}", ws.sigs), format!("{:?}", ss.sigs));
++    diff.eq("refresh.rows", wb.routers.len(), s.rows.len());
++    // The previous directories, from the base with every microdescriptor.
++    let Some(old) = build_pair(&base_cons, mds, 500, mds.len(), Depth { picks: 50, picks_n: 10, hsdirs: 20, partners: 2, linkspecs: 5 }, diff) else {
++        diff.eq("refresh.old_sufficient", true, false);
++        return serde_json::Value::Null;
++    };
++    let mut ps = sn::PartialNetDir::new(wb.clone(), None);
++    let mut pc = cn::PartialNetDir::lab_new_streamed(sb, s.rows, None);
++    ps.fill_from_previous_netdir(std::sync::Arc::new(old.s));
++    pc.fill_from_previous_netdir(std::sync::Arc::new(old.c));
++    let carried_missing = ps.n_missing();
++    diff.eq("refresh.n_missing_after_carry", ps.n_missing(), pc.n_missing());
++    let mut added = 0usize;
++    for ch in mds.chunks(500) {
++        for md in ch {
++            let (a, b) = (ps.add_microdesc(md.clone()), pc.add_microdesc(md.clone()));
++            added += usize::from(a);
++            diff.eq("refresh.add_microdesc", a, b);
++        }
++        diff.eq("refresh.n_missing", ps.n_missing(), pc.n_missing());
++        diff.eq("refresh.have_enough_paths", ps.have_enough_paths(), pc.have_enough_paths());
++    }
++    let (Ok(st), Ok(ct)) = (ps.unwrap_if_sufficient(), pc.unwrap_if_sufficient()) else {
++        diff.eq("refresh.sufficient", true, false);
++        return serde_json::Value::Null;
++    };
++    compare_netdirs(&st, &ct, depth, diff);
++    serde_json::json!({"base_bytes":base.len(),"diff_bytes":dtext.len(),"result_bytes":applied.output_bytes,
++        "diff_lines":dtext.lines().count(),"base_entries":base_cons.routers.len(),"entries":wb.routers.len(),
++        "missing_after_carry":carried_missing,"mds_added":added,"stats":s.stats})
++}
+diff --git a/crates/tor-netdir-sbs/tests/side_by_side.rs b/crates/tor-netdir-sbs/tests/side_by_side.rs
+index f273ca3..8f59792 100644
+--- a/crates/tor-netdir-sbs/tests/side_by_side.rs
++++ b/crates/tor-netdir-sbs/tests/side_by_side.rs
+@@ -150,6 +150,10 @@ fn private_directory() {
+     let before = diff.checks;
+     let stats = tor_netdir_sbs::check_streamed(&ctext, &cons, &mds, full, &mut diff);
+     println!("SBS120 {}", serde_json::json!({"case":"private_directory","stream_checks":diff.checks - before,"fails":diff.n_fail,"stats":stats}));
++    // #121: a refresh through the card (diff from an older base, result to a file, streamed).
++    let before = diff.checks;
++    let rstats = tor_netdir_sbs::check_refresh(&ctext, &mds, full, &mut diff);
++    println!("SBS121 {}", serde_json::json!({"case":"private_directory","refresh_checks":diff.checks - before,"fails":diff.n_fail,"stats":rstats}));
+     drop((ctext, mtext));
+     // 95 % of the microdescriptors into the partial directory in batches of 500, the
+     // rest into the shared directory (tor-dirmgr's copy per batch).
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index 32cab5e..e4a75e2 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -66,6 +66,8 @@ dhat = { version = "0.3", optional = true }
+ [dev-dependencies]
+ # #120: the streamed consensus test checks signatures with stock code.
+ tor-checkable = { path = "../crates/tor-checkable" }
++# #121: the refresh mutation test compares with stock apply_diff.
++tor-consdiff = { path = "../crates/tor-consdiff" }
+ tokio-util = { version = "0.7.20", features = ["compat"] }
+ lzma-rs = "0.3.0"
+ zstd = { version = "0.14.3", default-features = false }
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 0eb6f61..2e93a24 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -107,7 +107,8 @@ fn update_detail() -> Value {
+     let dec: Vec<Value> = d::dirclient::last_decodes().iter().map(|x| json!({"encoding":x.encoding,"in":x.input,"out":x.output,
+         "heap_before":x.heap_before,"heap_peak":x.heap_peak,"heap_after":x.heap_after,"c_before":x.c_before,"c_peak":x.c_peak,
+         "ms":x.ms,"consensus":x.consensus,"ok":x.ok})).collect();
+-    json!({"stages":stages,"decodes":dec,"encoding":d::dirclient::last_encoding(),"streamed":d::DIFFS_STREAMED.load(Relaxed),
++    json!({"stages":stages,"decodes":dec,"encoding":d::dirclient::last_encoding(),"streamed":d::DIFFS_STREAMED.load(Relaxed),"to_file":d::DIFFS_TO_FILE.load(Relaxed),
++           "refresh_stream":arti_client::lab_observe::dir_pre::refresh_load(),"leftovers":crate::dirflash::REFRESH_LEFTOVERS.load(Relaxed),
+            "complete":d::COMPLETE.load(Relaxed),"decode_failed":d::dirclient::DECODE_FAILED.load(Relaxed)})
+ }
+ 
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index a63727f..163fb90 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -70,6 +70,21 @@ pub trait Flash: Send + Sync {
+     /// #118: the file that holds the compact form of slot `slot`'s directory, if this
+     /// store keeps one (the folder store: next to the slot files).
+     fn compact_path(&self, _slot: u32) -> Option<std::path::PathBuf> { None }
++    /// #121: the store's folder on the card (a refresh writes its result there), if any.
++    fn folder(&self) -> Option<std::path::PathBuf> { None }
++}
++
++/// #121: a refresh's diff result is written to a file in the store's folder
++/// and checked and parsed from it (off: one string in RAM, as before).
++pub static REFRESH_TO_CARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++/// #121: refresh files a previous session left, removed at load.
++pub static REFRESH_LEFTOVERS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
++/// #121: where a refresh writes its result (see [`REFRESH_TO_CARD`]).
++fn set_refresh_dir(flash: &dyn Flash) {
++    let on = REFRESH_TO_CARD.load(std::sync::atomic::Ordering::Relaxed);
++    let n = dir_snapshot::set_refresh_dir(if on { flash.folder() } else { None });
++    REFRESH_LEFTOVERS.fetch_add(n as u32, std::sync::atomic::Ordering::Relaxed);
+ }
+ 
+ fn crc32(data: &[u8]) -> u32 {
+@@ -680,12 +695,14 @@ fn load_inner(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
+                 out.newest_va = h.newest_va();
+                 out.summary = Some(summary);
+                 dir_snapshot::set_backing(dir.clone());
++                set_refresh_dir(&*flash);
+                 return (out, dir);
+             }
+             Err(reason) => out.rejected.push((slot, reason)),
+         }
+     }
+     dir_snapshot::set_backing(dir.clone());
++    set_refresh_dir(&*flash);
+     (out, dir)
+ }
+ 
+@@ -1061,6 +1078,19 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+                     text.len() as u32
+                 }
+             },
++            ConsText::File(f) => {
++                // #121: a refresh's result on the card, deflated as it is read
++                // (never whole in RAM); its SHA3-256 must still be the one
++                // computed when it was written.
++                if f.whole != c.whole {
++                    return Err(bad("refresh file is not this consensus"));
++                }
++                let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
++                let n = f.copy_checked(&mut enc)?;
++                enc.finish()?;
++                ram += n;
++                u32::try_from(n).map_err(|_| bad("refresh file too long"))?
++            }
+             ConsText::Flash { gn, off, len, raw } => {
+                 // The stored stream is copied as it is.
+                 let mut rd = OldReader { dir, gn: *gn, win_off: 0, win: Vec::new() };
+@@ -1344,6 +1374,9 @@ impl Flash for FileSlots {
+     fn compact_path(&self, slot: u32) -> Option<std::path::PathBuf> {
+         (slot < 2).then(|| self.folder.join(format!("compact{slot}.bin")))
+     }
++    fn folder(&self) -> Option<std::path::PathBuf> {
++        Some(self.folder.clone())
++    }
+     fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> {
+         use std::io::{Seek, SeekFrom};
+         let (f, rel) = self.at(off, buf.len())?;
+diff --git a/p4-tor/src/sgtor/board_smp.rs b/p4-tor/src/sgtor/board_smp.rs
+index c9324ed..5af7240 100644
+--- a/p4-tor/src/sgtor/board_smp.rs
++++ b/p4-tor/src/sgtor/board_smp.rs
+@@ -80,7 +80,7 @@ pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
+     let (nn, np, al, ar) = crate::alloc::normal();
+     svc().sink.emit(json!({"event":"mem_tor","tag":tag,"ms":boot_ms(),"heap":[h.current,h.peak],"blocks":[h.blocks,h.blocks_peak],
+         "c_heap":[c.0,c.1],"live_large":[n,bytes],"peak_top":top,"peak_top_level":level,"large_untracked":lost,
+-        "normal":[nn,np],"arena":[al,ar]}));
++        "normal":[nn,np],"arena":[al,ar],"save_checks":warm::save_checks(),"place_idle":crate::alloc::save_place::idle()}));
+ }
+ 
+ /// #102 lab: a directory update now: an ordinary one (a diff when possible)
+@@ -139,6 +139,9 @@ const MEMORY_MAX: usize = 8 * 1024 * 1024;
+ /// Shortest time between two snapshot saves of one session (#084: flash wear).
+ /// A new consensus comes about once an hour.
+ const DIR_INTERVAL: Duration = Duration::from_secs(600);
++/// #120: with a region these no longer apply: the save's working memory comes
++/// from the region's idle text place (`alloc::save_place`). Kept for a device
++/// without a region.
+ /// #114: what a directory save needs free in PSRAM outside Tor's region (the
+ /// fixed 5 MiB of #088 kept the first save after a cold start from ever
+ /// running on the Phone's heap). Measured on the desk board (#113, #114): the
+@@ -1067,6 +1070,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+         sink.emit(json!({"event":"tor_ready","warm":warm_start,"since_start_ms":t0.elapsed().as_millis() as u64,
+             "stale_refused":arti_client::lab_observe::dir::stale_refusals(),
+             "compact_load":arti_client::lab_observe::dir_pre::compact_load(),
++            "stream_load":arti_client::lab_observe::dir_pre::stream_load(),
+             "bootstrap_ms":boot.as_millis() as u64,"utc_ms":lock(&tc).now_ms(Instant::now()),
+             "connects":counters.connects.load(Relaxed),"observe":warm::observe(),"res":sink.resources()}));
+         board::stacks(11);
+@@ -1092,6 +1096,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                 let pause = || std::thread::sleep(Duration::from_millis(20));
+                 let mut next = Instant::now() + Duration::from_secs(20);
+                 let mut deferred = 0u32;
++                let mut waited = 0u32;
+                 let mut seen_complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
+                 while !snap_stop.load(Relaxed) {
+                     std::thread::sleep(Duration::from_millis(500));
+@@ -1099,11 +1104,26 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                     let after_update = complete != seen_complete;
+                     seen_complete = complete;
+                     if !after_update && Instant::now() < next { continue; }
+-                    next = Instant::now() + Duration::from_secs(60);
+                     // (free, lowest free since boot, largest free block, failures)
+                     let (free, _, largest, _) = board::psram();
+-                    if free < SAVE_NEED_FREE || largest < SAVE_NEED_LARGEST { deferred += 1; continue; }
++                    if crate::alloc::save_place::region_present() {
++                        // #120: with a region the save works in the region's text
++                        // place; it waits only while a start or refresh holds that
++                        // place, and runs right after (checked every 0.5 s).
++                        // #121: only when a save is due (decided without the place).
++                        if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
++                            waited += 1; next = Instant::now(); continue;
++                        }
++                    } else if free < SAVE_NEED_FREE || largest < SAVE_NEED_LARGEST {
++                        next = Instant::now() + Duration::from_secs(60);
++                        deferred += 1;
++                        continue;
++                    }
++                    next = Instant::now() + Duration::from_secs(60);
+                     if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, false, &pause) {
++                        // Taken between the check and the save: check again shortly.
++                        if row["event"] == "dir_save_waiting" { next = Instant::now(); waited += 1; continue; }
++                        row["waited_text_place"] = json!(waited);
+                         row["deferred_low_memory"] = json!(deferred);
+                         row["psram_before"] = json!([free, largest]);
+                         row["need"] = json!([SAVE_NEED_FREE, SAVE_NEED_LARGEST]);
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index d2a52b0..6863ca4 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -156,9 +156,66 @@ pub struct DirPolicy {
+     pub deferred_no_memory: u32,
+ }
+ 
++/// #121: what a save check decides before it takes the region's text place.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Due {
++    /// A newer usable consensus and the interval passed: a save (the place is taken).
++    Save,
++    /// No save; the once-per-session compact check has not run yet (the place is taken).
++    CompactCheck,
++    /// Nothing to do: the place is not taken.
++    Nothing,
++}
++
++/// #121: the decision of [`maybe_save`] before the snapshot, from what the store
++/// can say without exporting anything (`store_va`: the valid-after of its
++/// newest usable consensus; `None`: it cannot say, the check then goes on as
++/// before #121). The rule is the one the snapshot's summary is checked by.
++pub fn decide(store_va: Option<u64>, p: &DirPolicy, force: bool, compact_check_left: bool) -> Due {
++    let Some(va) = store_va else { return Due::Save };
++    let newer = va > p.last_va;
++    let due = p.last_save.is_none_or(|t| t.elapsed() >= p.interval) || p.last_va == 0;
++    if force || (newer && due && va != 0) {
++        Due::Save
++    } else if compact_check_left {
++        Due::CompactCheck
++    } else {
++        Due::Nothing
++    }
++}
++
++/// #121: save checks: [all, decided without taking the place, took the place
++/// for a save, took it for the compact check].
++static CHECKS: [std::sync::atomic::AtomicU32; 4] = [const { std::sync::atomic::AtomicU32::new(0) }; 4];
++pub fn save_checks() -> [u32; 4] {
++    CHECKS.each_ref().map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
++}
++
++/// #121: [`decide`] for the live store and this session.
++pub fn save_due(policy: &Mutex<DirPolicy>, force: bool) -> Due {
++    use std::sync::atomic::Ordering::Relaxed;
++    let store_va = arti_client::lab_observe::dir_snapshot::newest_usable_va();
++    let left = !COMPACT_CAUGHT_UP.load(Relaxed) && arti_client::lab_observe::dir_pre::current_netdir().is_some();
++    let Ok(p) = policy.lock() else { return Due::Save };
++    decide(store_va, &p, force, left)
++}
++
+ /// Write a snapshot if the policy says so (or `force`). Returns the report row.
+ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &DurableStateMgr,
+                   force: bool, pause: &dyn Fn()) -> Option<Value> {
++    use std::sync::atomic::Ordering::Relaxed;
++    // #121: decide first; the place is taken only for a save (or the
++    // once-per-session compact check), never for a check that does nothing.
++    CHECKS[0].fetch_add(1, Relaxed);
++    let due = save_due(policy, force);
++    match due {
++        Due::Nothing => {
++            CHECKS[1].fetch_add(1, Relaxed);
++            return None;
++        }
++        Due::Save => CHECKS[2].fetch_add(1, Relaxed),
++        Due::CompactCheck => CHECKS[3].fetch_add(1, Relaxed),
++    };
+     // #120: with a region the save's working memory is cut from the text place
+     // (idle: no start or refresh holds it), given back as one block at the end.
+     // A taken place: the save waits (the caller checks again shortly).
+@@ -176,6 +233,7 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             //  blocks cut, overflow blocks, alive at end, normal heap at begin, its peak,
+             //  held now, starts that found it held]
+             let s = crate::alloc::save_place::stats();
++            row["checks"] = json!(save_checks());
+             row["place"] = json!({"peak":s[2],"span":s[3],"size":s[4],"cut":s[5],"overflow":s[6],"alive_at_end":s[7],
+                                   "normal_before":s[8],"normal_peak":s[9],"held_after":s[10] != 0,"scopes":s[0],"busy":s[1]});
+         }
+diff --git a/p4-tor/tests/refresh_121.rs b/p4-tor/tests/refresh_121.rs
+new file mode 100644
+index 0000000..e370908
+--- /dev/null
++++ b/p4-tor/tests/refresh_121.rs
+@@ -0,0 +1,303 @@
++//! #121 (host, feature host-compact): a refresh through the card, on a real
++//! directory (`SG_DIR_117`: the private store copy for its authority
++//! certificates, and `consensus-md.txt`). The base is an older consensus made
++//! from the real one (as the side-by-side's `older_base`), the diff is stock's
++//! from that base to the real consensus, so the result carries the real
++//! signatures. The lab path (base streamed, result written to a file and
++//! hashed while written, then checked and parsed from a stream of the file,
++//! then stock's signature check) is compared with stock (`apply_diff`,
++//! `check_digest`, the whole result parsed, the same signature check): the
++//! unchanged pair, one changed byte in the diff, one in the base (the store's
++//! text; the store's digests are those of the unchanged base), one in the
++//! result file after it was written, and a file that changes between the two
++//! reads. Nothing of the directory is printed (counts only).
++use arti_client::lab_observe::dir_snapshot::ConsFile;
++use digest::Digest as _;
++use std::io::BufRead;
++use std::sync::Arc;
++use tor_checkable::Timebound as _;
++use tor_llcrypto::pk::rsa::RsaIdentity;
++use tor_netdoc::doc::authcert::{AuthCert, AuthCertUnverified};
++use tor_netdoc::doc::netstatus::md::NetworkStatusUnverified as MdUnverified;
++use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++
++/// The side-by-side's `older_base` (tor-netdir-sbs), the same rules.
++fn older_base(real: &str) -> String {
++    let mut out = String::with_capacity(real.len() + 4096);
++    let mut i = 0usize;
++    let mut entry: Vec<String> = Vec::new();
++    fn flush(entry: &mut Vec<String>, i: usize, out: &mut String) {
++        if entry.is_empty() {
++            return;
++        }
++        let mut lines = std::mem::take(entry);
++        if i % 37 == 5 {
++            return;
++        }
++        for l in &mut lines {
++            if i % 11 == 3 && l.starts_with("w Bandwidth=") {
++                let rest = &l["w Bandwidth=".len()..];
++                let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
++                let bw: u64 = rest[..end].parse().unwrap_or(0);
++                *l = format!("w Bandwidth={}{}", bw + 1, &rest[end..]);
++            }
++            if i % 29 == 7 && l.starts_with("m ") {
++                let mut b = l.clone().into_bytes();
++                b[2] = if b[2] == b'A' { b'B' } else { b'A' };
++                *l = String::from_utf8(b).unwrap();
++            }
++        }
++        for l in &lines {
++            out.push_str(l);
++            out.push('\n');
++        }
++        if i % 41 == 9 {
++            for (k, l) in lines.iter().enumerate() {
++                if k == 0 {
++                    let mut f: Vec<&str> = l.split(' ').collect();
++                    let mut b = f[2].to_string().into_bytes();
++                    let last = b.len() - 2; // the last character carries 2 bits only
++                    b[last] = match b[last] { b'A'..=b'Y' | b'a'..=b'y' | b'0'..=b'8' => b[last] + 1, c => c };
++                    let id = String::from_utf8(b).unwrap();
++                    f[2] = &id;
++                    out.push_str(&f.join(" "));
++                } else {
++                    out.push_str(l);
++                }
++                out.push('\n');
++            }
++        }
++    }
++    let mut in_routers = false;
++    for l in real.split_inclusive('\n') {
++        let line = l.strip_suffix('\n').unwrap_or(l);
++        if line.starts_with("r ") {
++            flush(&mut entry, i, &mut out);
++            if in_routers {
++                i += 1;
++            }
++            in_routers = true;
++            entry.push(line.to_string());
++            continue;
++        }
++        if line.starts_with("directory-footer") {
++            flush(&mut entry, i, &mut out);
++            in_routers = false;
++        }
++        if in_routers {
++            entry.push(line.to_string());
++            continue;
++        }
++        if let Some(t) = line.strip_prefix("valid-after ") {
++            out.push_str(&format!("valid-after {}01\n", &t[..t.len() - 2]));
++            continue;
++        }
++        out.push_str(l);
++    }
++    flush(&mut entry, i, &mut out);
++    out
++}
++
++fn other(b: u8) -> u8 {
++    match b {
++        b'0'..=b'8' => b + 1,
++        b'9' => b'0',
++        b'a'..=b'y' | b'A'..=b'Y' => b + 1,
++        b'z' => b'a',
++        b'Z' => b'A',
++        b'+' => b'/',
++        b'/' => b'+',
++        b' ' => b'\t',
++        b'\n' => b' ',
++        _ => b'x',
++    }
++}
++
++fn sha3(b: &[u8]) -> [u8; 32] {
++    tor_llcrypto::d::Sha3_256::digest(b).into()
++}
++
++fn signed_of(t: &[u8]) -> [u8; 32] {
++    let s = std::str::from_utf8(t).unwrap();
++    let at = s.find("\ndirectory-signature ").unwrap() + 1 + "directory-signature ".len();
++    sha3(&t[..at])
++}
++
++struct Ctx {
++    ids: Vec<RsaIdentity>,
++    certs: Vec<AuthCert>,
++    /// The store's digests of the (unchanged) base: signed part, whole.
++    base_signed: [u8; 32],
++    base_whole: [u8; 32],
++    tmp: std::path::PathBuf,
++}
++
++/// Stock: the diff applied to the store's base text, its digest checked, the
++/// whole result parsed and its signatures checked.
++fn stock(cx: &Ctx, base: &[u8], diff: &[u8]) -> Result<(), String> {
++    let base = std::str::from_utf8(base).map_err(|_| "base utf8")?;
++    let diff = std::str::from_utf8(diff).map_err(|_| "diff utf8")?;
++    let r = tor_consdiff::apply_diff(base, diff, Some(cx.base_signed), tor_consdiff::DiffSizeStrictness::Apply)
++        .map_err(|e| format!("apply: {e}"))?;
++    r.check_digest().map_err(|e| format!("digest: {e}"))?;
++    let text = r.to_string();
++    let p = parse2::parse_netdoc::<MdUnverified>(&ParseInput::new(&text, "dl")).map_err(|e| format!("parse: {e}"))?;
++    p.verify(&cx.ids, &cx.certs).map(|_| ()).map_err(|e| format!("verify: {e}"))
++}
++
++/// The lab: the diff applied to the streamed base, the result written to a file;
++/// returns the file (its digest as written) for the next step.
++fn lab_apply(cx: &Ctx, base: &[u8], diff: &[u8]) -> Result<ConsFile, String> {
++    let diff = std::str::from_utf8(diff).map_err(|_| "diff utf8")?;
++    let f = std::fs::File::create(&cx.tmp).map_err(|e| e.to_string())?;
++    let mut cf = ConsFile { path: cx.tmp.clone(), len: 0, whole: [0; 32] };
++    let mut w = std::io::BufWriter::with_capacity(16 * 1024, f);
++    let mut rd = std::io::BufReader::with_capacity(4096, std::io::Cursor::new(base.to_vec()));
++    let a = tor_consdiff::lab_apply_diff_to(&mut rd, base.len(), diff, Some(cx.base_signed),
++                                            tor_consdiff::DiffSizeStrictness::Apply, &mut w)
++        .map_err(|e| format!("apply: {e}"))?;
++    if a.input_sha3 != cx.base_whole {
++        return Err("base digest".into());
++    }
++    std::io::Write::flush(&mut w).map_err(|e| e.to_string())?;
++    drop(w);
++    cf.len = a.output_bytes;
++    cf.whole = a.output_sha3;
++    Ok(cf)
++}
++
++/// The lab's checks of the file: streamed (two reads), its whole digest that of
++/// the write, then stock's signature check.
++fn lab_check(cx: &Ctx, cf: &ConsFile, change_between: Option<usize>) -> Result<(), String> {
++    let mut n = 0;
++    let path = cf.path.clone();
++    let mut open = move || -> std::io::Result<Box<dyn BufRead + Send>> {
++        n += 1;
++        if n == 2 {
++            if let Some(at) = change_between {
++                let mut v = std::fs::read(&path)?;
++                v[at] = other(v[at]);
++                std::fs::write(&path, v)?;
++            }
++        }
++        Ok(Box::new(std::io::BufReader::with_capacity(4096, std::fs::File::open(&path)?)))
++    };
++    let s = tor_netdir::lab_stream::stream_consensus(&mut open, "dl").map_err(|e| format!("stream: {e}"))?;
++    if s.whole_sha3 != cf.whole {
++        return Err("file digest".into());
++    }
++    s.unverified.verify(&cx.ids, &cx.certs).map(|_| ()).map_err(|e| format!("verify: {e}"))
++}
++
++fn lab(cx: &Ctx, base: &[u8], diff: &[u8]) -> Result<(), String> {
++    let cf = lab_apply(cx, base, diff)?;
++    lab_check(cx, &cf, None)
++}
++
++#[test]
++fn refresh_through_the_card_against_stock() {
++    let dir = std::path::PathBuf::from(std::env::var("SG_DIR_117").expect("SG_DIR_117: the private directory copy"));
++    let tmp = std::env::temp_dir().join(format!("p4tor-refresh121-{}.bin", std::process::id()));
++    std::fs::copy(dir.join("dir-copy.bin"), &tmp).unwrap();
++    let flash: Arc<dyn p4_tor::dirflash::Flash> = Arc::new(p4_tor::dirflash::FileFlash::open(&tmp).unwrap());
++    let (_, _, snap, _) = p4_tor::dirflash::inspect(flash).expect("a valid slot");
++    let ids: Vec<RsaIdentity> = snap.certs.iter().filter_map(|c| RsaIdentity::from_bytes(&c.id)).collect();
++    let certs: Vec<AuthCert> = snap.certs.iter().filter_map(|c| {
++        let p = parse2::parse_netdoc::<AuthCertUnverified>(&ParseInput::new(&c.text, "cert")).ok()?;
++        Some(p.verify(&ids).ok()?.dangerously_assume_timely())
++    }).collect();
++    drop(snap);
++    let _ = std::fs::remove_file(&tmp);
++    assert!(certs.len() >= 5, "certificates: {}", certs.len());
++    let real = std::fs::read_to_string(dir.join("consensus-md.txt")).unwrap();
++    let base = older_base(&real).into_bytes();
++    let diff = tor_consdiff::gen_cons_diff(std::str::from_utf8(&base).unwrap(), &real, tor_consdiff::DiffSizeStrictness::Apply)
++        .unwrap()
++        .into_bytes();
++    let cx = Ctx { ids, certs, base_signed: signed_of(&base), base_whole: sha3(&base),
++                   tmp: std::env::temp_dir().join(format!("p4tor-refresh121-{}.txt", std::process::id())) };
++
++    // Unchanged: both accept, the file is the real consensus.
++    stock(&cx, &base, &diff).expect("stock accepts the refresh");
++    lab(&cx, &base, &diff).expect("the lab accepts the refresh");
++    {
++        let cf = lab_apply(&cx, &base, &diff).unwrap();
++        assert_eq!(std::fs::read(&cf.path).unwrap(), real.as_bytes());
++        assert_eq!(cf.whole, sha3(real.as_bytes()));
++        // The save's copy checks the file as written.
++        let mut sink = Vec::new();
++        assert_eq!(cf.copy_checked(&mut sink).unwrap(), real.len() as u64);
++        drop(sink);
++    }
++
++    // 1. One byte of the diff (240 positions, evenly spread).
++    let (mut d_equal, mut d_stock_rej, mut d_lab_rej) = (0, 0, 0);
++    let mut d_differ = Vec::new();
++    for k in 0..240 {
++        let at = (k * (diff.len() - 1)) / 239;
++        let mut m = diff.clone();
++        m[at] = other(m[at]);
++        let (s, l) = (stock(&cx, &base, &m), lab(&cx, &base, &m));
++        d_stock_rej += usize::from(s.is_err());
++        d_lab_rej += usize::from(l.is_err());
++        if s.is_ok() == l.is_ok() { d_equal += 1 } else { d_differ.push((at, s.err(), l.err())) }
++    }
++
++    // 2. One byte of the base (the store's text; 160 positions).
++    let (mut b_equal, mut b_stock_rej, mut b_lab_rej, mut b_stock_acc_lab_rej) = (0, 0, 0, 0);
++    let mut b_other = Vec::new();
++    for k in 0..160 {
++        let at = (k * (base.len() - 1)) / 159;
++        let mut m = base.clone();
++        m[at] = other(m[at]);
++        let (s, l) = (stock(&cx, &m, &diff), lab(&cx, &m, &diff));
++        b_stock_rej += usize::from(s.is_err());
++        b_lab_rej += usize::from(l.is_err());
++        if s.is_ok() == l.is_ok() {
++            b_equal += 1
++        } else if s.is_ok() && l.as_ref().is_err_and(|e| e == "base digest") {
++            b_stock_acc_lab_rej += 1
++        } else {
++            b_other.push((at, s.err(), l.err()))
++        }
++    }
++
++    // 3. One byte of the result file after it was written (80 positions): the
++    // stream's digest differs from the write's (stock: the result digest).
++    let (mut r_lab_rej, mut r_save_rej, mut r_stock_rej) = (0, 0, 0);
++    for k in 0..80 {
++        let cf = lab_apply(&cx, &base, &diff).unwrap();
++        let mut v = std::fs::read(&cf.path).unwrap();
++        let at = (k * (v.len() - 1)) / 79;
++        v[at] = other(v[at]);
++        // Stock's rule for a result: its SHA3-256 must be the diff's target.
++        r_stock_rej += usize::from(sha3(&v) != sha3(real.as_bytes()));
++        std::fs::write(&cf.path, &v).unwrap();
++        r_lab_rej += usize::from(lab_check(&cx, &cf, None).is_err());
++        r_save_rej += usize::from(cf.copy_checked(&mut std::io::sink()).is_err());
++    }
++
++    // 4. The file changes between the two reads (20 positions).
++    let mut c_rej = 0;
++    for k in 0..20 {
++        let cf = lab_apply(&cx, &base, &diff).unwrap();
++        let at = (k * (cf.len as usize - 1)) / 19;
++        c_rej += usize::from(lab_check(&cx, &cf, Some(at)).is_err());
++    }
++    let _ = std::fs::remove_file(&cx.tmp);
++
++    println!("REFRESH121 {}", serde_json::json!({
++        "diff_bytes":diff.len(),"base_bytes":base.len(),"result_bytes":real.len(),
++        "diff":{"n":240,"equal":d_equal,"stock_rejected":d_stock_rej,"lab_rejected":d_lab_rej,"differ":d_differ.len()},
++        "base":{"n":160,"equal":b_equal,"stock_rejected":b_stock_rej,"lab_rejected":b_lab_rej,
++                "stock_accepts_lab_refuses_by_base_digest":b_stock_acc_lab_rej,"other":b_other.len()},
++        "result":{"n":80,"stock_rule_rejects":r_stock_rej,"lab_rejected":r_lab_rej,"save_copy_rejected":r_save_rej},
++        "changed_between_reads":{"n":20,"rejected":c_rej}}));
++    for x in d_differ.iter().take(5) { println!("diff differs at {}: stock {:?} lab {:?}", x.0, x.1, x.2); }
++    for x in b_other.iter().take(5) { println!("base other at {}: stock {:?} lab {:?}", x.0, x.1, x.2); }
++    assert_eq!(d_equal, 240, "every diff change: the lab's verdict is stock's");
++    assert!(b_other.is_empty(), "base changes: equal, or refused by the lab's base digest only");
++    assert_eq!(b_lab_rej, 160, "every base change is refused by the lab");
++    assert_eq!((r_lab_rej, r_save_rej, r_stock_rej), (80, 80, 80), "every result change is refused");
++    assert_eq!(c_rej, 20, "a file that changes between the reads is refused");
++}
+diff --git a/p4-tor/tests/save_check_121.rs b/p4-tor/tests/save_check_121.rs
+new file mode 100644
+index 0000000..5e3ff48
+--- /dev/null
++++ b/p4-tor/tests/save_check_121.rs
+@@ -0,0 +1,48 @@
++//! #121: the save check decides before it takes the region's text place
++//! (`warm::decide`): with nothing due it never takes the place; a newer usable
++//! consensus after the interval, a forced save, the first save, and the
++//! once-per-session compact check do take it; a store that cannot say keeps
++//! the rule before #121 (take the place, decide from the snapshot).
++use p4_tor::warm::{decide, DirPolicy, Due};
++use std::time::{Duration, Instant};
++
++fn policy(last_va: u64, saved_ago: Option<Duration>, interval: Duration) -> DirPolicy {
++    DirPolicy { interval, last_va, last_save: saved_ago.map(|d| Instant::now() - d), saves: 0, failures: 0, deferred_no_memory: 0 }
++}
++
++#[test]
++fn save_check_decides_first() {
++    let hour = Duration::from_secs(3600);
++    // Nothing new: no place.
++    let p = policy(1000, Some(Duration::from_secs(10)), hour);
++    assert_eq!(decide(Some(1000), &p, false, false), Due::Nothing);
++    // Nothing new, the interval long passed: still nothing.
++    let p = policy(1000, Some(2 * hour), hour);
++    assert_eq!(decide(Some(1000), &p, false, false), Due::Nothing);
++    assert_eq!(decide(Some(999), &p, false, false), Due::Nothing);
++    // Newer, but within the interval: nothing.
++    let p = policy(1000, Some(Duration::from_secs(10)), hour);
++    assert_eq!(decide(Some(4600), &p, false, false), Due::Nothing);
++    // Newer and the interval passed: a save.
++    let p = policy(1000, Some(2 * hour), hour);
++    assert_eq!(decide(Some(4600), &p, false, false), Due::Save);
++    // Never saved this session: a save as soon as a usable consensus exists.
++    let p = policy(0, None, hour);
++    assert_eq!(decide(Some(4600), &p, false, false), Due::Save);
++    assert_eq!(decide(Some(0), &p, false, false), Due::Nothing);
++    // Forced: a save whatever the store says.
++    let p = policy(1000, Some(Duration::from_secs(10)), hour);
++    assert_eq!(decide(Some(1000), &p, true, false), Due::Save);
++    // The compact check left for this session: the place once for it.
++    assert_eq!(decide(Some(1000), &p, false, true), Due::CompactCheck);
++    // A save due wins over the compact check.
++    let p = policy(1000, Some(2 * hour), hour);
++    assert_eq!(decide(Some(4600), &p, false, true), Due::Save);
++    // A store that cannot say: as before #121 (the snapshot decides).
++    let p = policy(1000, Some(Duration::from_secs(10)), hour);
++    assert_eq!(decide(None, &p, false, false), Due::Save);
++    // No live store at all on the host: `save_due` cannot say either.
++    let m = std::sync::Mutex::new(policy(1000, Some(Duration::from_secs(10)), hour));
++    assert_eq!(p4_tor::warm::save_due(&m, false), Due::Save);
++    assert_eq!(p4_tor::warm::save_checks(), [0, 0, 0, 0]);
++}

@@ -80,7 +80,7 @@ pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
     let (nn, np, al, ar) = crate::alloc::normal();
     svc().sink.emit(json!({"event":"mem_tor","tag":tag,"ms":boot_ms(),"heap":[h.current,h.peak],"blocks":[h.blocks,h.blocks_peak],
         "c_heap":[c.0,c.1],"live_large":[n,bytes],"peak_top":top,"peak_top_level":level,"large_untracked":lost,
-        "normal":[nn,np],"arena":[al,ar]}));
+        "normal":[nn,np],"arena":[al,ar],"save_checks":warm::save_checks(),"place_idle":crate::alloc::save_place::idle()}));
 }
 
 /// #102 lab: a directory update now: an ordinary one (a diff when possible)
@@ -1110,7 +1110,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         // #120: with a region the save works in the region's text
                         // place; it waits only while a start or refresh holds that
                         // place, and runs right after (checked every 0.5 s).
-                        if !crate::alloc::save_place::idle() { waited += 1; next = Instant::now(); continue; }
+                        // #121: only when a save is due (decided without the place).
+                        if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
+                            waited += 1; next = Instant::now(); continue;
+                        }
                     } else if free < SAVE_NEED_FREE || largest < SAVE_NEED_LARGEST {
                         next = Instant::now() + Duration::from_secs(60);
                         deferred += 1;
