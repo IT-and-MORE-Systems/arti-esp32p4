@@ -640,3 +640,15 @@ ceiling, same thread stacks. Details: [#122 results](engineering/122-stream-cold
 - **Rows:** `update` gains `bodies_to_file` and `card` (per phase: total and card time of writing and of the
   streamed check and parse, the base's read time, the decoder's read-backs); `dir_saved.checks` has a fifth
   counter (compact checks that found nothing); a `dir_compact_checked` row when the check found nothing.
+- **Measured on the desk board** (r122a, Phone-like heap, 7 MiB region, card FAT16 with 16 KiB clusters): two
+  cold starts through the card (no load: READY 82.9 s after `torgo`; under the display load: 309.6 s), **the region
+  at 0 B during both**, both saved; the warm start from the second save READY 33.9 s after boot. Tor's actual use:
+  **cold start 9.61 MB (no load) and 9.93 MB (load): still over 8 MB** (was 14.52 MB): the peak is now the
+  microdescriptor phase, outside the region; warm start 6.90 MB, at rest under the load 6.19 MB. A refresh under the
+  load could not be measured this time (no new consensus at the caches in the window).
+- **Region size:** kept at 7 MiB. Only the save uses it now (at most 2.49 MB of its text place); the measurements
+  allow about 5.25 MiB with the current layout.
+
+| | |
+| --- | --- |
+| Archive 0.122.0 | 64,933,268 B, SHA-256 `5754580303635bfcaddc388b15f30b2ba98aa6ec49412179bb8216c458513e81`, pinned; no lab symbol; Phone link check **PASS** (build only); the cold download through the card, card I/O in whole 64 KiB buffers, the compact check that decides first |

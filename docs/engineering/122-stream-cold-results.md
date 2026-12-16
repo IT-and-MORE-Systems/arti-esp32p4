@@ -16,7 +16,7 @@ free block outside the region 983,040 B, 7 MiB region, Tor at priority 3). Lab:
 | Step 2: cold download through the card | **Built, on the board.** The `x-tor-lzma` body is decoded while it arrives into a new file in the store's folder (`/sdcard/tor/cnsdN.txt`), SHA3-256 while writing; the decoder's window keeps 2 x 64 KiB in RAM and reads older bytes back from the file (4 KiB blocks, 2 MiB cached); the file is checked and parsed by #120's streamed path, the checks of `add_from_download` unchanged; a failed or cut download leaves no file. **Region during both cold starts: 0 B** (#120: 4.85 MB). What still lands there in a cold start: nothing; the save afterwards uses its text place (section 2) |
 | Step 3: compact check decides first | **Built, on the board:** the check runs outside the place and found the compact file valid in 3.0 s and 1.2 s without taking it; the place is taken only to write one (section 3) |
 | Step 4: host tests | **PASS.** Side-by-side cold case **1,570,981 checks, 0 differences** (suite 4 of 4, 0 differences); a changed body byte gets stock's verdict 60 of 60, a changed text byte refused by both 120 of 120; a body cut in the middle leaves **no file** (5 of 5, and over the limit); a file changed after the write refused 40 of 40, between the reads 20 of 20; regression p4-tor 21 test files, tor-dirmgr 63, tor-consdiff 19 (section 4) |
-| Step 5: board | Cold A (no load): READY **82.9 s** after `torgo`, region 0 B, saved; cold B (load): READY **309.6 s** (#120: 263.5 s), region 0 B, saved; warm from B's save: READY 33.9 s, region 0 B. Tor's total: **cold 9.61 MB / 9.93 MB: not met** (#120: 14.52 MB; the peak is now the microdescriptor phase outside the region); warm **6.90 MB met**; @@REFRESHRESULT@@ Internal RAM lowest 179,124 B (section 5) |
+| Step 5: board | Cold A (no load): READY **82.9 s** after `torgo`, region 0 B, saved; cold B (load): READY **309.6 s** (#120: 263.5 s), region 0 B, saved; warm from B's save: READY 33.9 s, region 0 B. Tor's total: **cold 9.61 MB / 9.93 MB: not met** (#120: 14.52 MB; the peak is now the microdescriptor phase outside the region); warm **6.90 MB met**; rest under the load **6.19 MB met**; the refresh under the load **INCONCLUSIVE** (the caches answered "not modified" until the session was stopped for the time limit). Internal RAM lowest 179,124 B (section 5) |
 | Step 6: region | Only the save uses the region now (span at most 2,494,832 B). Allowed: **about 5.25 MiB** with today's layout, **2.5 MiB** with one place for the save; kept at 7 MiB (section 6) |
 | Archive 0.122.0 | 64,933,268 B, SHA-256 `5754580303635bfcaddc388b15f30b2ba98aa6ec49412179bb8216c458513e81`, pinned; no lab row or hook in it (`cardbench`, `sdformat16` are desk-only); Phone link check **PASS** (build only) |
 
@@ -216,7 +216,16 @@ region): the decoder thread runs at Tor's priority and, under the load, needed 7
 The window's read-backs are the card's largest part; the parse is the largest part of all (CPU at Tor's priority
 under the display load, as in #121).
 
-@@REFRESH@@
+**The refresh under the load: INCONCLUSIVE** (kept as measured). Session t122c: the load on from 12:23, a rest of
+38 minutes, then `torupdate` at 13:01:48 for the hour's new consensus; Arti kept asking (the request counter went
+from 26 to 63 by 13:09) and every cache answered "not modified": the new consensus had not reached them by
+13:12, when the session was stopped to keep the time limit (one wait of 20 minutes started, not used up).
+No refresh, so no "after" figure for a refresh under the load on the new card format; the first boot's refresh
+(FAT32, no load, section 1) is the only refresh of this run.
+
+**Rest under the load** (t122c, 12:23 to 13:12, the display load on; Tor at rest until the request at 13:01): **region 0 B** in every one of
+the 106 `arena` samples (text and list places' peaks 0), **all 51 save checks decided without the place**
+([51, 51, 0, 0, 1] at the end), Tor's heap outside 4.49 to 4.94 MB, internal RAM lowest 206,776 B, no `task_wdt` report.
 
 ## 6. Region and the 8 MB target (step 6)
 
@@ -244,7 +253,8 @@ its peak, the C heap at its peak, and #115's figure for all of Tor's thread stac
 | Save right after cold B (load) | t122a | 1,393,792 (in the place) | 7,950,247 | 96,500 | 1,253,376 | 10,693,915 | not met |
 | **Warm start from B's save** | t122b | **0** | 5,646,457 | 304 | 1,253,376 | **6,900,137** | **met** |
 | Warm start with a refresh during the start (FAT32, bench and save in the same minutes) | t122a first boot | 0 (the refresh); 1,408,128 in the save's place | 6,666,648 (the refresh: both directories) | 96,512 | 1,253,376 | 8,016,536 | not met by 16,536 B (#121, same case: 7,767,445) |
-@@REFRESHROW@@
+| At rest under the load | t122c | **0** | 4,940,348 | 304 | 1,253,376 | **6,194,028** | **met** |
+| Refresh under the load | t122c | - | - | - | - | - | **INCONCLUSIVE** (no new consensus reached the caches in the window; #121: 7,893,672, met) |
 
 **Where the cold start's peak is now:** not in the consensus any more (3.09 to 3.16 MB of Tor's heap while the body
 is decoded into the file: the window's 2 MiB cache, two pages, the queued compressed input; 1.62 to 1.75 MB while
@@ -256,8 +266,8 @@ by the store in RAM until the save writes them; the save right after READY then 
 
 | Criterion | Now | Status |
 | --- | --- | --- |
-| (1) All of Tor's PSRAM, stacks included, at most 8 MB in one region, every case | Cold start 9.61 MB (no load) and 9.93 MB (load), region **0 B** in both (#120: 14.52 MB); the save right after a cold start 10.42 to 10.69 MB; warm start 6.90 MB; @@REFRESHCRIT@@ Tor's heap is still outside the region | **not met for the cold start and its save** (the microdescriptor phase outside the region); met in actual use for the warm start@@REFRESHMET@@; not met as "one region" (the heap is outside) |
-| (2) Cold start and refresh clean 100 of 100 on the Phone | not measured here (desk: 2 of 2 cold starts READY and saved, @@REFRESHCOUNT@@) | open |
+| (1) All of Tor's PSRAM, stacks included, at most 8 MB in one region, every case | Cold start 9.61 MB (no load) and 9.93 MB (load), region **0 B** in both (#120: 14.52 MB); the save right after a cold start 10.42 to 10.69 MB; warm start 6.90 MB; at rest under the load 6.19 MB; the refresh under the load not run (INCONCLUSIVE; #121: 7.89 MB); Tor's heap is still outside the region | **not met for the cold start and its save** (the microdescriptor phase outside the region); met in actual use for the warm start and at rest; not met as "one region" (the heap is outside) |
+| (2) Cold start and refresh clean 100 of 100 on the Phone | not measured here (desk: 2 of 2 cold starts READY and saved, the first boot's refresh through the card applied and saved; the refresh under the load INCONCLUSIVE) | open |
 | (3) UI 60 fps, never below 50 | desk load model only (cold B: the model's frames per 10 s 133 at the lowest, 256 median; #120 t120d: 173 average); 14 `task_wdt` reports (IDLE0) during cold B | not measured on the Phone |
 | (4) Internal RAM never below 100 KB | lowest 179,124 B (cold B under the load) | met on the desk |
 
@@ -271,13 +281,13 @@ by the store in RAM until the save writes them; the save right after READY then 
 | Board: cold start without the load, through the card, saved | PASS (cold A) |
 | Board: cold start under the load, through the card, saved | PASS (cold B); 14 `task_wdt` reports (not resets) |
 | Board: warm start from the second save | PASS |
-| Board: refresh under the load, through the card, saved | @@REFRESHCHECK@@ |
+| Board: refresh under the load, through the card, saved | INCONCLUSIVE (no new consensus at the caches between 13:01 and 13:12; the first boot's refresh through the card: PASS, FAT32, no load) |
 | Board: the compact check without the place | PASS (2 of 2 checks found nothing, neither took the place) |
-| Board: Tor's total within 8 MB | FAIL for the cold starts (9.61 / 9.93 MB) and the saves right after them; PASS for the warm start@@REFRESHPASS@@ |
+| Board: Tor's total within 8 MB | FAIL for the cold starts (9.61 / 9.93 MB) and the saves right after them; PASS for the warm start and at rest |
 | Board: panics, unexpected boots, boot loops | none |
 | `cardbench` first run | FAULT of the bench (too many open files: it kept a reader open during a save), kept as measured |
 | Archive 0.122.0: no lab rows or hooks; Phone link check | PASS |
-| Privacy check on the diff | PASS (`privacy092.py`, base `d34effe`, private folders 086, 088, 090, 092 to 095, 101, 116 and 122): 13 published files, 104,978 needles, 0 failures |
+| Privacy check on the diff | PASS (`privacy092.py`, base `d34effe`, private folders 086, 088, 090, 092 to 095, 101, 116 and 122): 14 published files, 104,977 needles, 0 failures |
 
 ## Boots (budget 3 cold, 4 warm)
 
@@ -288,7 +298,7 @@ by the store in RAM until the save writes them; the save right after READY then 
 | 174 | t122a | cold B under the load: READY 309.6 s after `torgo`, saved | cold 2 |
 | 175 | t122b | warm start from cold B's save: READY 33.9 s after boot | warm 2 |
 | - | t122c | console session on the running board (rest under the load, the refresh, its save): no boot | - |
-@@BOOTEND@@
+| - | - | r113a (main's normal image) installed with `--hold` (no boot) | - |
 
 **2 of 3 cold, 2 of 4 warm**, no unexpected boot, no boot loop. Every first boot of r122a watched to READY.
 
@@ -307,3 +317,10 @@ by the store in RAM until the save writes them; the save right after READY then 
   clusters from #104's format and is now FAT16 with 16 KiB clusters (`sdformat16`).
 - The console runner (`console114.py`) cannot wait for SG122 rows (`wait:card_bench`); harmless, but it cost
   about 18 minutes of waiting in this run.
+
+Evidence: [`cold-122.json`](../../experiments/arti-p4-desk/evidence/cold-122.json) (`sum122.py` per run: sizes,
+counts and times only). **COM8:** r113a (main's normal image) written and verified with `--hold`; it runs at its
+next reset or power-on. tor_state verified unchanged by every install.
+
+Time: 10:56 to 13:16 (about 2 h 20 min) of the 2 h 30 min. Code: lab `c2e3043` (r122a) and `0345760` (tests).
+PR: [#37](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/37) (draft).
