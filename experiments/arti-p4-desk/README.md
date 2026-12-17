@@ -416,3 +416,13 @@ directory in use (`tor-dirmgr` `state.rs` `get_netdir_change`), Tor's card files
 `res.mdspool`, `res.cardfiles`, `dir_saved.cardfiles`. Host tests: `md_spool_125_*` (tor-dirclient, run with
 `--test-threads=1`), `late_microdescs_reach_netdir_125` (tor-dirmgr `--lib`), `files_125` (p4-tor,
 `host-compact`). Results: [#125](../../docs/engineering/125-md-inflight-results.md).
+
+**#127 (r127a, built, not flashed; lab `lab/lab127.patch` against "lab125 state (r125a)"):** the store's
+microdescriptor card file synced and length-checked on every write (`tor-dirmgr` `lab_snapshot::MdFile`); a text
+refused on read is recorded (`lab_snapshot::Refused`, `take_refused`, `drop_refused`), left out of the save in
+place (`p4-tor` `dirflash::SKIPPED`, `Saved.left_out`) and dropped from the store (`lab_drop_refused`); the card
+gate refuses instead of going ahead (`gate::WAIT_MAX` 120 s) and `try_acquire` no longer frees a permit it never
+took; the card phase (`gate::Phase`, `phase`, `try_phase`) keeps a save and a refresh apart. Rows `res.cardphase`,
+`res.mdfault`, `dir_saved.cardphase`, `dir_saved.mdfault`, `dir_saved.md_dropped`. Host tests: `md_fault_127`
+(p4-tor; fails on r125a's code), `card_phase_127` (p4-tor), `refused_text_dropped_127` (tor-dirmgr `--lib`).
+Results: [#127](../../docs/engineering/127-card-faults-results.md), draft PR [#41](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/41).

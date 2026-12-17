@@ -1,0 +1,984 @@
+{
+ "assignment": "128",
+ "image": {
+  "label": "r127a",
+  "sha256_prefix": "cb559740"
+ },
+ "runs": {
+  "t128a": {
+   "what": "first boot after the install (no save on the card), Tor stopped at 60 s",
+   "ready_ms": null,
+   "waits": {
+    "wait:ready:60": [
+     false,
+     60.4
+    ]
+   },
+   "outside_peak_since_boot": 4305400,
+   "c_heap_peak": 96564,
+   "internal_lowest": 224844,
+   "task_wdt_reports": 0,
+   "mdspool_max": [
+    7,
+    393931,
+    1676421,
+    7,
+    0,
+    1,
+    5,
+    0
+   ],
+   "cardfiles_max": [
+    1,
+    2,
+    0,
+    0,
+    0,
+    0
+   ],
+   "dir_saved": [],
+   "r127": {
+    "cardphase_max": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "cardphase_last": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "mdfault_max": [
+     0,
+     0
+    ],
+    "md_dropped": [],
+    "left_out": [],
+    "dir_save_waiting": {},
+    "dir_save_error": {},
+    "changed_on_the_card": 0
+   },
+   "updates": []
+  },
+  "t128b": {
+   "what": "A: cold start without load, with its save",
+   "ready_ms": 127123,
+   "waits": {
+    "wait:sdformat:120": [
+     true,
+     1.0
+    ],
+    "wait:ready:600": [
+     true,
+     93.7
+    ],
+    "wait:dir_saved:900": [
+     true,
+     26.2
+    ]
+   },
+   "outside_peak_since_boot": 5854416,
+   "c_heap_peak": 96576,
+   "internal_lowest": 215876,
+   "task_wdt_reports": 0,
+   "mdspool_max": [
+    21,
+    1144931,
+    4845699,
+    21,
+    0,
+    1,
+    21,
+    0
+   ],
+   "cardfiles_max": [
+    1,
+    2,
+    0,
+    0,
+    0,
+    0
+   ],
+   "dir_saved": [
+    {
+     "place": {
+      "alive_at_end": 0,
+      "busy": 0,
+      "cut": 546,
+      "held_after": false,
+      "normal_before": 4815711,
+      "normal_peak": 5102976,
+      "overflow": 0,
+      "peak": 1392896,
+      "scopes": 1,
+      "size": 4456448,
+      "span": 1523968
+     },
+     "md_wait": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "cardfiles": [
+      0,
+      2,
+      0,
+      0,
+      0,
+      0
+     ],
+     "tables": [
+      342,
+      342,
+      186,
+      186,
+      55701,
+      55701
+     ],
+     "save_heap": {
+      "after": 4685677,
+      "before": 5370204,
+      "peak": 6191065,
+      "pre_snapshot": 4815711
+     },
+     "t_ms": 152735,
+     "outside_peak_so_far": 5854416,
+     "place_plus_outside_plus_stacks": 7749248
+    }
+   ],
+   "r127": {
+    "cardphase_max": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "cardphase_last": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "mdfault_max": [
+     0,
+     0
+    ],
+    "md_dropped": [
+     0
+    ],
+    "left_out": [
+     0
+    ],
+    "dir_save_waiting": {},
+    "dir_save_error": {},
+    "changed_on_the_card": 0
+   },
+   "updates": []
+  },
+  "t128c": {
+   "what": "D: warm start from the save of A",
+   "ready_ms": 32879,
+   "waits": {
+    "wait:ready:300": [
+     true,
+     37.0
+    ]
+   },
+   "outside_peak_since_boot": 5423259,
+   "c_heap_peak": 320,
+   "internal_lowest": 225260,
+   "task_wdt_reports": 0,
+   "mdspool_max": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "cardfiles_max": [
+    1,
+    2,
+    0,
+    0,
+    0,
+    0
+   ],
+   "dir_saved": [],
+   "r127": {
+    "cardphase_max": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "cardphase_last": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "mdfault_max": [
+     0,
+     0
+    ],
+    "md_dropped": [],
+    "left_out": [],
+    "dir_save_waiting": {},
+    "dir_save_error": {},
+    "changed_on_the_card": 0
+   },
+   "updates": []
+  },
+  "t128d": {
+   "what": "C: requested refresh under load on the board D left, with its save",
+   "ready_ms": 3652535,
+   "waits": {
+    "wait:dir_saved:1095": [
+     true,
+     320.2
+    ]
+   },
+   "outside_peak_since_boot": 6332993,
+   "c_heap_peak": 96444,
+   "internal_lowest": 198840,
+   "task_wdt_reports": 3,
+   "mdspool_max": [
+    1,
+    1830,
+    5417,
+    1,
+    0,
+    1,
+    1,
+    0
+   ],
+   "cardfiles_max": [
+    1,
+    2,
+    0,
+    0,
+    0,
+    1
+   ],
+   "dir_saved": [
+    {
+     "place": {
+      "alive_at_end": 0,
+      "busy": 0,
+      "cut": 554,
+      "held_after": false,
+      "normal_before": 3937393,
+      "normal_peak": 4409946,
+      "overflow": 0,
+      "peak": 1394352,
+      "scopes": 1,
+      "size": 4456448,
+      "span": 1525424
+     },
+     "md_wait": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "cardfiles": [
+      0,
+      2,
+      0,
+      0,
+      0,
+      1
+     ],
+     "tables": [
+      343,
+      343,
+      186,
+      186,
+      55758,
+      55758
+     ],
+     "save_heap": {
+      "after": 4195025,
+      "before": 4585497,
+      "peak": 5700612,
+      "pre_snapshot": 3937393
+     },
+     "t_ms": 3840829,
+     "outside_peak_so_far": 6332993,
+     "place_plus_outside_plus_stacks": 7057674
+    }
+   ],
+   "r127": {
+    "cardphase_max": [
+     1,
+     1,
+     0,
+     0,
+     0,
+     2
+    ],
+    "cardphase_last": [
+     1,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    "mdfault_max": [
+     0,
+     0
+    ],
+    "md_dropped": [
+     0
+    ],
+    "left_out": [
+     0
+    ],
+    "dir_save_waiting": {},
+    "dir_save_error": {},
+    "changed_on_the_card": 0
+   },
+   "updates": [
+    {
+     "kind": "diff",
+     "dur_ms": 111427,
+     "bytes": 31056,
+     "stages": [
+      {
+       "heap": 4234167,
+       "ms": 0,
+       "peak_before": 5048984,
+       "stage": "request"
+      },
+      {
+       "heap": 4366220,
+       "ms": 2153,
+       "peak_before": 4542010,
+       "stage": "response"
+      },
+      {
+       "heap": 4482385,
+       "ms": 2363,
+       "peak_before": 4482404,
+       "stage": "base"
+      },
+      {
+       "heap": 4367085,
+       "ms": 30959,
+       "peak_before": 4788429,
+       "stage": "applied"
+      },
+      {
+       "heap": 4366721,
+       "ms": 30962,
+       "peak_before": 4367149,
+       "stage": "expanded"
+      },
+      {
+       "heap": 4901308,
+       "ms": 105251,
+       "peak_before": 5410279,
+       "stage": "parsed"
+      },
+      {
+       "heap": 4893739,
+       "ms": 105263,
+       "peak_before": 4901372,
+       "stage": "stored"
+      },
+      {
+       "heap": 4893739,
+       "ms": 105264,
+       "peak_before": 4893739,
+       "stage": "added"
+      },
+      {
+       "heap": 4927244,
+       "ms": 107671,
+       "peak_before": 4949427,
+       "stage": "verified"
+      },
+      {
+       "heap": 6067135,
+       "ms": 110815,
+       "peak_before": 6332993,
+       "stage": "partial"
+      },
+      {
+       "heap": 3907765,
+       "ms": 110864,
+       "peak_before": 6067943,
+       "stage": "replaced"
+      },
+      {
+       "heap": 3937369,
+       "ms": 111818,
+       "peak_before": 3971036,
+       "stage": "complete"
+      }
+     ],
+     "heap_peak": 6332993
+    }
+   ]
+  },
+  "t128e": {
+   "what": "B: cold start under load, with its save",
+   "ready_ms": 368328,
+   "waits": {
+    "wait:sdformat:120": [
+     true,
+     1.0
+    ],
+    "wait:ready:600": [
+     true,
+     329.1
+    ],
+    "wait:dir_saved:900": [
+     true,
+     507.8
+    ]
+   },
+   "outside_peak_since_boot": 5771655,
+   "c_heap_peak": 96520,
+   "internal_lowest": 188840,
+   "task_wdt_reports": 5,
+   "mdspool_max": [
+    21,
+    1120903,
+    4837490,
+    21,
+    0,
+    1,
+    21,
+    0
+   ],
+   "cardfiles_max": [
+    2,
+    2,
+    0,
+    0,
+    0,
+    0
+   ],
+   "dir_saved": [
+    {
+     "place": {
+      "alive_at_end": 0,
+      "busy": 0,
+      "cut": 546,
+      "held_after": false,
+      "normal_before": 4828141,
+      "normal_peak": 5005635,
+      "overflow": 0,
+      "peak": 1391104,
+      "scopes": 1,
+      "size": 4456448,
+      "span": 1522176
+     },
+     "md_wait": [
+      10,
+      304704,
+      4,
+      1
+     ],
+     "cardfiles": [
+      0,
+      2,
+      0,
+      0,
+      0,
+      0
+     ],
+     "tables": [
+      343,
+      343,
+      186,
+      186,
+      55758,
+      55758
+     ],
+     "save_heap": null,
+     "t_ms": null,
+     "outside_peak_so_far": 5771655,
+     "place_plus_outside_plus_stacks": 7650115
+    }
+   ],
+   "r127": {
+    "cardphase_max": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "cardphase_last": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "mdfault_max": [
+     0,
+     0
+    ],
+    "md_dropped": [
+     0
+    ],
+    "left_out": [
+     0
+    ],
+    "dir_save_waiting": {},
+    "dir_save_error": {},
+    "changed_on_the_card": 0
+   },
+   "updates": [
+    {
+     "kind": "full",
+     "dur_ms": 0,
+     "bytes": 0,
+     "stages": [
+      {
+       "heap": 273141,
+       "ms": 0,
+       "peak_before": 317927,
+       "stage": "request"
+      },
+      {
+       "heap": 419717,
+       "ms": 73005,
+       "peak_before": 3154144,
+       "stage": "response"
+      },
+      {
+       "heap": 419861,
+       "ms": 73021,
+       "peak_before": 420381,
+       "stage": "expanded"
+      },
+      {
+       "heap": 1356203,
+       "ms": 141161,
+       "peak_before": 1618043,
+       "stage": "parsed"
+      },
+      {
+       "heap": 1356811,
+       "ms": 141201,
+       "peak_before": 1356843,
+       "stage": "stored"
+      },
+      {
+       "heap": 1356811,
+       "ms": 141202,
+       "peak_before": 1356811,
+       "stage": "added"
+      },
+      {
+       "heap": 1565040,
+       "ms": 146606,
+       "peak_before": 1650946,
+       "stage": "verified"
+      },
+      {
+       "heap": 1678811,
+       "ms": 147989,
+       "peak_before": 1678838,
+       "stage": "partial"
+      }
+     ],
+     "heap_peak": 3154144
+    },
+    {
+     "kind": "full",
+     "dur_ms": 0,
+     "bytes": 0,
+     "stages": [
+      {
+       "heap": 273141,
+       "ms": 0,
+       "peak_before": 317927,
+       "stage": "request"
+      },
+      {
+       "heap": 419717,
+       "ms": 73005,
+       "peak_before": 3154144,
+       "stage": "response"
+      },
+      {
+       "heap": 419861,
+       "ms": 73021,
+       "peak_before": 420381,
+       "stage": "expanded"
+      },
+      {
+       "heap": 1356203,
+       "ms": 141161,
+       "peak_before": 1618043,
+       "stage": "parsed"
+      },
+      {
+       "heap": 1356811,
+       "ms": 141201,
+       "peak_before": 1356843,
+       "stage": "stored"
+      },
+      {
+       "heap": 1356811,
+       "ms": 141202,
+       "peak_before": 1356811,
+       "stage": "added"
+      },
+      {
+       "heap": 1565040,
+       "ms": 146606,
+       "peak_before": 1650946,
+       "stage": "verified"
+      },
+      {
+       "heap": 1678811,
+       "ms": 147989,
+       "peak_before": 1678838,
+       "stage": "partial"
+      },
+      {
+       "heap": 4444329,
+       "ms": 276451,
+       "peak_before": 5083388,
+       "stage": "replaced"
+      }
+     ],
+     "heap_peak": 5771655
+    }
+   ]
+  },
+  "t128f": {
+   "what": "F: warm start from the save of B",
+   "ready_ms": 31975,
+   "waits": {
+    "wait:ready:300": [
+     true,
+     36.0
+    ]
+   },
+   "outside_peak_since_boot": 5419468,
+   "c_heap_peak": 96572,
+   "internal_lowest": 221228,
+   "task_wdt_reports": 0,
+   "mdspool_max": [
+    1,
+    943,
+    2023,
+    1,
+    0,
+    1,
+    1,
+    0
+   ],
+   "cardfiles_max": [
+    1,
+    2,
+    0,
+    0,
+    0,
+    0
+   ],
+   "dir_saved": [],
+   "r127": {
+    "cardphase_max": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "cardphase_last": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "mdfault_max": [
+     0,
+     0
+    ],
+    "md_dropped": [],
+    "left_out": [],
+    "dir_save_waiting": {},
+    "dir_save_error": {},
+    "changed_on_the_card": 0
+   },
+   "updates": []
+  },
+  "t128g": {
+   "what": "E: second cold start under load, with its save",
+   "ready_ms": 384193,
+   "waits": {
+    "wait:sdformat:120": [
+     true,
+     1.0
+    ],
+    "wait:ready:600": [
+     true,
+     345.8
+    ],
+    "wait:dir_saved:900": [
+     true,
+     237.7
+    ]
+   },
+   "outside_peak_since_boot": 5443593,
+   "c_heap_peak": 96324,
+   "internal_lowest": 184540,
+   "task_wdt_reports": 4,
+   "mdspool_max": [
+    21,
+    1130019,
+    4839513,
+    21,
+    0,
+    1,
+    21,
+    0
+   ],
+   "cardfiles_max": [
+    1,
+    2,
+    0,
+    0,
+    0,
+    0
+   ],
+   "dir_saved": [
+    {
+     "place": {
+      "alive_at_end": 0,
+      "busy": 0,
+      "cut": 546,
+      "held_after": false,
+      "normal_before": 4521175,
+      "normal_peak": 5336982,
+      "overflow": 0,
+      "peak": 1391552,
+      "scopes": 1,
+      "size": 4456448,
+      "span": 1522624
+     },
+     "md_wait": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "cardfiles": [
+      0,
+      2,
+      0,
+      0,
+      0,
+      0
+     ],
+     "tables": [
+      343,
+      343,
+      186,
+      186,
+      55758,
+      55758
+     ],
+     "save_heap": {
+      "after": 4915401,
+      "before": 5107843,
+      "peak": 6473660,
+      "pre_snapshot": 4521175
+     },
+     "t_ms": 622461,
+     "outside_peak_so_far": 5443593,
+     "place_plus_outside_plus_stacks": 7981910
+    }
+   ],
+   "r127": {
+    "cardphase_max": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "cardphase_last": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "mdfault_max": [
+     0,
+     0
+    ],
+    "md_dropped": [
+     0
+    ],
+    "left_out": [
+     0
+    ],
+    "dir_save_waiting": {},
+    "dir_save_error": {},
+    "changed_on_the_card": 0
+   },
+   "updates": [
+    {
+     "kind": "full",
+     "dur_ms": 0,
+     "bytes": 0,
+     "stages": [
+      {
+       "heap": 280952,
+       "ms": 0,
+       "peak_before": 330570,
+       "stage": "request"
+      },
+      {
+       "heap": 393299,
+       "ms": 73763,
+       "peak_before": 3032459,
+       "stage": "response"
+      },
+      {
+       "heap": 393427,
+       "ms": 73780,
+       "peak_before": 393963,
+       "stage": "expanded"
+      },
+      {
+       "heap": 1329769,
+       "ms": 140583,
+       "peak_before": 1592237,
+       "stage": "parsed"
+      },
+      {
+       "heap": 1330377,
+       "ms": 140586,
+       "peak_before": 1330409,
+       "stage": "stored"
+      },
+      {
+       "heap": 1330377,
+       "ms": 140586,
+       "peak_before": 1330377,
+       "stage": "added"
+      },
+      {
+       "heap": 1555573,
+       "ms": 145334,
+       "peak_before": 1648693,
+       "stage": "verified"
+      },
+      {
+       "heap": 1653516,
+       "ms": 146707,
+       "peak_before": 1653543,
+       "stage": "partial"
+      }
+     ],
+     "heap_peak": 3089435
+    },
+    {
+     "kind": "full",
+     "dur_ms": 0,
+     "bytes": 0,
+     "stages": [
+      {
+       "heap": 280952,
+       "ms": 0,
+       "peak_before": 330570,
+       "stage": "request"
+      },
+      {
+       "heap": 393299,
+       "ms": 73763,
+       "peak_before": 3032459,
+       "stage": "response"
+      },
+      {
+       "heap": 393427,
+       "ms": 73780,
+       "peak_before": 393963,
+       "stage": "expanded"
+      },
+      {
+       "heap": 1329769,
+       "ms": 140583,
+       "peak_before": 1592237,
+       "stage": "parsed"
+      },
+      {
+       "heap": 1330377,
+       "ms": 140586,
+       "peak_before": 1330409,
+       "stage": "stored"
+      },
+      {
+       "heap": 1330377,
+       "ms": 140586,
+       "peak_before": 1330377,
+       "stage": "added"
+      },
+      {
+       "heap": 1555573,
+       "ms": 145334,
+       "peak_before": 1648693,
+       "stage": "verified"
+      },
+      {
+       "heap": 1653516,
+       "ms": 146707,
+       "peak_before": 1653543,
+       "stage": "partial"
+      },
+      {
+       "heap": 4513361,
+       "ms": 286069,
+       "peak_before": 5220403,
+       "stage": "replaced"
+      },
+      {
+       "heap": 4516835,
+       "ms": 293955,
+       "peak_before": 5443593,
+       "stage": "complete"
+      }
+     ],
+     "heap_peak": 6473660
+    }
+   ]
+  }
+ }
+}
