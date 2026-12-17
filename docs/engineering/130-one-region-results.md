@@ -1,6 +1,6 @@
 # #130 results: all of Tor in one fixed region of at most 8 MB (criterion 1)
 
-Assignment: [#130](130-one-region.md), draft PR (link in section 8). Code and host tests only: no board, COM8 and
+Assignment: [#130](130-one-region.md), draft PR [#42](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/42). Code and host tests only: no board, COM8 and
 COM14 not touched, no archive built. Lab: [`lab130.patch`](../../experiments/arti-p4-desk/lab/lab130.patch) against
 "lab127 state (r127a)" (`3c4def2`). Desk image **r130a** built, not flashed (section 6). 1 MB = 10^6 bytes.
 
@@ -268,4 +268,8 @@ the region. The region is set at a Phone-like boot (power-on or external reset),
 
 ## 8. PR, time
 
-(filled in below)
+Draft PR [#42](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/42) (base `main`, no merge). Privacy check
+(`privacy092.py`, base `a7a4740`, private folders 086, 088, 090, 092, 095, 101, 116 and 122): 0 failures before each
+push.
+
+Time: 14:05 to 15:06 (about 1 h 1 min) of the 2 h 30 min.
