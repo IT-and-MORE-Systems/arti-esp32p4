@@ -719,3 +719,28 @@ start ceiling, same thread stacks, the same idle gate (section 23; no gate in th
 | --- | --- |
 | Archive 0.124.1 | 64,978,508 B, SHA-256 `cdd62012fd3d1a547d5d8d4be62c982f08c34e911acc45a576d06290bbab7d9f`, pinned; no lab symbol; Phone link check **PASS** (build only) |
 | Archive 0.124.0 (withdrawn) | 64,978,164 B, SHA-256 `430291985c4a1b7bdd640e4a92b63e666524d63fa368d0cd499dc083396d7f9b`; do not use (the save wait above, before its fix) |
+
+## 25. Card files and microdescriptor responses (#125, lab only so far)
+
+No new archive: **0.124.1 stays the pinned archive** until the board series of #125 has measured the lab
+image r125a. What the lab changes, and what the device must provide once an archive carries it. Details:
+[#125 results](engineering/125-md-inflight-results.md).
+
+- **Tor holds at most 2 files open on the card at any time.** Every card file of Tor is opened under one of two
+  permits; the slot files and the microdescriptor file are opened per operation and closed again, so nothing
+  stays open between phases (an unsaved cold start leaves none open, and a refresh after it can always open its
+  files). The most Tor needs at once: **2** (a consensus diff applied from one card file into another; a save
+  reading a text file while writing a slot); every other phase needs 1. **Device requirement:** the card mount's
+  `max_files` must leave Tor 2 files beside the app's own (the desk mount has 4).
+- **Microdescriptor responses wait on the card, not in RAM.** Each response is read into a file in Tor's card
+  folder (`mdrN.txt`), decoded there one response at a time with the same decoders and limits, and read back
+  (digest checked) when it is applied; Arti's parallel requests are unchanged. At most one response body is in
+  RAM beyond the one being parsed (#124 saw seven of about 240 KB at once). Files are removed after use and at
+  start.
+- **The directory in use gets the microdescriptors that arrive after it became usable.** Arti handed them over
+  only when there were none (an inverted condition in stock Arti); the directory in use stayed incomplete until
+  the next consensus, and #124's save wait ran to its 300 s limit. Fixed; a save after a cold start now waits for
+  completion.
+- **Rows:** `res.mdspool` [bodies spooled, wire bytes, text bytes, card writes, permit waits, most bodies decoded
+  at once, bodies read back, refused on read]; `res.cardfiles` and `dir_saved.cardfiles` [Tor's card files open
+  now, peak, waits, waits that ran out (30 s), refused tries, reservations].
