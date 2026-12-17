@@ -142,4 +142,4 @@ READY (READY at 62.5 s) with one boot row and no panic.
 **COM8:** r113a (main's normal image) written and verified with `--hold`; it runs at its next reset or power-on.
 tor_state verified unchanged by both installs.
 
-Time: 07:10 to about 08:35 (about 1 h 25 min) of the 2 h 30 min.
+Time: 07:10 to 08:28 (about 1 h 18 min) of the 2 h 30 min.
