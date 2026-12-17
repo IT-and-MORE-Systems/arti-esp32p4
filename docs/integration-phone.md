@@ -744,3 +744,23 @@ image r125a. What the lab changes, and what the device must provide once an arch
 - **Rows:** `res.mdspool` [bodies spooled, wire bytes, text bytes, card writes, permit waits, most bodies decoded
   at once, bodies read back, refused on read]; `res.cardfiles` and `dir_saved.cardfiles` [Tor's card files open
   now, peak, waits, waits that ran out (30 s), refused tries, reservations].
+
+**#127 (lab r127a, not yet measured on the board):**
+
+- **No wait goes past two files.** A wait for a card file that reaches its limit (now 120 s) refuses the file (an
+  error the phase handles: a refresh fails and Arti retries it, a save is tried again later) instead of opening a
+  third. A miscount in #125 made every refused try give back a permit another file still held; fixed.
+- **A save never runs beside a refresh.** A save and a refresh (diff applied into its result file, then that file
+  parsed) hold one card phase: a due save is put off while a refresh runs (row `dir_save_waiting`, reason
+  `refresh running`), and a refresh waits for a running save. Row `cardphase` [saves, refreshes, saves put off,
+  refreshes that waited, longest refresh wait ms, holder now].
+- **A microdescriptor text that no longer matches its digest leaves the store.** The save leaves it out (never
+  saved), the store drops it, and it counts as missing, so Arti fetches it again as stock does for a document its
+  store lacks. One bad text no longer blocks every later save (#126 E). The store's card file is synced on every
+  write and checked against its written length first; a file the card did not keep as written is given up (its
+  later texts go to a new file). Row `mdfault` [flushes that found the file not as written, texts dropped];
+  `dir_saved.md_dropped`, `dir_saved.saved.left_out`.
+- **Cancel and stop do no flash or NVS work on the calling thread.** `simplego_tor_stop` /
+  `sgtor_start_cancel` set flags, end the streams, wait for Tor's thread and free memory. Every NVS call and every
+  `tor_dir` partition read, erase or write runs on the flash owner task `sgtorflash` (`platform/sg_tor_platform.c`
+  `run()`), never on the caller.
