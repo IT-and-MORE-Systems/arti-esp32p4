@@ -764,3 +764,22 @@ image r125a. What the lab changes, and what the device must provide once an arch
   `sgtor_start_cancel` set flags, end the streams, wait for Tor's thread and free memory. Every NVS call and every
   `tor_dir` partition read, erase or write runs on the flash owner task `sgtorflash` (`platform/sg_tor_platform.c`
   `run()`), never on the caller.
+
+## 26. Archive 0.127.0: card files, microdescriptor responses and the card faults, measured (#128)
+
+Archive **0.127.0** replaces 0.124.1. It carries everything of section 25 (#125 and #127), built from the lab state of
+the desk image r127a. Same region (7 MiB, fixed layout of section 15), same start ceiling. **Device requirement** from
+section 25: the card mount's `max_files` must leave Tor 2 files beside the app's own. Details:
+[#128 results](engineering/128-board-r127a-results.md).
+
+- **Measured on the desk board with r127a** (the lab image of the same state; Phone-like heap, 7 MiB region, card FAT16
+  with 16 KiB clusters; Tor's total as in section 24): cold start without load **7.20 MB (met)**, its save **7.85 MB
+  (met)**; cold start under the display load **7.12 / 6.79 MB (met)**, their saves **7.75 MB (met)** and **8.08 MB (not
+  met)**; a refresh under the load (a diff, 111 s) **7.68 MB (met)**, its save **7.15 MB (met)**; warm starts **6.68 /
+  6.77 MB (met)**, READY 32.9 / 32.0 s after boot.
+- **Card:** Tor's open card files peaked at 2 in every case and no wait was refused. Not exercised on the board: a save
+  falling due during a refresh, and the recovery from a lost card write (both covered by #127's host tests).
+
+| | |
+| --- | --- |
+| Archive 0.127.0 | 65,186,582 B, SHA-256 `bb76df66d4a1853bfa228049da9c966ff19524e619cbcdae75ab555946c35863`, pinned; no lab symbol; Phone link check **PASS** (build only) |
