@@ -1,0 +1,1223 @@
+{
+ "assignment": "132",
+ "image": {
+  "label": "r131a",
+  "sha256_prefix": "f8180d92",
+  "region_bytes": 8000000
+ },
+ "runs": {
+  "t132a": {
+   "what": "first boot after the install: warm from #128's save, BLOCKED 6, Tor stopped at 60 s",
+   "waits": {
+    "wait:ready:60": [
+     false,
+     60.0
+    ]
+   },
+   "ready_ms": [
+    null
+   ],
+   "saves": [],
+   "region": [
+    {
+     "rows": 24,
+     "peak_boot": 7536572,
+     "largest_free_lowest": 901120,
+     "refused": 1,
+     "refused_size": 806320,
+     "below_reserve": 1,
+     "escaped": 1,
+     "escaped_bytes": 819200,
+     "escaped_live_peak": 819200,
+     "rust_outside_max": [
+      806520,
+      11,
+      806520
+     ],
+     "rust_outside_first": [
+      208,
+      11,
+      208
+     ],
+     "rust_outside_last": [
+      200,
+      10,
+      806520
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 1048,
+     "foreign_nonzero_rows": 2,
+     "heap_meta_max": 19468,
+     "frag_permille_max": 880,
+     "used_blocks_max": 3970,
+     "overhead_at_most_used": {
+      "heap_meta": 19468,
+      "used_blocks_bytes": 6301620,
+      "tor_block_bytes": 5556148,
+      "free": 1678912,
+      "largest_free": 1361080,
+      "free_blocks": 321,
+      "frag_permille": 190,
+      "used_blocks": 3970
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 220340,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 12288": 9924,
+      "tor-rt 204800": 42584,
+      "tor-main 49152": 43060,
+      "tor-dirpre 49152": 35176,
+      "tor-rt 32768": 25888
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [
+      [
+       6,
+       55384
+      ]
+     ],
+     "phases": [
+      [
+       "net_link",
+       126
+      ],
+      [
+       "net_dhcp",
+       3125
+      ],
+      [
+       "off",
+       4125
+      ],
+      [
+       "guards_load",
+       4376
+      ],
+      [
+       "clock",
+       4857
+      ],
+      [
+       "dir_stored",
+       5774
+      ],
+      [
+       "dir_certs",
+       22106
+      ],
+      [
+       "first_circuit",
+       24914
+      ],
+      [
+       "blocked",
+       55384
+      ],
+      [
+       "off",
+       58675
+      ]
+     ],
+     "events": {
+      "start_ceiling_exceeded": 1,
+      "tor_failed": 1
+     },
+     "stack_entries_unreadable": 0
+    }
+   ]
+  },
+  "t132b": {
+   "what": "A: cold start without load, with its save",
+   "waits": {
+    "wait:sdformat:120": [
+     true,
+     1.0
+    ],
+    "wait:ready:600": [
+     true,
+     111.1
+    ],
+    "wait:dir_saved:900": [
+     true,
+     25.0
+    ]
+   },
+   "ready_ms": [
+    143854
+   ],
+   "saves": [
+    {
+     "md_wait": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "save_heap": {
+      "after": 4553808,
+      "before": 5229852,
+      "peak": 6030647,
+      "pre_snapshot": 4601192
+     },
+     "t_ms": 169113
+    }
+   ],
+   "region": [
+    {
+     "rows": 49,
+     "peak_boot": 7265136,
+     "largest_free_lowest": 434176,
+     "refused": 1,
+     "refused_size": 549328,
+     "below_reserve": 1,
+     "escaped": 1,
+     "escaped_bytes": 557056,
+     "escaped_live_peak": 557056,
+     "rust_outside_max": [
+      208,
+      11,
+      549528
+     ],
+     "rust_outside_first": [
+      208,
+      11,
+      208
+     ],
+     "rust_outside_last": [
+      200,
+      10,
+      549528
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 472,
+     "foreign_nonzero_rows": 16,
+     "heap_meta_max": 19076,
+     "frag_permille_max": 732,
+     "used_blocks_max": 3638,
+     "overhead_at_most_used": {
+      "heap_meta": 17780,
+      "used_blocks_bytes": 6358128,
+      "tor_block_bytes": 5581584,
+      "free": 1624092,
+      "largest_free": 436480,
+      "free_blocks": 553,
+      "frag_permille": 732,
+      "used_blocks": 3316
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 207048,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 204800": 42584,
+      "tor-rt 12288": 9912,
+      "tor-main 49152": 43092,
+      "tor-dirpre 49152": 41544,
+      "tor-dirsnap 49152": 39100
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "net_link",
+       126
+      ],
+      [
+       "net_dhcp",
+       36525
+      ],
+      [
+       "off",
+       37525
+      ],
+      [
+       "guards_load",
+       37750
+      ],
+      [
+       "clock",
+       38143
+      ],
+      [
+       "dir_consensus",
+       39357
+      ],
+      [
+       "dir_certs",
+       79745
+      ],
+      [
+       "dir_microdescs",
+       82516
+      ],
+      [
+       "first_circuit",
+       133251
+      ],
+      [
+       "relay_connect",
+       135510
+      ],
+      [
+       "ready",
+       143854
+      ]
+     ],
+     "events": {},
+     "stack_entries_unreadable": 0
+    }
+   ]
+  },
+  "t132c": {
+   "what": "D: warm start from A's save",
+   "waits": {
+    "wait:ready:300": [
+     true,
+     36.0
+    ]
+   },
+   "ready_ms": [
+    32835
+   ],
+   "saves": [],
+   "region": [
+    {
+     "rows": 23,
+     "peak_boot": 6157620,
+     "largest_free_lowest": 1769472,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      208,
+      11,
+      208
+     ],
+     "rust_outside_first": [
+      208,
+      11,
+      208
+     ],
+     "rust_outside_last": [
+      200,
+      10,
+      208
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 92,
+     "foreign_nonzero_rows": 3,
+     "heap_meta_max": 16064,
+     "frag_permille_max": 333,
+     "used_blocks_max": 3156,
+     "overhead_at_most_used": {
+      "heap_meta": 15460,
+      "used_blocks_bytes": 5458636,
+      "tor_block_bytes": 4504268,
+      "free": 2525904,
+      "largest_free": 1791780,
+      "free_blocks": 252,
+      "frag_permille": 291,
+      "used_blocks": 3037
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 217864,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 204800": 42584,
+      "tor-main 49152": 43076,
+      "tor-dirpre 49152": 35176,
+      "tor-rt 12288": 9956,
+      "tor-dirsnap 49152": 43476
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "net_link",
+       126
+      ],
+      [
+       "net_dhcp",
+       3225
+      ],
+      [
+       "off",
+       4225
+      ],
+      [
+       "guards_load",
+       4487
+      ],
+      [
+       "clock",
+       4929
+      ],
+      [
+       "dir_stored",
+       6104
+      ],
+      [
+       "dir_certs",
+       22247
+      ],
+      [
+       "dir_microdescs",
+       24666
+      ],
+      [
+       "first_circuit",
+       25150
+      ],
+      [
+       "relay_connect",
+       25884
+      ],
+      [
+       "ready",
+       32835
+      ]
+     ],
+     "events": {},
+     "stack_entries_unreadable": 0
+    }
+   ]
+  },
+  "t132d": {
+   "what": "C: refresh under load, first wait: no newer consensus",
+   "waits": {
+    "wait:dir_saved:1095": [
+     false,
+     1095.9
+    ]
+   },
+   "ready_ms": [
+    null
+   ],
+   "saves": [],
+   "region": [
+    {
+     "rows": 107,
+     "peak_boot": 6157620,
+     "largest_free_lowest": 1769472,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      200,
+      10,
+      208
+     ],
+     "rust_outside_first": [
+      200,
+      10,
+      208
+     ],
+     "rust_outside_last": [
+      200,
+      10,
+      208
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 264,
+     "foreign_nonzero_rows": 26,
+     "heap_meta_max": 18508,
+     "frag_permille_max": 398,
+     "used_blocks_max": 3520,
+     "overhead_at_most_used": {
+      "heap_meta": 15920,
+      "used_blocks_bytes": 5300572,
+      "tor_block_bytes": 4551004,
+      "free": 2683508,
+      "largest_free": 1791780,
+      "free_blocks": 277,
+      "frag_permille": 333,
+      "used_blocks": 3127
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 196940,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 12288": 9956,
+      "tor-rt 204800": 42584,
+      "tor-dirsnap 49152": 43476,
+      "tor-main 49152": 43076,
+      "tor-dirsnap 12288": 9956
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "dir_update",
+       143168
+      ],
+      [
+       "reconnecting",
+       804271
+      ],
+      [
+       "dir_update",
+       820987
+      ]
+     ],
+     "events": {},
+     "stack_entries_unreadable": 0
+    }
+   ]
+  },
+  "t132e": {
+   "what": "C: refresh under load, second wait: diff applied",
+   "waits": {
+    "wait:dir_saved:1095": [
+     false,
+     1096.0
+    ]
+   },
+   "ready_ms": [
+    4450831
+   ],
+   "saves": [],
+   "region": [
+    {
+     "rows": 108,
+     "peak_boot": 7690960,
+     "largest_free_lowest": 311296,
+     "refused": 3,
+     "refused_size": 551920,
+     "below_reserve": 3,
+     "escaped": 3,
+     "escaped_bytes": 786432,
+     "escaped_live_peak": 557056,
+     "rust_outside_max": [
+      105776,
+      11,
+      552120
+     ],
+     "rust_outside_first": [
+      200,
+      10,
+      552120
+     ],
+     "rust_outside_last": [
+      105776,
+      11,
+      552120
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 19668,
+     "foreign_nonzero_rows": 15,
+     "heap_meta_max": 21012,
+     "frag_permille_max": 797,
+     "used_blocks_max": 4192,
+     "overhead_at_most_used": {
+      "heap_meta": 17628,
+      "used_blocks_bytes": 6418100,
+      "tor_block_bytes": 5476020,
+      "free": 1564272,
+      "largest_free": 318184,
+      "free_blocks": 429,
+      "frag_permille": 797,
+      "used_blocks": 3402
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 188148,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 204800": 42584,
+      "tor-rt 12288": 9960,
+      "tor-dirsnap 49152": 35332,
+      "tor-dirsnap 204800": 189408,
+      "tor-main 49152": 43076
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "dir_update",
+       3555775
+      ],
+      [
+       "ready",
+       4450831
+      ]
+     ],
+     "events": {},
+     "stack_entries_unreadable": 0
+    }
+   ]
+  },
+  "t132f": {
+   "what": "C: second look at the same boot, the refresh's save",
+   "waits": {
+    "wait:dir_saved:95": [
+     true,
+     57.0
+    ]
+   },
+   "ready_ms": [
+    null
+   ],
+   "saves": [
+    {
+     "md_wait": [
+      5,
+      301183,
+      15,
+      1
+     ],
+     "save_heap": {
+      "after": 4248129,
+      "before": 4984440,
+      "peak": 5671268,
+      "pre_snapshot": 4333888
+     },
+     "t_ms": 4793240
+    }
+   ],
+   "region": [
+    {
+     "rows": 10,
+     "peak_boot": 7690960,
+     "largest_free_lowest": 1343488,
+     "refused": 3,
+     "refused_size": 105576,
+     "below_reserve": 3,
+     "escaped": 3,
+     "escaped_bytes": 786432,
+     "escaped_live_peak": 557056,
+     "rust_outside_max": [
+      105776,
+      11,
+      552120
+     ],
+     "rust_outside_first": [
+      105776,
+      11,
+      552120
+     ],
+     "rust_outside_last": [
+      200,
+      10,
+      552120
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 0,
+     "foreign_nonzero_rows": 2,
+     "heap_meta_max": 19008,
+     "frag_permille_max": 552,
+     "used_blocks_max": 3710,
+     "overhead_at_most_used": {
+      "heap_meta": 19008,
+      "used_blocks_bytes": 5329912,
+      "tor_block_bytes": 4592632,
+      "free": 2651080,
+      "largest_free": 1344172,
+      "free_blocks": 466,
+      "frag_permille": 493,
+      "used_blocks": 3710
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 188148,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 12288": 9960,
+      "tor-rt 204800": 42584,
+      "tor-dirsnap 49152": 35332,
+      "tor-main 49152": 43076
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [],
+     "events": {},
+     "stack_entries_unreadable": 0
+    }
+   ]
+  },
+  "t132g": {
+   "what": "B: cold start under load, with its save",
+   "waits": {
+    "wait:sdformat:120": [
+     true,
+     1.0
+    ],
+    "wait:ready:600": [
+     true,
+     334.1
+    ],
+    "wait:dir_saved:900": [
+     true,
+     249.9
+    ]
+   },
+   "ready_ms": [
+    372420
+   ],
+   "saves": [
+    {
+     "md_wait": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "save_heap": {
+      "after": 4689169,
+      "before": 5084527,
+      "peak": 6381858,
+      "pre_snapshot": 4298509
+     },
+     "t_ms": 622139
+    }
+   ],
+   "region": [
+    {
+     "rows": 87,
+     "peak_boot": 7209160,
+     "largest_free_lowest": 589824,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      208,
+      11,
+      208
+     ],
+     "rust_outside_first": [
+      208,
+      11,
+      208
+     ],
+     "rust_outside_last": [
+      200,
+      10,
+      208
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 192,
+     "foreign_nonzero_rows": 21,
+     "heap_meta_max": 22140,
+     "frag_permille_max": 747,
+     "used_blocks_max": 4239,
+     "overhead_at_most_used": {
+      "heap_meta": 21776,
+      "used_blocks_bytes": 6789692,
+      "tor_block_bytes": 6027836,
+      "free": 1188532,
+      "largest_free": 636216,
+      "free_blocks": 758,
+      "frag_permille": 465,
+      "used_blocks": 4110
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 177020,
+     "task_wdt": 3,
+     "stacks": {
+      "tor-dirpre 49152": 41544,
+      "tor-rt 204800": 42580,
+      "tor-main 49152": 43156,
+      "tor-rt 32768": 25896,
+      "tor-rt 12288": 9872,
+      "tor-dirsnap 12288": 9956,
+      "tor-dirsnap 49152": 39088
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "net_link",
+       126
+      ],
+      [
+       "net_dhcp",
+       44919
+      ],
+      [
+       "off",
+       45976
+      ],
+      [
+       "guards_load",
+       47514
+      ],
+      [
+       "clock",
+       48179
+      ],
+      [
+       "dir_consensus",
+       50545
+      ],
+      [
+       "dir_certs",
+       190398
+      ],
+      [
+       "dir_microdescs",
+       202225
+      ],
+      [
+       "first_circuit",
+       333439
+      ],
+      [
+       "relay_connect",
+       338276
+      ],
+      [
+       "ready",
+       372420
+      ]
+     ],
+     "events": {},
+     "stack_entries_unreadable": 0
+    }
+   ]
+  },
+  "t132h": {
+   "what": "W: stop, wipe, start in the same boot; torwipe while Tor runs",
+   "waits": {
+    "wait:ready:400": [
+     true,
+     33.0
+    ]
+   },
+   "ready_ms": [
+    738704
+   ],
+   "saves": [],
+   "region": [
+    {
+     "rows": 29,
+     "peak_boot": 7209160,
+     "largest_free_lowest": 622592,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      200,
+      10,
+      208
+     ],
+     "rust_outside_first": [
+      200,
+      10,
+      208
+     ],
+     "rust_outside_last": [
+      200,
+      10,
+      208
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 64,
+     "foreign_nonzero_rows": 4,
+     "heap_meta_max": 21576,
+     "frag_permille_max": 747,
+     "used_blocks_max": 4052,
+     "overhead_at_most_used": {
+      "heap_meta": 21576,
+      "used_blocks_bytes": 5466692,
+      "tor_block_bytes": 4717124,
+      "free": 2511732,
+      "largest_free": 636216,
+      "free_blocks": 766,
+      "frag_permille": 747,
+      "used_blocks": 4052
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 177020,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-dirsnap 12288": 9956,
+      "tor-rt 12288": 9944,
+      "tor-dirsnap 49152": 39088,
+      "tor-rt 204800": 42580,
+      "tor-main 49152": 43156
+     },
+     "wipe": [
+      {
+       "event": "region_wipe",
+       "tag": "after_stop",
+       "rc": 0,
+       "took_ms": 210,
+       "len": 8000000,
+       "wiped": 7958068,
+       "metadata_free": 3768,
+       "free_blocks": 314,
+       "left_blocks": 399,
+       "left_bytes": 33008,
+       "not_wiped": 0,
+       "escaped_live": 0,
+       "threads_alive": 0,
+       "intact": 1
+      },
+      {
+       "event": "region_wipe",
+       "tag": "ask",
+       "rc": 259,
+       "took_ms": 11,
+       "len": 0,
+       "wiped": 0,
+       "metadata_free": 0,
+       "free_blocks": 0,
+       "left_blocks": 0,
+       "left_bytes": 0,
+       "not_wiped": 0,
+       "escaped_live": 0,
+       "threads_alive": 8,
+       "intact": 0
+      }
+     ],
+     "left": [
+      {
+       "event": "region_left",
+       "tag": "after_stop",
+       "blocks": 399,
+       "sizes": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        20,
+        16,
+        20,
+        12,
+        20,
+        20,
+        12,
+        20,
+        20,
+        20,
+        20,
+        16,
+        28,
+        224,
+        68,
+        12,
+        128,
+        24,
+        224,
+        64,
+        32,
+        32,
+        12,
+        20,
+        20,
+        12,
+        20,
+        20,
+        24,
+        12,
+        16,
+        12,
+        12,
+        16,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        24,
+        16,
+        12,
+        12,
+        24,
+        52,
+        72,
+        12,
+        12,
+        12,
+        12,
+        16,
+        12,
+        12,
+        12,
+        12,
+        12
+       ]
+      },
+      {
+       "event": "region_left",
+       "tag": "ask",
+       "blocks": 3210,
+       "sizes": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        64,
+        32,
+        24,
+        12,
+        12,
+        20,
+        16,
+        20,
+        20,
+        12,
+        128,
+        32,
+        68,
+        20,
+        12,
+        408,
+        16,
+        548,
+        104,
+        36,
+        140,
+        340,
+        20,
+        208,
+        12,
+        12,
+        16,
+        32,
+        24,
+        36,
+        20,
+        20,
+        12,
+        56,
+        32,
+        64,
+        16,
+        12,
+        24,
+        448,
+        52,
+        12,
+        12,
+        16,
+        12,
+        1088,
+        432,
+        340,
+        12,
+        32,
+        36,
+        160,
+        12,
+        12,
+        32,
+        32,
+        168,
+        48
+       ]
+      }
+     ],
+     "blocked": [],
+     "phases": [
+      [
+       "reconnecting",
+       706209
+      ],
+      [
+       "off",
+       707529
+      ],
+      [
+       "guards_load",
+       708732
+      ],
+      [
+       "clock",
+       709827
+      ],
+      [
+       "dir_certs",
+       728676
+      ],
+      [
+       "first_circuit",
+       731716
+      ],
+      [
+       "ready",
+       738704
+      ]
+     ],
+     "events": {},
+     "stack_entries_unreadable": 0
+    }
+   ]
+  },
+  "t132i": {
+   "what": "E: second cold start under load, with its save",
+   "waits": {
+    "wait:sdformat:120": [
+     true,
+     1.0
+    ],
+    "wait:ready:600": [
+     true,
+     369.1
+    ],
+    "wait:dir_saved:900": [
+     true,
+     241.0
+    ]
+   },
+   "ready_ms": [
+    408252
+   ],
+   "saves": [
+    {
+     "md_wait": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "save_heap": null,
+     "t_ms": null
+    }
+   ],
+   "region": [
+    {
+     "rows": 85,
+     "peak_boot": 7097044,
+     "largest_free_lowest": 294912,
+     "refused": 1,
+     "refused_size": 539968,
+     "below_reserve": 1,
+     "escaped": 1,
+     "escaped_bytes": 540672,
+     "escaped_live_peak": 540672,
+     "rust_outside_max": [
+      208,
+      11,
+      540168
+     ],
+     "rust_outside_first": [
+      208,
+      11,
+      208
+     ],
+     "rust_outside_last": [
+      200,
+      10,
+      540168
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 268,
+     "foreign_nonzero_rows": 21,
+     "heap_meta_max": 22016,
+     "frag_permille_max": 720,
+     "used_blocks_max": 4122,
+     "overhead_at_most_used": {
+      "heap_meta": 22008,
+      "used_blocks_bytes": 6908700,
+      "tor_block_bytes": 6159132,
+      "free": 1069292,
+      "largest_free": 300288,
+      "free_blocks": 804,
+      "frag_permille": 720,
+      "used_blocks": 4122
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 178576,
+     "task_wdt": 6,
+     "stacks": {
+      "tor-dirpre 49152": 41544,
+      "tor-rt 12288": 9952,
+      "tor-rt 204800": 42580,
+      "tor-main 49152": 43092,
+      "tor-rt 32768": 25896,
+      "tor-dirsnap 49152": 39100
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "net_link",
+       125
+      ],
+      [
+       "net_dhcp",
+       45027
+      ],
+      [
+       "off",
+       46045
+      ],
+      [
+       "clock",
+       48179
+      ],
+      [
+       "dir_consensus",
+       50470
+      ],
+      [
+       "dir_certs",
+       192076
+      ],
+      [
+       "dir_microdescs",
+       201951
+      ],
+      [
+       "first_circuit",
+       359626
+      ],
+      [
+       "relay_connect",
+       368810
+      ],
+      [
+       "ready",
+       408252
+      ]
+     ],
+     "events": {},
+     "stack_entries_unreadable": 1
+    }
+   ]
+  }
+ },
+ "stack_fewest_free": {
+  "tor-rt 12288": 9872,
+  "tor-rt 204800": 42580,
+  "tor-main 49152": 43060,
+  "tor-dirpre 49152": 35176,
+  "tor-rt 32768": 25888,
+  "tor-dirsnap 49152": 35332,
+  "tor-dirsnap 12288": 9956,
+  "tor-dirsnap 204800": 189408
+ }
+}
