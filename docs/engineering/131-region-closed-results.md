@@ -224,4 +224,4 @@ nothing to change in the Phone's requests; the Deactivated lock calls `simplego_
 Draft PR [#42](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/42) (no merge). Privacy check before the push:
 `privacy092.py`, base `a7a4740`, private folders 086, 088, 090, 092, 095, 101, 116 and 122: 0 failures before the push.
 
-Time: 15:46 to about 16:35 (about 50 min) of the 1 h 30 min.
+Time: 15:46 to 16:30 (about 44 min) of the 1 h 30 min.
