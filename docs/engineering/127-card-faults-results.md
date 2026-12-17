@@ -1,6 +1,6 @@
 # #127 results: a refused microdescriptor text no longer blocks saves, Tor's card files never past two, no save beside a refresh
 
-Assignment: [#127](127-card-faults.md), draft PR PRLINK. Code and host tests only: no board, COM8 and COM14 not
+Assignment: [#127](127-card-faults.md), draft PR [#41](https://github.com/IT-and-MORE-Systems/arti-esp32p4/pull/41). Code and host tests only: no board, COM8 and COM14 not
 touched, no archive built. Lab: [`lab127.patch`](../../experiments/arti-p4-desk/lab/lab127.patch) against "lab125
 state (r125a)" (`31566ba`), lab commit `3c4def2` "lab127 state (r127a)". Desk image **r127a** built, not flashed
 (section 7).
@@ -14,9 +14,9 @@ state (r125a)" (`31566ba`), lab commit `3c4def2` "lab127 state (r127a)". Desk im
 | Step 3: card files | **No wait goes ahead**: a wait that reaches the limit (now 120 s) refuses the file (an error the phase handles), never a third file. **#125 bug found and fixed:** `gate::try_acquire` built its permit with `then_some(Permit(None))`, so every refused try dropped a permit it never took and gave back one another file held; Tor's count drifted low and more than two files could be open (#126: peak 3). **Card phase:** a save and a refresh (diff apply and the parse of its result) never run at once; a due save is put off while a refresh runs, a refresh waits for a running save |
 | Step 4: cold start under load | Our own waits are small: card permit waits **0**, spool permit waits **0**, idle gate sleeps at most 5.2 s (E) and 8.0 s (B); the one-at-a-time decode costs nothing visible (E's microdescriptor phase 152.0 s against #124's 154.9 s without the spool). The rest is the consensus (network read 45 s, decode to the card, parse from the card 65 s), the microdescriptor phase and the relay link. **B's extra ~150 s: Arti fetched the whole consensus twice.** Nothing of ours to fix (section 4) |
 | Step 5: Phone | **No flash or NVS operation on the calling thread** of `simplego_tor_stop` / `sgtor_start_cancel`: all NVS and `tor_dir` work runs on `sgtorflash` (section 5) |
-| Step 6: host tests | TESTRESULT |
+| Step 6: host tests | **PASS**: side-by-side 5 of 5, 0 differences; the 3 new tests; #121 to #125 mutation and cut cases; p4-tor 26 files (71 tests); tor-dirmgr 66; tor-consdiff 19; tor-dirclient 26 (section 6) |
 | Step 7: r127a | **Built, not flashed:** `D:/t127/desk-a/build/sg_desk_device.bin`, settings of r125a (section 7) |
-| Privacy check | PRIVACY |
+| Privacy check | **PASS** before each push (`privacy092.py`, base `4336e13`, private folders 086, 088, 090, 092, 095, 101, 116 and 122): 0 failures |
 
 ## 1. Fault 1: "microdescriptor changed on the card" at every save (step 1)
 
@@ -192,7 +192,7 @@ Our own queueing in these starts:
 
 | Test | What | Result |
 | --- | --- | --- |
-| Side-by-side suite (`lab117/side-by-side.ps1`) | stock tor-netdir against the compact one (private copy, streamed, refresh, cold, compact, policies by value, generated networks) | SBSRESULT |
+| Side-by-side suite (`lab117/side-by-side.ps1`) | stock tor-netdir against the compact one (private copy, streamed, refresh, cold, compact, policies by value, generated networks) | **PASS, 0 differences** (5 of 5; 10,656,518 checks on the private copy, as #125) |
 | `md_fault_127` (new, p4-tor) | fault 1's pattern, three sessions on fresh card folders, a lost card write (section 1.4) | **PASS**; on r125a's code **FAILS** with the board's error |
 | `card_phase_127` (new, p4-tor) | refreshes, saves, spooled responses and appends at once, wait limit 1.5 s (section 3.3) | **PASS**: 0 errors, 0 waits ran out, peak 2; without the phase 3 ran out and a save failed (the test asserts that too) |
 | `refused_text_dropped_127` (new, tor-dirmgr `--lib`) | the recovery (section 2) | **PASS** |
@@ -227,3 +227,5 @@ unresolved import in `p4-network/src/stream.rs`, a file #127 does not touch); #1
   is now clean of a save beside it.
 - Run the warm start (D) before the last cold start (#126's note).
 - No archive carries #125 or #127 (0.124.1 stays pinned).
+
+Time: 08:43 to 09:45 (about 1 h 2 min) of the 1 h 45 min.
