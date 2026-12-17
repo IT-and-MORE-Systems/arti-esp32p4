@@ -1,0 +1,870 @@
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index 671749c..1934dff 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -219,6 +219,8 @@ impl Read for CardReader {
+ impl io::BufRead for CardReader {
+     fn fill_buf(&mut self) -> io::Result<&[u8]> {
+         if self.pos == self.end {
++            // #123: a batch boundary (the idle gate, see yielding::set_idle_gate).
++            tor_llcrypto::lab_prof::yielding::tick_now();
+             // Fill the whole buffer (a short read only at the end of the file).
+             let mut got = 0;
+             while got < PAGE {
+@@ -385,6 +387,8 @@ impl Drop for FileSink {
+ impl lzma_rs::lab::PageSink for FileSink {
+     fn put_page(&mut self, index: usize, data: &[u8]) -> io::Result<()> {
+         debug_assert_eq!(self.len, (index * PAGE) as u64);
++        // #123: a batch boundary (the idle gate, see yielding::set_idle_gate).
++        tor_llcrypto::lab_prof::yielding::tick_now();
+         self.sha.update(data);
+         timed_write(&mut self.f, data)?;
+         self.len += data.len() as u64;
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 8cdcc7f..2b9d62f 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -43,6 +43,10 @@ pub enum DocText {
+     Flash { gn: u32, off: u32, len: u32 },
+     /// #109: in PSRAM, `len` bytes at `off` of a block that is deflated once full.
+     Packed { blk: Arc<super::lab_pack::Block>, off: u32, len: u32 },
++    /// #123: on the card, `len` bytes at `off` of a microdescriptor file
++    /// (texts downloaded since the last save). Every read checks the text's
++    /// SHA-256 against the digest it is filed under.
++    Card { file: Arc<MdFile>, off: u32, len: u32 },
+ }
+ 
+ /// Where the text of a consensus is.
+@@ -114,6 +118,195 @@ impl Drop for ConsFile {
+     }
+ }
+ 
++/// #123: microdescriptor texts on the card (one file per run of downloads
++/// between two saves). Texts are appended in arrival order through a 64 KiB
++/// buffer; a text still in the buffer is read from there. The file goes with
++/// its last reference (the store re-points every text to the slot after a
++/// save, then opens a new file for later downloads).
++pub struct MdFile {
++    /// Its path.
++    pub path: std::path::PathBuf,
++    inner: Mutex<MdFileInner>,
++}
++
++struct MdFileInner {
++    f: std::fs::File,
++    /// Bytes not yet written; they start at `flushed`.
++    buf: Vec<u8>,
++    flushed: u64,
++    /// A write failed: no more texts go here.
++    broken: bool,
++}
++
++impl std::fmt::Debug for MdFile {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("MdFile").field("path", &self.path).finish_non_exhaustive()
++    }
++}
++
++/// Bytes the file buffers before a write.
++const MD_PAGE: usize = 64 * 1024;
++/// File name prefix of a microdescriptor file (8.3 names: "mds" and up to 5 digits).
++const MD_PREFIX: &str = "mds";
++static MD_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// #123: lab switch: microdescriptor texts go to the card when a card folder is set (default on).
++pub static MD_TO_CARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++/// #123: counters of the microdescriptor files: texts written, bytes written,
++/// card writes, card write time (us), texts read back, card reads, card read
++/// time (us), texts refused on read (digest), files made, texts kept in RAM
++/// because the card refused them.
++pub static MD_CARD: [std::sync::atomic::AtomicU32; 10] = [const { std::sync::atomic::AtomicU32::new(0) }; 10];
++
++fn md_count(i: usize, n: u32) {
++    MD_CARD[i].fetch_add(n, std::sync::atomic::Ordering::Relaxed);
++}
++fn md_us(t: std::time::Instant) -> u32 {
++    t.elapsed().as_micros().min(u128::from(u32::MAX)) as u32
++}
++/// The counters (see [`MD_CARD`]).
++pub fn md_card_stats() -> [u32; 10] {
++    std::array::from_fn(|i| MD_CARD[i].load(std::sync::atomic::Ordering::Relaxed))
++}
++
++/// Whether `text` is the microdescriptor filed under `digest` (SHA-256 of the text, as stock computes it).
++pub fn md_digest_ok(text: &[u8], digest: &[u8; 32]) -> bool {
++    &tor_llcrypto::lab_hw::sha256(&[text]) == digest
++}
++
++impl MdFile {
++    /// A new, empty file in `dir`.
++    pub fn create(dir: &std::path::Path) -> io::Result<Arc<MdFile>> {
++        let n = MD_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 100_000;
++        let path = dir.join(format!("{MD_PREFIX}{n}.txt"));
++        let f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)?;
++        let mut buf = Vec::new();
++        buf.try_reserve_exact(MD_PAGE + 8 * 1024).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++        md_count(8, 1);
++        Ok(Arc::new(MdFile { path, inner: Mutex::new(MdFileInner { f, buf, flushed: 0, broken: false }) }))
++    }
++
++    /// Bytes in the file (written or buffered).
++    pub fn len(&self) -> u64 {
++        self.inner.lock().map_or(0, |g| g.flushed + g.buf.len() as u64)
++    }
++
++    /// Append `text`; its offset. An error leaves the file as it was.
++    pub fn append(&self, text: &[u8]) -> io::Result<u32> {
++        use std::io::{Seek, SeekFrom, Write};
++        let mut g = self.inner.lock().map_err(|_| bad("md file lock"))?;
++        if g.broken {
++            return Err(bad("md file broken"));
++        }
++        let off = g.flushed + g.buf.len() as u64;
++        let off32 = u32::try_from(off).ok().filter(|o| o.checked_add(text.len() as u32).is_some())
++            .ok_or_else(|| bad("md file full"))?;
++        if g.buf.try_reserve(text.len()).is_err() {
++            return Err(io::Error::from(io::ErrorKind::OutOfMemory));
++        }
++        g.buf.extend_from_slice(text);
++        if g.buf.len() >= MD_PAGE {
++            let t = std::time::Instant::now();
++            let at = g.flushed;
++            let g = &mut *g;
++            let r = g.f.seek(SeekFrom::Start(at)).and_then(|_| g.f.write_all(&g.buf));
++            md_count(3, md_us(t));
++            md_count(2, 1);
++            if let Err(e) = r {
++                g.broken = true;
++                g.buf.truncate(g.buf.len() - text.len());
++                return Err(e);
++            }
++            md_count(1, g.buf.len() as u32);
++            g.flushed += g.buf.len() as u64;
++            g.buf.clear();
++            // #123: a batch boundary (the idle gate).
++            tor_llcrypto::lab_prof::yielding::tick_now();
++        }
++        md_count(0, 1);
++        Ok(off32)
++    }
++
++    /// Read `out.len()` bytes at `off` (from the card or the buffer).
++    pub fn read_at(&self, off: u32, out: &mut [u8]) -> io::Result<()> {
++        use std::io::{Seek, SeekFrom};
++        let mut g = self.inner.lock().map_err(|_| bad("md file lock"))?;
++        let off = u64::from(off);
++        let end = off + out.len() as u64;
++        if end > g.flushed + g.buf.len() as u64 {
++            return Err(bad("md read past the end"));
++        }
++        let from_file = end.min(g.flushed).saturating_sub(off) as usize;
++        if from_file > 0 {
++            let t = std::time::Instant::now();
++            let g = &mut *g;
++            let r = g.f.seek(SeekFrom::Start(off)).and_then(|_| g.f.read_exact(&mut out[..from_file]));
++            md_count(6, md_us(t));
++            md_count(5, 1);
++            r?;
++        }
++        if from_file < out.len() {
++            let lo = (off + from_file as u64 - g.flushed) as usize;
++            let n = out.len() - from_file;
++            out[from_file..].copy_from_slice(&g.buf[lo..lo + n]);
++        }
++        Ok(())
++    }
++}
++
++impl Drop for MdFile {
++    fn drop(&mut self) {
++        let _ = std::fs::remove_file(&self.path);
++    }
++}
++
++/// #123: reads microdescriptor texts of a [`MdFile`] in file order through
++/// one window (the save), each text's SHA-256 checked against its digest.
++#[derive(Default)]
++pub struct MdCardReader {
++    file: Option<Arc<MdFile>>,
++    start: u32,
++    win: Vec<u8>,
++}
++
++impl MdCardReader {
++    /// The text at `off`, `len` bytes, filed under `digest`; an error if it
++    /// cannot be read or is not that microdescriptor any more.
++    pub fn get(&mut self, file: &Arc<MdFile>, off: u32, len: u32, digest: &[u8; 32]) -> io::Result<&[u8]> {
++        let same = self.file.as_ref().is_some_and(|f| Arc::ptr_eq(f, file));
++        let end = off.checked_add(len).ok_or_else(|| bad("md locator"))?;
++        if !same || off < self.start || end > self.start + self.win.len() as u32 {
++            let want = (MD_PAGE as u64).max(u64::from(len)).min(file.len().saturating_sub(u64::from(off))) as usize;
++            if want < len as usize {
++                return Err(bad("md read past the end"));
++            }
++            self.win.clear();
++            self.win.try_reserve_exact(want).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++            self.win.resize(want, 0);
++            file.read_at(off, &mut self.win)?;
++            self.file = Some(Arc::clone(file));
++            self.start = off;
++        }
++        let lo = (off - self.start) as usize;
++        let text = &self.win[lo..lo + len as usize];
++        md_count(4, 1);
++        if !md_digest_ok(text, digest) {
++            md_count(7, 1);
++            return Err(bad("microdescriptor changed on the card"));
++        }
++        Ok(text)
++    }
++}
++
++/// #123: a new microdescriptor file in the card folder; `None`: none is set
++/// (or the switch is off), texts stay in RAM.
++pub(crate) fn new_md_file() -> Option<io::Result<Arc<MdFile>>> {
++    if !MD_TO_CARD.load(std::sync::atomic::Ordering::Relaxed) {
++        return None;
++    }
++    let dir = REFRESH_DIR.read().ok()?.clone()?;
++    Some(MdFile::create(&dir))
++}
++
+ static REFRESH_DIR: RwLock<Option<std::path::PathBuf>> = RwLock::new(None);
+ /// #122: the body decoder's read-back block size and cache (bytes); set before `set_refresh_dir`.
+ pub static BODY_BLOCK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(4096);
+@@ -138,7 +331,9 @@ pub fn set_refresh_dir(dir: Option<std::path::PathBuf>) -> usize {
+             for e in rd.flatten() {
+                 let n = e.file_name();
+                 let n = n.to_string_lossy().to_ascii_lowercase();
+-                if n.starts_with(REFRESH_PREFIX) && n.ends_with(".txt") && std::fs::remove_file(e.path()).is_ok() {
++                // #123: microdescriptor files ("mds*.txt") a previous session left go too.
++                if (n.starts_with(REFRESH_PREFIX) || n.starts_with(MD_PREFIX)) && n.ends_with(".txt")
++                    && std::fs::remove_file(e.path()).is_ok() {
+                     removed += 1;
+                 }
+             }
+@@ -365,7 +560,8 @@ impl Snapshot {
+         // the digest breaks any tie), so both sorts give the same order.
+         microdescs.sort_unstable_by_key(|m| match m.text {
+             DocText::Flash { off, .. } => (0u8, u64::from(off), m.digest),
+-            DocText::Ram(_) | DocText::Packed { .. } => (1u8, u64::from(m.seq), m.digest),
++            // #123: card texts were appended in `seq` order: the save reads the file front to back.
++            DocText::Ram(_) | DocText::Packed { .. } | DocText::Card { .. } => (1u8, u64::from(m.seq), m.digest),
+         });
+         Ok(Snapshot { consensuses, certs, protocols, microdescs })
+     }
+@@ -399,7 +595,7 @@ impl Snapshot {
+                     text += a.len() as u64;
+                     ram += a.len() as u64;
+                 }
+-                DocText::Flash { len, .. } => text += u64::from(*len),
++                DocText::Flash { len, .. } | DocText::Card { len, .. } => text += u64::from(*len),
+                 DocText::Packed { blk, len, .. } => {
+                     text += u64::from(*len);
+                     packed_text += u64::from(*len);
+@@ -713,7 +909,7 @@ impl RamStore {
+                     // #109: the block goes when its last text is re-pointed;
+                     // counted here as the texts' raw bytes.
+                     DocText::Packed { len, .. } => freed += u64::from(*len),
+-                    DocText::Flash { .. } => {}
++                    DocText::Flash { .. } | DocText::Card { .. } => {}
+                 }
+                 x.text = DocText::Flash { gn: at.gn, off, len };
+             }
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index afd35f9..a4c8ff7 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -80,6 +80,8 @@ pub(crate) struct RamStore {
+     pub(crate) next_seq: u32,
+     /// #109: the microdescriptor block being filled (packing on).
+     pub(crate) open: Option<Arc<super::lab_pack::Block>>,
++    /// #123: the microdescriptor file on the card being appended to.
++    pub(crate) md_file: Option<Arc<super::lab_snapshot::MdFile>>,
+ }
+ 
+ /// #088: the bytes of a shared consensus text, for a reader.
+@@ -107,7 +109,7 @@ impl RamStore {
+             + self.microdescs.values().map(|m| match &m.text {
+                 DocText::Ram(a) => a.len(),
+                 DocText::Packed { len, .. } => *len as usize,
+-                DocText::Flash { .. } => 0,
++                DocText::Flash { .. } | DocText::Card { .. } => 0,
+             }).sum::<usize>()
+     }
+ 
+@@ -158,6 +160,19 @@ impl RamStore {
+         }
+     }
+ 
++    /// #123: the microdescriptor file to append to, if texts go to the card. A
++    /// file no text refers to any more (all re-pointed to the slot by a save)
++    /// is replaced by a new one, so that a file never outlives its texts.
++    fn md_file(&mut self) -> Option<Arc<super::lab_snapshot::MdFile>> {
++        if self.md_file.as_ref().is_some_and(|f| Arc::strong_count(f) == 1 && f.len() > 0) {
++            self.md_file = None;
++        }
++        if self.md_file.is_none() {
++            self.md_file = super::lab_snapshot::new_md_file()?.ok();
++        }
++        self.md_file.clone()
++    }
++
+     /// #109: put `text` into the open block (a full block goes to the worker and
+     /// a new one is opened). `None`: keep it as it is (too long, no memory).
+     fn pack_md(&mut self, text: &str) -> Option<DocText> {
+@@ -360,8 +375,10 @@ impl Store for RamStore {
+         let mut out = HashMap::with_capacity(digests.len());
+         let mut flash: Vec<(u32, u32, u32, MdDigest)> = Vec::new();
+         let mut packed: Vec<(&Arc<super::lab_pack::Block>, u32, u32, MdDigest)> = Vec::new();
++        let mut card: Vec<(&Arc<super::lab_snapshot::MdFile>, u32, u32, MdDigest)> = Vec::new();
+         for d in digests {
+             match self.microdescs.get(d).map(|m| &m.text) {
++                Some(DocText::Card { file, off, len }) => card.push((file, *off, *len, *d)),
+                 Some(DocText::Ram(t)) => { out.insert(*d, t.to_string()); }
+                 Some(DocText::Flash { gn, off, len }) => flash.push((*gn, *off, *len, *d)),
+                 Some(DocText::Packed { blk, off, len }) => packed.push((blk, *off, *len, *d)),
+@@ -378,6 +395,18 @@ impl Store for RamStore {
+                 }
+             }
+         }
++        if !card.is_empty() {
++            // #123: in file order through one window; a text that cannot be
++            // read, or whose SHA-256 is not its digest any more, is missing
++            // (Arti downloads it again).
++            card.sort_unstable_by_key(|&(f, o, _, _)| (Arc::as_ptr(f) as usize, o));
++            let mut rd = super::lab_snapshot::MdCardReader::default();
++            for (f, off, len, d) in card {
++                if let Some(t) = rd.get(f, off, len, &d).ok().and_then(|x| std::str::from_utf8(x).ok()) {
++                    out.insert(d, t.to_string());
++                }
++            }
++        }
+         if !flash.is_empty() {
+             // Neighbouring texts are read together. A text that cannot be read is
+             // simply missing: Arti downloads it again.
+@@ -414,10 +443,22 @@ impl Store for RamStore {
+     }
+     fn store_microdescs(&mut self, digests: &[(&str, &MdDigest)], when: SystemTime) -> Result<()> {
+         let pack = super::lab_pack::on();
++        // #123: with a card folder the texts go to the card (not packed in RAM).
++        let card = self.md_file();
+         for (text, d) in digests {
+             let seq = self.next_seq;
+             self.next_seq = self.next_seq.wrapping_add(1);
+-            let text = if pack { self.pack_md(text) } else { None }.unwrap_or_else(|| DocText::Ram(Arc::from(*text)));
++            let on_card = card.as_ref().and_then(|f| match f.append(text.as_bytes()) {
++                Ok(off) => Some(DocText::Card { file: Arc::clone(f), off, len: text.len() as u32 }),
++                Err(_) => {
++                    super::lab_snapshot::MD_CARD[9].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                    None
++                }
++            });
++            let text = match on_card {
++                Some(t) => t,
++                None => if pack { self.pack_md(text) } else { None }.unwrap_or_else(|| DocText::Ram(Arc::from(*text))),
++            };
+             self.microdescs.insert(**d, MdSlot { listed: super::lab_snapshot::secs(when), seq, text });
+         }
+         Ok(())
+@@ -603,4 +644,55 @@ mod test {
+         assert!(snap.microdescs.capacity() == 5_000);
+     }
+ 
++    /// #123: with a card folder the store writes microdescriptor texts to a
++    /// card file (not packed in RAM) and reads them back with each SHA-256
++    /// checked; a changed byte makes that text missing; a file no text refers
++    /// to is replaced and removed.
++    #[test]
++    fn card_round_trip_123() {
++        use digest::Digest as _;
++        let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
++        super::super::lab_pack::set_on(true);
++        let dir = std::env::temp_dir().join(format!("ram123-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&dir);
++        std::fs::create_dir_all(&dir).unwrap();
++        super::super::lab_snapshot::set_refresh_dir(Some(dir.clone()));
++        let mut s = RamStore::default();
++        let all: Vec<(String, MdDigest)> = mds(3000).into_iter()
++            .map(|(t, _)| { let d: MdDigest = tor_llcrypto::d::Sha256::digest(t.as_bytes()).into(); (t, d) }).collect();
++        let refs: Vec<(&str, &MdDigest)> = all.iter().map(|(t, d)| (t.as_str(), d)).collect();
++        for chunk in refs.chunks(500) {
++            s.store_microdescs(chunk, SystemTime::UNIX_EPOCH).unwrap();
++        }
++        assert!(s.microdescs.values().all(|m| matches!(m.text, DocText::Card { .. })));
++        assert_eq!(s.text_bytes(), 0);
++        let digests: Vec<MdDigest> = all.iter().map(|(_, d)| *d).collect();
++        let back = s.microdescs(&digests).unwrap();
++        assert_eq!(back.len(), all.len());
++        for (t, d) in &all {
++            assert_eq!(&back[d], t);
++        }
++        // A changed byte on the card: that text is missing, the others are not.
++        let path = s.md_file.as_ref().unwrap().path.clone();
++        let mut v = std::fs::read(&path).unwrap();
++        let DocText::Card { off, .. } = s.microdescs.get(&all[10].1).unwrap().text else { unreachable!() };
++        v[off as usize + 3] ^= 0x20;
++        std::fs::write(&path, &v).unwrap();
++        let back = s.microdescs(&digests).unwrap();
++        assert_eq!(back.len(), all.len() - 1);
++        assert!(!back.contains_key(&all[10].1));
++        // All texts re-pointed elsewhere (as after a save): the next store opens a new file.
++        for (_, m) in s.microdescs.0.iter_mut().flat_map(|m| m.iter_mut()) {
++            m.text = DocText::Ram(Arc::from("x"));
++        }
++        let extra = "onion-key\nntor-onion-key zz\n".to_string();
++        let ed: MdDigest = tor_llcrypto::d::Sha256::digest(extra.as_bytes()).into();
++        s.store_microdescs(&[(extra.as_str(), &ed)], SystemTime::UNIX_EPOCH).unwrap();
++        assert!(!path.exists(), "the old file is removed");
++        assert_eq!(s.microdescs(&[ed]).unwrap()[&ed], extra);
++        super::super::lab_snapshot::set_refresh_dir(None);
++        drop(s);
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++
+ }
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index 78a680d..0c83c29 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -242,8 +242,42 @@ pub mod yielding {
+         tick_now();
+     }
+ 
++    /// #123: the idle gate. The board installs a function that sleeps the
++    /// calling thread a few ticks when a core's idle task has been starved
++    /// (it returns whether it slept). Tor's threads run above the idle task;
++    /// the per-thread yield below lets another Tor thread run, not the idle
++    /// task, so under the display load core 0 stayed busy for minutes (#122:
++    /// 14 task watchdog reports). Every yield point asks the gate first; with
++    /// no gate (host, the Phone archive) nothing changes.
++    static IDLE_GATE: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
++    static GATE_SLEEPS: AtomicU32 = AtomicU32::new(0);
++    pub fn set_idle_gate(f: fn() -> bool) { let _ = IDLE_GATE.set(f); }
++    /// How often the idle gate made a thread sleep.
++    pub fn gate_sleeps() -> u32 { GATE_SLEEPS.load(Relaxed) }
++    /// #123 (r123b): the idle gate alone, for loops that are not batches of
++    /// one thread's work (the channel and tunnel reactors on the runtime's
++    /// workers, which carried most of Tor's CPU during the cold start under
++    /// the display load): no per-thread yield, only the gate's check (a
++    /// clock read), and its sleep when an idle task is starved.
++    #[inline]
++    pub fn gate() {
++        if let Some(g) = IDLE_GATE.get() {
++            if g() {
++                GATE_SLEEPS.fetch_add(1, Relaxed);
++            }
++        }
++    }
++
+     /// As `tick`, reading the clock at once (for loops with few, long steps).
+     pub fn tick_now() {
++        if let Some(g) = IDLE_GATE.get() {
++            if g() {
++                GATE_SLEEPS.fetch_add(1, Relaxed);
++                LAST.with(|l| l.set(Some(Instant::now())));
++                CPU_LAST.with(|c| c.set(cpu_now()));
++                return;
++            }
++        }
+         let now = Instant::now();
+         let last = LAST.with(|l| l.get());
+         let Some(last) = last else {
+diff --git a/crates/tor-netdir/src/lab_stream.rs b/crates/tor-netdir/src/lab_stream.rs
+index 9cda7c2..ae18532 100644
+--- a/crates/tor-netdir/src/lab_stream.rs
++++ b/crates/tor-netdir/src/lab_stream.rs
+@@ -284,6 +284,8 @@ pub fn stream_consensus(
+             return Err(StreamError::Layout("batch entry count"));
+         }
+         rows.push_batch(&body.routers);
++        // #123: a batch boundary (the idle gate, see yielding::set_idle_gate).
++        tor_llcrypto::lab_prof::yielding::tick_now();
+         drop(body);
+         stats.batches += 1;
+         text.truncate(base);
+diff --git a/crates/tor-proto/src/channel/reactor.rs b/crates/tor-proto/src/channel/reactor.rs
+index 6f5fc95..27c58e0 100644
+--- a/crates/tor-proto/src/channel/reactor.rs
++++ b/crates/tor-proto/src/channel/reactor.rs
+@@ -249,6 +249,8 @@ impl<R: Runtime> Reactor<R> {
+     pub async fn run(mut self) -> Result<()> {
+         trace!(channel_id = %self, "Running reactor");
+         let result: Result<()> = loop {
++            // #123 (lab): the idle gate (sleeps only while a core's idle task is starved).
++            tor_llcrypto::lab_prof::yielding::gate();
+             match self.run_once().await {
+                 Ok(()) => (),
+                 Err(ReactorError::Shutdown) => break Ok(()),
+diff --git a/crates/tor-proto/src/client/reactor.rs b/crates/tor-proto/src/client/reactor.rs
+index f12b03e..b549b20 100644
+--- a/crates/tor-proto/src/client/reactor.rs
++++ b/crates/tor-proto/src/client/reactor.rs
+@@ -707,6 +707,8 @@ impl Reactor {
+     pub async fn run(mut self) -> Result<()> {
+         trace!(tunnel_id = %self.tunnel_id, "Running tunnel reactor");
+         let result: Result<()> = loop {
++            // #123 (lab): the idle gate (sleeps only while a core's idle task is starved).
++            tor_llcrypto::lab_prof::yielding::gate();
+             match self.run_once().await {
+                 Ok(()) => (),
+                 Err(ReactorError::Shutdown) => break Ok(()),
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index b8f9f63..8915fc4 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -49,6 +49,9 @@ unsafe extern "C" {
+     fn sgtor_thread_next(name: *const core::ffi::c_char, stack: usize);
+     /// #112: the calling task's CPU time in us (0 without run-time stats).
+     fn sgtor_thread_cpu_us() -> u64;
++    fn sgtor_idle_gate_start();
++    fn sgtor_idle_gate() -> bool;
++    fn sgtor_idle_gate_sleeps() -> u32;
+     /// #098: set the calling task's FreeRTOS priority.
+     pub(crate) fn tor_task_priority(p: u32);
+     /// #088: lwIP counters of the whole board (netcount.c): TCP connects, UDP
+@@ -138,8 +141,8 @@ impl client::Sink for Board {
+                "connects":self.wire.connects.load(Relaxed),"failed":self.wire.failed.load(Relaxed),
+                "open":self.wire.open.load(Relaxed),"open_peak":self.wire.open_peak.load(Relaxed),
+                "link_up":self.link.is_up(),"link_waited":self.link.waited.load(Relaxed),
+-               "link_refused":self.link.refused.load(Relaxed),"wdt":unsafe { tor_wdt_events() },
+-               "pack":arti_client::lab_observe::dir_pack::stats()})
++               "link_refused":self.link.refused.load(Relaxed),"wdt":unsafe { tor_wdt_events() },"gate":idle_gate(),
++               "pack":arti_client::lab_observe::dir_pack::stats(),"mdcard":arti_client::lab_observe::dir_snapshot::md_card_stats()})
+     }
+ }
+ 
+@@ -652,4 +655,14 @@ pub(crate) fn thread_next(name: &'static core::ffi::CStr, stack: usize) {
+ pub(crate) fn register_cpu_clock() {
+     fn cpu() -> u64 { unsafe { sgtor_thread_cpu_us() } }
+     arti_client::lab_observe::prof::yielding::set_cpu_clock(cpu);
++    // #123: every yield point asks the idle gate first (sg_tor_threads.c).
++    fn gate() -> bool { unsafe { sgtor_idle_gate() } }
++    unsafe { sgtor_idle_gate_start() };
++    arti_client::lab_observe::prof::yielding::set_idle_gate(gate);
++}
++
++/// #123: how many ticks the idle gate slept Tor's threads, and how often a
++/// yield point found a core's idle task starved.
++pub(crate) fn idle_gate() -> (u32, u32) {
++    (unsafe { sgtor_idle_gate_sleeps() }, arti_client::lab_observe::prof::yielding::gate_sleeps())
+ }
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 163fb90..a6442a0 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -1114,6 +1114,8 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let md_off = w.pos();
+     let mut old: Option<OldReader> = None;
+     let mut pk = PackReader::default();
++    // #123: microdescriptor texts on the card, read in file order, each SHA-256 checked.
++    let mut cardrd = arti_client::lab_observe::dir_snapshot::MdCardReader::default();
+     let mut blk: Vec<u8> = Vec::new();
+     let mut table: Vec<(u32, u32)> = Vec::new();
+     let mut raw_pos: u32 = 0;
+@@ -1150,6 +1152,10 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+                 packed += u64::from(*len);
+                 pk.get(b, *off, *len)?
+             }
++            DocText::Card { file, off, len } => {
++                packed += u64::from(*len);
++                cardrd.get(file, *off, *len, &m.digest)?
++            }
+         };
+         if compress {
+             let mut d = text;
+@@ -1176,6 +1182,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let md_len = w.pos() - md_off;
+     drop(old);
+     drop(pk);
++    drop(cardrd);
+     // #103: the block table follows the blocks.
+     let table_off = w.pos();
+     if compress {
+diff --git a/p4-tor/tests/md_123.rs b/p4-tor/tests/md_123.rs
+new file mode 100644
+index 0000000..72faeab
+--- /dev/null
++++ b/p4-tor/tests/md_123.rs
+@@ -0,0 +1,269 @@
++//! #123: microdescriptor texts of a cold start go to a file on the card.
++//! With the private directory copy (`SG_DIR_117`, default
++//! C:/Projects/SimpleGo-private/116): the real microdescriptors written to a
++//! card file and saved give the same slot texts as the same texts kept in RAM,
++//! every one still stock's microdescriptor under its digest; a changed byte in
++//! the file is refused as stock refuses that document (its SHA-256 is not the
++//! digest asked for), by the store's read and by the save; a cut download
++//! leaves no usable entry for the cut document; a file changed between write
++//! and read is refused.
++use arti_client::lab_observe::dir_snapshot::{md_digest_ok, Backing, DocText, MdCardReader, MdFile, SnapMd, Snapshot};
++use digest::Digest as _;
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::collections::HashSet;
++use std::io::{Seek, SeekFrom, Write};
++use std::sync::Arc;
++use tor_netdoc::doc::microdesc::Microdesc;
++use tor_netdoc::parse2::{self, ParseInput};
++
++fn private() -> std::path::PathBuf {
++    std::env::var("SG_DIR_117").map(Into::into).unwrap_or_else(|_| "C:/Projects/SimpleGo-private/116".into())
++}
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let d = std::env::temp_dir().join(format!("md123-{name}-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    d
++}
++
++/// The real microdescriptors of the private store copy, in slot order (read once).
++fn real_mds() -> Vec<(String, [u8; 32])> {
++    static ONCE: std::sync::OnceLock<Vec<(String, [u8; 32])>> = std::sync::OnceLock::new();
++    ONCE.get_or_init(real_mds_once).clone()
++}
++
++fn real_mds_once() -> Vec<(String, [u8; 32])> {
++    let t = std::env::temp_dir().join(format!("md123-copy-{}.bin", std::process::id()));
++    std::fs::copy(private().join("dir-copy.bin"), &t).unwrap();
++    let flash: Arc<dyn Flash> = Arc::new(dirflash::FileFlash::open(&t).unwrap());
++    let (dir, _, snap, _) = dirflash::inspect(flash).expect("a valid slot");
++    let out: Vec<(String, [u8; 32])> = snap.microdescs.iter().map(|m| {
++        let DocText::Flash { gn, off, len } = m.text else { panic!("flash locator") };
++        let mut b = vec![0u8; len as usize];
++        dir.read(gn, off, &mut b).unwrap();
++        (String::from_utf8(b).unwrap(), m.digest)
++    }).collect();
++    drop((dir, snap));
++    let _ = std::fs::remove_file(&t);
++    assert!(out.len() > 5_000, "microdescriptors: {}", out.len());
++    out
++}
++
++/// Stock's acceptance of a microdescriptor download (tor-dirmgr's
++/// `add_from_download`): every document stock's parser accepts, its digest
++/// the SHA-256 of its text, kept only if that digest was asked for.
++fn stock_accept(text: &str, requested: &HashSet<[u8; 32]>) -> Vec<([u8; 32], String)> {
++    let input = ParseInput::new(text, "dl");
++    let Ok(parsed) = parse2::parse_netdoc_multiple_sophisticated::<Microdesc>(&input) else { return Vec::new() };
++    parsed.into_iter().filter_map(|(r, start, end)| {
++        r.ok()?;
++        let t = text.get(start..end)?;
++        let d: [u8; 32] = tor_llcrypto::d::Sha256::digest(t.as_bytes()).into();
++        requested.contains(&d).then(|| (d, t.to_string()))
++    }).collect()
++}
++
++fn snapshot(texts: Vec<DocText>, mds: &[(String, [u8; 32])]) -> Snapshot {
++    let mut s = Snapshot::default();
++    for (i, (t, (_, d))) in texts.into_iter().zip(mds).enumerate() {
++        s.microdescs.push(SnapMd { digest: *d, listed: 7, seq: i as u32, text: t });
++    }
++    s
++}
++
++fn to_card(f: &Arc<MdFile>, mds: &[(String, [u8; 32])]) -> Vec<DocText> {
++    mds.iter().map(|(t, _)| {
++        let off = f.append(t.as_bytes()).unwrap();
++        DocText::Card { file: Arc::clone(f), off, len: t.len() as u32 }
++    }).collect()
++}
++
++fn slot_texts(folder: &std::path::Path) -> Vec<([u8; 32], Vec<u8>)> {
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(folder).unwrap());
++    let (dir, _, back, _) = dirflash::inspect(flash).expect("a valid slot");
++    back.microdescs.iter().map(|m| {
++        let DocText::Flash { gn, off, len } = m.text else { panic!("flash locator") };
++        let mut b = vec![0u8; len as usize];
++        dir.read(gn, off, &mut b).unwrap();
++        (m.digest, b)
++    }).collect()
++}
++
++/// The cold start's texts through the card against the same texts in RAM
++/// (stock's store keeps them in RAM): the saved slots hold the same texts in
++/// the same order; every text read back is stock's document under its digest.
++#[test]
++fn real_mds_card_against_ram() {
++    let mds = real_mds();
++    let all: HashSet<[u8; 32]> = mds.iter().map(|(_, d)| *d).collect();
++    let mut checks = 0u64;
++    // Stock accepts every text alone under its digest (the baseline).
++    for (t, d) in &mds {
++        assert_eq!(stock_accept(t, &all), vec![(*d, t.clone())]);
++        checks += 1;
++    }
++    let card_dir = tmp("card");
++    let f = MdFile::create(&card_dir).unwrap();
++    let path = f.path.clone();
++    let card = snapshot(to_card(&f, &mds), &mds);
++    let ram = snapshot(mds.iter().map(|(t, _)| DocText::Ram(Arc::from(t.as_str()))).collect(), &mds);
++    // Read back through the store's reader, out of order too.
++    let mut rd = MdCardReader::default();
++    for i in (0..mds.len()).rev().step_by(7).chain(0..mds.len()) {
++        let DocText::Card { file, off, len } = &card.microdescs[i].text else { unreachable!() };
++        let t = rd.get(file, *off, *len, &mds[i].1).expect("read back");
++        assert_eq!(t, mds[i].0.as_bytes());
++        assert_eq!(stock_accept(std::str::from_utf8(t).unwrap(), &all), vec![(mds[i].1, mds[i].0.clone())]);
++        checks += 2;
++    }
++    let (a, b) = (tmp("slot-card"), tmp("slot-ram"));
++    for (folder, snap) in [(&a, &card), (&b, &ram)] {
++        let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(folder).unwrap());
++        dirflash::save_for_test(&dirflash::open_dir(flash), snap).expect("save");
++    }
++    let (x, y) = (slot_texts(&a), slot_texts(&b));
++    assert_eq!(x.len(), y.len());
++    let mut diff = 0u64;
++    for (p, q) in x.iter().zip(&y) {
++        if p != q { diff += 1; }
++        assert!(md_digest_ok(&p.1, &p.0));
++        checks += 2;
++    }
++    assert_eq!(diff, 0, "differences between the card's slot and the RAM slot");
++    eprintln!("md123 card against ram: {} microdescriptors, {checks} checks, {diff} differences", mds.len());
++    drop((card, f, rd));
++    assert!(!path.exists(), "the file goes with its last reference");
++    for d in [card_dir, a, b] { let _ = std::fs::remove_dir_all(d); }
++}
++
++fn flip(path: &std::path::Path, at: u64) -> u8 {
++    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path).unwrap();
++    let mut b = [0u8; 1];
++    f.seek(SeekFrom::Start(at)).unwrap();
++    std::io::Read::read_exact(&mut f, &mut b).unwrap();
++    let old = b[0];
++    b[0] = if old == b'a' { b'b' } else if old == b'\n' { b'x' } else { b'a' };
++    f.seek(SeekFrom::Start(at)).unwrap();
++    f.write_all(&b).unwrap();
++    old
++}
++
++fn put_back(path: &std::path::Path, at: u64, old: u8) {
++    let mut f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
++    f.seek(SeekFrom::Start(at)).unwrap();
++    f.write_all(&[old]).unwrap();
++}
++
++/// A byte of the file changed after the write, before the read: the store's
++/// read refuses that text (it is missing, Arti fetches it again) and the save
++/// refuses to write it; stock refuses the changed document (its SHA-256 is
++/// not the digest asked for). The texts around it read back unchanged.
++#[test]
++fn changed_byte_refused_as_stock_refuses() {
++    let mds: Vec<_> = real_mds().into_iter().take(3000).collect();
++    let all: HashSet<[u8; 32]> = mds.iter().map(|(_, d)| *d).collect();
++    let d = tmp("flip");
++    let f = MdFile::create(&d).unwrap();
++    let texts = to_card(&f, &mds);
++    let on_card = std::fs::metadata(&f.path).unwrap().len();
++    assert!(on_card > 1 << 20, "written to the card: {on_card}");
++    let (mut refused, mut stock_refused, mut save_refused) = (0, 0, 0);
++    let n = 40u64;
++    for k in 0..n {
++        let at = (k * 2_654_435_761) % on_card;
++        let i = texts.iter().position(|t| matches!(t, DocText::Card { off, len, .. } if u64::from(*off) <= at && at < u64::from(off + len))).unwrap();
++        let old = flip(&f.path, at);
++        let DocText::Card { file, off, len } = &texts[i] else { unreachable!() };
++        let mut rd = MdCardReader::default();
++        if rd.get(file, *off, *len, &mds[i].1).is_err() { refused += 1; }
++        // Stock gets the changed document as downloaded text.
++        let mut raw = vec![0u8; *len as usize];
++        file.read_at(*off, &mut raw).unwrap();
++        let changed = String::from_utf8_lossy(&raw).into_owned();
++        if stock_accept(&changed, &all).iter().all(|(dd, _)| *dd != mds[i].1) { stock_refused += 1; }
++        // Neighbours unchanged.
++        for j in [i.saturating_sub(1), (i + 1).min(mds.len() - 1)] {
++            if j != i {
++                let DocText::Card { file, off, len } = &texts[j] else { unreachable!() };
++                assert_eq!(MdCardReader::default().get(file, *off, *len, &mds[j].1).unwrap(), mds[j].0.as_bytes());
++            }
++        }
++        // The save refuses the slot.
++        let slot = tmp("flip-slot");
++        let snap = snapshot(texts.clone(), &mds);
++        let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&slot).unwrap());
++        if dirflash::save_for_test(&dirflash::open_dir(flash), &snap).is_err() { save_refused += 1; }
++        let _ = std::fs::remove_dir_all(&slot);
++        put_back(&f.path, at, old);
++    }
++    eprintln!("md123 changed byte: {refused} of {n} refused by the read, {save_refused} by the save, stock {stock_refused}");
++    assert_eq!((refused, save_refused, stock_refused), (n, n, n));
++    drop((texts, f));
++    let _ = std::fs::remove_dir_all(d);
++}
++
++/// A download cut at 10 to 90 % and in the middle of a document: stock keeps
++/// the documents before the cut; the cut one is not accepted, so it never
++/// reaches the card file, and nothing readable is filed under its digest.
++#[test]
++fn cut_download_leaves_no_usable_entry() {
++    let mds: Vec<_> = real_mds().into_iter().skip(500).take(60).collect();
++    let all: HashSet<[u8; 32]> = mds.iter().map(|(_, d)| *d).collect();
++    let body: String = mds.iter().map(|(t, _)| t.as_str()).collect();
++    let mut starts = vec![0usize];
++    for (t, _) in &mds { starts.push(starts.last().unwrap() + t.len()); }
++    let d = tmp("cut");
++    let mut cases = 0;
++    for pct in [10, 30, 50, 70, 90] {
++        // Inside a document (not at its boundary).
++        let mut cut = body.len() * pct / 100;
++        if starts.contains(&cut) { cut += 7; }
++        let k = starts.iter().rposition(|&s| s <= cut).unwrap();
++        let got = stock_accept(&body[..cut], &all);
++        let f = MdFile::create(&d).unwrap();
++        let mut filed: Vec<([u8; 32], u32, u32)> = Vec::new();
++        for (dg, t) in &got {
++            filed.push((*dg, f.append(t.as_bytes()).unwrap(), t.len() as u32));
++        }
++        // Every accepted document is a whole one before the cut; the cut one is not there.
++        assert!(got.len() <= k, "accepted {} of {k} whole documents", got.len());
++        assert!(got.iter().all(|(dg, t)| mds.iter().position(|(_, x)| x == dg).is_some_and(|i| i < k && mds[i].0 == *t)));
++        assert!(filed.iter().all(|(dg, _, _)| *dg != mds[k].1), "the cut document is filed");
++        let mut rd = MdCardReader::default();
++        for (dg, off, len) in &filed { rd.get(&f, *off, *len, dg).unwrap(); }
++        // A locator with the cut document's digest over its partial text reads as refused.
++        let part = &body[starts[k]..cut];
++        let off = f.append(part.as_bytes()).unwrap();
++        assert!(rd.get(&f, off, part.len() as u32, &mds[k].1).is_err());
++        cases += 1;
++    }
++    eprintln!("md123 cut download: {cases} cuts, the cut document never usable");
++    let _ = std::fs::remove_dir_all(d);
++}
++
++/// The file changed between the write and a later read (after a first read
++/// succeeded): refused at the second read, readable again once restored.
++#[test]
++fn changed_between_write_and_read_refused() {
++    let mds: Vec<_> = real_mds().into_iter().take(800).collect();
++    let d = tmp("between");
++    let f = MdFile::create(&d).unwrap();
++    let texts = to_card(&f, &mds);
++    let on_card = std::fs::metadata(&f.path).unwrap().len();
++    let mut refused = 0;
++    for k in 0..20u64 {
++        let at = (k * 40_503 + 11) % on_card;
++        let i = texts.iter().position(|t| matches!(t, DocText::Card { off, len, .. } if u64::from(*off) <= at && at < u64::from(off + len))).unwrap();
++        let DocText::Card { file, off, len } = &texts[i] else { unreachable!() };
++        assert!(MdCardReader::default().get(file, *off, *len, &mds[i].1).is_ok());
++        let old = flip(&f.path, at);
++        if MdCardReader::default().get(file, *off, *len, &mds[i].1).is_err() { refused += 1; }
++        put_back(&f.path, at, old);
++        assert!(MdCardReader::default().get(file, *off, *len, &mds[i].1).is_ok());
++    }
++    eprintln!("md123 changed between write and read: {refused} of 20 refused");
++    assert_eq!(refused, 20);
++    drop((texts, f));
++    let _ = std::fs::remove_dir_all(d);
++}
+diff --git a/p4-tor/tests/store_103.rs b/p4-tor/tests/store_103.rs
+index dc49006..e7aae96 100644
+--- a/p4-tor/tests/store_103.rs
++++ b/p4-tor/tests/store_103.rs
+@@ -38,7 +38,7 @@ fn snapshot() -> Snapshot {
+ }
+ 
+ fn text_of(m: &SnapMd) -> String {
+-    match &m.text { DocText::Ram(t) => t.to_string(), DocText::Flash { .. } | DocText::Packed { .. } => unreachable!() }
++    match &m.text { DocText::Ram(t) => t.to_string(), DocText::Flash { .. } | DocText::Packed { .. } | DocText::Card { .. } => unreachable!() }
+ }
+ 
+ /// Every microdescriptor of `orig` reads back through the newest slot of `flash`.
