@@ -193,6 +193,19 @@ pub fn end_all(code: i32) {
     }
 }
 
+/// #131: after a session has ended, drop what the transport kept of it: the
+/// isolation groups (their tuples carry the peers' relay ids) and the entries
+/// of streams that no longer exist (each keeps its record's memory). Their
+/// blocks go back to the region, where simplego_tor_region_wipe() reaches them.
+/// The group counter goes on, so a group number is never given twice in a boot.
+pub fn forget_session() {
+    let gl = g();
+    lock(&gl.groups).0 = HashMap::new();
+    let mut live = lock(&gl.live);
+    live.retain(|w| w.strong_count() > 0);
+    live.shrink_to_fit();
+}
+
 pub fn set_status(state: u32, progress: u8, detail: &str) {
     let mut st = lock(&g().status);
     st.state = state;

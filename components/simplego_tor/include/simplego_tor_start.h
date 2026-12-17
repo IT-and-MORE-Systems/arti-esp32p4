@@ -24,6 +24,9 @@
  * device's PSRAM heap or internal RAM's heap. The places of #114 are gone;
  * CONFIG_SIMPLEGO_TOR_ARENA_THRESHOLD_KB has no effect with a region.
  * simplego_tor_region_stats() (new) shows the region's use.
+ * #131: the region carries Tor's capability alone (no request of the device
+ * can land in it); simplego_tor_region_wipe() (new) zeroes its free bytes after
+ * a stop.
  * docs/integration-phone.md, section "One region for all of Tor".
  *
  * Copyright (C) 2026 Sascha Dämgen, IT & MORE Systems
@@ -105,7 +108,8 @@ int sgtor_new_circuits(void);
  *  no code of the device may ask for); every allocation of Tor comes from it:
  *  its Rust heap, its C heap and its thread stacks. A request it cannot serve
  *  ends the start with BLOCKED, reason MEMORY, never an abort. The region is
- *  Tor's until the device restarts; the device must neither free nor zero it.
+ *  Tor's until the device restarts; the device must neither free nor zero it
+ *  (#131: to clear Tor's data after a stop, simplego_tor_region_wipe()).
  *  Returns ESP_OK, ESP_ERR_INVALID_ARG (null, not 16-byte aligned, not PSRAM),
  *  ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE (set already, or a start has
  *  begun) or ESP_FAIL (ESP-IDF refused the region). Without this call Tor
@@ -164,6 +168,36 @@ typedef struct {
 
 /** The region's figures (#130); ESP_ERR_INVALID_STATE (all zero) without a region. */
 esp_err_t simplego_tor_region_stats(simplego_tor_region_stats_t *out);
+
+/* ---- #131: the secure wipe of the region ---------------------------------- */
+
+/** What simplego_tor_region_wipe() did, in bytes unless said otherwise. */
+typedef struct {
+    size_t len;            /**< the region's length */
+    size_t wiped;          /**< free bytes overwritten (with 0; 0xFE under comprehensive heap poisoning) */
+    size_t metadata_free;  /**< bytes of the heap's own words in the free blocks (list and neighbour pointers into the region, no data), kept */
+    size_t free_blocks;    /**< free blocks walked */
+    size_t left_blocks;    /**< blocks still allocated in the region (Tor's boot-time statics after a stop; not wiped) */
+    size_t left_bytes;     /**< their bytes (heap block sizes) */
+    size_t not_wiped;      /**< free data bytes found not wiped by the check after the wipe (expected 0) */
+    size_t escaped_live;   /**< bytes of Tor still allocated outside the region (expected 0) */
+    size_t threads_alive;  /**< Tor's threads still there (the wipe refuses while any is) */
+    int intact;            /**< 1: ESP-IDF's integrity check of the region's heap passed after the wipe */
+} simplego_tor_region_wipe_t;
+
+/** #131: the secure wipe. Call after simplego_tor_stop() has returned 0 (and
+ *  before the next start): overwrites every free byte of the region with 0,
+ *  keeping the heap's own words (the free list and neighbour pointers), so the
+ *  region stays Tor's heap and the next start in the same boot uses it as
+ *  before. Blocks still allocated (Tor's boot-time statics, `left_*`) are not
+ *  touched. Since #131 a block of Tor's that had to be served outside the
+ *  region (expected never) is zeroed when it is freed. Returns ESP_OK (wiped,
+ *  checked: no free data byte left, heap intact), ESP_ERR_INVALID_STATE (no
+ *  region, or a thread of Tor is still there: nothing wiped, call again
+ *  later), ESP_ERR_INVALID_ARG (null) or ESP_FAIL (the check after the wipe
+ *  failed: see `not_wiped`, `intact`). Takes the region heap's lock while it
+ *  writes (about 8 MB of PSRAM). Not from an ISR. */
+esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out);
 
 #ifdef __cplusplus
 }

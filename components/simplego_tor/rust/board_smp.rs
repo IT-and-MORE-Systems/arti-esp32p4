@@ -635,6 +635,11 @@ fn start(provision: bool) -> i32 {
                 1
             }
         };
+        // #131: the session's data leaves the region's live blocks: the compact
+        // store's key (loaded again at the next start, warm::load_compact_key) and
+        // the transport's isolation groups. Freed, the wipe reaches them.
+        dirflash::set_mac_key(None);
+        t::forget_session();
         sink.emit(json!({"event":"tor_thread_end","rc":rc,"res":sink.resources()}));
     });
     match thread {

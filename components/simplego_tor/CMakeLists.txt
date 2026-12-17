@@ -26,6 +26,13 @@ if(CMAKE_BUILD_EARLY_EXPANSION)
     return()
 endif()
 
+# #131: Tor's thread stacks come from the region although esp_pthread and
+# FreeRTOS require SPIRAM | 8BIT in a stack's caps: every heap_caps_malloc() of
+# the image goes through __wrap_heap_caps_malloc (sg_tor_arena.c), which serves
+# exactly Tor's stack request (MALLOC_CAP_PID7 | SPIRAM | 8BIT) with PID7 alone
+# and passes every other request unchanged. The region carries PID7 only.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=heap_caps_malloc" "-u __wrap_heap_caps_malloc")
+
 set(SIMPLEGO_TOR_PREBUILT_DIR "${COMPONENT_DIR}/prebuilt" CACHE PATH "Folder with the pinned Tor archive")
 if(SIMPLEGO_TOR_ARCHIVE STREQUAL "NONE")
     message(STATUS "simplego_tor: C side only (SIMPLEGO_TOR_ARCHIVE=NONE)")
@@ -65,7 +72,9 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sgtor_hw_sha" "-u sgtor_hw_
     # #130: one region for all of Tor (sg_tor_arena.c).
     "-u sgtor_heap_alloc" "-u sgtor_heap_free" "-u sgtor_heap_realloc" "-u sgtor_heap_largest_free"
     "-u sgtor_heap_info" "-u sgtor_heap_caps" "-u sgtor_region_on" "-u sgtor_region_short"
-    "-u sgtor_region_row" "-u sgtor_region_stacks" "-u sgtor_region_thread_name")
+    "-u sgtor_region_row" "-u sgtor_region_stacks" "-u sgtor_region_thread_name"
+    # #131: wipe and instrumentation.
+    "-u simplego_tor_region_wipe" "-u sgtor_region_overhead" "-u sgtor_region_stack_marks" "-u sgtor_region_left_sizes")
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
     foreach(sym lab_alloc lab_free lab_realloc lab_largest_free tor_c_malloc tor_c_calloc tor_c_realloc tor_c_free tor_c_heap tor_c_heap_take
                 tor_lower_priority tor_task_priority tor_wdt_events tor_stacks tor_set_libc_time tor_resources

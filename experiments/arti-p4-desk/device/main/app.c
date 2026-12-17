@@ -322,6 +322,7 @@ extern void lab_phone_heap_release(void);
  * of at most 1.0 MB. */
 extern int lab_arena_reserve(size_t len);
 extern void lab_arena_row(const char *tag);
+extern int lab_region_wipe(const char *tag);
 extern void lab_arena_history(const char *tag);
 #define PHONE_MAX_BLOCK_ARENA 1000000u
 extern int lab_stderr_fail(void);
@@ -648,6 +649,9 @@ static void torarenastop(void)
     printf("SG113 {\"event\":\"arena_stop\",\"stop_rc\":%d,\"stop_ms\":%" PRId64 "}\n", stop, (stopped - t) / 1000);
     lab_arena_row("after_stop");
     lab_arena_history("after_stop");
+    /* #131: the secure wipe, then the region again (left: Tor's boot-time statics). */
+    lab_region_wipe("after_stop");
+    lab_arena_row("after_wipe");
     vTaskDelay(pdMS_TO_TICKS(500));
     int start = simplego_tor_start();
     printf("SG113 {\"event\":\"arena_restart\",\"start_rc\":%d}\n", start);
@@ -815,6 +819,7 @@ static void console_line(char *line)
     else if (strncmp(line, "torprio ", 8) == 0) lab115_torprio(line + 8);
     else if (strcmp(line, "torarenastop") == 0) tor_job(33);
     else if (strcmp(line, "torarena") == 0) { lab_arena_row("ask"); lab_arena_history("ask"); }
+    else if (strcmp(line, "torwipe") == 0) lab_region_wipe("ask");   /* #131: refused (rc 259) while Tor runs */
     else if (strcmp(line, "torstderr") == 0) tor_job(32);
     else if (strcmp(line, "toryield") == 0) lab_idle_gaps_row("asked");
     else if (strcmp(line, "torphases") == 0) sgtor_status_history_print();

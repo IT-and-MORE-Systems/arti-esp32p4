@@ -1,0 +1,3 @@
+#pragma once
+#define SOC_MEMORY_TYPE_NO_PRIOS 3
+#define SOC_MAX_CONTIGUOUS_RAM_SIZE (64u * 1024u * 1024u)

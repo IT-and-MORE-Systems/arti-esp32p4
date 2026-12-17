@@ -813,14 +813,15 @@ sgtor_set_start_ceiling(0);   /* the region bounds Tor; no ceiling needed */
   - Tor's admission needs only `simplego_tor_set_arena()` to have returned `ESP_OK`; no free-PSRAM check for Tor's sake
     (Tor never takes from the Phone's heap). The start ceiling is not needed (0); a ceiling at or above 8 MB has no
     effect.
-  - **PSRAM figures change meaning:** the region is a heap with `MALLOC_CAP_SPIRAM`, so
-    `heap_caps_get_free_size(MALLOC_CAP_SPIRAM)` now includes the region's free part. For the Phone's own PSRAM ask
-    with `MALLOC_CAP_SPIRAM | MALLOC_CAP_DEFAULT` (the region lacks `DEFAULT`), or subtract `len - used` from
-    `simplego_tor_region_stats()`.
-  - **The Phone's own PSRAM requests** should carry `MALLOC_CAP_DEFAULT` (or come from `malloc`): a bare
-    `MALLOC_CAP_SPIRAM` request that the Phone's heap cannot serve would otherwise be served from Tor's region.
+  - **PSRAM figures keep their meaning (#131):** the region carries Tor's capability alone (`MALLOC_CAP_PID7`), not
+    `MALLOC_CAP_SPIRAM`: `heap_caps_get_free_size(MALLOC_CAP_SPIRAM)` and every other figure of the Phone's heaps
+    leave the region out, as before #130.
+  - **The Phone's own requests need no change (#131):** no request without `MALLOC_CAP_PID7` can land in the region,
+    whatever its caps (plain `MALLOC_CAP_SPIRAM`, `8BIT`, `32BIT`, `DEFAULT`, `malloc`) and however full the Phone's
+    heaps are. #130's advice to add `MALLOC_CAP_DEFAULT` to the Phone's PSRAM requests is withdrawn.
   - **Never ask for `MALLOC_CAP_PID7`**: it is Tor's.
-  - Do not free or zero the region after a stop (#113 allowed zeroing; with one heap it holds the heap's own records).
+  - Do not free the region, and do not zero it with `memset`: it holds the heap's own records. To clear Tor's data
+    after a stop, call `simplego_tor_region_wipe()` (#131, below).
   - Tor's resource rows (`psram` in `res`) and the save's gate now read the region.
 - **BLOCKED, reason MEMORY (6):** a start stops when the region's free part falls below its 256 KiB reserve or a
   request of 1 MiB or more does not fit; never an abort. `simplego_tor_start()` again is the retry; the region serves
@@ -836,3 +837,41 @@ sgtor_set_start_ceiling(0);   /* the region bounds Tor; no ceiling needed */
   last start. `simplego_tor_arena_stats()` stays and reports the one heap in its first fields.
 - **Integration:** no new file; `sg_tor_arena.c` grows, the archive imports `sgtor_heap_*` and `sgtor_region_*` from
   it, the platform file's `lab_free` is new. `CONFIG_SIMPLEGO_TOR_ARENA_THRESHOLD_KB` has no effect any more.
+
+### 27.1 The region closed to the device, and the secure wipe (#131)
+
+**Lab only so far** (desk image r131a, no archive). Details: [#131 results](engineering/131-region-closed-results.md).
+
+- **Closed by construction.** The region is registered with Tor's capability alone (`{MALLOC_CAP_PID7, 0, 0}`).
+  ESP-IDF serves a request from a heap only if the heap has all of the request's bits (`heap_caps_base.c`), so no
+  request of the Phone or the SimpleGo core can be served from the region. Tor's thread stacks still come from it:
+  `simplego_tor` links the image with `-Wl,--wrap=heap_caps_malloc`; the wrapper changes exactly one request,
+  Tor's stack request (`MALLOC_CAP_PID7 | SPIRAM | 8BIT`, which esp_pthread and FreeRTOS insist on), into
+  `MALLOC_CAP_PID7`, and passes every other request unchanged (one compare). Nothing to do for the Phone; if the
+  Phone's build itself wraps `heap_caps_malloc` (it does not today), tell us.
+- **The Deactivated lock: call `simplego_tor_region_wipe()` instead of zeroing the region.**
+
+  ```c
+  /* Deactivated lock: after Tor's stop has returned */
+  if (simplego_tor_stop(15000) == 0) {
+      simplego_tor_region_wipe_t w;
+      esp_err_t rc = simplego_tor_region_wipe(&w);
+      /* ESP_OK: every free byte of the region is 0 (checked), the heap is intact.
+       * ESP_ERR_INVALID_STATE: a thread of Tor is still there; nothing wiped: call again later. */
+  }
+  ```
+
+  - Overwrites every free byte of the region with 0 and keeps the heap's own words (the free list and neighbour
+    pointers, 12 B per free block on the P4: `metadata_free`), so the next `simplego_tor_start()` in the same boot
+    works as before. Then checks itself: every free data byte read back as 0 (`not_wiped` = 0) and ESP-IDF's
+    integrity check of the region's heap (`intact` = 1); otherwise `ESP_FAIL`.
+  - Refuses while any thread of Tor is still there (running, or ended and waiting for its stack to be freed):
+    `ESP_ERR_INVALID_STATE`, `threads_alive` > 0, nothing written. Needs `CONFIG_FREERTOS_USE_TRACE_FACILITY` for that
+    check (without it the wipe trusts that `simplego_tor_stop()` returned 0).
+  - Does **not** touch what is still allocated: Tor's boot-time statics (`left_blocks`, `left_bytes`; list in the
+    #131 results, section 3). Some of them hold data until the next start or the restart (the compact store's key,
+    the warm-up target); see there.
+  - Takes the region heap's lock while it writes (about 8 MB of PSRAM; the board run measures `took_ms`). Not from
+    an ISR.
+  - A block of Tor's that ever had to be served outside the region (`escaped`, expected 0) is zeroed when Tor frees
+    it, so the wipe needs nothing outside the region; `escaped_live` > 0 means some of it is still allocated.

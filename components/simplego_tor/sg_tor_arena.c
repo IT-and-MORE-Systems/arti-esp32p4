@@ -6,15 +6,25 @@
  * registered as an ESP-IDF heap of its own (heap_caps_add_region_with_caps,
  * a TLSF heap with its own lock) whose capabilities carry a bit no other code
  * of the device asks for (MALLOC_CAP_PID7, "PIDs are not currently used").
- * Every allocation of Tor asks for that bit, so it is served from the region
- * only:
+ #131: the region carries that bit and nothing else (caps {PID7, 0, 0}). ESP-IDF
+ * serves a request from a heap only if the heap has at least one of the
+ * request's bits at a priority and all of them over its priorities
+ * (heap_caps_base.c, heap_caps_malloc_base), so a request without PID7 (plain
+ * SPIRAM, 8BIT, 32BIT, DEFAULT, ...) can never land in the region, however
+ * full the device's heaps are. Every allocation of Tor asks for that bit, so it
+ * is served from the region only:
  *   - the Rust heap of every size (the archive's global allocator:
  *     lab_alloc, lab_realloc, sgtor_heap_free),
  *   - Tor's C heap (zstd, SQLite, ring: tor_c_malloc and friends),
  *   - the stacks of Tor's threads (esp_pthread stack_alloc_caps,
  *     sg_tor_threads.c), freed by FreeRTOS into the region when a thread ends.
- * The device's own requests never carry the bit; the device's malloc() never
- * reaches the region (it lacks MALLOC_CAP_DEFAULT). ESP-IDF registers the
+ *     esp_pthread and FreeRTOS insist on 8BIT and SPIRAM in a stack's caps
+ *     (pthread.c esp_pthread_set_cfg, freertos_tasks_c_additions.h
+ *     prvTaskCreateDynamicPinnedToCoreWithCaps), so Tor's threads ask for
+ *     PID7 | SPIRAM | 8BIT (SGTOR_CAPS_STACK) and the component links with
+ *     --wrap=heap_caps_malloc: __wrap_heap_caps_malloc below turns exactly
+ *     that request into PID7 alone; every other request passes unchanged.
+ * ESP-IDF registers the
  * region in front of the device's PSRAM heap, so heap_caps_free() and
  * heap_caps_realloc() find it by address.
  *
@@ -47,6 +57,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "sdkconfig.h"
+#include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "esp_heap_caps_init.h"
@@ -57,17 +68,32 @@
 
 /* Tor's private capability: only Tor's requests carry it. */
 #define SGTOR_CAP_OWN MALLOC_CAP_PID7
-/* What Tor asks for with a region: its bit, PSRAM, 8-bit (esp_pthread and
- * FreeRTOS require 8BIT and SPIRAM or INTERNAL in a stack's caps). */
-#define SGTOR_CAPS_REGION (SGTOR_CAP_OWN | MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+/* What Tor's heap asks for with a region: its bit alone (#131). */
+#define SGTOR_CAPS_REGION SGTOR_CAP_OWN
+/* What Tor's thread stacks ask for with a region: esp_pthread and FreeRTOS
+ * require 8BIT and SPIRAM (or INTERNAL) in a stack's caps; the wrap below
+ * serves exactly this request from the region (PID7 alone). */
+#define SGTOR_CAPS_STACK (SGTOR_CAP_OWN | MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
 /* Without a region, and for an escape: the device's PSRAM heap. */
 #define SGTOR_CAPS_PSRAM (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
-/* The region's capabilities by priority: the own bit at the first priority
- * (Tor's requests are served there), the rest at the last. A device request
- * for PSRAM is served by the device's PSRAM heap at the first priority. */
-static const uint32_t s_region_caps[3] = {
-    SGTOR_CAP_OWN, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT | MALLOC_CAP_32BIT,
-};
+/* The region's capabilities by priority (#131): Tor's bit and nothing else.
+ * No request without PID7 matches it at any priority (#130 had
+ * SPIRAM | 8BIT | 32BIT at the last priority: a plain PSRAM request fell into
+ * the region when the device's PSRAM heap was full). */
+static const uint32_t s_region_caps[3] = { SGTOR_CAP_OWN, 0, 0 };
+
+/* Every heap_caps_malloc() of the image passes here (-Wl,--wrap, CMakeLists).
+ * Only Tor's stack request (SGTOR_CAPS_STACK, made by FreeRTOS for a thread
+ * esp_pthread creates with Tor's configuration) is changed: it is served from
+ * the region (PID7 alone). Every other request goes to ESP-IDF unchanged. In
+ * IRAM, as heap_caps_malloc. */
+void *__real_heap_caps_malloc(size_t size, uint32_t caps);
+void *__wrap_heap_caps_malloc(size_t size, uint32_t caps);
+IRAM_ATTR void *__wrap_heap_caps_malloc(size_t size, uint32_t caps)
+{
+    if (__builtin_expect(caps == SGTOR_CAPS_STACK, 0)) caps = SGTOR_CAP_OWN;
+    return __real_heap_caps_malloc(size, caps);
+}
 
 /* The smallest region accepted (a start needs more: SIMPLEGO_TOR_ARENA_MIN_BYTES). */
 #define SGTOR_REGION_FLOOR ((size_t)2u * 1024u * 1024u)
@@ -95,6 +121,7 @@ static struct {
     atomic_bool below;         /* below the reserve now (re-armed above reserve + REARM) */
     atomic_size_t escaped, escaped_bytes, escaped_live, escaped_live_peak, escaped_lost;
     atomic_size_t starts, not_empty_at_start, used_at_start;
+    atomic_size_t wipes;       /* simplego_tor_region_wipe calls that wiped (#131) */
     atomic_size_t tor_bytes;   /* Tor's blocks in the region made here (heap block sizes; stacks not) */
     atomic_uintptr_t esc_ptr[SGTOR_ESCAPE_SLOTS];
     atomic_size_t esc_size[SGTOR_ESCAPE_SLOTS];
@@ -188,8 +215,8 @@ static void escape_gone(const void *p)
 
 /* ---- the archive's side (not in a public header) ------------------------- */
 
-/* The capabilities Tor allocates with (stacks: sg_tor_threads.c). */
-uint32_t sgtor_heap_caps(void) { return atomic_load(&R.on) ? SGTOR_CAPS_REGION : SGTOR_CAPS_PSRAM; }
+/* The capabilities Tor's thread stacks are allocated with (sg_tor_threads.c). */
+uint32_t sgtor_heap_caps(void) { return atomic_load(&R.on) ? SGTOR_CAPS_STACK : SGTOR_CAPS_PSRAM; }
 
 /* 1 if Tor lives in the region. */
 int sgtor_region_on(void) { return atomic_load(&R.on) ? 1 : 0; }
@@ -219,8 +246,15 @@ void *sgtor_heap_alloc(size_t bytes, size_t align)
 void sgtor_heap_free(void *p)
 {
     if (!p) return;
-    if (in_region(p)) atomic_fetch_sub(&R.tor_bytes, heap_caps_get_allocated_size(p));
-    else escape_gone(p);
+    if (in_region(p)) {
+        atomic_fetch_sub(&R.tor_bytes, heap_caps_get_allocated_size(p));
+    } else if (atomic_load(&R.on)) {
+        /* #131: an escaped block (outside the region, in the device's heap)
+         * is zeroed before it goes back: simplego_tor_region_wipe() cannot
+         * reach it there. */
+        escape_gone(p);
+        memset(p, 0, heap_caps_get_allocated_size(p));
+    }
     heap_caps_free(p);
 }
 
@@ -234,9 +268,20 @@ void *sgtor_heap_realloc(void *p, size_t bytes)
     atomic_max(&R.biggest, bytes);
     bool outside = p && !in_region(p);
     size_t before = p && !outside ? heap_caps_get_allocated_size(p) : 0;
-    void *q = heap_caps_realloc(p, bytes, SGTOR_CAPS_REGION);
+    void *q;
+    if (outside) {
+        /* #131: moved into the region by hand, so that the old block is
+         * zeroed before it goes back to the device's heap. */
+        q = heap_caps_malloc(bytes, SGTOR_CAPS_REGION);
+        if (q) {
+            size_t old = heap_caps_get_allocated_size(p);
+            memcpy(q, p, old < bytes ? old : bytes);
+            sgtor_heap_free(p);
+        }
+    } else {
+        q = heap_caps_realloc(p, bytes, SGTOR_CAPS_REGION);
+    }
     if (q) {
-        if (outside) escape_gone(p);
         atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(q));
         atomic_fetch_sub(&R.tor_bytes, before);
         after_region_alloc();
@@ -250,7 +295,7 @@ void *sgtor_heap_realloc(void *p, size_t bytes)
     if (p) {
         size_t old = heap_caps_get_allocated_size(p);
         memcpy(q, p, old < bytes ? old : bytes);
-        sgtor_heap_free(p);
+        sgtor_heap_free(p);   /* zeroed if outside the region (#131) */
     }
     escape_add(q);
     return q;
@@ -371,6 +416,186 @@ size_t sgtor_region_row(int64_t *out, size_t n)
     };
     memcpy(out, v, sizeof v);
     return 20;
+}
+
+/* ---- #131: the secure wipe and the region's overhead -------------------- */
+
+/* The heap is ESP-IDF's TLSF (tlsf_block_functions.h, block_header_t). The
+ * walker (heap_caps_walk -> multi_heap_walk -> tlsf_walk_pool, under the heap's
+ * lock) gives each block's payload pointer and size. A free block's payload
+ * [ptr, ptr + size) holds the heap's own words at both ends: the free list's
+ * next_free and prev_free at the start, and the next block's prev_phys_block
+ * at the end (block_next: the next header starts at ptr + size -
+ * block_header_overhead). Everything between is free data: the wipe writes it. */
+#define SGTOR_FREE_HEAD (2u * sizeof(void *))
+#define SGTOR_FREE_TAIL (sizeof(void *))
+/* ESP-IDF's comprehensive poisoning keeps free bytes at 0xFE and checks them
+ * when it hands a block out: then the wipe writes that pattern (no data). */
+#if CONFIG_HEAP_POISONING_COMPREHENSIVE
+#define SGTOR_WIPE_BYTE 0xFE
+#else
+#define SGTOR_WIPE_BYTE 0x00
+#endif
+
+typedef struct {
+    bool wipe;                /* write the free bytes (else count only) */
+    uintptr_t lo, hi;
+    size_t blocks, used_blocks, used_bytes, free_blocks, free_bytes;
+    size_t wiped, meta_free, left_nonzero, largest_free;
+} sgtor_walk_t;
+
+static bool region_walker(walker_heap_into_t heap, walker_block_info_t b, void *user)
+{
+    sgtor_walk_t *w = user;
+    if ((uintptr_t)heap.start < w->lo || (uintptr_t)heap.start >= w->hi) return true;   /* another heap */
+    w->blocks++;
+    if (b.used) {
+        w->used_blocks++;
+        w->used_bytes += b.size;
+        return true;
+    }
+    w->free_blocks++;
+    w->free_bytes += b.size;
+    if (b.size > w->largest_free) w->largest_free = b.size;
+    if (b.size <= SGTOR_FREE_HEAD + SGTOR_FREE_TAIL) { w->meta_free += b.size; return true; }
+    uint8_t *d = (uint8_t *)b.ptr + SGTOR_FREE_HEAD;
+    size_t n = b.size - SGTOR_FREE_HEAD - SGTOR_FREE_TAIL;
+    w->meta_free += SGTOR_FREE_HEAD + SGTOR_FREE_TAIL;
+    if (w->wipe) {
+        memset(d, SGTOR_WIPE_BYTE, n);
+        w->wiped += n;
+    } else {
+        for (size_t k = 0; k < n; k++) if (d[k] != SGTOR_WIPE_BYTE) { w->left_nonzero += n - k; break; }
+    }
+    return true;
+}
+
+static void region_walk(sgtor_walk_t *w)
+{
+    w->lo = R.lo;
+    w->hi = R.hi;
+    heap_caps_walk(SGTOR_CAP_OWN, region_walker, w);
+}
+
+/* Tor's threads that still exist (running, or ended and waiting for the idle
+ * task to free their stack); -1 without FreeRTOS trace facility. */
+static int tor_threads_alive(void)
+{
+#if CONFIG_FREERTOS_USE_TRACE_FACILITY
+    static TaskStatus_t tasks[64];
+    UBaseType_t n = uxTaskGetSystemState(tasks, 64, NULL);
+    int alive = 0;
+    for (UBaseType_t i = 0; i < n; i++) {
+        if (tor_thread(tasks[i].pcTaskName)) alive++;
+        else if (in_region(xTaskGetStackStart(tasks[i].xHandle))) alive++;   /* a stack in the region: Tor's */
+    }
+    return alive;
+#else
+    return -1;
+#endif
+}
+
+esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out)
+{
+    if (!out) return ESP_ERR_INVALID_ARG;
+    memset(out, 0, sizeof *out);
+    if (!atomic_load(&R.on)) return ESP_ERR_INVALID_STATE;
+    int alive = tor_threads_alive();
+    out->threads_alive = alive < 0 ? 0 : (size_t)alive;
+    if (alive > 0) return ESP_ERR_INVALID_STATE;   /* Tor's stop has not returned yet: nothing wiped */
+    sgtor_walk_t w = { .wipe = true };
+    region_walk(&w);
+    sgtor_walk_t c = { .wipe = false };
+    region_walk(&c);   /* the check: every free data byte is now the wipe byte */
+    out->len = R.len;
+    out->wiped = w.wiped;
+    out->metadata_free = w.meta_free;
+    out->free_blocks = w.free_blocks;
+    out->left_blocks = w.used_blocks;
+    out->left_bytes = w.used_bytes;
+    out->not_wiped = c.left_nonzero;
+    out->escaped_live = atomic_load(&R.escaped_live);
+    out->intact = heap_caps_check_integrity(SGTOR_CAP_OWN, false) ? 1 : 0;
+    atomic_fetch_add(&R.wipes, 1);
+    return out->intact && out->not_wiped == 0 ? ESP_OK : ESP_FAIL;
+}
+
+/* Rows (archive side, #131): the region's overhead next to Tor's bytes:
+ * [len, heap control and block headers (len - used blocks - free blocks),
+ *  used block bytes, Tor's heap block bytes, free bytes, largest free block,
+ *  free blocks, fragmentation in per mille (1000 - 1000 * largest / free),
+ *  used blocks, wipes since boot]. */
+size_t sgtor_region_overhead(int64_t *out, size_t n)
+{
+    if (n < 10 || !atomic_load(&R.on)) return 0;
+    sgtor_walk_t w = { .wipe = false };
+    region_walk(&w);
+    size_t blocks_total = w.used_bytes + w.free_bytes;
+    int64_t v[10] = {
+        (int64_t)R.len, (int64_t)(R.len > blocks_total ? R.len - blocks_total : 0), (int64_t)w.used_bytes,
+        (int64_t)atomic_load(&R.tor_bytes), (int64_t)w.free_bytes, (int64_t)w.largest_free, (int64_t)w.free_blocks,
+        w.free_bytes ? (int64_t)(1000 - (uint64_t)w.largest_free * 1000u / w.free_bytes) : 0,
+        (int64_t)w.used_blocks, (int64_t)atomic_load(&R.wipes),
+    };
+    memcpy(out, v, sizeof v);
+    return 10;
+}
+
+/* The blocks still allocated in the region (#131): their heap block sizes,
+ * at most `max`, in address order; returns how many there are in all. After a
+ * stop these are Tor's boot-time statics (sizes only, no contents, no
+ * addresses). */
+typedef struct { uint32_t *out; size_t max, n; uintptr_t lo, hi; } sgtor_left_t;
+static bool left_walker(walker_heap_into_t heap, walker_block_info_t b, void *user)
+{
+    sgtor_left_t *l = user;
+    if ((uintptr_t)heap.start < l->lo || (uintptr_t)heap.start >= l->hi || !b.used) return true;
+    if (l->n < l->max) l->out[l->n] = (uint32_t)b.size;
+    l->n++;
+    return true;
+}
+size_t sgtor_region_left_sizes(uint32_t *out, size_t max)
+{
+    if (!atomic_load(&R.on)) return 0;
+    sgtor_left_t l = { out, max, 0, R.lo, R.hi };
+    heap_caps_walk(SGTOR_CAP_OWN, left_walker, &l);
+    return l.n;
+}
+
+/* Stack high-water marks of Tor's threads (#131, report only): one entry per
+ * task of Tor (registered name, or a stack in the region): its name (cut to
+ * FreeRTOS's length), its stack block's bytes, the fewest bytes it ever had
+ * free (FreeRTOS high-water mark: untouched bytes, so a large untouched frame
+ * hides depth: never size a stack from it), 1 if the stack is in the region.
+ * Returns the entries written; 0 without FreeRTOS trace facility. */
+typedef struct {
+    char name[16];
+    uint32_t stack_bytes;
+    uint32_t min_free;
+    uint32_t in_region;
+} sgtor_stack_mark_t;
+
+size_t sgtor_region_stack_marks(sgtor_stack_mark_t *out, size_t max)
+{
+    size_t k = 0;
+#if CONFIG_FREERTOS_USE_TRACE_FACILITY
+    static TaskStatus_t tasks[64];
+    UBaseType_t n = uxTaskGetSystemState(tasks, 64, NULL);
+    for (UBaseType_t i = 0; i < n && k < max; i++) {
+        uint8_t *stack = (uint8_t *)xTaskGetStackStart(tasks[i].xHandle);
+        bool region = stack && in_region(stack);
+        if (!region && !tor_thread(tasks[i].pcTaskName)) continue;
+        sgtor_stack_mark_t *m = &out[k++];
+        memset(m, 0, sizeof *m);
+        strncpy(m->name, tasks[i].pcTaskName, sizeof m->name - 1);
+        m->stack_bytes = stack && esp_ptr_external_ram(stack) ? (uint32_t)heap_caps_get_allocated_size(stack) : 0;
+        m->min_free = (uint32_t)tasks[i].usStackHighWaterMark * (uint32_t)sizeof(StackType_t);
+        m->in_region = region ? 1 : 0;
+    }
+#else
+    (void)out; (void)max;
+#endif
+    return k;
 }
 
 /* #113's call, kept: the region's figures in the old fields (no places since #130). */

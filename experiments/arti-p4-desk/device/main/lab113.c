@@ -42,10 +42,12 @@ int lab_arena_reserve(size_t len)
 }
 
 void lab_region_row(const char *tag);
+void lab_region131_rows(const char *tag);
 void lab_arena_row(const char *tag)
 {
     if (!region_set) return;
     lab_region_row(tag);
+    lab_region131_rows(tag);
     simplego_tor_arena_stats_t s = {0};
     (void)simplego_tor_arena_stats(&s);
     printf("SG113 {\"event\":\"arena\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%u,\"used\":%u,\"peak\":%u,"
@@ -88,6 +90,55 @@ void lab_region_row(const char *tag)
            (unsigned)ps_out,
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
            (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+}
+
+/* #131: the region's overhead next to Tor's bytes, and the stack high-water
+ * marks of Tor's threads (report only: never size a stack from them). */
+typedef struct { char name[16]; uint32_t stack_bytes, min_free, in_region; } lab_stack_mark_t;
+extern size_t sgtor_region_overhead(int64_t *out, size_t n);
+extern size_t sgtor_region_stack_marks(lab_stack_mark_t *out, size_t max);
+extern size_t sgtor_region_left_sizes(uint32_t *out, size_t max);
+void lab_region131_rows(const char *tag)
+{
+    if (!region_set) return;
+    int64_t o[10] = {0};
+    if (sgtor_region_overhead(o, 10) == 10) {
+        printf("SG131 {\"event\":\"region_overhead\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%" PRId64
+               ",\"heap_meta\":%" PRId64 ",\"used_blocks_bytes\":%" PRId64 ",\"tor_block_bytes\":%" PRId64
+               ",\"free\":%" PRId64 ",\"largest_free\":%" PRId64 ",\"free_blocks\":%" PRId64
+               ",\"frag_permille\":%" PRId64 ",\"used_blocks\":%" PRId64 ",\"wipes\":%" PRId64 "}\n",
+               tag, esp_timer_get_time() / 1000, o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7], o[8], o[9]);
+    }
+    static lab_stack_mark_t m[40];
+    size_t n = sgtor_region_stack_marks(m, 40);
+    printf("SG131 {\"event\":\"tor_stacks\",\"tag\":\"%s\",\"n\":%u,\"threads\":[", tag, (unsigned)n);
+    for (size_t i = 0; i < n; i++) {
+        printf("%s[\"%.15s\",%u,%u,%u]", i ? "," : "", m[i].name, (unsigned)m[i].stack_bytes, (unsigned)m[i].min_free,
+               (unsigned)m[i].in_region);
+    }
+    printf("]}\n");
+}
+
+/* #131: the secure wipe after a stop (simplego_tor_region_wipe). */
+int lab_region_wipe(const char *tag)
+{
+    if (!region_set) return -1;
+    simplego_tor_region_wipe_t w;
+    int64_t t = esp_timer_get_time();
+    esp_err_t rc = simplego_tor_region_wipe(&w);
+    printf("SG131 {\"event\":\"region_wipe\",\"tag\":\"%s\",\"rc\":%d,\"took_ms\":%" PRId64 ",\"len\":%u,"
+           "\"wiped\":%u,\"metadata_free\":%u,\"free_blocks\":%u,\"left_blocks\":%u,\"left_bytes\":%u,"
+           "\"not_wiped\":%u,\"escaped_live\":%u,\"threads_alive\":%u,\"intact\":%d}\n", tag, (int)rc,
+           (esp_timer_get_time() - t) / 1000, (unsigned)w.len, (unsigned)w.wiped, (unsigned)w.metadata_free,
+           (unsigned)w.free_blocks, (unsigned)w.left_blocks, (unsigned)w.left_bytes, (unsigned)w.not_wiped,
+           (unsigned)w.escaped_live, (unsigned)w.threads_alive, w.intact);
+    /* What is left: Tor's boot-time statics (sizes only). */
+    static uint32_t sz[64];
+    size_t n = sgtor_region_left_sizes(sz, 64);
+    printf("SG131 {\"event\":\"region_left\",\"tag\":\"%s\",\"blocks\":%u,\"sizes\":[", tag, (unsigned)n);
+    for (size_t i = 0; i < n && i < 64; i++) printf("%s%u", i ? "," : "", (unsigned)sz[i]);
+    printf("]}\n");
+    return (int)rc;
 }
 
 /* The most recent region blocks, one row each. */
