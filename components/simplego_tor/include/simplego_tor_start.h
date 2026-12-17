@@ -99,7 +99,9 @@ int sgtor_new_circuits(void);
 
 /** Hand Tor its region. Call once per boot, before the first
  *  simplego_tor_start() (or the start's preload), and before anything of Tor
- *  allocates (simplego_tor_init() allocates nothing of Tor). `base`: PSRAM
+ *  allocates: #133: before simplego_tor_init(), which makes Tor's first Rust
+ *  blocks (about 200 B of service statics; made before the region they stay
+ *  outside it for the boot). `base`: PSRAM
  *  (8-bit capable), 16-byte aligned, for example one block the device took
  *  from its PSRAM heap at boot; `len`: SIMPLEGO_TOR_ARENA_MIN_BYTES (2 MiB
  *  to a larger value are accepted; a start in a smaller region may end

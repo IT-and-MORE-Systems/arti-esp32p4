@@ -44,11 +44,15 @@ START = ROOT / "include" / "simplego_tor_start.h"
 START_FUNCTIONS = {
     "sgtor_set_start_ceiling", "sgtor_release_start_memory", "sgtor_set_dir_store", "sgtor_new_circuits",
     "sgtor_start_cancel",
+    # #113, #130, #131: the region (bytes and counts only).
+    "simplego_tor_set_arena", "simplego_tor_arena_stats", "simplego_tor_region_stats", "simplego_tor_region_wipe",
 }
 FUNCTIONS = {
     "simplego_tor_status_init", "simplego_tor_status_public", "simplego_tor_status_unlocked",
     "simplego_tor_status_set_callback", "simplego_tor_status_link", "simplego_tor_status_set_net_counts",
     "simplego_tor_phase_name", "simplego_tor_status_public_v2", "simplego_tor_status_unlocked_v2",
+    # #133: the estimate with its basis, progress and uncertain flag (no identity).
+    "simplego_tor_status_eta",
 }
 RAW = [
     "svc", "stage", "conn_ok", "pct", "next_stage", "next_pct", "dir_stored", "exit", "arti_blocked",

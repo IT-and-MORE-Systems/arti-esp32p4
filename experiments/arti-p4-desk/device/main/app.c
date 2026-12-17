@@ -437,6 +437,33 @@ void mem_row(const char *tag)
 }
 
 static atomic_int fast_samples;     /* 1 s rows while a contact handshake runs */
+static void eta_row(void);
+/* #133 (lab): the estimate to READY every 5 s while a start runs (not OFF, not
+ * READY, not DIR_UPDATE): v2's eta_s and simplego_tor_status_eta()'s basis,
+ * progress and uncertain flag, for the board series to put next to the real
+ * time to READY. Counts and seconds only. */
+static void eta_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        eta_row();
+    }
+}
+
+static void eta_row(void)
+{
+    sg_tor_eta_t e;
+    simplego_tor_status_eta(&e);
+    if (e.phase == SG_TOR_PHASE_OFF || e.phase == SG_TOR_PHASE_READY || e.phase == SG_TOR_PHASE_DIR_UPDATE) return;
+    sg_tor_status_public_v2_t v;
+    simplego_tor_status_public_v2(&v);
+    printf("SG133 {\"event\":\"eta\",\"ms\":%" PRId64 ",\"phase\":\"%s\",\"eta_s\":%u,\"v2_eta_s\":%u,"
+           "\"basis\":%u,\"v2_basis\":%u,\"uncertain\":%u,\"permille\":%u}\n", esp_timer_get_time() / 1000,
+           simplego_tor_phase_name((sg_tor_phase_t)e.phase), (unsigned)e.eta_s, (unsigned)v.eta_s,
+           (unsigned)e.eta_basis, (unsigned)v.eta_basis, (unsigned)e.uncertain, (unsigned)e.phase_permille);
+}
+
 static void mem_task(void *arg)
 {
     (void)arg;
@@ -957,6 +984,14 @@ void app_main(void)
 
     simplego_core_set_platform(&platform);
     if (simplego_core_register_tor_transport(simplego_tor_transport()) != 0) { fail("register", 2); return; }
+#if (defined(DESK_ARENA_BYTES) && DESK_ARENA_BYTES > 0)
+    /* #133: Tor's region before simplego_tor_init(): the service's statics
+     * (sgtor_service_init: the service record, its link and counters, the
+     * status text, the logger; 10 blocks, about 200 B) are Tor's first Rust
+     * allocations. Made before the region they stayed outside it for the boot
+     * (#132: rust_outside 200 B). The Phone-like heap is still made after it. */
+    if (phone_kb_boot) (void)lab_arena_reserve((size_t)DESK_ARENA_BYTES);
+#endif
     simplego_tor_init();
     simplego_tor_status_set_net_counts(netcount_leaks);
     if (simplego_tor_status_init() != 0) { fail("tor_status", 9); return; }
@@ -996,7 +1031,7 @@ void app_main(void)
         /* #113: the region first, from one block, then the Phone-like heap outside it.
          * #130: the region is all of Tor (bytes, DESK_ARENA_BYTES, when given). */
 #if defined(DESK_ARENA_BYTES) && DESK_ARENA_BYTES > 0
-        (void)lab_arena_reserve((size_t)DESK_ARENA_BYTES);
+        /* #133: reserved before simplego_tor_init() (above). */
 #else
         (void)lab_arena_reserve((size_t)DESK_ARENA_KB * 1024u);
 #endif
@@ -1055,6 +1090,11 @@ void app_main(void)
     events = xQueueCreate(24, sizeof(sg_event_t));
     if (!events || xTaskCreate(event_task, "sg92evt", 6144, NULL, 5, NULL) != pdPASS ||
         xTaskCreate(mem_task, "sg92mem", 4096, NULL, 3, NULL) != pdPASS) { fail("tasks", 3); return; }
+    /* #133 (lab): the estimate row, on its own PSRAM stack (it calls into the Tor archive). */
+    if (xTaskCreatePinnedToCoreWithCaps(eta_task, "sg133eta", 8192, NULL, 2, NULL, tskNO_AFFINITY, DESK_PS) != pdPASS) {
+        fail("tasks", 3);
+        return;
+    }
     tor_jobs = xQueueCreate(4, 1);
     if (!tor_jobs || xTaskCreatePinnedToCoreWithCaps(tor_job_task, "sg92tor", 48 * 1024, NULL, 3, NULL, tskNO_AFFINITY,
                                                      DESK_PS) != pdPASS) { fail("tor_jobs", 8); return; }

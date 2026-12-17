@@ -29,9 +29,21 @@ cp "$idf/components/openthread/openthread/third_party/tcplp/bsdtcp/sys/queue.h" 
     awk '/^esp_err_t heap_caps_add_region_with_caps/{on=1} on{print} on&&/^}/{on=0}' "$heap/heap_caps_init.c"
 } > "$out/heap_init_part.c"
 inc="-I$here/stubs -I$out/inc -I$heap/include -I$heap/private_include -I$heap -I$heap/tlsf -I$heap/tlsf/include -I$here/../../include"
-# The image's link: -Wl,--wrap=heap_caps_malloc (components/simplego_tor/CMakeLists.txt).
+# The image's link: -Wl,--wrap=heap_caps_malloc and (#133) --wrap=heap_caps_free (components/simplego_tor/CMakeLists.txt).
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
     "$here/test_region_131.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
-    -Wl,--wrap=heap_caps_malloc -o "$out/test_region_131"
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_region_131"
 "$out/test_region_131"
+# #133: the large place (3.5 MiB) and the exact foreign figure; the control without the place.
+for large in 3670016 0; do
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
+    -DCONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES=$large \
+    "$here/test_region_133.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_region_133_$large"
+"$out/test_region_133_$large"
+done
+# #133: the estimate (sg_tor_eta.c, pure C).
+${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." "$here/../host_eta/test_eta_133.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_133"
+"$out/test_eta_133"

@@ -875,3 +875,24 @@ sgtor_set_start_ceiling(0);   /* the region bounds Tor; no ceiling needed */
     an ISR.
   - A block of Tor's that ever had to be served outside the region (`escaped`, expected 0) is zeroed when Tor frees
     it, so the wipe needs nothing outside the region; `escaped_live` > 0 means some of it is still allocated.
+
+### 27.2 The region clean: call order, large requests, the estimate (#133)
+
+**Lab only so far** (desk image r133a, no archive). Details: [#133 results](engineering/133-region-clean-results.md).
+
+- **Call `simplego_tor_set_arena()` before `simplego_tor_init()`.** `simplego_tor_init()` does allocate Tor's
+  first Rust blocks (the service record, its link and counters, the status text, the logger: 10 blocks, about
+  200 B). Made before the region exists they stay in the Phone's heap for the whole boot (#132: `rust_outside` 200 B
+  on every boot). The region can be set at any point before `simplego_tor_init()`; nothing else changes.
+- **Large requests during saves and refreshes no longer need one large free block.** The save's index is written in
+  pieces, the save's list of microdescriptors and the directory's row table are kept in chunks of at most about
+  80 KB, the HSDir ring is made at its exact size. Nothing to do for the Phone.
+- **Estimate (`eta_s`) revised during a phase.** `simplego_tor_status_public_v2()` keeps its fields; its `eta_s` is
+  now revised from the phase's real progress (consensus kilobytes received, microdescriptors fetched against
+  needed) and grows when a phase runs past its measured time, so it never stands still. New additive call
+  `simplego_tor_status_eta(sg_tor_eta_t *)` (PUBLIC): the same `eta_s`, the basis (`SG_TOR_ETA_PROGRESS` when it
+  comes from progress), the phase's progress in per mille and **`uncertain`** (1: past the measured time, or an
+  early rate under 20 %): show "about" or no number then.
+- **Lab switches, off by default** (not in the archive's default path until a board series has proven them):
+  `CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES` (a place at the region's start for requests of 256 KiB or more; 0 = none)
+  and `CONFIG_SIMPLEGO_TOR_STACKS_133` (smaller stacks for three of Tor's threads). The Phone leaves both off.

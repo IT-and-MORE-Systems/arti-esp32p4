@@ -96,11 +96,30 @@ void lab_region_row(const char *tag)
  * marks of Tor's threads (report only: never size a stack from them). */
 typedef struct { char name[16]; uint32_t stack_bytes, min_free, in_region; } lab_stack_mark_t;
 extern size_t sgtor_region_overhead(int64_t *out, size_t n);
+extern size_t sgtor_region_foreign(int64_t out[4]);   /* #133 */
+extern size_t sgtor_region_large_row(int64_t *out, size_t n);   /* #133 */
 extern size_t sgtor_region_stack_marks(lab_stack_mark_t *out, size_t max);
 extern size_t sgtor_region_left_sizes(uint32_t *out, size_t max);
 void lab_region131_rows(const char *tag)
 {
     if (!region_set) return;
+    /* #133: `foreign` read at one moment, and the large place. */
+    int64_t fx[4] = {0}, lg[18] = {0};
+    if (sgtor_region_foreign(fx) == 4 && sgtor_region_large_row(lg, 18) == 18) {
+        printf("SG133 {\"event\":\"region133\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"foreign\":%" PRId64
+               ",\"foreign_exact\":%" PRId64 ",\"foreign_tries\":%" PRId64 ",\"stack_bytes\":%" PRId64
+               ",\"large_len\":%" PRId64 ",\"large_free\":%" PRId64 ",\"large_largest\":%" PRId64
+               ",\"large_live_n\":%" PRId64 ",\"large_live\":%" PRId64 ",\"large_live_peak\":%" PRId64
+               ",\"large_in_small\":%" PRId64 ",\"small_in_large\":%" PRId64 ",\"large_refused\":%" PRId64
+               ",\"large_min\":%" PRId64 ",\"large_last\":[%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64
+               ",%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 "],\"internal_free\":%u,\"internal_lowest\":%u,"
+               "\"internal_largest\":%u}\n",
+               tag, esp_timer_get_time() / 1000, fx[0], fx[1], fx[2], fx[3], lg[0], lg[1], lg[2], lg[3], lg[4],
+               lg[5], lg[6], lg[7], lg[8], lg[9], lg[10], lg[11], lg[12], lg[13], lg[14], lg[15], lg[16], lg[17],
+               (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+               (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+               (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    }
     int64_t o[10] = {0};
     if (sgtor_region_overhead(o, 10) == 10) {
         printf("SG131 {\"event\":\"region_overhead\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%" PRId64

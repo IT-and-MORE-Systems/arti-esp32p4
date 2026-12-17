@@ -81,6 +81,22 @@
  * SPIRAM | 8BIT | 32BIT at the last priority: a plain PSRAM request fell into
  * the region when the device's PSRAM heap was full). */
 static const uint32_t s_region_caps[3] = { SGTOR_CAP_OWN, 0, 0 };
+/* #133: the large place at the region's start, a heap of its own with Tor's
+ * second private bit (PID6, also unused by ESP-IDF and the device). Requests of
+ * SGTOR_LARGE_MIN or more go there first; everything else goes to the rest of
+ * the region (PID7). Each side falls back to the other before anything is
+ * refused, so the region holds as much as before. Lab only, off by default:
+ * on the host it did not keep large requests from being refused once the
+ * small side was full (the small blocks then spill into the place as they
+ * split a freed hole without it); #133 removed the large requests at their
+ * source instead (docs/engineering/133-region-clean-results.md, 1.3). Size:
+ * Kconfig SIMPLEGO_TOR_REGION_LARGE_BYTES (0: no place, the region as in #131). */
+#define SGTOR_CAP_LARGE MALLOC_CAP_PID6
+static const uint32_t s_large_caps[3] = { SGTOR_CAP_LARGE, 0, 0 };
+#define SGTOR_LARGE_MIN ((size_t)256u * 1024u)
+#ifndef CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES
+#define CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES 0
+#endif
 
 /* Every heap_caps_malloc() of the image passes here (-Wl,--wrap, CMakeLists).
  * Only Tor's stack request (SGTOR_CAPS_STACK, made by FreeRTOS for a thread
@@ -89,9 +105,23 @@ static const uint32_t s_region_caps[3] = { SGTOR_CAP_OWN, 0, 0 };
  * IRAM, as heap_caps_malloc. */
 void *__real_heap_caps_malloc(size_t size, uint32_t caps);
 void *__wrap_heap_caps_malloc(size_t size, uint32_t caps);
+void __real_heap_caps_free(void *p);
+void __wrap_heap_caps_free(void *p);
+static void stack_made(void *p);
+static bool stack_gone(void *p);
+static void op_begin(void);
+static void op_end(void);
 IRAM_ATTR void *__wrap_heap_caps_malloc(size_t size, uint32_t caps)
 {
-    if (__builtin_expect(caps == SGTOR_CAPS_STACK, 0)) caps = SGTOR_CAP_OWN;
+    if (__builtin_expect(caps == SGTOR_CAPS_STACK, 0)) {
+        /* #133: a stack of Tor, followed (bytes) so that the foreign figure
+         * can be read exactly (sgtor_region_foreign). */
+        op_begin();
+        void *p = __real_heap_caps_malloc(size, SGTOR_CAP_OWN);
+        if (p) stack_made(p);
+        op_end();
+        return p;
+    }
     return __real_heap_caps_malloc(size, caps);
 }
 
@@ -123,13 +153,24 @@ static struct {
     atomic_size_t starts, not_empty_at_start, used_at_start;
     atomic_size_t wipes;       /* simplego_tor_region_wipe calls that wiped (#131) */
     atomic_size_t tor_bytes;   /* Tor's blocks in the region made here (heap block sizes; stacks not) */
+    uintptr_t large_hi;        /* #133: the large place is [lo, large_hi); 0: none */
+    size_t large_len;
+    atomic_size_t large_live, large_live_peak, large_n;          /* requests >= SGTOR_LARGE_MIN, live now */
+    atomic_size_t large_in_small, small_in_large, large_refused;  /* fallbacks between the two sides */
+    atomic_size_t large_log[8];                                  /* the last 8 large request sizes */
+    atomic_uint large_log_n;
+    atomic_uint ops_inflight;  /* #133: Tor's region operations under way (foreign snapshot) */
+    atomic_uint ops_gen;
+    atomic_size_t stack_bytes; /* #133: Tor's stack blocks in the region (made through the wrap) */
+    atomic_uintptr_t stk_ptr[32];
+    atomic_size_t stk_size[32];
     atomic_uintptr_t esc_ptr[SGTOR_ESCAPE_SLOTS];
     atomic_size_t esc_size[SGTOR_ESCAPE_SLOTS];
     const char *names[SGTOR_THREAD_NAMES];
     atomic_uint n_names;
 } R;
 
-static inline bool in_region(const void *p)
+static inline __attribute__((always_inline)) bool in_region(const void *p)
 {
     uintptr_t a = (uintptr_t)p;
     return a >= R.lo && a < R.hi;
@@ -143,8 +184,21 @@ esp_err_t simplego_tor_set_arena(void *base, size_t len)
     if (len < SGTOR_REGION_FLOOR) return ESP_ERR_INVALID_SIZE;
     if (!esp_ptr_external_ram(base) || !esp_ptr_external_ram((uint8_t *)base + len - 1)) return ESP_ERR_INVALID_ARG;
     intptr_t start = (intptr_t)base, end = start + (intptr_t)len;
-    esp_err_t rc = heap_caps_add_region_with_caps(s_region_caps, start, end);
+    /* #133: the large place first, at the region's start (when configured
+     * and the rest keeps at least the floor). */
+    size_t large = (size_t)CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES & ~(size_t)15u;
+    if (large && (large < SGTOR_LARGE_MIN || len < large + SGTOR_REGION_FLOOR)) large = 0;
+    intptr_t small_start = start + (intptr_t)large;
+    esp_err_t rc = heap_caps_add_region_with_caps(s_region_caps, small_start, end);
     if (rc != ESP_OK) return rc == ESP_ERR_INVALID_SIZE ? ESP_ERR_INVALID_SIZE : ESP_FAIL;
+    if (large) {
+        /* ESP-IDF cannot take a registered heap back: if the place is refused,
+         * its bytes stay unused (counted in large_len 0, the row shows it). */
+        if (heap_caps_add_region_with_caps(s_large_caps, start, small_start) == ESP_OK) {
+            R.large_hi = (uintptr_t)small_start;
+            R.large_len = large;
+        }
+    }
     R.lo = (uintptr_t)start;
     R.hi = (uintptr_t)end;
     R.len = len;
@@ -154,7 +208,81 @@ esp_err_t simplego_tor_set_arena(void *base, size_t len)
 
 /* ---- the figures ---------------------------------------------------------- */
 
-static size_t free_now(void) { return heap_caps_get_free_size(SGTOR_CAP_OWN); }
+static inline bool large_on(void) { return R.large_hi != 0; }
+static inline bool in_large(const void *p) { uintptr_t a = (uintptr_t)p; return a >= R.lo && a < R.large_hi; }
+static size_t free_now(void)
+{
+    return heap_caps_get_free_size(SGTOR_CAP_OWN) + (large_on() ? heap_caps_get_free_size(SGTOR_CAP_LARGE) : 0);
+}
+/* The region's heap info: both sides added (largest free: the larger one). */
+static void region_info(multi_heap_info_t *i)
+{
+    heap_caps_get_info(i, SGTOR_CAP_OWN);
+    if (!large_on()) return;
+    multi_heap_info_t l;
+    heap_caps_get_info(&l, SGTOR_CAP_LARGE);
+    i->total_free_bytes += l.total_free_bytes;
+    i->total_allocated_bytes += l.total_allocated_bytes;
+    if (l.largest_free_block > i->largest_free_block) i->largest_free_block = l.largest_free_block;
+    i->minimum_free_bytes += l.minimum_free_bytes;
+    i->allocated_blocks += l.allocated_blocks;
+    i->free_blocks += l.free_blocks;
+    i->total_blocks += l.total_blocks;
+}
+static size_t region_largest(void)
+{
+    size_t a = heap_caps_get_largest_free_block(SGTOR_CAP_OWN);
+    if (large_on()) { size_t b = heap_caps_get_largest_free_block(SGTOR_CAP_LARGE); if (b > a) a = b; }
+    return a;
+}
+
+/* #133: Tor's operations on the region, bracketed so that a reader can take
+ * the three terms of `foreign` at one moment (no operation under way and none
+ * begun while it read). */
+static IRAM_ATTR void op_begin(void) { atomic_fetch_add(&R.ops_inflight, 1); atomic_fetch_add(&R.ops_gen, 1); }
+static IRAM_ATTR void op_end(void) { atomic_fetch_add(&R.ops_gen, 1); atomic_fetch_sub(&R.ops_inflight, 1); }
+
+/* #133: Tor's stacks in the region, by block (the wrap above and below). */
+static IRAM_ATTR void stack_made(void *p)
+{
+    if (!in_region(p)) return;
+    size_t sz = heap_caps_get_allocated_size(p);
+    for (int i = 0; i < 32; i++) {
+        uintptr_t z = 0;
+        if (atomic_compare_exchange_strong(&R.stk_ptr[i], &z, (uintptr_t)p)) {
+            atomic_store(&R.stk_size[i], sz);
+            atomic_fetch_add(&R.stack_bytes, sz);
+            return;
+        }
+    }
+}
+static IRAM_ATTR bool stack_gone(void *p)
+{
+    for (int i = 0; i < 32; i++) {
+        uintptr_t want = (uintptr_t)p;
+        if (atomic_load_explicit(&R.stk_ptr[i], memory_order_relaxed) == want &&
+            atomic_compare_exchange_strong(&R.stk_ptr[i], &want, 0)) {
+            atomic_fetch_sub(&R.stack_bytes, atomic_exchange(&R.stk_size[i], 0));
+            return true;
+        }
+    }
+    return false;
+}
+/* Every heap_caps_free() of the image passes here (#133, -Wl,--wrap): a
+ * block in the region that is one of Tor's stacks (FreeRTOS frees a deleted
+ * task's stack with vPortFree -> heap_caps_free) is no longer counted. Every
+ * other block goes to ESP-IDF unchanged after two compares. */
+IRAM_ATTR void __wrap_heap_caps_free(void *p)
+{
+    if (__builtin_expect(p != NULL && in_region(p) && atomic_load_explicit(&R.stack_bytes, memory_order_relaxed) != 0, 0)) {
+        op_begin();
+        (void)stack_gone(p);
+        __real_heap_caps_free(p);
+        op_end();
+        return;
+    }
+    __real_heap_caps_free(p);
+}
 static size_t used_now(void) { size_t f = free_now(); return R.len > f ? R.len - f : 0; }
 
 static void atomic_max(atomic_size_t *a, size_t v)
@@ -221,6 +349,52 @@ uint32_t sgtor_heap_caps(void) { return atomic_load(&R.on) ? SGTOR_CAPS_STACK : 
 /* 1 if Tor lives in the region. */
 int sgtor_region_on(void) { return atomic_load(&R.on) ? 1 : 0; }
 
+/* #133: a large request is noted (live bytes, the last sizes). */
+static void large_made(void *p, size_t bytes)
+{
+    size_t sz = heap_caps_get_allocated_size(p);
+    if (sz < SGTOR_LARGE_MIN) return;   /* counted by block size, as large_freed */
+    size_t live = atomic_fetch_add(&R.large_live, sz) + sz;
+    atomic_max(&R.large_live_peak, live);
+    atomic_fetch_add(&R.large_n, 1);
+    unsigned k = atomic_fetch_add(&R.large_log_n, 1);
+    atomic_store(&R.large_log[k % 8], bytes);
+}
+static void large_freed(void *p)
+{
+    size_t sz = heap_caps_get_allocated_size(p);
+    if (sz < SGTOR_LARGE_MIN) return;
+    size_t v = atomic_load(&R.large_live);
+    while (!atomic_compare_exchange_weak(&R.large_live, &v, v > sz ? v - sz : 0)) {}
+    v = atomic_load(&R.large_n);
+    while (v && !atomic_compare_exchange_weak(&R.large_n, &v, v - 1)) {}
+}
+
+static void *alloc_caps(size_t bytes, size_t align, uint32_t caps)
+{
+    return align ? heap_caps_aligned_alloc(align, bytes, caps) : heap_caps_malloc(bytes, caps);
+}
+
+/* #133: a block in the region: a large request in the large place first, a
+ * small one in the rest first; each falls back to the other side. */
+static void *region_alloc(size_t bytes, size_t align)
+{
+    if (!large_on()) {
+        void *p = alloc_caps(bytes, align, SGTOR_CAPS_REGION);
+        if (p) large_made(p, bytes);
+        return p;
+    }
+    bool large = bytes >= SGTOR_LARGE_MIN;
+    uint32_t first = large ? SGTOR_CAP_LARGE : SGTOR_CAPS_REGION, second = large ? SGTOR_CAPS_REGION : SGTOR_CAP_LARGE;
+    void *p = alloc_caps(bytes, align, first);
+    if (!p) {
+        p = alloc_caps(bytes, align, second);
+        if (p) atomic_fetch_add(large ? &R.large_in_small : &R.small_in_large, 1);
+    }
+    if (p) large_made(p, bytes);
+    return p;
+}
+
 /* Every allocation of Tor (Rust and C). Alignment 0: the heap's own. */
 void *sgtor_heap_alloc(size_t bytes, size_t align)
 {
@@ -228,13 +402,17 @@ void *sgtor_heap_alloc(size_t bytes, size_t align)
         return align ? heap_caps_aligned_alloc(align, bytes, SGTOR_CAPS_PSRAM) : heap_caps_malloc(bytes, SGTOR_CAPS_PSRAM);
     }
     atomic_max(&R.biggest, bytes);
-    void *p = align ? heap_caps_aligned_alloc(align, bytes, SGTOR_CAPS_REGION) : heap_caps_malloc(bytes, SGTOR_CAPS_REGION);
+    op_begin();
+    void *p = region_alloc(bytes, align);
     if (p) {
         atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(p));
+        op_end();
         after_region_alloc();
         return p;
     }
+    op_end();
     refuse(bytes);
+    if (bytes >= SGTOR_LARGE_MIN) atomic_fetch_add(&R.large_refused, 1);
     if (bytes >= SGTOR_ESCAPE_MAX) return NULL;
     /* The reserve is gone too: never an abort. Outside, counted; the start stops. */
     if (!atomic_exchange(&R.below, true)) atomic_fetch_add(&R.low, 1);
@@ -247,7 +425,12 @@ void sgtor_heap_free(void *p)
 {
     if (!p) return;
     if (in_region(p)) {
+        op_begin();
+        large_freed(p);
         atomic_fetch_sub(&R.tor_bytes, heap_caps_get_allocated_size(p));
+        heap_caps_free(p);
+        op_end();
+        return;
     } else if (atomic_load(&R.on)) {
         /* #131: an escaped block (outside the region, in the device's heap)
          * is zeroed before it goes back: simplego_tor_region_wipe() cannot
@@ -256,6 +439,39 @@ void sgtor_heap_free(void *p)
         memset(p, 0, heap_caps_get_allocated_size(p));
     }
     heap_caps_free(p);
+}
+
+/* #133: resize a block of the region: in place when its side can; else on
+ * the side its new size prefers, then the other (null keeps the old block). */
+static void *region_realloc(void *p, size_t bytes, size_t before)
+{
+    op_begin();
+    bool was_large = p && heap_caps_get_allocated_size(p) >= SGTOR_LARGE_MIN;
+    if (was_large) large_freed(p);
+    void *q;
+    if (!large_on()) {
+        q = heap_caps_realloc(p, bytes, SGTOR_CAPS_REGION);
+    } else {
+        bool large = bytes >= SGTOR_LARGE_MIN;
+        uint32_t first = large ? SGTOR_CAP_LARGE : SGTOR_CAPS_REGION, second = large ? SGTOR_CAPS_REGION : SGTOR_CAP_LARGE;
+        q = heap_caps_realloc(p, bytes, first);
+        if (!q) {
+            q = heap_caps_realloc(p, bytes, second);
+            if (q) atomic_fetch_add(large ? &R.large_in_small : &R.small_in_large, 1);
+        }
+    }
+    if (q) {
+        atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(q));
+        atomic_fetch_sub(&R.tor_bytes, before);
+        large_made(q, bytes);
+    } else if (was_large) {
+        /* the old block stays: still live */
+        size_t sz = heap_caps_get_allocated_size(p);
+        atomic_fetch_add(&R.large_live, sz);
+        atomic_fetch_add(&R.large_n, 1);
+    }
+    op_end();
+    return q;
 }
 
 /* The heap's own realloc (in place when it can be; null keeps the old block).
@@ -272,18 +488,19 @@ void *sgtor_heap_realloc(void *p, size_t bytes)
     if (outside) {
         /* #131: moved into the region by hand, so that the old block is
          * zeroed before it goes back to the device's heap. */
-        q = heap_caps_malloc(bytes, SGTOR_CAPS_REGION);
+        op_begin();
+        q = region_alloc(bytes, 0);
+        if (q) atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(q));
+        op_end();
         if (q) {
             size_t old = heap_caps_get_allocated_size(p);
             memcpy(q, p, old < bytes ? old : bytes);
             sgtor_heap_free(p);
         }
     } else {
-        q = heap_caps_realloc(p, bytes, SGTOR_CAPS_REGION);
+        q = region_realloc(p, bytes, before);
     }
     if (q) {
-        atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(q));
-        atomic_fetch_sub(&R.tor_bytes, before);
         after_region_alloc();
         return q;
     }
@@ -304,13 +521,13 @@ void *sgtor_heap_realloc(void *p, size_t bytes)
 /* The largest block a request may get now. */
 size_t sgtor_heap_largest_free(void)
 {
-    return heap_caps_get_largest_free_block(atomic_load(&R.on) ? SGTOR_CAP_OWN : SGTOR_CAPS_PSRAM);
+    return atomic_load(&R.on) ? region_largest() : heap_caps_get_largest_free_block(SGTOR_CAPS_PSRAM);
 }
 
 /* Heap info of the heap Tor allocates from (resource rows, the save's gate). */
 void sgtor_heap_info(multi_heap_info_t *out)
 {
-    heap_caps_get_info(out, atomic_load(&R.on) ? SGTOR_CAP_OWN : SGTOR_CAPS_PSRAM);
+    if (atomic_load(&R.on)) region_info(out); else heap_caps_get_info(out, SGTOR_CAPS_PSRAM);
 }
 
 /* Events that stop a start (BLOCKED, reason MEMORY): the free part fell below
@@ -369,7 +586,7 @@ esp_err_t simplego_tor_region_stats(simplego_tor_region_stats_t *out)
     memset(out, 0, sizeof *out);
     if (!atomic_load(&R.on)) return ESP_ERR_INVALID_STATE;
     multi_heap_info_t i;
-    heap_caps_get_info(&i, SGTOR_CAP_OWN);
+    region_info(&i);
     out->len = R.len;
     out->used = R.len > i.total_free_bytes ? R.len - i.total_free_bytes : 0;
     out->peak = atomic_load(&R.peak);
@@ -406,7 +623,7 @@ size_t sgtor_region_row(int64_t *out, size_t n)
     simplego_tor_region_stats_t s;
     if (n < 20 || simplego_tor_region_stats(&s) != ESP_OK) return 0;
     multi_heap_info_t i;
-    heap_caps_get_info(&i, SGTOR_CAP_OWN);
+    region_info(&i);
     int64_t v[20] = {
         (int64_t)s.len, (int64_t)s.used, (int64_t)s.peak, (int64_t)s.peak_since_boot, (int64_t)s.largest_free,
         (int64_t)s.blocks, (int64_t)s.free_blocks, (int64_t)s.refused, (int64_t)s.refused_size, (int64_t)s.biggest,
@@ -475,6 +692,7 @@ static void region_walk(sgtor_walk_t *w)
     w->lo = R.lo;
     w->hi = R.hi;
     heap_caps_walk(SGTOR_CAP_OWN, region_walker, w);
+    if (large_on()) heap_caps_walk(SGTOR_CAP_LARGE, region_walker, w);
 }
 
 /* Tor's threads that still exist (running, or ended and waiting for the idle
@@ -515,7 +733,8 @@ esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out)
     out->left_bytes = w.used_bytes;
     out->not_wiped = c.left_nonzero;
     out->escaped_live = atomic_load(&R.escaped_live);
-    out->intact = heap_caps_check_integrity(SGTOR_CAP_OWN, false) ? 1 : 0;
+    out->intact = heap_caps_check_integrity(SGTOR_CAP_OWN, false) &&
+                  (!large_on() || heap_caps_check_integrity(SGTOR_CAP_LARGE, false)) ? 1 : 0;
     atomic_fetch_add(&R.wipes, 1);
     return out->intact && out->not_wiped == 0 ? ESP_OK : ESP_FAIL;
 }
@@ -559,6 +778,7 @@ size_t sgtor_region_left_sizes(uint32_t *out, size_t max)
     if (!atomic_load(&R.on)) return 0;
     sgtor_left_t l = { out, max, 0, R.lo, R.hi };
     heap_caps_walk(SGTOR_CAP_OWN, left_walker, &l);
+    if (large_on()) heap_caps_walk(SGTOR_CAP_LARGE, left_walker, &l);
     return l.n;
 }
 
@@ -654,4 +874,70 @@ unsigned sgtor_arena_history(sgtor_arena_block_t *out, unsigned max, uint32_t *s
     if (starts) *starts = (uint32_t)atomic_load(&R.starts);
     if (not_empty) *not_empty = (uint32_t)atomic_load(&R.not_empty_at_start);
     return 0;
+}
+
+/* ---- #133: the large place, the exact foreign figure, the stack plan ---- */
+
+/* Rows (archive side, #133): [large place bytes (0: none), its free bytes,
+ * its largest free block, large requests live now (count), their block bytes,
+ * their peak, large requests served on the small side, small requests served
+ * in the large place, large requests refused, the threshold, the last 8 large
+ * request sizes (newest last; 0: none yet)]. */
+size_t sgtor_region_large_row(int64_t *out, size_t n)
+{
+    if (n < 18 || !atomic_load(&R.on)) return 0;
+    int64_t v[18] = {
+        (int64_t)R.large_len,
+        large_on() ? (int64_t)heap_caps_get_free_size(SGTOR_CAP_LARGE) : 0,
+        large_on() ? (int64_t)heap_caps_get_largest_free_block(SGTOR_CAP_LARGE) : 0,
+        (int64_t)atomic_load(&R.large_n), (int64_t)atomic_load(&R.large_live), (int64_t)atomic_load(&R.large_live_peak),
+        (int64_t)atomic_load(&R.large_in_small), (int64_t)atomic_load(&R.small_in_large), (int64_t)atomic_load(&R.large_refused),
+        (int64_t)SGTOR_LARGE_MIN,
+    };
+    unsigned k = atomic_load(&R.large_log_n);
+    for (unsigned j = 0; j < 8; j++) {
+        unsigned idx = k + j;   /* oldest of the last 8 first */
+        v[10 + j] = k + j >= 8 ? (int64_t)atomic_load(&R.large_log[idx % 8]) : 0;
+    }
+    memcpy(out, v, sizeof v);
+    return 18;
+}
+
+/* #133: `foreign` read at one moment: [all block bytes in the region minus
+ * Tor's heap block bytes minus Tor's stack block bytes, 1 if the three terms
+ * were read with no operation of Tor's under way and none begun meanwhile
+ * (exact), the tries it took (at most 64), Tor's stack block bytes]. A
+ * foreign block (impossible by construction since #131) shows as a positive
+ * exact figure; Tor's own allocations no longer move it. */
+size_t sgtor_region_foreign(int64_t out[4])
+{
+    if (!atomic_load(&R.on)) return 0;
+    int64_t f = 0, st = 0;
+    int exact = 0, tries = 0;
+    while (tries < 64 && !exact) {
+        tries++;
+        unsigned g1 = atomic_load(&R.ops_gen);
+        if (atomic_load(&R.ops_inflight) != 0) continue;
+        multi_heap_info_t i;
+        region_info(&i);
+        size_t tor = atomic_load(&R.tor_bytes);
+        size_t stk = atomic_load(&R.stack_bytes);
+        unsigned g2 = atomic_load(&R.ops_gen);
+        f = (int64_t)i.total_allocated_bytes - (int64_t)tor - (int64_t)stk;
+        st = (int64_t)stk;
+        exact = g1 == g2 && atomic_load(&R.ops_inflight) == 0;
+    }
+    out[0] = f; out[1] = exact; out[2] = tries; out[3] = st;
+    return 4;
+}
+
+/* #133: 1 if the stack sizes of #133 are on (Kconfig SIMPLEGO_TOR_STACKS_133,
+ * lab only until the board has proven them), else 0 (the sizes as before). */
+int sgtor_stacks_133(void)
+{
+#if CONFIG_SIMPLEGO_TOR_STACKS_133
+    return 1;
+#else
+    return 0;
+#endif
 }

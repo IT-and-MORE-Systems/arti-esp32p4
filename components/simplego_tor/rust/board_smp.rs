@@ -133,9 +133,27 @@ const RUNTIME_STACK: usize = 200 * 1024;
 // marks (touched bytes) they failed: tor-dirpre at 16 KiB hit the stack guard
 // (its stack pointer went past 17.8 KB while only 6,804 B had been touched), so
 // those marks understate the need. See 115-load-download-results.md.
-const STACK_MAIN: usize = 48 * 1024;
-const STACK_DIRPRE: usize = 48 * 1024;
-const STACK_DIRSNAP: usize = 48 * 1024;
+const STACK_MAIN_48: usize = 48 * 1024;
+const STACK_DIRPRE_48: usize = 48 * 1024;
+const STACK_DIRSNAP_48: usize = 48 * 1024;
+// #133 (lab, Kconfig SIMPLEGO_TOR_STACKS_133, off by default): the larger of
+// twice #132's high-water mark and #115's ratio (17.8 KB reached against a
+// 6,804 B mark: 2.62 times), rounded up to 4 KiB, never below 12 KiB.
+// tor-main 6,092 B -> 16 KiB, tor-dirpre 13,976 B -> 36 KiB, tor-dirsnap
+// 13,820 B -> 36 KiB. The runtime's 200 KiB stays.
+const STACK_MAIN_133: usize = 16 * 1024;
+const STACK_DIRPRE_133: usize = 36 * 1024;
+const STACK_DIRSNAP_133: usize = 36 * 1024;
+unsafe extern "C" {
+    fn sgtor_stacks_133() -> i32;
+}
+fn stacks_133() -> bool { unsafe { sgtor_stacks_133() != 0 } }
+
+fn stack_main() -> usize { if stacks_133() { STACK_MAIN_133 } else { STACK_MAIN_48 } }
+
+fn stack_dirpre() -> usize { if stacks_133() { STACK_DIRPRE_133 } else { STACK_DIRPRE_48 } }
+
+fn stack_dirsnap() -> usize { if stacks_133() { STACK_DIRSNAP_133 } else { STACK_DIRSNAP_48 } }
 const RUNTIME_ROOM: i64 = (4 * RUNTIME_STACK + 512 * 1024) as i64;
 const MEMORY_MAX: usize = 8 * 1024 * 1024;
 /// Shortest time between two snapshot saves of one session (#084: flash wear).
@@ -328,8 +346,8 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     arti_client::lab_observe::dir_pack::set_thread_hook(|| unsafe { board::tor_task_priority(1) });
     dir_snapshot::preload_begin();
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
-    board::thread_next(c"tor-dirpre", STACK_DIRPRE);
-    let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(STACK_DIRPRE).spawn(move || {
+    board::thread_next(c"tor-dirpre", stack_dirpre());
+    let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(stack_dirpre()).spawn(move || {
         /// Ends the preload for every waiter, even after a panic.
         struct End;
         impl Drop for End { fn drop(&mut self) { arti_client::lab_observe::dir_snapshot::preload_end(); } }
@@ -621,8 +639,8 @@ fn start(provision: bool) -> i32 {
     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
-    board::thread_next(c"tor-main", STACK_MAIN);
-    let thread = std::thread::Builder::new().name("tor".into()).stack_size(STACK_MAIN).spawn(move || {
+    board::thread_next(c"tor-main", stack_main());
+    let thread = std::thread::Builder::new().name("tor".into()).stack_size(stack_main()).spawn(move || {
         let sink = svc().sink.clone();
         let rc = match session(stop2, provision) {
             Ok(()) => { st::set_svc(st::SVC_OFF); t::set_status(t::STATE_OFF, 0, "Tor off"); 0 }
@@ -815,6 +833,9 @@ pub extern "C" fn sgtor_status_raw(out: *mut st::Raw, size: usize) -> bool {
     }
     let circ = &arti_client::lab_observe::circ::OPEN;
     r.circ_open = circ.load(Relaxed);
+    // #133: Tor's channel kilobytes received since boot (wrapping), for the
+    // estimate's consensus progress (sg_tor_status.c).
+    r.pad2 = (svc().wire.rx.load(Relaxed) / 1024) as u32;
     r.circ_built = st::built_since(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     r.onion_streams = u32::try_from(t::counters().live_onion.load(Relaxed)).unwrap_or(u32::MAX);
     r.exit = super::arti::exit_path_state();
@@ -1194,8 +1215,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let snap = {
             let (snap_stop, policy, owner, sink, dirs) = (snap_stop.clone(), policy.clone(), owner.clone(), sink.clone(), dirs.clone());
             // #112: its own name, the Kconfig priority and core (FreeRTOS).
-            board::thread_next(c"tor-dirsnap", STACK_DIRSNAP);
-            std::thread::Builder::new().name("dirsnap".into()).stack_size(STACK_DIRSNAP).spawn(move || {
+            board::thread_next(c"tor-dirsnap", stack_dirsnap());
+            std::thread::Builder::new().name("dirsnap".into()).stack_size(stack_dirsnap()).spawn(move || {
                 unsafe { board::tor_lower_priority() };
                 let pause = || std::thread::sleep(Duration::from_millis(20));
                 let mut next = Instant::now() + Duration::from_secs(20);
