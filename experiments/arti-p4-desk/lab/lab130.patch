@@ -1,0 +1,582 @@
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 4132ee6..0d9f0f1 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -188,7 +188,7 @@ pub fn largest_free() -> usize {
+     #[cfg(target_os = "espidf")]
+     let real = unsafe { lab_largest_free() };
+     #[cfg(not(target_os = "espidf"))]
+-    let real = usize::MAX;
++    let real = one::free();
+     if sim != 0 { sim.min(real) } else { real }
+ }
+ 
+@@ -672,6 +672,212 @@ pub mod save_place {
+     }
+ }
+ 
++/// #130: one region for all of Tor (`sg_tor_arena.c`). The region is a heap
++/// of its own; every allocation of Tor comes from it (on the board the global
++/// allocator's inner heap, the C heap and the thread stacks). The archive's
++/// side here: the events that stop a start (the free part fell below the
++/// reserve, a refusal, a block that had to be made outside), Tor's Rust
++/// blocks still outside the region (by address), the rows, and the host twin
++/// (a region of `len` bytes over the process's heap: requested bytes plus a
++/// fixed overhead per block, no fragmentation).
++pub mod one {
++    use serde_json::{Value, json};
++    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++    /// Requests below this size are never refused (Rust would abort): from the
++    /// reserve, past it outside (counted). From it on a refusal is an error the
++    /// caller returns (the archive asks fallibly from `CONTIG` on).
++    pub const ESCAPE_MAX: usize = super::CONTIG;
++    /// Free bytes below which a start stops (BLOCKED, memory), and the re-arm.
++    pub const RESERVE: usize = 256 * 1024;
++    const REARM: usize = 128 * 1024;
++    /// Tor's Rust bytes and blocks live outside the region now, and the peak.
++    static OUT_BYTES: AtomicUsize = AtomicUsize::new(0);
++    static OUT_BLOCKS: AtomicUsize = AtomicUsize::new(0);
++    static OUT_PEAK: AtomicUsize = AtomicUsize::new(0);
++
++    #[cfg(target_os = "espidf")]
++    unsafe extern "C" {
++        fn sgtor_region_on() -> i32;
++        fn sgtor_region_short() -> usize;
++        fn sgtor_region_row(out: *mut i64, n: usize) -> usize;
++        fn sgtor_region_stacks(out: *mut i64);
++        fn sgtor_arena_bounds(lo: *mut usize, hi: *mut usize);
++        fn sgtor_arena_begin();
++    }
++    #[cfg(target_os = "espidf")]
++    static LO: AtomicUsize = AtomicUsize::new(0);
++    #[cfg(target_os = "espidf")]
++    static HI: AtomicUsize = AtomicUsize::new(0);
++
++    /// The device gave Tor its region (board), or the twin is on (host).
++    #[cfg(target_os = "espidf")]
++    pub fn on() -> bool { HI.load(Relaxed) != 0 || unsafe { sgtor_region_on() != 0 } }
++    #[cfg(target_os = "espidf")]
++    fn inside(p: usize) -> bool {
++        let mut hi = HI.load(Relaxed);
++        if hi == 0 {
++            if unsafe { sgtor_region_on() } == 0 { return false; }
++            let (mut lo, mut h) = (0usize, 0usize);
++            unsafe { sgtor_arena_bounds(&mut lo, &mut h) };
++            LO.store(lo, Relaxed);
++            HI.store(h, Relaxed);
++            hi = h;
++        }
++        p >= LO.load(Relaxed) && p < hi
++    }
++    /// A Rust block of Tor was made (board: counted if it is outside the region).
++    #[inline]
++    pub(super) fn made(p: *mut u8, size: usize) {
++        #[cfg(target_os = "espidf")]
++        if !inside(p as usize) {
++            let now = OUT_BYTES.fetch_add(size, Relaxed) + size;
++            OUT_BLOCKS.fetch_add(1, Relaxed);
++            OUT_PEAK.fetch_max(now, Relaxed);
++        }
++        #[cfg(not(target_os = "espidf"))]
++        { let _ = (p, size); after(); }
++    }
++    /// A Rust block of Tor is freed.
++    #[inline]
++    pub(super) fn gone(p: *mut u8, size: usize) {
++        #[cfg(target_os = "espidf")]
++        if !inside(p as usize) {
++            let _ = OUT_BYTES.fetch_update(Relaxed, Relaxed, |v| Some(v.saturating_sub(size)));
++            let _ = OUT_BLOCKS.fetch_update(Relaxed, Relaxed, |v| Some(v.saturating_sub(1)));
++        }
++        #[cfg(not(target_os = "espidf"))]
++        { let _ = (p, size); }
++    }
++    /// Events since boot that stop a start (BLOCKED, memory).
++    pub fn short() -> usize {
++        #[cfg(target_os = "espidf")]
++        { unsafe { sgtor_region_short() } }
++        #[cfg(not(target_os = "espidf"))]
++        { twin::LOW.load(Relaxed) + twin::REFUSED.load(Relaxed) + twin::ESCAPED.load(Relaxed) }
++    }
++    /// A start begins: the start's peak restarts at what is in use now.
++    pub fn begin() {
++        #[cfg(target_os = "espidf")]
++        unsafe { sgtor_arena_begin() };
++        #[cfg(not(target_os = "espidf"))]
++        twin::begin();
++    }
++    /// Row `region`: `heap` [len, used, peak (start), peak (boot), largest
++    /// free, blocks, free blocks, refused, last refused size, biggest request,
++    /// times below the reserve, escaped, escaped bytes, escaped live, escaped
++    /// live peak, escaped not followed, starts, used at the last start, Tor's
++    /// block bytes in the region, all block bytes in the region];
++    /// `stacks` [Tor threads with the stack in the region, bytes, Tor threads
++    /// with it outside, bytes, other tasks' stacks in the region];
++    /// `rust_outside` [bytes, blocks, peak]; `c_heap` [now, peak]; `foreign`:
++    /// block bytes in the region that are neither Tor's heap nor Tor's stacks
++    /// (a device request the device's heap could not serve; expected 0).
++    pub fn row() -> Value {
++        let outside = [OUT_BYTES.load(Relaxed), OUT_BLOCKS.load(Relaxed), OUT_PEAK.load(Relaxed)];
++        #[cfg(target_os = "espidf")]
++        {
++            let mut h = [0i64; 20];
++            let n = unsafe { sgtor_region_row(h.as_mut_ptr(), h.len()) };
++            let mut st = [0i64; 5];
++            if n != 0 { unsafe { sgtor_region_stacks(st.as_mut_ptr()) }; }
++            let foreign = if n != 0 { h[19] - h[18] - st[1].max(0) } else { 0 };
++            json!({"on":n != 0,"heap":if n != 0 { json!(h) } else { json!([]) },"stacks":st,
++                   "rust_outside":outside,"c_heap":crate::alloc::c_heap_now(),"foreign":foreign})
++        }
++        #[cfg(not(target_os = "espidf"))]
++        { json!({"on":on(),"twin":twin::stats(),"rust_outside":outside}) }
++    }
++
++    #[cfg(not(target_os = "espidf"))]
++    pub fn on() -> bool { twin::LEN.load(Relaxed) != 0 }
++    /// Host: turn the twin on (`len` > 0: region length; `overhead`: bytes
++    /// per block the heap adds) or off; its counters restart.
++    #[cfg(not(target_os = "espidf"))]
++    pub fn sim(len: usize, overhead: usize) {
++        use twin::*;
++        for c in [&PEAK, &PEAK_BOOT, &LOW, &REFUSED, &ESCAPED, &ESCAPED_BYTES, &STARTS, &USED_AT_START] { c.store(0, Relaxed); }
++        BELOW.store(false, Relaxed);
++        OVH.store(overhead, Relaxed);
++        LEN.store(len, Relaxed);
++    }
++    /// Host: what the twin counts in use now.
++    #[cfg(not(target_os = "espidf"))]
++    pub fn used() -> usize { twin::used() }
++    /// Host: the twin's free part (`usize::MAX` when off).
++    #[cfg(not(target_os = "espidf"))]
++    pub fn free() -> usize {
++        let len = twin::LEN.load(Relaxed);
++        if len == 0 { usize::MAX } else { len.saturating_sub(twin::used()) }
++    }
++    #[cfg(not(target_os = "espidf"))]
++    pub(super) enum Admit { Yes, Refuse, Escape }
++    /// Host: may a block grow the twin by `grow` bytes?
++    #[cfg(not(target_os = "espidf"))]
++    pub(super) fn admit(grow: usize) -> Admit {
++        use twin::*;
++        let len = LEN.load(Relaxed);
++        if len == 0 || used().saturating_add(grow).saturating_add(OVH.load(Relaxed)) <= len { return Admit::Yes; }
++        REFUSED.fetch_add(1, Relaxed);
++        if grow >= ESCAPE_MAX { return Admit::Refuse; }
++        if !BELOW.swap(true, Relaxed) { LOW.fetch_add(1, Relaxed); }
++        ESCAPED.fetch_add(1, Relaxed);
++        ESCAPED_BYTES.fetch_add(grow, Relaxed);
++        Admit::Escape
++    }
++    #[cfg(not(target_os = "espidf"))]
++    fn after() {
++        use twin::*;
++        let len = LEN.load(Relaxed);
++        if len == 0 { return; }
++        let u = used();
++        PEAK.fetch_max(u, Relaxed);
++        PEAK_BOOT.fetch_max(u, Relaxed);
++        let free = len.saturating_sub(u);
++        if free < RESERVE {
++            if !BELOW.swap(true, Relaxed) { LOW.fetch_add(1, Relaxed); }
++        } else if free >= RESERVE + REARM {
++            BELOW.store(false, Relaxed);
++        }
++    }
++    #[cfg(not(target_os = "espidf"))]
++    pub(super) mod twin {
++        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
++        pub static LEN: AtomicUsize = AtomicUsize::new(0);
++        pub static OVH: AtomicUsize = AtomicUsize::new(0);
++        pub static PEAK: AtomicUsize = AtomicUsize::new(0);
++        pub static PEAK_BOOT: AtomicUsize = AtomicUsize::new(0);
++        pub static LOW: AtomicUsize = AtomicUsize::new(0);
++        pub static BELOW: AtomicBool = AtomicBool::new(false);
++        pub static REFUSED: AtomicUsize = AtomicUsize::new(0);
++        pub static ESCAPED: AtomicUsize = AtomicUsize::new(0);
++        pub static ESCAPED_BYTES: AtomicUsize = AtomicUsize::new(0);
++        pub static STARTS: AtomicUsize = AtomicUsize::new(0);
++        pub static USED_AT_START: AtomicUsize = AtomicUsize::new(0);
++        /// Requested bytes of the process plus the heap's overhead per block.
++        pub fn used() -> usize {
++            super::super::CURRENT.load(Relaxed) + super::super::BLOCKS.load(Relaxed) * OVH.load(Relaxed)
++        }
++        pub fn begin() {
++            if LEN.load(Relaxed) == 0 { return; }
++            let u = used();
++            STARTS.fetch_add(1, Relaxed);
++            USED_AT_START.store(u, Relaxed);
++            PEAK.store(u, Relaxed);
++            if u + super::RESERVE + super::REARM <= LEN.load(Relaxed) { BELOW.store(false, Relaxed); }
++        }
++        /// [len, used, peak (start), peak (since `sim`), times below the
++        /// reserve, refused, escaped, escaped bytes, starts, used at the last start].
++        pub fn stats() -> [usize; 10] {
++            [LEN.load(Relaxed), used(), PEAK.load(Relaxed), PEAK_BOOT.load(Relaxed), LOW.load(Relaxed),
++             REFUSED.load(Relaxed), ESCAPED.load(Relaxed), ESCAPED_BYTES.load(Relaxed), STARTS.load(Relaxed),
++             USED_AT_START.load(Relaxed)]
++        }
++    }
++}
++
++/// #130: the `region` row (`one::row`).
++pub fn region_row() -> serde_json::Value { one::row() }
++
+ /// #113: a start begins: the region is laid out again (it is empty).
+ /// #114: the directory's texts grow in steps in the text place (no first
+ /// guess) when there is a region whose text place starts where the texts open.
+@@ -684,6 +890,8 @@ fn region_begin() {
+     if t != 0 {
+         if save_place::held() { save_place::HELD_AT_START.fetch_add(1, Relaxed); } else { region::begin(); }
+     }
++    // #130: the one region (its start peak restarts; a no-op without one).
++    one::begin();
+ }
+ 
+ /// #113: (normal heap now, normal heap peak, region bytes live now, region refusals).
+@@ -709,8 +917,11 @@ fn fits(size: usize) -> bool {
+ 
+ /// #112: refusals so far: (count, size of the last, largest free block then, session step then).
+ pub fn short() -> (usize, usize, usize, u8) {
+-    (SHORT_COUNT.load(Relaxed), SHORT_SIZE.load(Relaxed), SHORT_LARGEST.load(Relaxed), SHORT_STEP.load(Relaxed))
++    (short_total(), SHORT_SIZE.load(Relaxed), SHORT_LARGEST.load(Relaxed), SHORT_STEP.load(Relaxed))
+ }
++/// #130: refusals of the archive plus the one region's events (the free part
++/// below the reserve, refusals, blocks made outside).
++fn short_total() -> usize { SHORT_COUNT.load(Relaxed) + one::short() }
+ 
+ /// #112: the largest single request seen (granted or not).
+ pub fn biggest() -> usize { BIGGEST.load(Relaxed) }
+@@ -718,14 +929,14 @@ pub fn biggest() -> usize { BIGGEST.load(Relaxed) }
+ /// #112: a start stops with BLOCKED (memory) when its ceiling was crossed or
+ /// a large block was refused since `since` (a `short().0` taken at its start).
+ pub fn memory_stop_since(since: usize) -> bool {
+-    CEILING_HIT.load(Relaxed) != 0 || SHORT_COUNT.load(Relaxed) > since
++    CEILING_HIT.load(Relaxed) != 0 || short_total() > since
+ }
+ static START_SHORT: AtomicUsize = AtomicUsize::new(0);
+ /// #112: a start begins: refusals before it do not stop it. #113: and the
+ /// region (if any) is laid out again, and the normal heap's peak restarts.
+ pub fn start_mark() {
+-    START_SHORT.store(SHORT_COUNT.load(Relaxed), Relaxed);
+     region_begin();
++    START_SHORT.store(short_total(), Relaxed);
+     normal_peak_reset();
+ }
+ /// #112: `memory_stop_since` the last `start_mark`.
+@@ -823,9 +1034,12 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+         }
+         if to_region(l.size()) { return region_alloc(l, false); }
+         if !fits(l.size()) { return std::ptr::null_mut(); }
++        #[cfg(not(target_os = "espidf"))]
++        if let one::Admit::Refuse = one::admit(l.size()) { return std::ptr::null_mut(); }
+         let p = unsafe { self.0.alloc(l) };
+         if !p.is_null() {
+             live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in();
++            one::made(p, l.size());
+             #[cfg(not(target_os = "espidf"))]
+             sites::live_add(p as usize, l.size());
+         }
+@@ -840,9 +1054,12 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+         }
+         if to_region(l.size()) { return region_alloc(l, true); }
+         if !fits(l.size()) { return std::ptr::null_mut(); }
++        #[cfg(not(target_os = "espidf"))]
++        if let one::Admit::Refuse = one::admit(l.size()) { return std::ptr::null_mut(); }
+         let p = unsafe { self.0.alloc_zeroed(l) };
+         if !p.is_null() {
+             live_add(p as usize, l.size()); note(l.size(), l.size(), 0); block_in();
++            one::made(p, l.size());
+             #[cfg(not(target_os = "espidf"))]
+             sites::live_add(p as usize, l.size());
+         }
+@@ -869,6 +1086,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+         live_remove(p as usize, l.size());
+         #[cfg(not(target_os = "espidf"))]
+         sites::live_remove(p as usize);
++        one::gone(p, l.size());
+         unsafe { self.0.dealloc(p, l) };
+         CURRENT.fetch_sub(l.size(), Relaxed);
+         BLOCKS.fetch_sub(1, Relaxed);
+@@ -954,6 +1172,10 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+             return q;
+         }
+         if new > l.size() && !fits(new) { return std::ptr::null_mut(); }
++        #[cfg(not(target_os = "espidf"))]
++        if new > l.size() {
++            if let one::Admit::Refuse = one::admit(new - l.size()) { return std::ptr::null_mut(); }
++        }
+         // #112: on the board the heap's own realloc (in place when it can be:
+         // always for a shrink), not GlobalAlloc's default, which makes a second
+         // block of the new size and copies (a 3.6 MB text's `shrink_to_fit`
+@@ -967,6 +1189,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+             live_remove(p as usize, l.size()); live_add(q as usize, new); note(new, new, l.size());
+             #[cfg(not(target_os = "espidf"))]
+             { sites::live_remove(p as usize); sites::live_add(q as usize, new); }
++            one::gone(p, l.size());
++            one::made(q, new);
+         }
+         q
+     }
+@@ -1026,3 +1250,6 @@ unsafe extern "C" {
+ fn c_current() -> usize { let mut v = [0usize; 2]; unsafe { tor_c_heap(v.as_mut_ptr(), 2) }; v[0] }
+ #[cfg(target_os = "espidf")]
+ fn c_take() -> usize { unsafe { tor_c_heap_take() } }
++/// #130: Tor's C heap [now, peak] (board).
++#[cfg(target_os = "espidf")]
++pub(crate) fn c_heap_now() -> [usize; 2] { let mut v = [0usize; 2]; unsafe { tor_c_heap(v.as_mut_ptr(), 2) }; v }
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index 90879f8..dc637ee 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -28,8 +28,22 @@ static WATCH_LATE_PARSE: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomi
+ #[allow(dead_code)]
+ mod capability;
+ 
++/// #130: Tor's heap. With a region from the device (`simplego_tor_set_arena`)
++/// every block comes from it and goes back to it (`sg_tor_arena.c`); without
++/// one from the PSRAM heap as before (`lab_alloc`). Freed through `lab_free`,
++/// which follows a block that had to be made outside a full region.
++pub struct TorHeap;
++unsafe extern "C" {
++    fn lab_alloc(bytes: usize, align: usize) -> *mut u8;
++    fn lab_free(p: *mut u8);
++}
++unsafe impl std::alloc::GlobalAlloc for TorHeap {
++    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 { unsafe { lab_alloc(l.size(), l.align()) } }
++    unsafe fn dealloc(&self, p: *mut u8, _: std::alloc::Layout) { unsafe { lab_free(p) } }
++}
++
+ #[global_allocator]
+-static HEAP: alloc::Counting<capability::CapabilityHeap> = alloc::Counting(capability::CapabilityHeap);
++static HEAP: alloc::Counting<TorHeap> = alloc::Counting(TorHeap);
+ 
+ unsafe extern "C" {
+     /// internal free/min/largest, PSRAM free/min/largest, DMA free, tasks, station epoch, alloc failures
+@@ -147,7 +161,9 @@ impl client::Sink for Board {
+                "mdspool":arti_client::lab_observe::dir::dirclient_card::spool_stats(),
+                "cardfiles":arti_client::lab_observe::dir::dirclient_card::gate::counts(),
+                "cardphase":arti_client::lab_observe::dir::dirclient_card::gate::phase_counts(),
+-               "mdfault":arti_client::lab_observe::dir_snapshot::md_fault_stats()})
++               "mdfault":arti_client::lab_observe::dir_snapshot::md_fault_stats(),
++               // #130: the one region (sg_tor_arena.c) and what of Tor is outside it.
++               "region":alloc::region_row()})
+     }
+ }
+ 
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index 50cab52..fac4623 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -320,11 +320,9 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+     let in_place = place.is_some();
+     drop(place);
+     r.map(|mut row| {
+-        if in_place {
+-            // [scopes, refused busy, peak bytes in the place, span used, place size,
+-            //  blocks cut, overflow blocks, alive at end, normal heap at begin, its peak,
+-            //  held now, starts that found it held]
+-            let s = crate::alloc::save_place::stats();
++        // #130: the save's rows also without a place (one region: the save
++        // works on Tor's one heap, `region` in `res`).
++        {
+             row["checks"] = json!(save_checks());
+             // #124: [waited checks, last wait ms, missing at the save, waits that reached the limit]
+             row["md_wait"] = json!(md_wait_stats());
+@@ -334,6 +332,14 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             row["cardphase"] = json!(card_gate::phase_counts());
+             // #127: [flushes that found the md file not as written, texts dropped after a refusal].
+             row["mdfault"] = json!(arti_client::lab_observe::dir_snapshot::md_fault_stats());
++            // #130: Tor's heap during the save (`save_heap` in the save's own row covers it).
++            row["region"] = crate::alloc::region_row();
++        }
++        if in_place {
++            // [scopes, refused busy, peak bytes in the place, span used, place size,
++            //  blocks cut, overflow blocks, alive at end, normal heap at begin, its peak,
++            //  held now, starts that found it held]
++            let s = crate::alloc::save_place::stats();
+             row["place"] = json!({"peak":s[2],"span":s[3],"size":s[4],"cut":s[5],"overflow":s[6],"alive_at_end":s[7],
+                                   "normal_before":s[8],"normal_peak":s[9],"held_after":s[10] != 0,"scopes":s[0],"busy":s[1]});
+         }
+diff --git a/p4-tor/tests/region_130.rs b/p4-tor/tests/region_130.rs
+new file mode 100644
+index 0000000..7745fd9
+--- /dev/null
++++ b/p4-tor/tests/region_130.rs
+@@ -0,0 +1,177 @@
++//! #130: one region for all of Tor, on the host (the twin, `alloc::one`): a
++//! region of a fixed length over Tor's Rust heap (requested bytes plus a fixed
++//! overhead per block; the board's TLSF heap, its C heap and stacks are not
++//! modelled here: their figures come from the board).
++//!
++//! Own tests (run alone, `--test-threads=1`: the allocator's state is global):
++//! - `region_full_blocks_the_start_and_recovers`: the free part falls below
++//!   the reserve: the start stops (BLOCKED, reason MEMORY = 6); a large request
++//!   that does not fit is refused (an error, never an abort); a small one past
++//!   the end is served and counted (never an abort); after the stop the next
++//!   start finds the region as before and runs.
++//! - `stop_and_start_leave_the_region_as_before`: three starts with a runtime
++//!   and its threads, each stopped: what is in use after each stop is what was
++//!   in use before the first start (nothing of a start is kept).
++//!
++//! The flows (the tests of #120 to #127, included as modules, under this
++//! file's counting allocator): run one flow per process with the twin on,
++//! `a000_twin_on FLOW zzz_twin_report` (`--exact --test-threads=1
++//! --include-ignored`, tests run in name order; both are ignored otherwise): `zzz_twin_report` prints the flow's peak in the region and
++//! fails if anything was refused or made outside the region.
++use p4_tor::alloc::{self, one, Counting};
++use std::alloc::System;
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++
++const MIB: usize = 1 << 20;
++/// The heap's overhead per block assumed by the twin (TLSF header and rounding).
++const OVERHEAD: usize = 8;
++/// The board's figures outside the Rust heap that the region also holds
++/// (#128): Tor's thread stacks and the C heap's peak.
++const STACKS: usize = 1_253_376;
++const C_HEAP: usize = 96_576;
++/// The region (#130's proposal) and the Rust heap's share of it.
++const REGION: usize = 8_000_000;
++const RUST_SHARE: usize = REGION - STACKS - C_HEAP;
++
++#[path = "stream_120.rs"] mod stream_120;
++#[path = "refresh_121.rs"] mod refresh_121;
++#[path = "cold_122.rs"] mod cold_122;
++#[path = "md_123.rs"] mod md_123;
++#[path = "save_wait_124.rs"] mod save_wait_124;
++#[path = "files_125.rs"] mod files_125;
++#[path = "md_fault_127.rs"] mod md_fault_127;
++#[path = "card_phase_127.rs"] mod card_phase_127;
++
++/// Refusals before the flow (large requests refused by the largest-block check).
++static SHORT_AT_START: AtomicUsize = AtomicUsize::new(0);
++
++/// Twin on for the flow that runs next: the share of the region the Rust heap
++/// has (`SG_TWIN_130` bytes instead, to measure a flow's peak unbounded).
++#[test]
++#[ignore = "flow runs only: a000_twin_on FLOW zzz_twin_report --include-ignored"]
++fn a000_twin_on() {
++    let len = std::env::var("SG_TWIN_130").ok().and_then(|v| v.parse().ok()).unwrap_or(RUST_SHARE);
++    one::sim(len, OVERHEAD);
++    alloc::start_mark();
++    SHORT_AT_START.store(alloc::short().0, Relaxed);
++}
++
++/// The flow's figures; fails on a refusal or a block made outside.
++#[test]
++#[ignore = "flow runs only"]
++fn zzz_twin_report() {
++    let s = one::row();
++    let t = s["twin"].as_array().cloned().unwrap_or_default();
++    let v = |i: usize| t.get(i).and_then(|x| x.as_u64()).unwrap_or(0) as usize;
++    let (len, peak, low, escaped) = (v(0), v(3), v(4), v(6));
++    // Refused by the twin, or by the largest-block check (requests of 1 MiB or more).
++    let refused = v(5) + alloc::short().0.saturating_sub(SHORT_AT_START.load(Relaxed) + low + v(5) + escaped);
++    let line = serde_json::json!({"event":"region_twin","len":len,"rust_peak":peak,"with_board_stacks_and_c":peak + STACKS + C_HEAP,
++        "region":REGION,"margin":REGION as i64 - (peak + STACKS + C_HEAP) as i64,"below_reserve":low,"refused":refused,
++        "escaped":escaped,"heap_peak":alloc::heap().peak,"blocks_peak":alloc::heap().blocks_peak});
++    println!("P4TOR {line}");
++    assert!(len != 0, "a000_twin_on did not run first");
++    assert_eq!(escaped, 0, "a block of Tor was made outside the region");
++    assert_eq!(refused, 0, "the region refused a request");
++}
++
++static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
++
++#[test]
++fn region_full_blocks_the_start_and_recovers() {
++    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
++    // A region with 6 MiB above what the process holds now.
++    one::sim(one::used() + 6 * MIB, OVERHEAD);
++    alloc::start_mark();
++    assert!(!alloc::memory_stop(), "an empty region does not stop the start");
++    let short0 = alloc::short().0;
++
++    // The start fills the region in 256 KiB blocks until the free part falls
++    // below the reserve: the start stops (BLOCKED, MEMORY).
++    let mut held: Vec<Vec<u8>> = Vec::new();
++    while one::free() >= one::RESERVE {
++        let mut b = Vec::with_capacity(256 * 1024);
++        b.resize(256 * 1024, 1u8);
++        held.push(b);
++    }
++    assert!(alloc::memory_stop(), "below the reserve: the start stops");
++    assert_eq!(p4_tor::sgtor::status::BLOCKED_MEMORY, 6, "BLOCKED, reason MEMORY");
++    // A large request that does not fit: refused, an error the caller returns.
++    let mut big: Vec<u8> = Vec::new();
++    assert!(big.try_reserve_exact(2 * MIB).is_err(), "refused, never an abort");
++    // Small requests past the end: served from the reserve, then (counted)
++    // outside, never an abort.
++    for _ in 0..64 { held.push(vec![2u8; 8 * 1024]); }
++    let row = one::row();
++    let t = row["twin"].as_array().unwrap();
++    assert!(t[4].as_u64().unwrap() >= 1, "below the reserve counted");
++    assert!(t[5].as_u64().unwrap() >= 1, "the refusal counted");
++    assert!(alloc::short().0 > short0);
++
++    // The stop frees what the start held; the next start runs.
++    drop(held);
++    drop(big);
++    alloc::start_mark();
++    assert!(!alloc::memory_stop(), "the next start is not stopped by the last one's events");
++    let mut again: Vec<u8> = Vec::new();
++    assert!(again.try_reserve_exact(2 * MIB).is_ok(), "the region serves again");
++    drop(again);
++    one::sim(0, 0);
++}
++
++/// Bytes the twin counts in use (Rust heap of the process plus overhead).
++fn in_use() -> usize { one::used() }
++
++#[test]
++fn stop_and_start_leave_the_region_as_before() {
++    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
++    one::sim(256 * MIB, OVERHEAD);
++    // One start before the count: what a first start makes once (lazy statics)
++    // stays for the boot, as on the board.
++    fn one_start(n: usize) -> usize {
++        alloc::start_mark();
++        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(2)
++            .enable_all().build().unwrap();
++        let done = std::sync::Arc::new(AtomicUsize::new(0));
++        rt.block_on(async {
++            let mut tasks = Vec::new();
++            for i in 0..16 {
++                let d = done.clone();
++                tasks.push(tokio::spawn(async move {
++                    // Blocks of every size, some kept to the end of the task.
++                    let mut keep: Vec<Vec<u8>> = Vec::new();
++                    for k in 0..200usize {
++                        let sz = 16 + (k * 7919 + i * 104_729) % (96 * 1024);
++                        let v = vec![k as u8; sz];
++                        if k % 5 == 0 { keep.push(v); }
++                        if k % 50 == 0 { tokio::task::yield_now().await; }
++                    }
++                    let b = tokio::task::spawn_blocking(move || vec![1u8; 512 * 1024].len()).await.unwrap();
++                    d.fetch_add(b + keep.len(), Relaxed);
++                }));
++            }
++            for t in tasks { t.await.unwrap(); }
++        });
++        let peak = one::row()["twin"][2].as_u64().unwrap() as usize;
++        drop(rt);  // the stop: the runtime's threads end, their memory goes back
++        assert_eq!(done.load(Relaxed), 16 * (512 * 1024 + 40), "start {n} did its work");
++        peak
++    }
++    let _ = one_start(0);
++    let before = in_use();
++    let mut after = Vec::new();
++    for n in 1..=3 {
++        let peak = one_start(n);
++        assert!(peak > before + MIB, "start {n} used the region");
++        after.push(in_use());
++    }
++    println!("P4TOR {}", serde_json::json!({"event":"stop_start","before":before,"after":after}));
++    for (n, a) in after.iter().enumerate() {
++        assert!(*a <= before + 4096, "after stop {} the region holds {} B more than before the first start", n + 1, a.saturating_sub(before));
++    }
++    assert_eq!(one::row()["twin"][6].as_u64().unwrap(), 0, "nothing made outside");
++    one::sim(0, 0);
++}

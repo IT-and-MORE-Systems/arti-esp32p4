@@ -80,7 +80,9 @@ pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
     let (nn, np, al, ar) = crate::alloc::normal();
     svc().sink.emit(json!({"event":"mem_tor","tag":tag,"ms":boot_ms(),"heap":[h.current,h.peak],"blocks":[h.blocks,h.blocks_peak],
         "c_heap":[c.0,c.1],"live_large":[n,bytes],"peak_top":top,"peak_top_level":level,"large_untracked":lost,
-        "normal":[nn,np],"arena":[al,ar],"save_checks":warm::save_checks(),"place_idle":crate::alloc::save_place::idle()}));
+        "normal":[nn,np],"arena":[al,ar],"save_checks":warm::save_checks(),"place_idle":crate::alloc::save_place::idle(),
+        // #130: the one region (all of Tor) and what of Tor is outside it.
+        "region":crate::alloc::region_row()}));
 }
 
 /// #102 lab: a directory update now: an ordinary one (a diff when possible)
@@ -155,6 +157,11 @@ const DIR_INTERVAL: Duration = Duration::from_secs(600);
 /// needs no second block, so a heap that passes the rule but has no such hole
 /// defers the save to the next check instead of aborting.)
 const SAVE_NEED_FREE: i64 = 2 * 1024 * 1024;
+/// #130: with one region for all of Tor the free figure is the region's (Tor's
+/// own heap): a save needed 0.8 to 1.4 MB more than Tor held when it began
+/// (#128, `save_heap`: A +0.82 MB, C +1.12 MB, E +1.37 MB), plus the region's
+/// reserve. Below it the save waits (checked again after 60 s).
+const SAVE_NEED_FREE_REGION: i64 = 1_310_720 + crate::alloc::one::RESERVE as i64;
 const SAVE_NEED_LARGEST: i64 = 768 * 1024;
 const RES_INTERVAL: Duration = Duration::from_secs(60);
 /// #092: the clock is re-estimated from Arti's channels this often.
@@ -1206,7 +1213,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
                             waited += 1; next = Instant::now(); continue;
                         }
-                    } else if free < SAVE_NEED_FREE || largest < SAVE_NEED_LARGEST {
+                    } else if free < if crate::alloc::one::on() { SAVE_NEED_FREE_REGION } else { SAVE_NEED_FREE }
+                              || largest < SAVE_NEED_LARGEST {
                         next = Instant::now() + Duration::from_secs(60);
                         deferred += 1;
                         continue;
@@ -1218,7 +1226,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         row["waited_text_place"] = json!(waited);
                         row["deferred_low_memory"] = json!(deferred);
                         row["psram_before"] = json!([free, largest]);
-                        row["need"] = json!([SAVE_NEED_FREE, SAVE_NEED_LARGEST]);
+                        row["need"] = json!([if crate::alloc::one::on() { SAVE_NEED_FREE_REGION } else { SAVE_NEED_FREE }, SAVE_NEED_LARGEST]);
                         row["res"] = sink.resources();
                         row["flash"] = board::flash_stats();
                         sink.emit(row);

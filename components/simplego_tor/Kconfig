@@ -45,15 +45,27 @@ menu "SimpleGo Tor"
             allocation failure. Measured lowest passing values on the desk board
             (#103): warm 12 MiB, cold 17 MiB.
 
+    config SIMPLEGO_TOR_REGION_BYTES
+        int "Size of Tor's region, in bytes (simplego_tor_set_arena)"
+        range 2097152 33554432
+        default 8000000
+        help
+            #130: the size a device gives simplego_tor_set_arena() (the same
+            value as SIMPLEGO_TOR_ARENA_MIN_BYTES). The region holds all of
+            Tor: its Rust heap of every size, its C heap and the stacks of its
+            threads; nothing of Tor's comes from the device's heaps. 8,000,000
+            B: Tor's peak measured in the region plus its margin,
+            docs/engineering/130-one-region-results.md. The component does not
+            reserve the region itself; the device takes it at boot (one block
+            of its PSRAM heap) and passes this size.
+
     config SIMPLEGO_TOR_ARENA_THRESHOLD_KB
-        int "Allocations of Tor from this size on go to the arena, in KiB"
+        int "Allocations of Tor from this size on go to the arena, in KiB (no effect since #130)"
         range 256 16384
         default 1024
         help
-            Only with a region from simplego_tor_set_arena(): every Tor
-            allocation of at least this size is made in the region, never in
-            the normal heap; smaller ones stay in the normal PSRAM heap. Without
-            a region this has no effect.
+            #113/#114 only. Since #130 every allocation of Tor is made in the
+            region whatever its size; this value is not used.
 
     config SIMPLEGO_TOR_TASK_PRIORITY
         int "FreeRTOS priority of Tor's threads"

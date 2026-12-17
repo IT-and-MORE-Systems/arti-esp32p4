@@ -5,7 +5,9 @@
 param([string]$Lab = 'D:/t82', [string]$Out = 'D:/t92/desk', [string]$SimpleGo = 'D:/t86/simplego',
       [string]$Core = '5232f3f', [string]$Private = 'C:/Projects/SimpleGo-private/092', [switch]$SkipRust,
       [string]$Relay = 'relay-dns.defaults', [switch]$ExitOff, [switch]$NoXip, [int]$PhoneHeapKB = 0,
-      [int]$ArenaKB = 0, [int]$TorPriority = 0)
+      [int]$ArenaKB = 0, [int]$TorPriority = 0, [int]$ArenaBytes = 0)
+# #130: -ArenaBytes B (LAB ONLY, with -PhoneHeapKB): the region in bytes (all of
+# Tor since #130; 8,000,000 is not a whole KiB); wins over -ArenaKB.
 # #113: -ArenaKB KB (LAB ONLY, with -PhoneHeapKB): a Phone-like boot first reserves
 # a region of KB for Tor (simplego_tor_set_arena), then makes the Phone-like heap
 # outside it (blocks of at most 1.0 MB). -TorPriority N: Tor's threads at
@@ -60,7 +62,7 @@ if ($NoXip) {
     Copy-Item "$PSScriptRoot/../device/sdkconfig.noxip" $dev -Force
     $defaults += ";$dev/sdkconfig.noxip"
 }
-$idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$defaults", '-D', "DESK_XIP_OFF=$([int][bool]$NoXip)", '-D', "DESK_PHONE_HEAP_KB=$PhoneHeapKB", '-D', "DESK_ARENA_KB=$ArenaKB",
+$idfArgs = @('-C', $dev, '-B', $buildDir, '-D', "SDKCONFIG=$Out/sdkconfig", '-D', "SDKCONFIG_DEFAULTS=$defaults", '-D', "DESK_XIP_OFF=$([int][bool]$NoXip)", '-D', "DESK_PHONE_HEAP_KB=$PhoneHeapKB", '-D', "DESK_ARENA_KB=$ArenaKB", '-D', "DESK_ARENA_BYTES=$ArenaBytes",
              '-D', 'IDF_TARGET=esp32p4', '-D', "SIMPLEGO_DIR=$SimpleGo", '-D', "SIMPLEGO_TOR_DIR=$torDir")
 if (-not $SkipRust) {
     # 1. Configure without the archive: the Rust build needs the toolchain flags and config.

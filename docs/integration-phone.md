@@ -783,3 +783,56 @@ section 25: the card mount's `max_files` must leave Tor 2 files beside the app's
 | | |
 | --- | --- |
 | Archive 0.127.0 | 65,186,582 B, SHA-256 `bb76df66d4a1853bfa228049da9c966ff19524e619cbcdae75ab555946c35863`, pinned; no lab symbol; Phone link check **PASS** (build only) |
+
+## 27. One region for all of Tor (#130)
+
+**Lab only so far** (desk image r130a, no archive yet; 0.127.0 stays pinned and keeps section 26). This section is
+for the archive that will carry #130. Details: [#130 results](engineering/130-one-region-results.md).
+
+The region becomes Tor's **whole** memory: its Rust heap of every size, its C heap and the stacks of its threads. The
+#114 places are gone. The call is the same; only the size and the rules around it change.
+
+```c
+/* at boot, before simplego_tor_start() and before anything of Tor allocates */
+#include "simplego_tor_start.h"
+static void *tor_region;
+tor_region = heap_caps_aligned_alloc(16, SIMPLEGO_TOR_ARENA_MIN_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+ESP_ERROR_CHECK(simplego_tor_set_arena(tor_region, SIMPLEGO_TOR_ARENA_MIN_BYTES));   /* 8,000,000 B */
+sgtor_set_start_ceiling(0);   /* the region bounds Tor; no ceiling needed */
+```
+
+- **Size:** `SIMPLEGO_TOR_ARENA_MIN_BYTES` = **8,000,000 B** (Kconfig `SIMPLEGO_TOR_REGION_BYTES`, the same value).
+  #128's board figures in one heap: about 7.8 to 8.0 MB at the worst case (a save after a cold start under load); the
+  margin is small and the board series of r130a decides it.
+- **What the Phone no longer reserves outside the region:** Tor's heap outside the region (4.7 to 7.2 MB peak in
+  #128), its C heap (about 0.1 MB) and its thread stacks (1,253,376 B). Tor's PSRAM need is the region and nothing
+  else: about **7.0 MB less PSRAM at Tor's peak** than with 0.127.0 (7 MiB region plus up to about 7.7 MB outside:
+  heap 6.33 MB, C heap 0.1 MB, stacks 1.25 MB),
+  and the Phone's own heap can no longer abort a Tor request (comm-045's 114,480 B abort outside the region).
+- **Broker and admission values:**
+  - Tor's admission needs only `simplego_tor_set_arena()` to have returned `ESP_OK`; no free-PSRAM check for Tor's sake
+    (Tor never takes from the Phone's heap). The start ceiling is not needed (0); a ceiling at or above 8 MB has no
+    effect.
+  - **PSRAM figures change meaning:** the region is a heap with `MALLOC_CAP_SPIRAM`, so
+    `heap_caps_get_free_size(MALLOC_CAP_SPIRAM)` now includes the region's free part. For the Phone's own PSRAM ask
+    with `MALLOC_CAP_SPIRAM | MALLOC_CAP_DEFAULT` (the region lacks `DEFAULT`), or subtract `len - used` from
+    `simplego_tor_region_stats()`.
+  - **The Phone's own PSRAM requests** should carry `MALLOC_CAP_DEFAULT` (or come from `malloc`): a bare
+    `MALLOC_CAP_SPIRAM` request that the Phone's heap cannot serve would otherwise be served from Tor's region.
+  - **Never ask for `MALLOC_CAP_PID7`**: it is Tor's.
+  - Do not free or zero the region after a stop (#113 allowed zeroing; with one heap it holds the heap's own records).
+  - Tor's resource rows (`psram` in `res`) and the save's gate now read the region.
+- **BLOCKED, reason MEMORY (6):** a start stops when the region's free part falls below its 256 KiB reserve or a
+  request of 1 MiB or more does not fit; never an abort. `simplego_tor_start()` again is the retry; the region serves
+  again after the stop. A small request past the reserve is served outside and counted (`escaped`, expected 0).
+- **Internal RAM effect expected: none from #130.** Tor's own allocations already asked for PSRAM explicitly and
+  never fell under `SPIRAM_MALLOC_ALWAYSINTERNAL`. The internal RAM Tor causes is ESP-IDF's and the drivers': lwIP
+  sockets and buffers, esp_hosted and Ethernet DMA buffers, FATFS file objects of Tor's card files (at most 2, about
+  4.6 KB each), FreeRTOS task control blocks of Tor's threads (about 0.4 KB each), esp_pthread's small records, the
+  `torstat` and `sgtorflash` stacks, and the region's heap record. If the Phone's 67 KB low point at a cold start must
+  rise, those are the places (lowering `ALWAYSINTERNAL` moves the FATFS and pthread records to PSRAM).
+- **Figures:** `simplego_tor_region_stats()` (new, additive): length, in use, peak since the start and since boot,
+  largest free block, blocks and free blocks, refusals, reserve events, escapes, starts and what was in use at the
+  last start. `simplego_tor_arena_stats()` stays and reports the one heap in its first fields.
+- **Integration:** no new file; `sg_tor_arena.c` grows, the archive imports `sgtor_heap_*` and `sgtor_region_*` from
+  it, the platform file's `lab_free` is new. `CONFIG_SIMPLEGO_TOR_ARENA_THRESHOLD_KB` has no effect any more.

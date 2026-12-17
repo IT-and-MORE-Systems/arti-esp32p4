@@ -61,9 +61,13 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sgtor_hw_sha" "-u sgtor_hw_
     "-u simplego_tor_clock_set" "-u simplego_tor_fill_random"
     # #113: the arena (sg_tor_arena.c).
     "-u sgtor_arena_threshold" "-u sgtor_arena_bounds" "-u sgtor_arena_begin" "-u sgtor_arena_alloc"
-    "-u sgtor_arena_free" "-u sgtor_arena_realloc" "-u sgtor_arena_largest_free")
+    "-u sgtor_arena_free" "-u sgtor_arena_realloc" "-u sgtor_arena_largest_free"
+    # #130: one region for all of Tor (sg_tor_arena.c).
+    "-u sgtor_heap_alloc" "-u sgtor_heap_free" "-u sgtor_heap_realloc" "-u sgtor_heap_largest_free"
+    "-u sgtor_heap_info" "-u sgtor_heap_caps" "-u sgtor_region_on" "-u sgtor_region_short"
+    "-u sgtor_region_row" "-u sgtor_region_stacks" "-u sgtor_region_thread_name")
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
-    foreach(sym lab_alloc tor_c_malloc tor_c_calloc tor_c_realloc tor_c_free tor_c_heap tor_c_heap_take
+    foreach(sym lab_alloc lab_free lab_realloc lab_largest_free tor_c_malloc tor_c_calloc tor_c_realloc tor_c_free tor_c_heap tor_c_heap_take
                 tor_lower_priority tor_task_priority tor_wdt_events tor_stacks tor_set_libc_time tor_resources
                 network_epoch network_request_loss desk_start_readings netcount_totals netcount_targets
                 getuid geteuid getgid getegid getgroups getpwuid_r getpwnam_r getgrgid_r getgrnam_r

@@ -18,6 +18,14 @@
  * CONFIG_SIMPLEGO_TOR_ARENA_THRESHOLD_KB (default 1024 KiB) or more is made
  * there and nowhere else. docs/integration-phone.md, section "The arena".
  *
+ * #130 (2026-12-17): one region for all of Tor. The region is registered as
+ * a heap of its own; every allocation of Tor (Rust heap of every size, its C
+ * heap, its thread stacks) comes from it and nothing of Tor's from the
+ * device's PSRAM heap or internal RAM's heap. The places of #114 are gone;
+ * CONFIG_SIMPLEGO_TOR_ARENA_THRESHOLD_KB has no effect with a region.
+ * simplego_tor_region_stats() (new) shows the region's use.
+ * docs/integration-phone.md, section "One region for all of Tor".
+ *
  * Copyright (C) 2026 Sascha Dämgen, IT & MORE Systems
  * SPDX-License-Identifier: AGPL-3.0
  */
@@ -78,28 +86,30 @@ int sgtor_new_circuits(void);
  *  for a growing network. docs/engineering/114-arena-layout-results.md. */
 #define SIMPLEGO_TOR_ARENA_LIST_BYTES 1441792u
 
-/** The region size to give Tor, in bytes (7 MiB): a text place of 4.25 MiB
- *  (the largest text measured 3,641,456 B, grown in steps of 64 KiB) and the
- *  two list places of SIMPLEGO_TOR_ARENA_LIST_BYTES. No fragmentation: each
- *  place holds one block. #113's shared heap needed 12 MiB for the same use.
- *  docs/engineering/114-arena-layout-results.md. With it set the start
- *  ceiling counts only Tor's normal heap (see that report for the value). */
-#define SIMPLEGO_TOR_ARENA_MIN_BYTES 7340032u
+/** The region size to give Tor, in bytes (#130: all of Tor, 8,000,000 B =
+ *  7.63 MiB; CONFIG_SIMPLEGO_TOR_REGION_BYTES is the same value for a
+ *  device that takes it from Kconfig). Since #130 the region holds Tor's
+ *  whole memory: its Rust heap, its C heap and its thread stacks.
+ *  docs/engineering/130-one-region-results.md. (#114's value was 7 MiB for
+ *  the large blocks only.) */
+#define SIMPLEGO_TOR_ARENA_MIN_BYTES 8000000u
 
-/** Hand Tor a region for its large blocks. Call once per boot, before the
- *  first simplego_tor_start() (or the start's preload). `base`: PSRAM
- *  (8-bit capable), 16-byte aligned; `len`: SIMPLEGO_TOR_ARENA_MIN_BYTES or
- *  more (a smaller region is accepted down to two list places plus 2 MiB, but
- *  a start may then end BLOCKED, reason MEMORY; a larger one enlarges the text
- *  place). From then on every allocation
- *  of Tor at or above the threshold comes from the region only: one that does
- *  not fit ends the start with BLOCKED, reason MEMORY, never an abort and never
- *  the normal heap. The region is empty at every start; after
- *  simplego_tor_stop() or sgtor_start_cancel() has returned 0 nothing of Tor
- *  points into it, and the device may zero it. It is Tor's until the device
- *  restarts. Returns ESP_OK, ESP_ERR_INVALID_ARG (null, not 16-byte aligned,
- *  not PSRAM), ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE (set already, or a
- *  start has begun) or ESP_FAIL. Without this call Tor allocates as 0.112.0. */
+/** Hand Tor its region. Call once per boot, before the first
+ *  simplego_tor_start() (or the start's preload), and before anything of Tor
+ *  allocates (simplego_tor_init() allocates nothing of Tor). `base`: PSRAM
+ *  (8-bit capable), 16-byte aligned, for example one block the device took
+ *  from its PSRAM heap at boot; `len`: SIMPLEGO_TOR_ARENA_MIN_BYTES (2 MiB
+ *  to a larger value are accepted; a start in a smaller region may end
+ *  BLOCKED, reason MEMORY). #130: the region becomes a heap of its own
+ *  (ESP-IDF heap_caps_add_region_with_caps, capability MALLOC_CAP_PID7, which
+ *  no code of the device may ask for); every allocation of Tor comes from it:
+ *  its Rust heap, its C heap and its thread stacks. A request it cannot serve
+ *  ends the start with BLOCKED, reason MEMORY, never an abort. The region is
+ *  Tor's until the device restarts; the device must neither free nor zero it.
+ *  Returns ESP_OK, ESP_ERR_INVALID_ARG (null, not 16-byte aligned, not PSRAM),
+ *  ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE (set already, or a start has
+ *  begun) or ESP_FAIL (ESP-IDF refused the region). Without this call Tor
+ *  allocates from the device's PSRAM heap as 0.112.0. */
 esp_err_t simplego_tor_set_arena(void *base, size_t len);
 
 /** The region's figures, in bytes. */
@@ -120,8 +130,40 @@ typedef struct {
     size_t busy_refused;  /**< refusals because the places of that kind were taken (since boot) */
 } simplego_tor_arena_stats_t;
 
-/** The region's figures; ESP_ERR_INVALID_STATE (all zero) without a region. */
+/** The region's figures; ESP_ERR_INVALID_STATE (all zero) without a region.
+ *  #130: len, used, peak, largest_free, refused, blocks, refused_size and
+ *  biggest describe the one heap; the layout fields stay 0. */
 esp_err_t simplego_tor_arena_stats(simplego_tor_arena_stats_t *out);
+
+/* ---- #130: one region for all of Tor -------------------------------------- */
+
+/** The region's figures (#130), in bytes unless said otherwise. Everything of
+ *  Tor in the region is counted: blocks with the heap's own overhead, stacks,
+ *  the C heap. */
+typedef struct {
+    size_t len;              /**< the region's length */
+    size_t used;             /**< in use now */
+    size_t peak;             /**< the most in use at once since the current start began */
+    size_t peak_since_boot;  /**< the most in use at once since the region was set */
+    size_t largest_free;     /**< the largest free block now */
+    size_t blocks;           /**< blocks in use now */
+    size_t free_blocks;      /**< free blocks now (fragmentation) */
+    size_t refused;          /**< requests the region could not serve (since boot) */
+    size_t refused_size;     /**< the size of the last refused request */
+    size_t biggest;          /**< the largest single request (since boot) */
+    size_t below_reserve;    /**< times the free part fell below `reserve` (each stops a start) */
+    size_t reserve;          /**< free bytes kept for requests in flight when a start stops */
+    size_t escaped;          /**< small requests served outside the region because it was full (expected 0) */
+    size_t escaped_bytes;    /**< their bytes */
+    size_t escaped_live;     /**< bytes of them still allocated outside */
+    size_t starts;           /**< starts since boot */
+    size_t used_at_start;    /**< in use when the last start began (what Tor kept from earlier starts) */
+    size_t tor_block_bytes;  /**< Tor's heap blocks in the region (Rust and C heap; heap block sizes, stacks not) */
+    size_t all_block_bytes;  /**< all blocks in the region; minus Tor's blocks and Tor's stacks: not Tor's (expected 0) */
+} simplego_tor_region_stats_t;
+
+/** The region's figures (#130); ESP_ERR_INVALID_STATE (all zero) without a region. */
+esp_err_t simplego_tor_region_stats(simplego_tor_region_stats_t *out);
 
 #ifdef __cplusplus
 }

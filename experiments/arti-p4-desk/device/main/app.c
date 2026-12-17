@@ -62,6 +62,8 @@
 #include "simplego_tor.h"
 #include "simplego_tor_status.h"
 #include "simplego_tor_start.h"
+/* #130 (LAB): every PSRAM request and figure of the desk app is the device's PSRAM heap only (it has MALLOC_CAP_DEFAULT, Tor's region has not): never Tor's region. */
+#define DESK_PS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)
 #if __has_include("sg_profile.h")
 /* Core b329744 (fix/phone-18t-core): the profile key store comes before the load. */
 #include "sg_profile.h"
@@ -230,7 +232,7 @@ static esp_err_t eth_rx_psram(esp_eth_handle_t h, uint8_t *buf, uint32_t len, vo
     (void)h;
     (void)info;
     if (!atomic_load(&s_rx_psram_on)) return esp_netif_receive((esp_netif_t *)priv, buf, len, NULL);
-    uint8_t *ps = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *ps = heap_caps_malloc(len, DESK_PS);
     if (ps) {
         memcpy(ps, buf, len);
         free(buf);
@@ -380,6 +382,7 @@ static size_t idle_internal, idle_psram;   /* free with Ethernet up, before core
 /* #102: the core's tracked allocator (sg_mem), when the core has one. */
 #if __has_include("sg_mem.h")
 #include "sg_mem.h"
+
 #define HAVE_SG_MEM 1
 #endif
 
@@ -402,7 +405,7 @@ void mem_row(const char *tag)
 {
     multi_heap_info_t in, ps;
     heap_caps_get_info(&in, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
-    heap_caps_get_info(&ps, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    heap_caps_get_info(&ps, DESK_PS);
     uint64_t tor[3] = {0};
     sgtor_service_heap(tor, 3);
     sg_transport_status_t st = {0};
@@ -425,7 +428,7 @@ void mem_row(const char *tag)
 #endif
     printf("SG102 {\"event\":\"mem2\",\"tag\":\"%s\",\"s\":%" PRId64 ",\"psram_total\":%zu,\"internal_total\":%zu,"
            "\"core\":[%zu,%zu,%zu],\"rx_psram_fail\":%u}\n", tag, esp_timer_get_time() / 1000000,
-           heap_caps_get_total_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM),
+           heap_caps_get_total_size(DESK_PS),
            heap_caps_get_total_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL), core_bytes, core_peak, core_blocks,
            atomic_load(&s_rx_psram_fail));
     sgtor_service_mem_row(tag);
@@ -658,7 +661,7 @@ static void heap_row(const char *event, int64_t took_ms, int rc)
     sgtor_service_heap(h, 3);
     printf("SG107 {\"event\":\"%s\",\"ms\":%lld,\"took_ms\":%lld,\"rc\":%d,\"tor_heap\":%llu,\"psram_free\":%u}\n", event,
            (long long)(esp_timer_get_time() / 1000), (long long)took_ms, rc, (unsigned long long)h[0],
-           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+           (unsigned)heap_caps_get_free_size(DESK_PS));
     lab_arena_row(event);
 }
 static void torcancel(void)
@@ -969,24 +972,29 @@ void app_main(void)
      * parsed ahead on other threads while the network and the core come up. */
     /* #106: the Phone's PSRAM for Tor (torfit): reserve the rest in 1 MiB pieces. */
     if (fit_kb_boot) {
-        size_t before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        size_t before = heap_caps_get_free_size(DESK_PS);
         size_t target = ((size_t)fit_kb_boot + fit_margin_boot) * 1024u;
         size_t reserved = 0;
         while (before - reserved > target + (1u << 20)) {
-            if (!heap_caps_malloc(1u << 20, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) break;
+            if (!heap_caps_malloc(1u << 20, DESK_PS)) break;
             reserved += 1u << 20;
         }
         sgtor_set_start_ceiling(fit_kb_boot * 1024u);
         printf("SG106 {\"event\":\"fit\",\"kb\":%u,\"margin_kb\":%u,\"psram_free_before\":%u,\"reserved\":%u,"
                "\"psram_free_after\":%u,\"cold\":%s}\n", (unsigned)fit_kb_boot, (unsigned)fit_margin_boot, (unsigned)before,
-               (unsigned)reserved, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+               (unsigned)reserved, (unsigned)heap_caps_get_free_size(DESK_PS),
                cold_dir_boot ? "true" : "false");
     }
     /* #112: the Phone's fragmented PSRAM (torphone) and its start ceiling. */
     if (phone_kb_boot) {
-#if defined(DESK_ARENA_KB) && DESK_ARENA_KB > 0
-        /* #113: the region first, from one block, then the Phone-like heap outside it. */
+#if (defined(DESK_ARENA_KB) && DESK_ARENA_KB > 0) || (defined(DESK_ARENA_BYTES) && DESK_ARENA_BYTES > 0)
+        /* #113: the region first, from one block, then the Phone-like heap outside it.
+         * #130: the region is all of Tor (bytes, DESK_ARENA_BYTES, when given). */
+#if defined(DESK_ARENA_BYTES) && DESK_ARENA_BYTES > 0
+        (void)lab_arena_reserve((size_t)DESK_ARENA_BYTES);
+#else
         (void)lab_arena_reserve((size_t)DESK_ARENA_KB * 1024u);
+#endif
         lab_phone_heap(PHONE_FREE_BYTES, PHONE_MAX_BLOCK_ARENA);
 #else
         lab_phone_heap(PHONE_FREE_BYTES, PHONE_MAX_BLOCK);
@@ -1035,7 +1043,7 @@ void app_main(void)
     lab_event("eth_ip_us", bits & GOT_IP ? esp_timer_get_time() - t_eth : -1);
     netcount_row("ip");
     idle_internal = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
-    idle_psram = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    idle_psram = heap_caps_get_free_size(DESK_PS);
     lab_phase(2, 0);
     /* Tor's threads take their stacks from PSRAM (simplego_tor_start, #086). */
 
@@ -1044,7 +1052,7 @@ void app_main(void)
         xTaskCreate(mem_task, "sg92mem", 4096, NULL, 3, NULL) != pdPASS) { fail("tasks", 3); return; }
     tor_jobs = xQueueCreate(4, 1);
     if (!tor_jobs || xTaskCreatePinnedToCoreWithCaps(tor_job_task, "sg92tor", 48 * 1024, NULL, 3, NULL, tskNO_AFFINITY,
-                                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) { fail("tor_jobs", 8); return; }
+                                                     DESK_PS) != pdPASS) { fail("tor_jobs", 8); return; }
     simplego_core_set_event_handler(on_core_event, NULL);
     if (simplego_core_load() != 0) { fail("core_load", 4); return; }
     register_warmup();

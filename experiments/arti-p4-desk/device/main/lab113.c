@@ -12,7 +12,8 @@
 #include "esp_timer.h"
 #include "simplego_tor_start.h"
 
-#define PS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+/* #130: the device's PSRAM heap only (it has MALLOC_CAP_DEFAULT, Tor's region has not): never Tor's region. */
+#define PS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)
 
 /* Mirrors sg_tor_arena.c's block record. */
 typedef struct {
@@ -40,9 +41,11 @@ int lab_arena_reserve(size_t len)
     return (int)rc;
 }
 
+void lab_region_row(const char *tag);
 void lab_arena_row(const char *tag)
 {
     if (!region_set) return;
+    lab_region_row(tag);
     simplego_tor_arena_stats_t s = {0};
     (void)simplego_tor_arena_stats(&s);
     printf("SG113 {\"event\":\"arena\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%u,\"used\":%u,\"peak\":%u,"
@@ -54,6 +57,37 @@ void lab_arena_row(const char *tag)
            (unsigned)heap_caps_get_largest_free_block(PS), (unsigned)heap_caps_get_free_size(PS),
            (unsigned)s.text_len, (unsigned)s.list_len, (unsigned)s.text_peak, (unsigned)s.list_peak,
            (unsigned)s.busy_refused);
+}
+
+/* #130: the one region (all of Tor): its figures, Tor's stacks in and out of
+ * it, every other task's stack found in it, and the block bytes in it that are
+ * not Tor's (`foreign`, expected 0; no names, no addresses). */
+extern void sgtor_region_stacks(int64_t out[5]);
+void lab_region_row(const char *tag)
+{
+    if (!region_set) return;
+    simplego_tor_region_stats_t s = {0};
+    (void)simplego_tor_region_stats(&s);
+    int64_t st[5];
+    sgtor_region_stacks(st);
+    /* The device's PSRAM heap alone (PS carries MALLOC_CAP_DEFAULT: the region is not counted). */
+    size_t ps_out = heap_caps_get_free_size(PS);
+    printf("SG130 {\"event\":\"region\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%u,\"used\":%u,\"peak\":%u,"
+           "\"peak_boot\":%u,\"largest_free\":%u,\"blocks\":%u,\"free_blocks\":%u,\"refused\":%u,\"refused_size\":%u,"
+           "\"biggest\":%u,\"below_reserve\":%u,\"reserve\":%u,\"escaped\":%u,\"escaped_bytes\":%u,\"escaped_live\":%u,"
+           "\"starts\":%u,\"used_at_start\":%u,\"stacks\":[%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 "],"
+           "\"tor_block_bytes\":%u,\"all_block_bytes\":%u,\"foreign\":%" PRId64 ","
+           "\"psram_free_outside\":%u,\"internal_free\":%u,\"internal_lowest\":%u}\n",
+           tag, esp_timer_get_time() / 1000, (unsigned)s.len, (unsigned)s.used, (unsigned)s.peak,
+           (unsigned)s.peak_since_boot, (unsigned)s.largest_free, (unsigned)s.blocks, (unsigned)s.free_blocks,
+           (unsigned)s.refused, (unsigned)s.refused_size, (unsigned)s.biggest, (unsigned)s.below_reserve,
+           (unsigned)s.reserve, (unsigned)s.escaped, (unsigned)s.escaped_bytes, (unsigned)s.escaped_live,
+           (unsigned)s.starts, (unsigned)s.used_at_start, st[0], st[1], st[2], st[3], st[4],
+           (unsigned)s.tor_block_bytes, (unsigned)s.all_block_bytes,
+           (int64_t)s.all_block_bytes - (int64_t)s.tor_block_bytes - (st[1] > 0 ? st[1] : 0),
+           (unsigned)ps_out,
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 }
 
 /* The most recent region blocks, one row each. */
