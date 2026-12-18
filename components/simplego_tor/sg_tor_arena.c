@@ -64,6 +64,7 @@
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_timer.h"
 #include "esp_private/esp_cache_private.h"   /* esp_cache_get_alignment, as the SDMMC driver asks it */
 #include "simplego_tor_start.h"
 
@@ -94,10 +95,47 @@ static const uint32_t s_region_caps[3] = { SGTOR_CAP_OWN, 0, 0 };
  * Kconfig SIMPLEGO_TOR_REGION_LARGE_BYTES (0: no place, the region as in #131). */
 #define SGTOR_CAP_LARGE MALLOC_CAP_PID6
 static const uint32_t s_large_caps[3] = { SGTOR_CAP_LARGE, 0, 0 };
-#define SGTOR_LARGE_MIN ((size_t)256u * 1024u)
 #ifndef CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES
 #define CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES 0
 #endif
+/* #141: two zones (lab, Kconfig SIMPLEGO_TOR_ZONES_141). The same two heaps as
+ * #133's place, inside the one region (its length unchanged), each under one
+ * of Tor's private bits (large zone PID6, small zone PID7: no request of
+ * anything else matches either). Requests of SIMPLEGO_TOR_ZONE_MIN_BYTES or
+ * more go to the large zone, the rest (with Tor's stacks, its mutexes and
+ * condvars and the card's DMA buffers) to the small zone. A zone that cannot
+ * serve a request hands it to the other (counted: large_in_small,
+ * small_in_large, stack_in_large); only when neither can is it refused, and
+ * the refusal is judged on the whole region (refuse(): a class miss with room
+ * is no shortage; BLOCKED 6 only on a real shortage). Sizes and threshold:
+ * docs/engineering/141-zones-tags-leak-results.md, section 2. */
+#ifndef CONFIG_SIMPLEGO_TOR_ZONES_141
+#define CONFIG_SIMPLEGO_TOR_ZONES_141 0
+#endif
+#ifndef CONFIG_SIMPLEGO_TOR_ZONE_LARGE_BYTES
+#define CONFIG_SIMPLEGO_TOR_ZONE_LARGE_BYTES 5500000
+#endif
+#ifndef CONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES
+#define CONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES 65536
+#endif
+#if CONFIG_SIMPLEGO_TOR_ZONES_141
+#define SGTOR_PLACE_BYTES ((size_t)CONFIG_SIMPLEGO_TOR_ZONE_LARGE_BYTES)
+#define SGTOR_LARGE_MIN ((size_t)CONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES)
+#else
+#define SGTOR_PLACE_BYTES ((size_t)CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES)
+#define SGTOR_LARGE_MIN ((size_t)256u * 1024u)
+#endif
+/* #141: caller tags (lab, Kconfig SIMPLEGO_TOR_TAGS_141): every request of
+ * SGTOR_TAG_MIN or more in the region gets a short caller identity (code
+ * addresses found on the caller's stack, resolved against the image's ELF by
+ * experiments/arti-p4-desk/tags141.py), its size and lifetime; and every block
+ * made during a start that is still there after the stop (leftover tags). */
+#ifndef CONFIG_SIMPLEGO_TOR_TAGS_141
+#define CONFIG_SIMPLEGO_TOR_TAGS_141 0
+#endif
+#define SGTOR_TAG_MIN ((size_t)64u * 1024u)
+static void tag_made(void *p, size_t bytes);
+static void tag_gone(void *p);
 
 /* Every heap_caps_malloc() of the image passes here (-Wl,--wrap, CMakeLists).
  * Only Tor's stack request (SGTOR_CAPS_STACK, made by FreeRTOS for a thread
@@ -113,6 +151,8 @@ static bool stack_gone(void *p);
 static void op_begin(void);
 static void op_end(void);
 static void *dma_from_region(size_t size);
+static inline bool large_on(void);
+static void count_stack_in_large(void);
 IRAM_ATTR void *__wrap_heap_caps_malloc(size_t size, uint32_t caps)
 {
     if (__builtin_expect(caps == SGTOR_CAPS_STACK, 0)) {
@@ -120,7 +160,11 @@ IRAM_ATTR void *__wrap_heap_caps_malloc(size_t size, uint32_t caps)
          * can be read exactly (sgtor_region_foreign). */
         op_begin();
         void *p = __real_heap_caps_malloc(size, SGTOR_CAP_OWN);
-        if (p) stack_made(p);
+        if (!p && large_on()) {   /* #141: the small zone is full: the large zone, counted */
+            p = __real_heap_caps_malloc(size, SGTOR_CAP_LARGE);
+            if (p) count_stack_in_large();
+        }
+        if (p) { stack_made(p); tag_made(p, size); }
         op_end();
         return p;
     }
@@ -169,6 +213,7 @@ static struct {
     size_t large_len;
     atomic_size_t large_live, large_live_peak, large_n;          /* requests >= SGTOR_LARGE_MIN, live now */
     atomic_size_t large_in_small, small_in_large, large_refused;  /* fallbacks between the two sides */
+    atomic_size_t stack_in_large;                                /* #141: stacks (and DMA buffers) the small zone could not hold */
     atomic_size_t large_log[8];                                  /* the last 8 large request sizes */
     atomic_uint large_log_n;
     atomic_uint ops_inflight;  /* #133: Tor's region operations under way (foreign snapshot) */
@@ -193,6 +238,8 @@ static inline __attribute__((always_inline)) bool in_region(const void *p)
     return a >= R.lo && a < R.hi;
 }
 
+static void tags_init(void);
+static void tags_begin(void);
 esp_err_t simplego_tor_set_arena(void *base, size_t len)
 {
     if (atomic_load(&R.on) || atomic_load(&R.begun)) return ESP_ERR_INVALID_STATE;   /* once per boot, before a start */
@@ -203,8 +250,9 @@ esp_err_t simplego_tor_set_arena(void *base, size_t len)
     intptr_t start = (intptr_t)base, end = start + (intptr_t)len;
     /* #133: the large place first, at the region's start (when configured
      * and the rest keeps at least the floor). */
-    size_t large = (size_t)CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES & ~(size_t)15u;
-    if (large && (large < SGTOR_LARGE_MIN || len < large + SGTOR_REGION_FLOOR)) large = 0;
+    size_t large = SGTOR_PLACE_BYTES & ~(size_t)15u;
+    /* the small zone (the rest) keeps at least 1 MiB (#141; #133's place: the floor) */
+    if (large && (large < SGTOR_LARGE_MIN || len < large + (CONFIG_SIMPLEGO_TOR_ZONES_141 ? (size_t)1u << 20 : SGTOR_REGION_FLOOR))) large = 0;
     intptr_t small_start = start + (intptr_t)large;
     esp_err_t rc = heap_caps_add_region_with_caps(s_region_caps, small_start, end);
     if (rc != ESP_OK) return rc == ESP_ERR_INVALID_SIZE ? ESP_ERR_INVALID_SIZE : ESP_FAIL;
@@ -222,6 +270,7 @@ esp_err_t simplego_tor_set_arena(void *base, size_t len)
     /* #137: PSRAM's cache line, for the card driver's DMA buffers (0: none taken). */
     size_t a = 0;
     if (esp_cache_get_alignment(MALLOC_CAP_SPIRAM, &a) == ESP_OK && a >= 4 && (a & (a - 1)) == 0) R.dma_align = a;
+    tags_init();
     atomic_store(&R.on, true);
     return ESP_OK;
 }
@@ -229,6 +278,7 @@ esp_err_t simplego_tor_set_arena(void *base, size_t len)
 /* ---- the figures ---------------------------------------------------------- */
 
 static inline bool large_on(void) { return R.large_hi != 0; }
+static void count_stack_in_large(void) { atomic_fetch_add(&R.stack_in_large, 1); }
 static inline bool in_large(const void *p) { uintptr_t a = (uintptr_t)p; return a >= R.lo && a < R.large_hi; }
 static size_t free_now(void)
 {
@@ -307,6 +357,10 @@ static IRAM_ATTR void *dma_from_region(size_t size)
         size > (size_t)64u * 1024u || !on_tor_stack()) return NULL;
     op_begin();
     void *p = heap_caps_aligned_alloc(R.dma_align, size, SGTOR_CAP_OWN);
+    if (!p && large_on()) {   /* #141 */
+        p = heap_caps_aligned_alloc(R.dma_align, size, SGTOR_CAP_LARGE);
+        if (p) atomic_fetch_add(&R.stack_in_large, 1);
+    }
     if (p) {
         size_t sz = heap_caps_get_allocated_size(p);
         bool kept = false;
@@ -355,7 +409,7 @@ IRAM_ATTR void __wrap_heap_caps_free(void *p)
     if (__builtin_expect(p != NULL && in_region(p) && (atomic_load_explicit(&R.stack_bytes, memory_order_relaxed) != 0 ||
                                                        atomic_load_explicit(&R.dma_bytes, memory_order_relaxed) != 0), 0)) {
         op_begin();
-        if (!stack_gone(p)) (void)dma_gone(p);
+        if (stack_gone(p)) tag_gone(p); else (void)dma_gone(p);
         __real_heap_caps_free(p);
         op_end();
         return;
@@ -529,6 +583,7 @@ void *sgtor_heap_alloc(size_t bytes, size_t align)
     void *p = region_alloc(bytes, align);
     if (p) {
         atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(p));
+        tag_made(p, bytes);
         op_end();
         after_region_alloc();
         return p;
@@ -551,6 +606,7 @@ void sgtor_heap_free(void *p)
     if (!p) return;
     if (in_region(p)) {
         op_begin();
+        tag_gone(p);
         large_freed(p);
         atomic_fetch_sub(&R.tor_bytes, heap_caps_get_allocated_size(p));
         heap_caps_free(p);
@@ -573,6 +629,7 @@ static void *region_realloc(void *p, size_t bytes, size_t before)
     op_begin();
     bool was_large = p && heap_caps_get_allocated_size(p) >= SGTOR_LARGE_MIN;
     if (was_large) large_freed(p);
+    tag_gone(p);   /* #141: made again below (moved or resized) */
     void *q;
     if (!large_on()) {
         q = heap_caps_realloc(p, bytes, SGTOR_CAPS_REGION);
@@ -589,7 +646,11 @@ static void *region_realloc(void *p, size_t bytes, size_t before)
         atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(q));
         atomic_fetch_sub(&R.tor_bytes, before);
         large_made(q, bytes);
-    } else if (was_large) {
+        tag_made(q, bytes);
+    } else if (p) {
+        tag_made(p, heap_caps_get_allocated_size(p));   /* the old block stays */
+    }
+    if (!q && was_large) {
         /* the old block stays: still live */
         size_t sz = heap_caps_get_allocated_size(p);
         atomic_fetch_add(&R.large_live, sz);
@@ -615,7 +676,7 @@ void *sgtor_heap_realloc(void *p, size_t bytes)
          * zeroed before it goes back to the device's heap. */
         op_begin();
         q = region_alloc(bytes, 0);
-        if (q) atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(q));
+        if (q) { atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(q)); tag_made(q, bytes); }
         op_end();
         if (q) {
             size_t old = heap_caps_get_allocated_size(p);
@@ -988,6 +1049,7 @@ void sgtor_arena_begin(void)
     atomic_store(&R.peak, used);
     if (atomic_load(&R.starts) > 1 && used > 0) atomic_fetch_add(&R.not_empty_at_start, 1);
     if (free_now() >= SGTOR_REGION_RESERVE + SGTOR_REGION_REARM) atomic_store(&R.below, false);
+    tags_begin();   /* #141 (lab): the leftover table restarts */
 }
 
 /* ---- #113/#114's place interface: unused since #130 ---------------------- */
@@ -1080,4 +1142,350 @@ int sgtor_stacks_133(void)
 #else
     return 0;
 #endif
+}
+
+/* ---- #141: zones row, caller tags, leftover tags (lab) -------------------- */
+
+/* Rows (archive side, #141): [zones on (1) or #133's place / none (0), large
+ * zone bytes, small zone bytes, threshold, large zone free, its largest free
+ * block (raw), small zone free, its largest free block (raw), large requests
+ * served in the small zone, small requests served in the large zone, stacks
+ * and DMA buffers served in the large zone, large requests refused]. */
+static size_t zone_largest_raw(uint32_t caps)
+{
+    size_t m = 0;
+    heap_caps_walk(caps, raw_walker, &m);
+    return m;
+}
+size_t sgtor_region_zones(int64_t *out, size_t n)
+{
+    if (n < 12 || !atomic_load(&R.on)) return 0;
+    int64_t v[12] = {
+        CONFIG_SIMPLEGO_TOR_ZONES_141 ? 1 : 0, (int64_t)R.large_len, (int64_t)(R.len - R.large_len), (int64_t)SGTOR_LARGE_MIN,
+        large_on() ? (int64_t)heap_caps_get_free_size(SGTOR_CAP_LARGE) : 0,
+        large_on() ? (int64_t)zone_largest_raw(SGTOR_CAP_LARGE) : 0,
+        (int64_t)heap_caps_get_free_size(SGTOR_CAP_OWN), (int64_t)zone_largest_raw(SGTOR_CAP_OWN),
+        (int64_t)atomic_load(&R.large_in_small), (int64_t)atomic_load(&R.small_in_large),
+        (int64_t)atomic_load(&R.stack_in_large), (int64_t)atomic_load(&R.large_refused),
+    };
+    memcpy(out, v, sizeof v);
+    return 12;
+}
+
+/* Code addresses on the caller's stack. Without frame pointers (Rust and
+ * ESP-IDF's RISC-V build) there is no exact walk; the words from the current
+ * stack pointer up that point into the image's code (flash text or IRAM text)
+ * are the saved return addresses of the live frames, plus now and then a stale
+ * one: the resolver (tags141.py) keeps only addresses right after a call
+ * instruction and skips the allocator's own frames. Only Tor's threads (stack
+ * in the region, so its end is known) are scanned. */
+#define SGTOR_TAG_ADDRS 6
+#define SGTOR_LEAK_ADDRS 4
+extern char _text_start[] __attribute__((weak)), _text_end[] __attribute__((weak));
+extern char _iram_text_start[] __attribute__((weak)), _iram_text_end[] __attribute__((weak));
+__attribute__((weak)) uintptr_t sgtor_host_code_lo, sgtor_host_code_hi;   /* host tests: the fake code range */
+static IRAM_ATTR inline bool code_ptr(uintptr_t a)
+{
+    if (a & 1u) return false;
+    if (_text_start && a >= (uintptr_t)_text_start && a < (uintptr_t)_text_end) return true;
+    if (_iram_text_start && a >= (uintptr_t)_iram_text_start && a < (uintptr_t)_iram_text_end) return true;
+    return sgtor_host_code_hi && a >= sgtor_host_code_lo && a < sgtor_host_code_hi;
+}
+/* The scan itself (also the host tests' entry): up to `want` code addresses
+ * from `n` words, a repeat of the previous one skipped. */
+size_t sgtor_tag_scan_words(const uintptr_t *w, size_t n, uint32_t *out, size_t want)
+{
+    size_t k = 0;
+    for (size_t i = 0; i < n && k < want; i++) {
+        uintptr_t v = w[i];
+        if (!code_ptr(v) || (k && out[k - 1] == (uint32_t)v)) continue;
+        out[k++] = (uint32_t)v;
+    }
+    for (size_t i = k; i < want; i++) out[i] = 0;
+    return k;
+}
+__attribute__((weak)) const uintptr_t *sgtor_host_stack_lo, *sgtor_host_stack_hi;   /* host tests: a fake stack */
+static __attribute__((noinline)) size_t tag_scan(uint32_t *out, size_t want, size_t max_words)
+{
+    volatile uintptr_t here = 0;
+    uintptr_t sp = (uintptr_t)&here, top = 0;
+    if (sgtor_host_stack_hi) {
+        sp = (uintptr_t)sgtor_host_stack_lo;
+        top = (uintptr_t)sgtor_host_stack_hi;
+    } else {
+        void *start = xTaskGetStackStart(NULL);
+        if (!start || !in_region(start)) { for (size_t i = 0; i < want; i++) out[i] = 0; return 0; }
+        top = (uintptr_t)start + heap_caps_get_allocated_size(start);
+        if (sp < (uintptr_t)start || sp >= top) { for (size_t i = 0; i < want; i++) out[i] = 0; return 0; }
+    }
+    sp = (sp + 3u) & ~(uintptr_t)3u;
+    size_t n = (top - sp) / sizeof(uintptr_t);
+    return sgtor_tag_scan_words((const uintptr_t *)sp, n < max_words ? n : max_words, out, want);
+}
+static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+#if CONFIG_SIMPLEGO_TOR_TAGS_141
+/* Large tags: sites (caller identity + task), live blocks, finished blocks. */
+#define SGTOR_TAG_SITES 64
+#define SGTOR_TAG_LIVE 64
+typedef struct {
+    uint32_t a[SGTOR_TAG_ADDRS];
+    char task[12];
+    atomic_bool ready;
+    atomic_uint n, live, max_size, max_life_ms, last_life_ms, last_size, printed;
+    atomic_uint bytes_kib;   /* all requests' bytes, KiB */
+} sgtor_site_t;
+/* In the device's PSRAM heap (tags_init), not internal RAM (5.5 KB) and not the region. */
+static struct sgtor_tags {
+    sgtor_site_t site[SGTOR_TAG_SITES];
+    atomic_uint n_sites, sites_lost;
+    atomic_uintptr_t ptr[SGTOR_TAG_LIVE];
+    uint32_t size[SGTOR_TAG_LIVE], made_ms[SGTOR_TAG_LIVE];
+    uint16_t site_of[SGTOR_TAG_LIVE];
+    atomic_uint live_lost, made, freed;
+    /* leftover tags: every region block made since the start (open addressing,
+     * tombstone 1), in the device's PSRAM outside the region (lab). */
+    struct leak_slot { atomic_uintptr_t p; uint32_t size, ms; uint32_t a[SGTOR_LEAK_ADDRS]; } *leak;
+    size_t leak_slots;
+    atomic_bool leak_on;
+    atomic_uint leak_made, leak_lost;
+} *TGP;
+#define TG (*TGP)
+#define SGTOR_LEAK_SLOTS 16384u
+#define SGTOR_LEAK_PROBE 48u
+
+static void tags_init(void)
+{
+    /* Lab: the tables from the device's PSRAM heap (never the region). */
+    TGP = __real_heap_caps_malloc(sizeof *TGP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!TGP) return;
+    memset(TGP, 0, sizeof *TGP);
+    TG.leak = __real_heap_caps_malloc(SGTOR_LEAK_SLOTS * sizeof *TG.leak, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (TG.leak) { memset(TG.leak, 0, SGTOR_LEAK_SLOTS * sizeof *TG.leak); TG.leak_slots = SGTOR_LEAK_SLOTS; }
+}
+static unsigned site_find(const uint32_t *a, const char *task)
+{
+    unsigned n = atomic_load(&TG.n_sites);
+    if (n > SGTOR_TAG_SITES) n = SGTOR_TAG_SITES;
+    for (unsigned i = 0; i < n; i++) {
+        sgtor_site_t *s = &TG.site[i];
+        if (atomic_load(&s->ready) && memcmp(s->a, a, sizeof s->a) == 0 && strncmp(s->task, task, sizeof s->task) == 0) return i;
+    }
+    unsigned i = atomic_fetch_add(&TG.n_sites, 1);
+    if (i >= SGTOR_TAG_SITES) { atomic_fetch_add(&TG.sites_lost, 1); return UINT16_MAX; }
+    sgtor_site_t *s = &TG.site[i];
+    memcpy(s->a, a, sizeof s->a);
+    strncpy(s->task, task, sizeof s->task - 1);
+    atomic_store(&s->ready, true);
+    return i;
+}
+static uint32_t leak_hash(uintptr_t p) { return (uint32_t)((p >> 3) * 2654435761u); }
+static void leak_made(void *p, size_t bytes)
+{
+    if (!TGP || !TG.leak || !atomic_load_explicit(&TG.leak_on, memory_order_relaxed)) return;
+    uint32_t a[SGTOR_LEAK_ADDRS];
+    tag_scan(a, SGTOR_LEAK_ADDRS, 48);
+    uint32_t h = leak_hash((uintptr_t)p);
+    for (uint32_t k = 0; k < SGTOR_LEAK_PROBE; k++) {
+        struct leak_slot *e = &TG.leak[(h + k) & (SGTOR_LEAK_SLOTS - 1u)];
+        uintptr_t v = atomic_load_explicit(&e->p, memory_order_relaxed);
+        if ((v == 0 || v == 1) && atomic_compare_exchange_strong(&e->p, &v, (uintptr_t)p)) {
+            e->size = (uint32_t)bytes;
+            e->ms = now_ms();
+            memcpy(e->a, a, sizeof a);
+            atomic_fetch_add(&TG.leak_made, 1);
+            return;
+        }
+    }
+    atomic_fetch_add(&TG.leak_lost, 1);
+}
+static void leak_gone(void *p)
+{
+    if (!TGP || !TG.leak) return;
+    uint32_t h = leak_hash((uintptr_t)p);
+    for (uint32_t k = 0; k < SGTOR_LEAK_PROBE; k++) {
+        struct leak_slot *e = &TG.leak[(h + k) & (SGTOR_LEAK_SLOTS - 1u)];
+        uintptr_t v = atomic_load_explicit(&e->p, memory_order_relaxed);
+        if (v == (uintptr_t)p) { atomic_store(&e->p, (uintptr_t)1); return; }
+    }
+}
+static void tag_made(void *p, size_t bytes)
+{
+    if (!TGP || !p || !in_region(p)) return;
+    leak_made(p, bytes);
+    if (bytes < SGTOR_TAG_MIN) return;
+    uint32_t a[SGTOR_TAG_ADDRS];
+    tag_scan(a, SGTOR_TAG_ADDRS, 256);
+    const char *task = pcTaskGetName(NULL);
+    unsigned si = site_find(a, task ? task : "?");
+    if (si != UINT16_MAX) {
+        sgtor_site_t *s = &TG.site[si];
+        atomic_fetch_add(&s->n, 1);
+        atomic_fetch_add(&s->live, 1);
+        atomic_fetch_add(&s->bytes_kib, (unsigned)(bytes / 1024u));
+        atomic_store(&s->last_size, (unsigned)bytes);
+        unsigned m = atomic_load(&s->max_size);
+        while (bytes > m && !atomic_compare_exchange_weak(&s->max_size, &m, (unsigned)bytes)) {}
+    }
+    atomic_fetch_add(&TG.made, 1);
+    for (int i = 0; i < SGTOR_TAG_LIVE; i++) {
+        uintptr_t z = 0;
+        if (atomic_compare_exchange_strong(&TG.ptr[i], &z, (uintptr_t)p)) {
+            TG.size[i] = (uint32_t)bytes;
+            TG.made_ms[i] = now_ms();
+            TG.site_of[i] = (uint16_t)si;
+            return;
+        }
+    }
+    atomic_fetch_add(&TG.live_lost, 1);
+}
+static void tag_gone(void *p)
+{
+    if (!TGP || !p) return;
+    leak_gone(p);
+    for (int i = 0; i < SGTOR_TAG_LIVE; i++) {
+        uintptr_t want = (uintptr_t)p;
+        if (atomic_load_explicit(&TG.ptr[i], memory_order_relaxed) == want) {
+            unsigned si = TG.site_of[i];
+            uint32_t life = now_ms() - TG.made_ms[i];
+            if (!atomic_compare_exchange_strong(&TG.ptr[i], &want, 0)) return;
+            atomic_fetch_add(&TG.freed, 1);
+            if (si < SGTOR_TAG_SITES) {
+                sgtor_site_t *s = &TG.site[si];
+                atomic_fetch_sub(&s->live, 1);
+                atomic_store(&s->last_life_ms, life);
+                unsigned m = atomic_load(&s->max_life_ms);
+                while (life > m && !atomic_compare_exchange_weak(&s->max_life_ms, &m, life)) {}
+            }
+            return;
+        }
+    }
+}
+/* A start begins: the leftover table restarts (it then holds the blocks made
+ * by this start that are still there, read after the stop). */
+static void tags_begin(void)
+{
+    if (!TGP || !TG.leak) return;
+    atomic_store(&TG.leak_on, false);
+    for (size_t i = 0; i < TG.leak_slots; i++) atomic_store_explicit(&TG.leak[i].p, 0, memory_order_relaxed);
+    atomic_store(&TG.leak_made, 0);
+    atomic_store(&TG.leak_lost, 0);
+    atomic_store(&TG.leak_on, true);
+}
+#else
+static void tags_init(void) {}
+static void tag_made(void *p, size_t bytes) { (void)p; (void)bytes; }
+static void tag_gone(void *p) { (void)p; }
+static void tags_begin(void) {}
+#endif
+
+/* The lab's view of one site (mirrored in the desk's lab113.c). */
+typedef struct {
+    uint32_t a[SGTOR_TAG_ADDRS];
+    char task[12];
+    uint32_t n, live, max_size, max_life_ms, last_life_ms, last_size, bytes_kib, changed;
+} sgtor_tag_site_t;
+/* Site i (0 .. sites-1); returns the number of sites (0 without tags). With
+ * `mark`, the site counts as printed (changed is 1 only for a site with new
+ * requests since it was last marked). */
+size_t sgtor_tag_site(unsigned i, sgtor_tag_site_t *out, bool mark)
+{
+#if CONFIG_SIMPLEGO_TOR_TAGS_141
+    if (!TGP) return 0;
+    unsigned n = atomic_load(&TG.n_sites);
+    if (n > SGTOR_TAG_SITES) n = SGTOR_TAG_SITES;
+    if (!out || i >= n || !atomic_load(&TG.site[i].ready)) return n;
+    sgtor_site_t *s = &TG.site[i];
+    memcpy(out->a, s->a, sizeof out->a);
+    memcpy(out->task, s->task, sizeof out->task);
+    out->n = atomic_load(&s->n);
+    out->live = atomic_load(&s->live);
+    out->max_size = atomic_load(&s->max_size);
+    out->max_life_ms = atomic_load(&s->max_life_ms);
+    out->last_life_ms = atomic_load(&s->last_life_ms);
+    out->last_size = atomic_load(&s->last_size);
+    out->bytes_kib = atomic_load(&s->bytes_kib);
+    out->changed = out->n != atomic_load(&s->printed);
+    if (mark) atomic_store(&s->printed, out->n);
+    return n;
+#else
+    (void)i; (void)out; (void)mark;
+    return 0;
+#endif
+}
+/* [tagged requests made, freed, live now, not followed (live table full),
+ * sites lost, the largest live tagged block: size, its site (-1: none), its age
+ * in ms, the region's largest used block (walk), leftover tags made since the
+ * start, leftover tags lost]. */
+static bool used_walker(walker_heap_into_t heap, walker_block_info_t b, void *user)
+{
+    (void)heap;
+    size_t *m = user;
+    if (b.used && b.size > *m) *m = b.size;
+    return true;
+}
+size_t sgtor_tag_owner(int64_t *out, size_t n)
+{
+    if (n < 11 || !atomic_load(&R.on)) return 0;
+    for (size_t i = 0; i < 11; i++) out[i] = 0;
+    out[6] = -1;
+    size_t used_max = 0;
+    heap_caps_walk(SGTOR_CAP_OWN, used_walker, &used_max);
+    if (large_on()) heap_caps_walk(SGTOR_CAP_LARGE, used_walker, &used_max);
+    out[8] = (int64_t)used_max;
+#if CONFIG_SIMPLEGO_TOR_TAGS_141
+    if (!TGP) return 11;
+    out[0] = atomic_load(&TG.made);
+    out[1] = atomic_load(&TG.freed);
+    out[3] = atomic_load(&TG.live_lost);
+    out[4] = atomic_load(&TG.sites_lost);
+    uint32_t t = now_ms();
+    for (int i = 0; i < SGTOR_TAG_LIVE; i++) {
+        if (atomic_load(&TG.ptr[i]) == 0) continue;
+        out[2]++;
+        if ((int64_t)TG.size[i] > out[5]) {
+            out[5] = TG.size[i];
+            out[6] = TG.site_of[i] < SGTOR_TAG_SITES ? TG.site_of[i] : -1;
+            out[7] = (int64_t)(t - TG.made_ms[i]);
+        }
+    }
+    out[9] = atomic_load(&TG.leak_made);
+    out[10] = atomic_load(&TG.leak_lost);
+#endif
+    return 11;
+}
+/* The blocks made since the start that are still there (call after a stop):
+ * grouped by caller identity; up to `max` groups, each [blocks, bytes,
+ * smallest, largest, a0..a3]. Returns the groups written; *total and *bytes
+ * all such blocks (also those past `max` groups). */
+typedef struct { uint32_t a[SGTOR_LEAK_ADDRS]; uint32_t n, bytes, min, max; } sgtor_leak_group_t;
+size_t sgtor_leak_groups(sgtor_leak_group_t *out, size_t max, uint32_t *total, uint32_t *bytes)
+{
+    *total = 0; *bytes = 0;
+    size_t k = 0;
+#if CONFIG_SIMPLEGO_TOR_TAGS_141
+    if (!TGP || !TG.leak) return 0;
+    for (size_t i = 0; i < TG.leak_slots; i++) {
+        uintptr_t p = atomic_load(&TG.leak[i].p);
+        if (p <= 1) continue;
+        struct leak_slot *e = &TG.leak[i];
+        (*total)++;
+        *bytes += e->size;
+        size_t g = 0;
+        while (g < k && memcmp(out[g].a, e->a, sizeof e->a) != 0) g++;
+        if (g == k) {
+            if (k == max) continue;
+            memcpy(out[k].a, e->a, sizeof e->a);
+            out[k].n = 0; out[k].bytes = 0; out[k].min = UINT32_MAX; out[k].max = 0;
+            k++;
+        }
+        out[g].n++;
+        out[g].bytes += e->size;
+        if (e->size < out[g].min) out[g].min = e->size;
+        if (e->size > out[g].max) out[g].max = e->size;
+    }
+#else
+    (void)out; (void)max;
+#endif
+    return k;
 }

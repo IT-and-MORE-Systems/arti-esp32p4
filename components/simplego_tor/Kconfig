@@ -74,6 +74,40 @@ menu "SimpleGo Tor"
             (default): the region as in #131.
             docs/engineering/133-region-clean-results.md, section 1.3.
 
+    config SIMPLEGO_TOR_ZONES_141
+        bool "Two zones in Tor's region (lab)"
+        default n
+        help
+            #141: the region (its length unchanged) as two heaps of Tor's own
+            bits: a large zone at its start (PID6) for requests of
+            SIMPLEGO_TOR_ZONE_MIN_BYTES or more, a small zone (PID7) for the
+            rest, Tor's stacks, mutexes, condvars and the card's DMA buffers.
+            A zone that cannot serve a request hands it to the other
+            (counted); a request is refused only when neither can. Lab only
+            until the board has proven it.
+            docs/engineering/141-zones-tags-leak-results.md, section 2.
+
+    config SIMPLEGO_TOR_ZONE_LARGE_BYTES
+        int "Large zone, in bytes"
+        depends on SIMPLEGO_TOR_ZONES_141
+        range 262144 16777216
+        default 5500000
+
+    config SIMPLEGO_TOR_ZONE_MIN_BYTES
+        int "Requests of this size or more go to the large zone"
+        depends on SIMPLEGO_TOR_ZONES_141
+        range 4096 1048576
+        default 65536
+
+    config SIMPLEGO_TOR_TAGS_141
+        bool "Caller tags of large requests and leftover tags (lab)"
+        default n
+        help
+            #141: every request of 64 KiB or more in the region is tagged with
+            code addresses from its caller's stack, its size and lifetime; the
+            blocks a start leaves after its stop are listed by caller. Rows
+            only (desk lab); costs a stack scan per region request while on.
+
     config SIMPLEGO_TOR_STACKS_133
         bool "Tor's thread stacks at the sizes of #133 (lab)"
         default n

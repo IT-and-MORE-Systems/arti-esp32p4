@@ -80,3 +80,19 @@ ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -I"$here/stubs139" "$here/test_tls_139.c
 # #139: #134's, #136's and #138's cold starts (rows from gen_rows_139.py), BLOCKED while Arti retries included.
 ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here/../host_eta" "$here/../host_eta/test_eta_139.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_139"
 "$out/test_eta_139"
+# #141: two zones, caller tags, leftover tags; #140 B and C replayed (test_zones_141.c).
+# One zone (#131's region) and two zones (large 5,500,000 B, threshold 65,536 B),
+# each over three seeds and two calibrations of the netdir's blocks of 16 KiB or more.
+for z in "0 0" "1 5500000"; do
+set -- $z
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
+    -DCONFIG_SIMPLEGO_TOR_ZONES_141=$1 -DCONFIG_SIMPLEGO_TOR_ZONE_LARGE_BYTES=$2 -DCONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES=65536 -DCONFIG_SIMPLEGO_TOR_TAGS_141=1 \
+    "$here/test_zones_141.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_zones_141_$1"
+for cal in base heavy; do for seed in 141 7 99; do
+    "$out/test_zones_141_$1" $seed $cal
+    # the save's chunk at 32 and 16 KiB instead of 64 KiB (a source change, not made here)
+    for ch in 32768 16384; do "$out/test_zones_141_$1" $seed $cal chunk=$ch | grep REPLAY; done
+done; done
+done

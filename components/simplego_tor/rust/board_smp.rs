@@ -861,6 +861,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
     let t0 = Instant::now();
     // #097: the steps of the boot-time preload stay (one session per boot).
+    // #141: an earlier session's steps of this boot go (#140 L ran 15 sessions
+    // on one boot: STEPS grew by about 16 entries a start and was never cut).
+    {
+        let mut st = lock(&STEPS);
+        if let Some(i) = st.iter().position(|(n, _)| *n == "session") { st.truncate(i); st.shrink_to_fit(); }
+    }
     step("session");
     sink.emit(json!({"event":"tor_start","lab":cfg!(feature = "lab"),"provision":provision,"rtc":rtc_ms > 0,"lab_start":lab_ms > 0,
                      "res":sink.resources()}));
