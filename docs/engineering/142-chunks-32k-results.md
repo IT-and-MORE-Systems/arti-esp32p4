@@ -123,4 +123,4 @@ log `D:/t142/build-r142a.log`; no Wi-Fi symbols linked.
   real); the first warm start reads the old `SGTDIR04` slot and `SGTCMP19` file, the first save writes `SGTDIR05`,
   the compact file after it `SGTCMP20`; L: `left_group` from cycle 2 on.
 
-Time used: about 40 minutes of the hour (21:30 to 22:10 local). Lab committed as `c6a5744` (lab142 state).
+Time used: about 36 minutes of the hour (21:30 to 22:06 local). Lab committed as `c6a5744` (lab142 state).
