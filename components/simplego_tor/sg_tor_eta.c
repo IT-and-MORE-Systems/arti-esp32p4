@@ -15,14 +15,62 @@
  * (it grows with the overrun) and the estimate is marked uncertain. The
  * estimate is never left standing: it moves with time or with progress.
  *
+ * #135 (#134's cold starts under load stood at 34 s for up to 100 s):
+ *  - The time rest falls 1 s per s inside the measured time and grows 0.5 s
+ *    per s past it (late by x: another x / 2), from 0 at the table's end
+ *    (continuous: #133 jumped from 0 to half the time spent there).
+ *  - SGTOR_ETA_RATE_FLOOR (the consensus phase): the progress figure is the
+ *    channels' bytes, the load's streams included, so it runs ahead of the
+ *    download and reached 100 % long before the phase ended (rest 0: the
+ *    plateau at the next phase's time). There the rest is never below the
+ *    table's rest; the rate only lengthens it, and once the figure is used up
+ *    the time rest decides.
+ *  - Progress at 100 % with the phase still running: the figure is used up;
+ *    the rest grows with the time spent (an eighth of it), uncertain.
+ *  - An early rate (under 20 %) is weighed against the time rest (by its
+ *    progress), not taken alone (#134 B: 482 s shown with 173 s left).
+ *
  * Copyright (C) 2026 Sascha Dämgen, IT & MORE Systems
  * SPDX-License-Identifier: AGPL-3.0
  */
 #include <stdint.h>
 #include "sg_tor_eta.h"
 
+/* #105: measured time from entering a phase to READY, in 0.1 s: the medians
+ * of desk board starts (ESP32-P4, Ethernet, the home relay by its onion
+ * address; experiments/arti-p4-desk/evidence): warm t103w1, t103w2, t103cw12,
+ * t104sdw (n = 4). 0: not measured for that kind of start. GUARDS_CONNECT was
+ * never seen as its own phase there: the next phase's value stands for it.
+ * RECONNECTING uses RELAY_CONNECT's. */
+static const uint16_t s_warm_ds[SG_TOR_PHASE_COUNT] = {
+    [SG_TOR_PHASE_GUARDS_LOAD] = 307, [SG_TOR_PHASE_CLOCK] = 302, [SG_TOR_PHASE_GUARDS_CONNECT] = 288,
+    [SG_TOR_PHASE_DIR_STORED] = 288, [SG_TOR_PHASE_DIR_CERTS] = 249, [SG_TOR_PHASE_DIR_MICRODESCS] = 212,
+    [SG_TOR_PHASE_FIRST_CIRCUIT] = 200, [SG_TOR_PHASE_RELAY_CONNECT] = 184, [SG_TOR_PHASE_RECONNECTING] = 184,
+};
+/* #135: cold starts under load (the Phone's case): #134 B (t134h, READY 365 s)
+ * and E (t134j, 349 s), the mean of the two: time left at the first `SG133 eta`
+ * row of each phase plus half a row (2.5 s); FIRST_CIRCUIT from E alone (B went
+ * from the microdescriptors to the relay); the three phases before the
+ * consensus last about a second each (E's clock row came 5 s before its first
+ * consensus row): 1 s apart above it. #105's cold table (t103c,
+ * t103cc17, no load: 47 s in all) made the first estimate 47 s with 353 s left. */
+static const uint16_t s_cold_ds[SG_TOR_PHASE_COUNT] = {
+    [SG_TOR_PHASE_GUARDS_LOAD] = 3465, [SG_TOR_PHASE_CLOCK] = 3455, [SG_TOR_PHASE_GUARDS_CONNECT] = 3445,
+    [SG_TOR_PHASE_DIR_CONSENSUS] = 3445, [SG_TOR_PHASE_DIR_CERTS] = 1975, [SG_TOR_PHASE_DIR_MICRODESCS] = 1895,
+    [SG_TOR_PHASE_FIRST_CIRCUIT] = 455, [SG_TOR_PHASE_RELAY_CONNECT] = 425, [SG_TOR_PHASE_RECONNECTING] = 425,
+};
+
+const uint16_t *sgtor_eta_table(bool warm) { return warm ? s_warm_ds : s_cold_ds; }
+
+static uint32_t time_rest(uint32_t in_ds, uint32_t phase_ds, uint8_t *uncertain)
+{
+    if (in_ds < phase_ds) return phase_ds - in_ds;
+    *uncertain = 1;
+    return (in_ds - phase_ds) / 2u;   /* late by x: another x / 2 */
+}
+
 uint16_t sgtor_eta_calc(uint16_t table_ds, uint16_t next_ds, uint32_t in_ms, int32_t done, int32_t total,
-                        uint8_t *uncertain, uint8_t *by_progress, uint16_t *permille)
+                        uint8_t flags, uint8_t *uncertain, uint8_t *by_progress, uint16_t *permille)
 {
     *uncertain = 0;
     *by_progress = 0;
@@ -30,26 +78,37 @@ uint16_t sgtor_eta_calc(uint16_t table_ds, uint16_t next_ds, uint32_t in_ms, int
     if (next_ds > table_ds) next_ds = table_ds;
     uint32_t in_ds = in_ms / 100u;
     uint32_t phase_ds = (uint32_t)table_ds - next_ds;   /* the phase's own measured time */
+    uint8_t t_unc = 0;
+    uint32_t t_rest = time_rest(in_ds, phase_ds, &t_unc);
     uint32_t rest_ds;
     if (total > 0 && done >= 0) {
         uint32_t pm = (uint64_t)(done > total ? total : done) * 1000u / (uint32_t)total;
         *permille = (uint16_t)pm;
         if (pm >= 1000u) {
-            rest_ds = 0;
-            *by_progress = 1;
+            /* used up while the phase still runs: grows with the time spent */
+            rest_ds = (flags & SGTOR_ETA_RATE_FLOOR) ? t_rest : in_ds / 8u;
+            *uncertain = 1;
         } else if (pm >= 50u && in_ms >= 3000u) {
-            rest_ds = (uint32_t)((uint64_t)in_ds * (1000u - pm) / pm);
+            uint32_t rate = (uint32_t)((uint64_t)in_ds * (1000u - pm) / pm);
             *by_progress = 1;
+            if (flags & SGTOR_ETA_RATE_FLOOR) {
+                /* never below the table's rest; past it the rate (an honest slow download) decides */
+                uint32_t table = in_ds < phase_ds ? phase_ds - in_ds : 0;
+                rest_ds = rate > table ? rate : table;
+            } else if (pm < 200u) {
+                /* an early rate, weighed against the time rest by its progress */
+                rest_ds = (uint32_t)(((uint64_t)rate * pm + (uint64_t)t_rest * (200u - pm)) / 200u);
+            } else {
+                rest_ds = rate;
+            }
             if (pm < 200u) *uncertain = 1;   /* an early rate */
         } else {
-            rest_ds = in_ds < phase_ds ? phase_ds - in_ds : in_ds / 2u;
+            rest_ds = t_rest;
             *uncertain = 1;
         }
-    } else if (in_ds < phase_ds) {
-        rest_ds = phase_ds - in_ds;
     } else {
-        rest_ds = in_ds / 2u;   /* past the measured time: grows with the overrun */
-        *uncertain = 1;
+        rest_ds = t_rest;
+        *uncertain = t_unc;
     }
     uint32_t left = rest_ds + next_ds;
     if (left > 0xFFFEu * 10u) left = 0xFFFEu * 10u;

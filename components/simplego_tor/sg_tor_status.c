@@ -287,22 +287,10 @@ void simplego_tor_status_public(sg_tor_status_public_t *out)
 
 static uint16_t sat16(uint32_t v) { return v > 0xFFFE ? 0xFFFE : (uint16_t)v; }
 
-/* #105: measured time from entering a phase to READY, in 0.1 s: the medians
- * of desk board starts (ESP32-P4, Ethernet, the home relay by its onion
- * address; experiments/arti-p4-desk/evidence): warm t103w1, t103w2, t103cw12,
- * t104sdw (n = 4), cold t103c, t103cc17 (n = 2). 0: not measured for that
- * kind of start. GUARDS_CONNECT was never seen as its own phase there: the
- * next phase's value stands for it. RECONNECTING uses RELAY_CONNECT's. */
-static const uint16_t s_eta_warm_ds[SG_TOR_PHASE_COUNT] = {
-    [SG_TOR_PHASE_GUARDS_LOAD] = 307, [SG_TOR_PHASE_CLOCK] = 302, [SG_TOR_PHASE_GUARDS_CONNECT] = 288,
-    [SG_TOR_PHASE_DIR_STORED] = 288, [SG_TOR_PHASE_DIR_CERTS] = 249, [SG_TOR_PHASE_DIR_MICRODESCS] = 212,
-    [SG_TOR_PHASE_FIRST_CIRCUIT] = 200, [SG_TOR_PHASE_RELAY_CONNECT] = 184, [SG_TOR_PHASE_RECONNECTING] = 184,
-};
-static const uint16_t s_eta_cold_ds[SG_TOR_PHASE_COUNT] = {
-    [SG_TOR_PHASE_GUARDS_LOAD] = 486, [SG_TOR_PHASE_CLOCK] = 483, [SG_TOR_PHASE_GUARDS_CONNECT] = 471,
-    [SG_TOR_PHASE_DIR_CONSENSUS] = 471, [SG_TOR_PHASE_DIR_CERTS] = 337, [SG_TOR_PHASE_DIR_MICRODESCS] = 296,
-    [SG_TOR_PHASE_FIRST_CIRCUIT] = 88, [SG_TOR_PHASE_RELAY_CONNECT] = 78, [SG_TOR_PHASE_RECONNECTING] = 78,
-};
+/* #105/#135: the measured phase times (sg_tor_eta.c; cold since #135: cold
+ * starts under load, #134 B and E). */
+#define s_eta_warm_ds (sgtor_eta_table(true))
+#define s_eta_cold_ds (sgtor_eta_table(false))
 
 /* Seconds to READY for `phase`, entered `in_ms` ago; a warm start (stored
  * directory) uses the warm table, and the cold one for a phase it has no
@@ -353,7 +341,9 @@ static uint16_t eta_progress(uint8_t phase, bool warm, uint32_t in_ms, const sgt
         total = (int32_t)r->stage_total;
     }
     uint8_t by_progress = 0;
-    uint16_t s = sgtor_eta_calc(ds, next, in_ms, done, total, &e->uncertain, &by_progress, &e->phase_permille);
+    /* #135: the consensus phase's figure counts every channel's bytes (the load's too): never below the time rest. */
+    uint8_t flags = phase == SG_TOR_PHASE_DIR_CONSENSUS ? SGTOR_ETA_RATE_FLOOR : 0;
+    uint16_t s = sgtor_eta_calc(ds, next, in_ms, done, total, flags, &e->uncertain, &by_progress, &e->phase_permille);
     if (by_progress) e->eta_basis = SG_TOR_ETA_PROGRESS;
     return s;
 }

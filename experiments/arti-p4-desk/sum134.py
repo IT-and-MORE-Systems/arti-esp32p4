@@ -176,7 +176,21 @@ def rows131(path):
     for cur in out:
         close_eta(cur, None)
         del cur["_eta"]
+        foreign_verdict(cur["r133"])
     return out
+
+
+def foreign_verdict(t):
+    """#135: the `foreign` row's verdict: 0 in every exact row (the desk's and the
+    archive's), inexact rows counted, not judged. The region cannot receive a
+    foreign allocation by construction (#131: its heap has only PID7; host test
+    test_region_131.c `test_foreign`, 0 of 546 foreign requests in the region);
+    the reading only shows it while no Tor allocation is in flight."""
+    exact = t["exact_rows"] + t["archive_exact_rows"]
+    nonzero = len(t["foreign_exact_nonzero"]) + len(t["archive_exact_nonzero"])
+    t["foreign_verdict"] = "FAIL" if nonzero else ("PASS" if exact else "NO EXACT ROW")
+    t["foreign_counted"] = {"exact": exact, "exact_nonzero": nonzero,
+                            "inexact": t["inexact_rows"] + t["archive_inexact_rows"]}
 
 
 def main():

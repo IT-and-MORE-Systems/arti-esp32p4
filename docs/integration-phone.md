@@ -896,3 +896,24 @@ sgtor_set_start_ceiling(0);   /* the region bounds Tor; no ceiling needed */
 - **Lab switches, off by default** (not in the archive's default path until a board series has proven them):
   `CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES` (a place at the region's start for requests of 256 KiB or more; 0 = none)
   and `CONFIG_SIMPLEGO_TOR_STACKS_133` (smaller stacks for three of Tor's threads). The Phone leaves both off.
+
+### 27.3 The save after a refresh, the estimate under load (#135)
+
+**Lab only so far** (desk image r135a, no archive). Details: [#135 results](engineering/135-save-eta-stack-results.md).
+
+- **A save follows a refresh again.** With one region the save thread's memory filter asked for a free block of
+  768 KiB (the single large requests of the save before #133). After a refresh the region is fragmented (#134: largest
+  free block 0.39 to 0.64 MB for 26 min), so the save was put off at every check, without a row. Since #133 the save
+  makes no request of 256 KiB or more; the filter now asks for 256 KiB with one region (the free figure unchanged,
+  without a region nothing changed). A due save that the filter puts off now writes `dir_save_deferred`
+  (`reason` "low memory"). Nothing to do for the Phone.
+- **`eta_s` at a cold start comes from cold starts under load** (#134: about 345 s on the desk board), no longer
+  from #105's quiet cold starts (47 s), and it moves at every reading: a phase that runs late adds half its delay;
+  the consensus phase's byte count (which counts the Phone's own traffic too) can only lengthen the estimate. A cold
+  start without load is then shown too long (up to 4 times in the consensus phase); `uncertain` is set where the
+  estimate is not from the phase's own progress.
+- **`CONFIG_SIMPLEGO_TOR_STACKS_133`**: tor-main is 20 KiB (was 16 KiB; #134's mark x 2.62 was 2 % under 16 KiB).
+  Still off by default.
+- **`foreign` in `mem_tor.region`**: judge it as "0 in every row with `foreign_exact` 1"; rows with `foreign_exact`
+  0 (Tor was allocating in all 64 tries) are counted, not judged. No foreign allocation can reach the region by
+  construction (section 27.1: the region's heap has only Tor's capability).

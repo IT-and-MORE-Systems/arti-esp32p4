@@ -45,5 +45,8 @@ ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variabl
 "$out/test_region_133_$large"
 done
 # #133: the estimate (sg_tor_eta.c, pure C).
-${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." "$here/../host_eta/test_eta_133.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_133"
+${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" "$here/../host_eta/test_eta_133.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_133"
 "$out/test_eta_133"
+# #135: #134's cold starts A, B, E replayed (rows from gen_rows_135.py).
+${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here/../host_eta" "$here/../host_eta/test_eta_135.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_135"
+"$out/test_eta_135"

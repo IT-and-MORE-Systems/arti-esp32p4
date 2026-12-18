@@ -141,7 +141,9 @@ const STACK_DIRSNAP_48: usize = 48 * 1024;
 // 6,804 B mark: 2.62 times), rounded up to 4 KiB, never below 12 KiB.
 // tor-main 6,092 B -> 16 KiB, tor-dirpre 13,976 B -> 36 KiB, tor-dirsnap
 // 13,820 B -> 36 KiB. The runtime's 200 KiB stays.
-const STACK_MAIN_133: usize = 16 * 1024;
+// #135: tor-main 20 KiB: #134's mark 6,112 B x 2.62 = 16,013 B was 2 % under
+// 16 KiB; 20 KiB leaves 4.4 KB (22 %) above it.
+const STACK_MAIN_133: usize = 20 * 1024;
 const STACK_DIRPRE_133: usize = 36 * 1024;
 const STACK_DIRSNAP_133: usize = 36 * 1024;
 unsafe extern "C" {
@@ -162,25 +164,9 @@ const DIR_INTERVAL: Duration = Duration::from_secs(600);
 /// #120: with a region these no longer apply: the save's working memory comes
 /// from the region's idle text place (`alloc::save_place`). Kept for a device
 /// without a region.
-/// #114: what a directory save needs free in PSRAM outside Tor's region (the
-/// fixed 5 MiB of #088 kept the first save after a cold start from ever
-/// running on the Phone's heap). Measured on the desk board (#113, #114): the
-/// save's own blocks (snapshot vector about 0.65 MB, the index about 0.55 MB,
-/// the 64 KiB chunk and block buffers, the deflate state) peak at about
-/// 1.6 MB above Tor's heap before the check; the largest of them is the
-/// snapshot vector. The save then frees the texts that waited for it. Room
-/// for that plus 0.4 MB for the rest of the system meanwhile, and the largest
-/// free block must hold the snapshot vector with room to spare. (#114 follow-up:
-/// this is a first filter only; the vector is asked for fallibly and its sort
-/// needs no second block, so a heap that passes the rule but has no such hole
-/// defers the save to the next check instead of aborting.)
-const SAVE_NEED_FREE: i64 = 2 * 1024 * 1024;
-/// #130: with one region for all of Tor the free figure is the region's (Tor's
-/// own heap): a save needed 0.8 to 1.4 MB more than Tor held when it began
-/// (#128, `save_heap`: A +0.82 MB, C +1.12 MB, E +1.37 MB), plus the region's
-/// reserve. Below it the save waits (checked again after 60 s).
-const SAVE_NEED_FREE_REGION: i64 = 1_310_720 + crate::alloc::one::RESERVE as i64;
-const SAVE_NEED_LARGEST: i64 = 768 * 1024;
+/// #114/#130: the memory filter before a save check: `warm::save_room`
+/// (#135: moved there with its figures, host-tested; with one region the
+/// largest block it asks for is 256 KiB since #133's pieces and chunks).
 const RES_INTERVAL: Duration = Duration::from_secs(60);
 /// #092: the clock is re-estimated from Arti's channels this often.
 const REESTIMATE: Duration = Duration::from_secs(3 * 3600);
@@ -1239,10 +1225,17 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
                             waited += 1; next = Instant::now(); continue;
                         }
-                    } else if free < if crate::alloc::one::on() { SAVE_NEED_FREE_REGION } else { SAVE_NEED_FREE }
-                              || largest < SAVE_NEED_LARGEST {
+                    } else if !warm::save_room(free, largest, crate::alloc::one::on()) {
                         next = Instant::now() + Duration::from_secs(60);
                         deferred += 1;
+                        // #135: a due save put off by the filter shows (#134's C
+                        // was put off at every check for 26 min without a row):
+                        // the first time and every tenth.
+                        if deferred % 10 == 1 && warm::save_due(&policy, false) == warm::Due::Save {
+                            let need = warm::save_need(crate::alloc::one::on());
+                            sink.emit(json!({"event":"dir_save_deferred","reason":"low memory","psram":[free, largest],
+                                             "need":[need.0, need.1],"deferred_low_memory":deferred}));
+                        }
                         continue;
                     }
                     next = Instant::now() + Duration::from_secs(60);
@@ -1252,7 +1245,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         row["waited_text_place"] = json!(waited);
                         row["deferred_low_memory"] = json!(deferred);
                         row["psram_before"] = json!([free, largest]);
-                        row["need"] = json!([if crate::alloc::one::on() { SAVE_NEED_FREE_REGION } else { SAVE_NEED_FREE }, SAVE_NEED_LARGEST]);
+                        row["need"] = { let n = warm::save_need(crate::alloc::one::on()); json!([n.0, n.1]) };
                         row["res"] = sink.resources();
                         row["flash"] = board::flash_stats();
                         sink.emit(row);
