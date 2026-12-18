@@ -139,6 +139,10 @@ static uint32_t rng_seed = SEED;
 static bool heavy;
 /* the save's index chunk (p4-tor dirflash.rs CHUNK, 64 KiB); arg 3 "chunk=N" replays a smaller one */
 static size_t save_chunk = 65536;
+/* #142: the page window's pages and the md decode pieces (lzma-rs lab OUT_PAGE / PIECE, 64 KiB before #142);
+ * arg "piece=N" replays a smaller one; arg "r142" asserts no refusal at all (B and C). */
+static size_t piece = 65536;
+static bool r142;
 static int netdir_chunks = NETDIR_CHUNKS, netdir_mids = NETDIR_MIDS, md_mids = MD_MIDS;
 static uint32_t rnd(void) { rng = rng * 1103515245u + 12345u; return rng >> 8; }
 static size_t pick(size_t lo, size_t hi) { return lo + rnd() % (hi - lo + 1); }
@@ -152,10 +156,17 @@ static size_t refused_64k, asked_64k, escaped_64k;
 static size_t first_free, first_largest;
 static bool in_c_save;
 
+/* #142: the sizes of every request the region did not hold (any phase), for the REPLAY line */
+static size_t miss_size[4], miss_n[4];
 static void *A(size_t n)
 {
     void *p = sgtor_heap_alloc(n, 0);
     host_time_us += 50;
+    if (!in_region(p)) {
+        for (int i = 0; i < 4; i++) {
+            if (miss_size[i] == n || !miss_size[i]) { miss_size[i] = n; miss_n[i]++; break; }
+        }
+    }
     if (n == save_chunk && in_c_save) {
         asked_64k++;
         if (!in_region(p)) {
@@ -204,7 +215,7 @@ static void phase_base(void)
 static void phase_cold_body(int slots_n, int parse_n)
 {
     pool_t pages = {0};
-    for (int i = 0; i < 3; i++) put(&pages, A(65536), 65536);
+    for (int i = 0; i < 3; i++) put(&pages, A(piece), piece);
     static const size_t mid[] = { 38880, 38880, 38880, 25600, 22393, 20992 };
     for (int i = 0; i < 6; i++) put(&mids, A(mid[i]), mid[i]);
     for (int i = 0; i < slots_n; i++) {
@@ -228,7 +239,7 @@ static void phase_dir(int batches)
     for (int b = 0; b < batches; b++) {
         pool_t tmp = {0};
         if (b % 3 == 0) put(&tmp, A(262144), 262144);
-        else for (int i = 0; i < 4; i++) put(&tmp, A(65536), 65536);
+        else for (size_t i = 0; i < 4 * 65536 / piece; i++) put(&tmp, A(piece), piece);
         smalls(150, 60);
         size_t text = pick(452624, 459400);
         put(&tmp, A(text), text);
@@ -291,6 +302,8 @@ static void show(const char *what)
 
 static void test_replay(void)
 {
+    simplego_tor_region_stats_t s0;
+    simplego_tor_region_stats(&s0);
     phase_base();
     show("base");
     in_c_save = false;
@@ -326,8 +339,19 @@ static void test_replay(void)
            "stacks in large %lld]\n",
            asked_64k, refused_64k, escaped_64k, first_free, first_largest, s.peak_since_boot,
            (long long)z[0], (long long)z[1], (long long)z[2], (long long)z[3], (long long)z[8], (long long)z[9], (long long)z[10]);
-    printf("REPLAY chunk=%zu seed=%u %s zones=%d large=%d min=%d refused64k=%zu b_refused=%zu\n", save_chunk, rng_seed, heavy ? "heavy" : "base", ZONES, ZONES ? CONFIG_SIMPLEGO_TOR_ZONE_LARGE_BYTES : 0,
-           CONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES, refused_64k, b_refused);
+    printf("REPLAY chunk=%zu piece=%zu seed=%u %s zones=%d large=%d min=%d refused64k=%zu b_refused=%zu refused_all=%zu "
+           "peak=%zu\n", save_chunk, piece, rng_seed, heavy ? "heavy" : "base", ZONES, ZONES ? CONFIG_SIMPLEGO_TOR_ZONE_LARGE_BYTES : 0,
+           CONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES, refused_64k, b_refused, (size_t)(s.refused - s0.refused), s.peak_since_boot);
+    printf("REPLAY misses (size x count):");
+    for (int i = 0; i < 4 && miss_size[i]; i++) printf(" %zu x %zu", miss_size[i], miss_n[i]);
+    printf("\n");
+    if (r142) {
+        /* the save's chunk and every request of the new piece size held by the region */
+        bool piece_missed = false;
+        for (int i = 0; i < 4; i++) piece_missed |= miss_size[i] && (miss_size[i] == piece || miss_size[i] == save_chunk);
+        CHECK(refused_64k == 0 && !piece_missed, "#142: refusals with chunk %zu piece %zu: save %zu, region %zu",
+              save_chunk, piece, refused_64k, (size_t)(s.refused - s0.refused));
+    }
 #ifndef REPLAY_ONLY
     if (!ZONES && rng_seed == SEED && !heavy && save_chunk == 65536) {
         CHECK(refused_64k > 0 && first_free > 500000, "one zone: C's refusals not reproduced (%zu refused, free %zu)", refused_64k, first_free);
@@ -428,7 +452,11 @@ int main(int argc, char **argv)
 {
     if (argc > 1) rng = rng_seed = (uint32_t)strtoul(argv[1], NULL, 10);
     if (argc > 2 && strcmp(argv[2], "heavy") == 0) { heavy = true; netdir_chunks = 45; netdir_mids = 36; md_mids = 0; }
-    if (argc > 3 && strncmp(argv[3], "chunk=", 6) == 0) save_chunk = (size_t)strtoul(argv[3] + 6, NULL, 10);
+    for (int i = 3; i < argc; i++) {
+        if (strncmp(argv[i], "chunk=", 6) == 0) save_chunk = (size_t)strtoul(argv[i] + 6, NULL, 10);
+        else if (strncmp(argv[i], "piece=", 6) == 0) piece = (size_t)strtoul(argv[i] + 6, NULL, 10);
+        else if (strcmp(argv[i], "r142") == 0) r142 = true;
+    }
     boot();
     sgtor_arena_begin();
     printf("test_zones_141: %s\n", ZONES ? "two zones" : "one zone");
