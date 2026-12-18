@@ -137,7 +137,7 @@ static uint32_t rng = SEED;
  * blocks): #140 does not tell how its 110 blocks of 16 KiB or more split (caller tags on r141a will). */
 static uint32_t rng_seed = SEED;
 static bool heavy;
-/* the save's index chunk (p4-tor dirflash.rs CHUNK, 64 KiB); arg 3 "chunk=N" replays a smaller one */
+/* the save's chunk (p4-tor dirflash.rs CHUNK: 64 KiB before #142, 16 KiB since #142b); arg "chunk=N" replays another */
 static size_t save_chunk = 65536;
 /* #142: the page window's pages and the md decode pieces (lzma-rs lab OUT_PAGE / PIECE, 64 KiB before #142);
  * arg "piece=N" replays a smaller one; arg "r142" asserts no refusal at all (B and C). */

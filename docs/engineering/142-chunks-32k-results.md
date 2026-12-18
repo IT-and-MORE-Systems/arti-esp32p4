@@ -1,7 +1,8 @@
 # #142 results: 32 KiB instead of 64 KiB, zones off, tags on
 
 Code and host tests only, 2026-12-18 ([assignment](142-chunks-32k.md)). No board, no COM8, no COM14, no archive.
-Lab `D:/t82` at `32b2e61` (lab139) plus [`lab142.patch`](../../experiments/arti-p4-desk/lab/lab142.patch). The private
+Lab `D:/t82` at `32b2e61` (lab139) plus [`lab142.patch`](../../experiments/arti-p4-desk/lab/lab142.patch) (lab commits
+`c6a5744` r142a, `5569934` r142b). The private
 directory copy (`SG_DIR_117`) was read locally by the host tests only; nothing from it is in the repo except byte
 counts. 1 MB = 10^6 bytes.
 
@@ -124,3 +125,36 @@ log `D:/t142/build-r142a.log`; no Wi-Fi symbols linked.
   the compact file after it `SGTCMP20`; L: `left_group` from cycle 2 on.
 
 Time used: about 36 minutes of the hour (21:30 to 22:06 local). Lab committed as `c6a5744` (lab142 state).
+
+## 7. #142b: the save chunk at 16 KiB, r142b
+
+Decided after section 3: the save's chunk and the save index's pieces go to 16 KiB before the board session; the
+on-card block sizes of `SGTDIR05` and `SGTCMP20` stay 32 KiB, every other site of section 1 stays 32 KiB.
+
+| Site (lab `5569934`) | r142a | r142b |
+| --- | ---: | ---: |
+| `dirflash.rs` `CHUNK` (slot writer buffer, erase/program unit, slot readers' window) | 32,768 | **16,384** |
+| Save index buffer | 32,768 (head built whole, about 20 KB) | **16,384**, written once 12 KiB are in (head and entries) |
+| Index entries per piece | 512 (24,576 B) | **256 (12,288 B)** |
+
+- The head (consensuses, certificates, protocols) is no longer built whole: its length is counted first, item by item
+  as it is written, so the index's whole length is known and checked against `MAX_INDEX` before a byte of it is
+  written (as before), and the length written is checked against it at the end (as before: a counting mistake fails
+  the save with "directory index length", it never writes a wrong index). Same bytes, same digest.
+- Card time: the slot writes are cluster-bound (16 KiB clusters): one cluster per buffer, the same card commands.
+
+**Replay** (`run.sh`, one zone, `chunk=16384 piece=32768 r142`, 10 seeds x base/heavy): **0 of 20 runs** with a
+refusal of the save chunk or a piece (asserted; `run.sh` exit 0, every C test 0 failures). The misses above 64 KiB
+of section 3 remain in the model in every run (81,920 B x 2 to 5, 110,592 B x 0 to 4).
+
+**Host tests**: C tests PASS (above); p4-tor regression #103 to #142 (`--test '*' --no-fail-fast --
+--test-threads=1`, `SG_DIR_117`, `SG_COLD_122`): **PASS, 32 files, 96 passed, 3 ignored** (`chunks_142` included:
+old `SGTDIR04` slot read, new slot written and read back, 0 differences); side-by-side **PASS, 0 differences** (5 of
+5, `fails` 0 in every row).
+
+**r142b** (settings as r142a: zones off, tags on), built, **not flashed**: `D:/t142/desk-r142b/build/sg_desk_device.bin`,
+SHA-256 `9ffcafb6d6b3a84a14d324bc2ac8c64b595e817a9c6213d5094d29cd26a478ee`; partition table `95d476c9...`
+(unchanged); bootloader `067b2c52...` (differs from r142a's only in the build time string and the trailer, config
+identical; the installer does not write it); Tor archive `D:/t142/desk-r142b/sgtor-desk.a` (`73332be7...`); log
+`D:/t142/build-r142b.log`; no Wi-Fi symbols linked; sdkconfig `# CONFIG_SIMPLEGO_TOR_ZONES_141 is not set`,
+`CONFIG_SIMPLEGO_TOR_TAGS_141=y`; ELF has `tag_site`, `left_group`, `SGTDIR05`, `SGTCMP20`. r142a is superseded.

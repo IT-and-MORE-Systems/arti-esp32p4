@@ -96,16 +96,17 @@ for cal in base heavy; do for seed in 141 7 99; do
     for ch in 32768 16384; do "$out/test_zones_141_$1" $seed $cal chunk=$ch | grep REPLAY; done
 done; done
 done
-# #142: every 64 KiB piece Tor allocates while running now 32 KiB (the save's chunk,
-# the page window's pages, the md decode pieces), one zone (zones off in r142a):
-# no refusal of the save chunk or of a 32 KiB piece, B and C, over ten seeds and both
-# calibrations (asserted); every other size the region did not hold is printed.
+# #142: every 64 KiB piece Tor allocates while running now 32 KiB (the page window's
+# pages, the md decode pieces), the save's chunk 16 KiB (#142b; r142a had 32 KiB:
+# 2 of 20 runs refused), one zone (zones off in r142a/b): no refusal of the save
+# chunk or of a piece, B and C, over ten seeds and both calibrations (asserted);
+# every other size the region did not hold is printed.
 r142_bad=0
 for cal in base heavy; do for seed in 141 7 99 1 2 3 4 5 6 8; do
-    if ! "$out/test_zones_141_0" $seed $cal chunk=32768 piece=32768 r142 > "$out/r142.txt"; then r142_bad=$((r142_bad + 1)); fi
+    if ! "$out/test_zones_141_0" $seed $cal chunk=16384 piece=32768 r142 > "$out/r142.txt"; then r142_bad=$((r142_bad + 1)); fi
     grep -E "REPLAY|FAIL" "$out/r142.txt"
-    # for comparison (not asserted): the save's chunk at 16 KiB
-    "$out/test_zones_141_0" $seed $cal chunk=16384 piece=32768 | grep "REPLAY chunk"
+    # for comparison (not asserted): r142a's save chunk of 32 KiB
+    "$out/test_zones_141_0" $seed $cal chunk=32768 piece=32768 | grep "REPLAY chunk"
 done; done
-echo "#142 replay: $r142_bad of 20 runs with a refusal of the save chunk or a 32 KiB piece"
+echo "#142 replay: $r142_bad of 20 runs with a refusal of the save chunk or a piece"
 [ "$r142_bad" -eq 0 ]
