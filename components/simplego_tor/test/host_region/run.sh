@@ -66,3 +66,17 @@ ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here
 # #137: #134's and #136's cold starts with the consensus body's own bytes (rows from gen_rows_137.py).
 ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here/../host_eta" "$here/../host_eta/test_eta_137.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_137"
 "$out/test_eta_137"
+# #139: a Rust thread's handle on ESP-IDF 6.1.1's thread-specific data (its own
+# pthread_local_storage.c, renamed __real_* as --wrap sees it), without and
+# with sg_tor_tls.c. "idf" must reproduce the leak (one handle per thread).
+pth="$idf/components/pthread"
+ren="-Dpthread_key_create=__real_pthread_key_create -Dpthread_key_delete=__real_pthread_key_delete -Dpthread_getspecific=__real_pthread_getspecific -Dpthread_setspecific=__real_pthread_setspecific"
+cnt="-include $here/stubs139/prelude139.h -Dmalloc=h139_malloc -Dcalloc=h139_calloc -Dfree=h139_free"
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -I"$here/stubs139" -I"$pth" $ren $cnt -c "$pth/pthread_local_storage.c" -o "$out/pls139.o"
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -I"$here/stubs139" $cnt -c "$here/../../sg_tor_tls.c" -o "$out/tls139.o"
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -I"$here/stubs139" "$here/test_tls_139.c" "$out/pls139.o" "$out/tls139.o" -pthread -o "$out/test_tls_139"
+"$out/test_tls_139" idf
+"$out/test_tls_139" wrap
+# #139: #134's, #136's and #138's cold starts (rows from gen_rows_139.py), BLOCKED while Arti retries included.
+${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here/../host_eta" "$here/../host_eta/test_eta_139.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_139"
+"$out/test_eta_139"

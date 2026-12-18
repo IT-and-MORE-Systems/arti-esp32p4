@@ -11,7 +11,7 @@
 #             lab's build-desk.ps1). An empty value means prebuilt.
 #   -D SIMPLEGO_TOR_ARCHIVE=NONE builds the C side only (the image does not link).
 # SPDX-License-Identifier: AGPL-3.0
-set(srcs "sg_transport_tor.c" "sg_tor_status.c" "sg_tor_hw.c" "sg_tor_threads.c" "sg_tor_arena.c" "sg_tor_eta.c" "sg_tor_sync.c")
+set(srcs "sg_transport_tor.c" "sg_tor_status.c" "sg_tor_hw.c" "sg_tor_threads.c" "sg_tor_arena.c" "sg_tor_eta.c" "sg_tor_sync.c" "sg_tor_tls.c")
 # Requirements cannot depend on Kconfig (they are resolved before it is read).
 set(priv pthread esp_hw_support esp_timer mbedtls nvs_flash esp_partition heap esp_mm)
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
@@ -38,7 +38,14 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=heap_caps_malloc" "
     "-Wl,--wrap=pthread_mutex_init" "-Wl,--wrap=pthread_mutex_destroy"
     "-Wl,--wrap=pthread_cond_init" "-Wl,--wrap=pthread_cond_destroy"
     "-u __wrap_pthread_mutex_init" "-u __wrap_pthread_mutex_destroy"
-    "-u __wrap_pthread_cond_init" "-u __wrap_pthread_cond_destroy")
+    "-u __wrap_pthread_cond_init" "-u __wrap_pthread_cond_destroy"
+    # #139: values of pthread keys without a destructor stay readable until a
+    # thread's last destructor ran (sg_tor_tls.c): Rust std drops a thread's
+    # handle then; ESP-IDF's TLS walk had already taken those values away.
+    "-Wl,--wrap=pthread_key_create" "-Wl,--wrap=pthread_key_delete"
+    "-Wl,--wrap=pthread_getspecific" "-Wl,--wrap=pthread_setspecific"
+    "-u __wrap_pthread_key_create" "-u __wrap_pthread_key_delete"
+    "-u __wrap_pthread_getspecific" "-u __wrap_pthread_setspecific")
 
 set(SIMPLEGO_TOR_PREBUILT_DIR "${COMPONENT_DIR}/prebuilt" CACHE PATH "Folder with the pinned Tor archive")
 if(SIMPLEGO_TOR_ARCHIVE STREQUAL "NONE")

@@ -26,3 +26,6 @@ const uint16_t *sgtor_eta_table_cold(bool quiet);
 int sgtor_eta_quiet(int32_t body_kib, uint32_t in_ms);
 uint16_t sgtor_eta_calc(uint16_t table_ds, uint16_t next_ds, uint32_t in_ms, int32_t done, int32_t total,
                         uint8_t flags, uint8_t *uncertain, uint8_t *by_progress, uint16_t *permille);
+/* #139: the phase whose table and progress estimate a BLOCKED start that Arti retries by itself: the phase it blocked
+ * in (`before`), the consensus phase for the phases before it; SG_TOR_PHASE_COUNT: none. */
+uint8_t sgtor_eta_retry_phase(uint8_t before);

@@ -89,6 +89,8 @@ static unsigned s_hist_n;
 static atomic_uint s_phase_since_ms;
 /* #133: Tor's channel kilobytes received when the phase began (the consensus's progress). */
 static atomic_uint s_rx_kib_at_phase;
+/* #139: the last phase before BLOCKED (the estimate while Arti retries). */
+static atomic_uint s_phase_before_block = SG_TOR_PHASE_OFF;
 static atomic_bool s_dir_stored;
 /* #105: the user asked for new circuits at this time (ms since boot, 0: no):
  * the RECONNECTING that follows is not counted in reconnects. */
@@ -189,6 +191,7 @@ static void phase_task(void *arg)
             atomic_store(&s_phase, p);
             uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
             if (p != prev) { atomic_store(&s_phase_since_ms, ms); atomic_store(&s_rx_kib_at_phase, r.pad2); }
+            if (p != prev && p == SG_TOR_PHASE_BLOCKED && prev != SG_TOR_PHASE_BLOCKED) atomic_store(&s_phase_before_block, prev);
             /* #137: a new start measures its download again. */
             if (p != prev && (p == SG_TOR_PHASE_GUARDS_LOAD || p == SG_TOR_PHASE_CLOCK || p == SG_TOR_PHASE_OFF)) atomic_store(&s_cold_quiet, -1);
             portENTER_CRITICAL(&s_mux);
@@ -328,6 +331,16 @@ static uint16_t eta(uint8_t phase, bool warm, uint32_t in_ms, uint8_t *basis)
 /* #133: the estimate revised from the phase's progress (sg_tor_eta.c). */
 static uint16_t eta_progress(uint8_t phase, bool warm, uint32_t in_ms, const sgtor_raw_t *r, sg_tor_eta_t *e)
 {
+    /* #139: blocked while Arti retries by itself: the phase it blocked in, begun again at the block. */
+    unsigned why = atomic_load(&s_blocked);
+    if (phase == SG_TOR_PHASE_BLOCKED && (why == SG_TOR_BLOCKED_DIR_EXPIRED || why == SG_TOR_BLOCKED_FAILED)) {
+        uint8_t rp = sgtor_eta_retry_phase((uint8_t)atomic_load(&s_phase_before_block));
+        if (rp < SG_TOR_PHASE_COUNT) {
+            uint16_t s = eta_progress(rp, warm, in_ms, r, e);
+            if (s != SG_TOR_ETA_UNKNOWN) e->uncertain = 1;
+            return s;
+        }
+    }
     uint8_t basis;
     uint16_t old = eta(phase, warm, in_ms, &basis);
     e->eta_basis = basis;

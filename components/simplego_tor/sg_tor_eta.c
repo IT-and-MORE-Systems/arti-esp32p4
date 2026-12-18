@@ -35,6 +35,14 @@
  * body's measured rate (sgtor_eta_quiet): a start without load (40 to 50 KiB/s)
  * takes the quiet table, one under load (11 to 15 KiB/s) #135's.
  *
+ * #139 (#138 B: 27 rows of 65,535 while blocked, the consensus phase 240 s short):
+ *  - BLOCKED while Arti retries by itself (reasons DIR_EXPIRED and FAILED:
+ *    "can't make progress"): estimated as the phase it blocked in begun again
+ *    (the consensus for the phases before it; sgtor_eta_retry_phase), from the
+ *    block on, uncertain. Other reasons keep SG_TOR_ETA_UNKNOWN.
+ *  - A consensus body after a complete one in the same phase (a refused body
+ *    fetched again): the current body's rest at the phase's mean rate.
+ *
  * Copyright (C) 2026 Sascha Dämgen, IT & MORE Systems
  * SPDX-License-Identifier: AGPL-3.0
  */
@@ -74,6 +82,20 @@ static const uint16_t s_cold_quiet_ds[SG_TOR_PHASE_COUNT] = {
     [SG_TOR_PHASE_FIRST_CIRCUIT] = 82, [SG_TOR_PHASE_RELAY_CONNECT] = 78, [SG_TOR_PHASE_RECONNECTING] = 78,
 };
 
+uint8_t sgtor_eta_retry_phase(uint8_t before)
+{
+    switch (before) {
+    case SG_TOR_PHASE_GUARDS_LOAD: case SG_TOR_PHASE_CLOCK: case SG_TOR_PHASE_GUARDS_CONNECT:
+    case SG_TOR_PHASE_DIR_CONSENSUS:
+        return SG_TOR_PHASE_DIR_CONSENSUS;
+    case SG_TOR_PHASE_DIR_CERTS: case SG_TOR_PHASE_DIR_MICRODESCS: case SG_TOR_PHASE_FIRST_CIRCUIT:
+    case SG_TOR_PHASE_RELAY_CONNECT:
+        return before;
+    default:
+        return SG_TOR_PHASE_COUNT;
+    }
+}
+
 const uint16_t *sgtor_eta_table(bool warm) { return warm ? s_warm_ds : s_cold_ds; }
 const uint16_t *sgtor_eta_table_cold(bool quiet) { return quiet ? s_cold_quiet_ds : s_cold_ds; }
 
@@ -105,7 +127,22 @@ uint16_t sgtor_eta_calc(uint16_t table_ds, uint16_t next_ds, uint32_t in_ms, int
     if (total > 0 && done >= 0) {
         uint32_t pm = (uint64_t)(done > total ? total : done) * 1000u / (uint32_t)total;
         *permille = (uint16_t)pm;
-        if (pm >= 900u && (flags & SGTOR_ETA_BODY)) {
+        if ((flags & SGTOR_ETA_BODY) && done > total + total / 20) {
+            /* #139: another body after a complete one (#138 B: two bodies refused as older than the
+             * device's floor, the third taken): the current body's rest at the phase's mean rate, then
+             * the phase's work after the body; uncertain. */
+            uint32_t cur = (uint32_t)(done % total);
+            uint32_t cpm = (uint32_t)((uint64_t)cur * 1000u / (uint32_t)total);
+            *permille = (uint16_t)cpm;
+            *uncertain = 1;
+            if (cpm >= 900u || cpm < 50u) {
+                /* that body is complete too (bodies run 1 to 3 % either side): the time rest */
+                rest_ds = t_rest;
+            } else {
+                rest_ds = (uint32_t)((uint64_t)in_ds * ((uint32_t)total - cur) / (uint32_t)done) + phase_ds * 5u / 8u;
+                *by_progress = 1;
+            }
+        } else if (pm >= 900u && (flags & SGTOR_ETA_BODY)) {
             /* #137: the body is complete (bodies run 1 to 3 % either side of
              * 742 KiB: #134 B's ended at 736 KiB); the phase's own work after
              * it: the time rest */
