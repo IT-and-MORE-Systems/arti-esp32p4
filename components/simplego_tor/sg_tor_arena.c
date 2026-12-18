@@ -64,6 +64,7 @@
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_private/esp_cache_private.h"   /* esp_cache_get_alignment, as the SDMMC driver asks it */
 #include "simplego_tor_start.h"
 
 /* Tor's private capability: only Tor's requests carry it. */
@@ -111,6 +112,7 @@ static void stack_made(void *p);
 static bool stack_gone(void *p);
 static void op_begin(void);
 static void op_end(void);
+static void *dma_from_region(size_t size);
 IRAM_ATTR void *__wrap_heap_caps_malloc(size_t size, uint32_t caps)
 {
     if (__builtin_expect(caps == SGTOR_CAPS_STACK, 0)) {
@@ -121,6 +123,14 @@ IRAM_ATTR void *__wrap_heap_caps_malloc(size_t size, uint32_t caps)
         if (p) stack_made(p);
         op_end();
         return p;
+    }
+    /* #137: the SD card driver's DMA buffer (sdmmc_cmd.c: heap_caps_malloc(n,
+     * MALLOC_CAP_DMA) when a transfer's buffer is not usable as it is; 8 KiB of
+     * internal RAM per directory read or write of Tor's), on one of Tor's
+     * threads: from the region, aligned to PSRAM's cache line. */
+    if (__builtin_expect(caps == MALLOC_CAP_DMA, 0)) {
+        void *p = dma_from_region(size);
+        if (p) return p;
     }
     return __real_heap_caps_malloc(size, caps);
 }
@@ -147,6 +157,8 @@ static struct {
     atomic_size_t peak;        /* most in use at once since the current start */
     atomic_size_t peak_boot;   /* since the region was set (ESP-IDF sets a late heap's minimum free to 0) */
     atomic_size_t refused, refused_size, biggest;
+    atomic_size_t refused_largest, refused_fit;  /* #137: largest free block at the last refusal; refusals a free block could hold */
+    atomic_size_t short_fit;   /* #137: refusals and escapes of TLSF's class miss with room: not a shortage */
     atomic_size_t low;         /* times the free part fell below the reserve */
     atomic_bool below;         /* below the reserve now (re-armed above reserve + REARM) */
     atomic_size_t escaped, escaped_bytes, escaped_live, escaped_live_peak, escaped_lost;
@@ -162,6 +174,11 @@ static struct {
     atomic_uint ops_inflight;  /* #133: Tor's region operations under way (foreign snapshot) */
     atomic_uint ops_gen;
     atomic_size_t stack_bytes; /* #133: Tor's stack blocks in the region (made through the wrap) */
+    atomic_size_t dma_bytes;   /* #137: the card driver's DMA buffers made in the region for Tor's threads */
+    atomic_uintptr_t dma_ptr[8];
+    atomic_size_t dma_size[8];
+    atomic_size_t dma_made_n, dma_outside;  /* made in the region; asked on Tor's thread but left to ESP-IDF */
+    size_t dma_align;          /* PSRAM's cache line (esp_cache_get_alignment), set with the region */
     atomic_uintptr_t stk_ptr[32];
     atomic_size_t stk_size[32];
     atomic_uintptr_t esc_ptr[SGTOR_ESCAPE_SLOTS];
@@ -202,6 +219,9 @@ esp_err_t simplego_tor_set_arena(void *base, size_t len)
     R.lo = (uintptr_t)start;
     R.hi = (uintptr_t)end;
     R.len = len;
+    /* #137: PSRAM's cache line, for the card driver's DMA buffers (0: none taken). */
+    size_t a = 0;
+    if (esp_cache_get_alignment(MALLOC_CAP_SPIRAM, &a) == ESP_OK && a >= 4 && (a & (a - 1)) == 0) R.dma_align = a;
     atomic_store(&R.on, true);
     return ESP_OK;
 }
@@ -268,15 +288,74 @@ static IRAM_ATTR bool stack_gone(void *p)
     }
     return false;
 }
+/* #137: the card driver's DMA buffers of Tor's threads. ESP32-P4: the SDMMC
+ * host reaches PSRAM by DMA (soc_caps.h SOC_SDMMC_PSRAM_DMA_CAPABLE) and takes
+ * a PSRAM buffer as it is when its address and length are multiples of the
+ * PSRAM cache line (esp_driver_sdmmc sd_host_sdmmc.c
+ * sd_host_check_buffer_alignment); the transfer then syncs the cache itself
+ * (sd_trans_sdmmc.c esp_cache_msync). The region is PSRAM, so an aligned block
+ * of it qualifies. A Tor thread is a task whose stack is in the region (every
+ * Tor thread's is since #131; no other task's can be). IRAM: only kernel and
+ * heap calls. */
+static IRAM_ATTR bool on_tor_stack(void)
+{
+    return in_region(xTaskGetStackStart(NULL));
+}
+static IRAM_ATTR void *dma_from_region(size_t size)
+{
+    if (!atomic_load_explicit(&R.on, memory_order_relaxed) || !R.dma_align || size == 0 || size % R.dma_align != 0 ||
+        size > (size_t)64u * 1024u || !on_tor_stack()) return NULL;
+    op_begin();
+    void *p = heap_caps_aligned_alloc(R.dma_align, size, SGTOR_CAP_OWN);
+    if (p) {
+        size_t sz = heap_caps_get_allocated_size(p);
+        bool kept = false;
+        for (int i = 0; i < 8 && !kept; i++) {
+            uintptr_t z = 0;
+            if (atomic_compare_exchange_strong(&R.dma_ptr[i], &z, (uintptr_t)p)) {
+                atomic_store(&R.dma_size[i], sz);
+                atomic_fetch_add(&R.dma_bytes, sz);
+                kept = true;
+            }
+        }
+        if (!kept) { __real_heap_caps_free(p); p = NULL; }
+    }
+    op_end();
+    atomic_fetch_add(p ? &R.dma_made_n : &R.dma_outside, 1);
+    return p;
+}
+static IRAM_ATTR bool dma_gone(void *p)
+{
+    for (int i = 0; i < 8; i++) {
+        uintptr_t want = (uintptr_t)p;
+        if (atomic_load_explicit(&R.dma_ptr[i], memory_order_relaxed) == want &&
+            atomic_compare_exchange_strong(&R.dma_ptr[i], &want, 0)) {
+            atomic_fetch_sub(&R.dma_bytes, atomic_exchange(&R.dma_size[i], 0));
+            return true;
+        }
+    }
+    return false;
+}
+/* #137: [DMA buffers made in the region, asked on Tor's threads but left to
+ * ESP-IDF (not aligned, too large, the region full), bytes live in the region]. */
+size_t sgtor_region_dma(int64_t out[3])
+{
+    out[0] = (int64_t)atomic_load(&R.dma_made_n);
+    out[1] = (int64_t)atomic_load(&R.dma_outside);
+    out[2] = (int64_t)atomic_load(&R.dma_bytes);
+    return 3;
+}
+
 /* Every heap_caps_free() of the image passes here (#133, -Wl,--wrap): a
  * block in the region that is one of Tor's stacks (FreeRTOS frees a deleted
  * task's stack with vPortFree -> heap_caps_free) is no longer counted. Every
  * other block goes to ESP-IDF unchanged after two compares. */
 IRAM_ATTR void __wrap_heap_caps_free(void *p)
 {
-    if (__builtin_expect(p != NULL && in_region(p) && atomic_load_explicit(&R.stack_bytes, memory_order_relaxed) != 0, 0)) {
+    if (__builtin_expect(p != NULL && in_region(p) && (atomic_load_explicit(&R.stack_bytes, memory_order_relaxed) != 0 ||
+                                                       atomic_load_explicit(&R.dma_bytes, memory_order_relaxed) != 0), 0)) {
         op_begin();
-        (void)stack_gone(p);
+        if (!stack_gone(p)) (void)dma_gone(p);
         __real_heap_caps_free(p);
         op_end();
         return;
@@ -304,10 +383,54 @@ static void after_region_alloc(void)
     }
 }
 
-static void refuse(size_t bytes)
+/* #137: a refusal is the heap's alone (no reserve is applied to a request:
+ * the reserve only marks the start BLOCKED once the free part falls below
+ * it, after_region_alloc). The largest free block at that moment tells a real
+ * shortage (smaller than the request) from TLSF's good fit (a block of the
+ * request's own size class that would hold it is not searched: tlsf.c
+ * mapping_search rounds the request up to the next class, 1/32 of its power
+ * of two: 4 KiB at 128 to 256 KiB). */
+/* The largest free block's own size (heap_caps_get_largest_free_block
+ * reports TLSF's fit size, tlsf_fit_size: what any request up to it gets). */
+static bool raw_walker(walker_heap_into_t heap, walker_block_info_t b, void *user)
+{
+    (void)heap;
+    size_t *m = user;
+    if (!b.used && b.size > *m) *m = b.size;
+    return true;
+}
+static size_t region_largest_raw(void)
+{
+    size_t m = 0;
+    heap_caps_walk(SGTOR_CAP_OWN, raw_walker, &m);
+    if (large_on()) heap_caps_walk(SGTOR_CAP_LARGE, raw_walker, &m);
+    return m;
+}
+static bool refuse(size_t bytes)
 {
     atomic_fetch_add(&R.refused, 1);
     atomic_store(&R.refused_size, bytes);
+    size_t largest = atomic_load(&R.on) ? region_largest_raw() : 0;
+    atomic_store(&R.refused_largest, largest);
+    bool fit = largest >= bytes + 16;   /* block header and alignment */
+    if (fit) atomic_fetch_add(&R.refused_fit, 1);
+    /* A class miss while the region keeps its reserve is no shortage: the
+     * block is served outside (counted, zeroed when freed) and the start goes
+     * on; a real shortage (no block holds it, or the reserve is gone) stops it
+     * (BLOCKED 6) as before. */
+    return fit && bytes < SGTOR_ESCAPE_MAX && free_now() >= SGTOR_REGION_RESERVE;
+}
+
+/* #137: [last refused request, the region's largest free block at that
+ * moment (its own size, not TLSF's fit size), refusals while a free block was at least as large as the request,
+ * class-miss events (refusal + escape) not counted as a shortage]. */
+size_t sgtor_region_refusal(int64_t out[4])
+{
+    out[0] = (int64_t)atomic_load(&R.refused_size);
+    out[1] = (int64_t)atomic_load(&R.refused_largest);
+    out[2] = (int64_t)atomic_load(&R.refused_fit);
+    out[3] = (int64_t)atomic_load(&R.short_fit);
+    return 4;
 }
 
 static void escape_add(void *p)
@@ -411,13 +534,15 @@ void *sgtor_heap_alloc(size_t bytes, size_t align)
         return p;
     }
     op_end();
-    refuse(bytes);
+    bool miss = refuse(bytes);
     if (bytes >= SGTOR_LARGE_MIN) atomic_fetch_add(&R.large_refused, 1);
     if (bytes >= SGTOR_ESCAPE_MAX) return NULL;
-    /* The reserve is gone too: never an abort. Outside, counted; the start stops. */
-    if (!atomic_exchange(&R.below, true)) atomic_fetch_add(&R.low, 1);
+    /* The reserve is gone too: never an abort. Outside, counted; the start stops.
+     * #137: a class miss with room is counted apart and does not stop it. */
+    if (miss) atomic_fetch_add(&R.short_fit, 1);
+    else if (!atomic_exchange(&R.below, true)) atomic_fetch_add(&R.low, 1);
     p = align ? heap_caps_aligned_alloc(align, bytes, SGTOR_CAPS_PSRAM) : heap_caps_malloc(bytes, SGTOR_CAPS_PSRAM);
-    if (p) escape_add(p);
+    if (p) { escape_add(p); if (miss) atomic_fetch_add(&R.short_fit, 1); }
     return p;
 }
 
@@ -504,11 +629,13 @@ void *sgtor_heap_realloc(void *p, size_t bytes)
         after_region_alloc();
         return q;
     }
-    refuse(bytes);
+    bool miss = refuse(bytes);
     if (bytes >= SGTOR_ESCAPE_MAX) return NULL;
-    if (!atomic_exchange(&R.below, true)) atomic_fetch_add(&R.low, 1);
+    if (miss) atomic_fetch_add(&R.short_fit, 1);
+    else if (!atomic_exchange(&R.below, true)) atomic_fetch_add(&R.low, 1);
     q = heap_caps_aligned_alloc(4, bytes, SGTOR_CAPS_PSRAM);
     if (!q) return NULL;
+    if (miss) atomic_fetch_add(&R.short_fit, 1);
     if (p) {
         size_t old = heap_caps_get_allocated_size(p);
         memcpy(q, p, old < bytes ? old : bytes);
@@ -534,7 +661,9 @@ void sgtor_heap_info(multi_heap_info_t *out)
  * the reserve, a request was refused, a block escaped. Since boot. */
 size_t sgtor_region_short(void)
 {
-    return atomic_load(&R.low) + atomic_load(&R.refused) + atomic_load(&R.escaped);
+    /* #137: less TLSF's class misses with room (each one refusal and one escape). */
+    size_t n = atomic_load(&R.low) + atomic_load(&R.refused) + atomic_load(&R.escaped), fit = atomic_load(&R.short_fit);
+    return n > fit ? n - fit : 0;
 }
 
 /* Names of Tor's threads (sgtor_thread_next), for the stack rows. */
@@ -554,6 +683,16 @@ static bool tor_thread(const char *task)
         if (R.names[i] && strncmp(R.names[i], task, configMAX_TASK_NAME_LEN - 1) == 0) return true;
     }
     return false;
+}
+
+/* #137 (sg_tor_sync.c): is p one of the region's blocks; is the calling task
+ * one of Tor's threads (named by sgtor_thread_next) while a region is on. */
+bool sgtor_region_holds(const void *p) { return atomic_load(&R.on) && in_region(p); }
+bool sgtor_region_tor_task(void)
+{
+    if (!atomic_load(&R.on)) return false;
+    const char *task = pcTaskGetName(NULL);
+    return task && tor_thread(task);
 }
 
 /* Stacks: [threads of Tor with the stack in the region, their stack bytes,
@@ -922,8 +1061,9 @@ size_t sgtor_region_foreign(int64_t out[4])
         region_info(&i);
         size_t tor = atomic_load(&R.tor_bytes);
         size_t stk = atomic_load(&R.stack_bytes);
+        size_t dma = atomic_load(&R.dma_bytes);   /* #137 */
         unsigned g2 = atomic_load(&R.ops_gen);
-        f = (int64_t)i.total_allocated_bytes - (int64_t)tor - (int64_t)stk;
+        f = (int64_t)i.total_allocated_bytes - (int64_t)tor - (int64_t)stk - (int64_t)dma;
         st = (int64_t)stk;
         exact = g1 == g2 && atomic_load(&R.ops_inflight) == 0;
     }

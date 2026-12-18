@@ -11,9 +11,9 @@
 #             lab's build-desk.ps1). An empty value means prebuilt.
 #   -D SIMPLEGO_TOR_ARCHIVE=NONE builds the C side only (the image does not link).
 # SPDX-License-Identifier: AGPL-3.0
-set(srcs "sg_transport_tor.c" "sg_tor_status.c" "sg_tor_hw.c" "sg_tor_threads.c" "sg_tor_arena.c" "sg_tor_eta.c")
+set(srcs "sg_transport_tor.c" "sg_tor_status.c" "sg_tor_hw.c" "sg_tor_threads.c" "sg_tor_arena.c" "sg_tor_eta.c" "sg_tor_sync.c")
 # Requirements cannot depend on Kconfig (they are resolved before it is read).
-set(priv pthread esp_hw_support esp_timer mbedtls nvs_flash esp_partition heap)
+set(priv pthread esp_hw_support esp_timer mbedtls nvs_flash esp_partition heap esp_mm)
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
     list(APPEND srcs "platform/sg_tor_platform.c")
 endif()
@@ -32,7 +32,13 @@ endif()
 # exactly Tor's stack request (MALLOC_CAP_PID7 | SPIRAM | 8BIT) with PID7 alone
 # and passes every other request unchanged. The region carries PID7 only.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=heap_caps_malloc" "-u __wrap_heap_caps_malloc"
-    "-Wl,--wrap=heap_caps_free" "-u __wrap_heap_caps_free")
+    "-Wl,--wrap=heap_caps_free" "-u __wrap_heap_caps_free"
+    # #137: the FreeRTOS objects of Tor's mutexes and condition variables in the
+    # region (sg_tor_sync.c); every other caller passes to ESP-IDF unchanged.
+    "-Wl,--wrap=pthread_mutex_init" "-Wl,--wrap=pthread_mutex_destroy"
+    "-Wl,--wrap=pthread_cond_init" "-Wl,--wrap=pthread_cond_destroy"
+    "-u __wrap_pthread_mutex_init" "-u __wrap_pthread_mutex_destroy"
+    "-u __wrap_pthread_cond_init" "-u __wrap_pthread_cond_destroy")
 
 set(SIMPLEGO_TOR_PREBUILT_DIR "${COMPONENT_DIR}/prebuilt" CACHE PATH "Folder with the pinned Tor archive")
 if(SIMPLEGO_TOR_ARCHIVE STREQUAL "NONE")
@@ -76,7 +82,9 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sgtor_hw_sha" "-u sgtor_hw_
     "-u sgtor_region_row" "-u sgtor_region_stacks" "-u sgtor_region_thread_name"
     # #131: wipe and instrumentation.
     "-u simplego_tor_region_wipe" "-u sgtor_region_overhead" "-u sgtor_region_stack_marks" "-u sgtor_region_left_sizes"
-    "-u sgtor_region_large_row" "-u sgtor_region_foreign" "-u sgtor_stacks_133")
+    "-u sgtor_region_large_row" "-u sgtor_region_foreign" "-u sgtor_stacks_133"
+    # #137: sync objects in the region.
+    "-u sgtor_region_sync" "-u sgtor_region_refusal" "-u sgtor_region_dma")
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
     foreach(sym lab_alloc lab_free lab_realloc lab_largest_free tor_c_malloc tor_c_calloc tor_c_realloc tor_c_free tor_c_heap tor_c_heap_take
                 tor_lower_priority tor_task_priority tor_wdt_events tor_stacks tor_set_libc_time tor_resources

@@ -30,6 +30,11 @@
  *  - An early rate (under 20 %) is weighed against the time rest (by its
  *    progress), not taken alone (#134 B: 482 s shown with 173 s left).
  *
+ * #137: the consensus figure is the response body's own bytes (tor-dirclient,
+ * not all of Tor's channels): SGTOR_ETA_BODY. The cold table is chosen by the
+ * body's measured rate (sgtor_eta_quiet): a start without load (40 to 50 KiB/s)
+ * takes the quiet table, one under load (11 to 15 KiB/s) #135's.
+ *
  * Copyright (C) 2026 Sascha Dämgen, IT & MORE Systems
  * SPDX-License-Identifier: AGPL-3.0
  */
@@ -60,7 +65,23 @@ static const uint16_t s_cold_ds[SG_TOR_PHASE_COUNT] = {
     [SG_TOR_PHASE_FIRST_CIRCUIT] = 455, [SG_TOR_PHASE_RELAY_CONNECT] = 425, [SG_TOR_PHASE_RECONNECTING] = 425,
 };
 
+/* #137: cold starts without load: #134 A (t134b) and #136 A (t136b), the mean
+ * of the two, from each phase's `phase` row to READY (0.1 s). The consensus
+ * body arrived at 40 to 50 KiB/s there, at 11 to 15 KiB/s under load. */
+static const uint16_t s_cold_quiet_ds[SG_TOR_PHASE_COUNT] = {
+    [SG_TOR_PHASE_GUARDS_LOAD] = 955, [SG_TOR_PHASE_CLOCK] = 950, [SG_TOR_PHASE_GUARDS_CONNECT] = 940,
+    [SG_TOR_PHASE_DIR_CONSENSUS] = 934, [SG_TOR_PHASE_DIR_CERTS] = 538, [SG_TOR_PHASE_DIR_MICRODESCS] = 502,
+    [SG_TOR_PHASE_FIRST_CIRCUIT] = 82, [SG_TOR_PHASE_RELAY_CONNECT] = 78, [SG_TOR_PHASE_RECONNECTING] = 78,
+};
+
 const uint16_t *sgtor_eta_table(bool warm) { return warm ? s_warm_ds : s_cold_ds; }
+const uint16_t *sgtor_eta_table_cold(bool quiet) { return quiet ? s_cold_quiet_ds : s_cold_ds; }
+
+int sgtor_eta_quiet(int32_t body_kib, uint32_t in_ms)
+{
+    if (body_kib < 37 || in_ms < 3000u) return -1;   /* 5 % of 742 KiB, 3 s */
+    return (uint64_t)body_kib * 1000u / in_ms >= SGTOR_ETA_QUIET_KIBPS ? 1 : 0;
+}
 
 static uint32_t time_rest(uint32_t in_ds, uint32_t phase_ds, uint8_t *uncertain)
 {
@@ -84,14 +105,25 @@ uint16_t sgtor_eta_calc(uint16_t table_ds, uint16_t next_ds, uint32_t in_ms, int
     if (total > 0 && done >= 0) {
         uint32_t pm = (uint64_t)(done > total ? total : done) * 1000u / (uint32_t)total;
         *permille = (uint16_t)pm;
-        if (pm >= 1000u) {
+        if (pm >= 900u && (flags & SGTOR_ETA_BODY)) {
+            /* #137: the body is complete (bodies run 1 to 3 % either side of
+             * 742 KiB: #134 B's ended at 736 KiB); the phase's own work after
+             * it: the time rest */
+            rest_ds = t_rest;
+            *uncertain = t_unc;
+        } else if (pm >= 1000u) {
             /* used up while the phase still runs: grows with the time spent */
             rest_ds = (flags & SGTOR_ETA_RATE_FLOOR) ? t_rest : in_ds / 8u;
             *uncertain = 1;
         } else if (pm >= 50u && in_ms >= 3000u) {
             uint32_t rate = (uint32_t)((uint64_t)in_ds * (1000u - pm) / pm);
             *by_progress = 1;
-            if (flags & SGTOR_ETA_RATE_FLOOR) {
+            if (flags & SGTOR_ETA_BODY) {
+                /* #137: the body's rest at its rate, then the phase's work after the body */
+                uint32_t after = phase_ds * 5u / 8u;
+                rest_ds = rate + after;
+                if (pm < 200u) rest_ds = (uint32_t)(((uint64_t)rest_ds * pm + (uint64_t)t_rest * (200u - pm)) / 200u);
+            } else if (flags & SGTOR_ETA_RATE_FLOOR) {
                 /* never below the table's rest; past it the rate (an honest slow download) decides */
                 uint32_t table = in_ds < phase_ds ? phase_ds - in_ds : 0;
                 rest_ds = rate > table ? rate : table;

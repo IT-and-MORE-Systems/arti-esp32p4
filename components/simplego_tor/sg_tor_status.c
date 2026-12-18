@@ -161,6 +161,10 @@ static sg_tor_phase_t derive(const sgtor_raw_t *r, uint8_t *blocked)
     }
 }
 
+/* #137: the cold table by the consensus body's measured rate (sticky for the
+ * start, -1 until known: under load, #135's). */
+static atomic_int s_cold_quiet = -1;
+
 static void phase_task(void *arg)
 {
     (void)arg;
@@ -185,6 +189,8 @@ static void phase_task(void *arg)
             atomic_store(&s_phase, p);
             uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
             if (p != prev) { atomic_store(&s_phase_since_ms, ms); atomic_store(&s_rx_kib_at_phase, r.pad2); }
+            /* #137: a new start measures its download again. */
+            if (p != prev && (p == SG_TOR_PHASE_GUARDS_LOAD || p == SG_TOR_PHASE_CLOCK || p == SG_TOR_PHASE_OFF)) atomic_store(&s_cold_quiet, -1);
             portENTER_CRITICAL(&s_mux);
             if (s_hist_n < HISTORY) {
                 s_hist[s_hist_n].phase = (uint8_t)p;
@@ -290,7 +296,7 @@ static uint16_t sat16(uint32_t v) { return v > 0xFFFE ? 0xFFFE : (uint16_t)v; }
 /* #105/#135: the measured phase times (sg_tor_eta.c; cold since #135: cold
  * starts under load, #134 B and E). */
 #define s_eta_warm_ds (sgtor_eta_table(true))
-#define s_eta_cold_ds (sgtor_eta_table(false))
+#define s_eta_cold_ds (sgtor_eta_table_cold(atomic_load(&s_cold_quiet) == 1))
 
 /* Seconds to READY for `phase`, entered `in_ms` ago; a warm start (stored
  * directory) uses the warm table, and the cold one for a phase it has no
@@ -316,7 +322,7 @@ static uint16_t eta(uint8_t phase, bool warm, uint32_t in_ms, uint8_t *basis)
     return (uint16_t)((left + 9) / 10);
 }
 
-/* #133: the expected compressed consensus, in KiB (#110: 758,951 B on the desk board). */
+/* #133: the expected compressed consensus, in KiB (#110: 758,951 B on the desk board); #137: the response body's own bytes. */
 #define SGTOR_ETA_CONSENSUS_KIB 742
 
 /* #133: the estimate revised from the phase's progress (sg_tor_eta.c). */
@@ -336,13 +342,25 @@ static uint16_t eta_progress(uint8_t phase, bool warm, uint32_t in_ms, const sgt
     if (phase == SG_TOR_PHASE_DIR_CONSENSUS) {
         done = (int32_t)(r->pad2 - atomic_load(&s_rx_kib_at_phase));
         total = SGTOR_ETA_CONSENSUS_KIB;
+        /* #137: the body's rate picks the cold table (the first known rate, kept for the start). */
+        if (basis == SG_TOR_ETA_COLD && atomic_load(&s_cold_quiet) < 0) {
+            int q = sgtor_eta_quiet(done, in_ms);
+            if (q >= 0) {
+                atomic_store(&s_cold_quiet, q);
+                t = s_eta_cold_ds;
+                ds = t[phase];
+                next = 0;
+                for (unsigned p = phase + 1u; p <= SG_TOR_PHASE_RELAY_CONNECT; p++)
+                    if (t[p] && t[p] < ds) { next = t[p]; break; }
+            }
+        }
     } else if ((phase == SG_TOR_PHASE_DIR_CERTS || phase == SG_TOR_PHASE_DIR_MICRODESCS) && r->stage_total > 0) {
         done = (int32_t)r->stage_done;
         total = (int32_t)r->stage_total;
     }
     uint8_t by_progress = 0;
-    /* #135: the consensus phase's figure counts every channel's bytes (the load's too): never below the time rest. */
-    uint8_t flags = phase == SG_TOR_PHASE_DIR_CONSENSUS ? SGTOR_ETA_RATE_FLOOR : 0;
+    /* #137: the consensus phase's figure is the response body's own bytes (#135: every channel's, the floor). */
+    uint8_t flags = phase == SG_TOR_PHASE_DIR_CONSENSUS ? SGTOR_ETA_BODY : 0;
     uint16_t s = sgtor_eta_calc(ds, next, in_ms, done, total, flags, &e->uncertain, &by_progress, &e->phase_permille);
     if (by_progress) e->eta_basis = SG_TOR_ETA_PROGRESS;
     return s;

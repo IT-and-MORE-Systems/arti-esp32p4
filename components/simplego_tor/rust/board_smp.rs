@@ -819,9 +819,11 @@ pub extern "C" fn sgtor_status_raw(out: *mut st::Raw, size: usize) -> bool {
     }
     let circ = &arti_client::lab_observe::circ::OPEN;
     r.circ_open = circ.load(Relaxed);
-    // #133: Tor's channel kilobytes received since boot (wrapping), for the
-    // estimate's consensus progress (sg_tor_status.c).
-    r.pad2 = (svc().wire.rx.load(Relaxed) / 1024) as u32;
+    // #133: kilobytes since boot (wrapping) for the estimate's consensus
+    // progress (sg_tor_status.c). #137: the consensus response body's own
+    // bytes (tor-dirclient), no longer all of Tor's channel bytes (the load's
+    // streams counted too and ran the figure ahead of the download).
+    r.pad2 = (arti_client::lab_observe::dir::dirclient::trace::consensus_body_rx() / 1024) as u32;
     r.circ_built = st::built_since(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     r.onion_streams = u32::try_from(t::counters().live_onion.load(Relaxed)).unwrap_or(u32::MAX);
     r.exit = super::arti::exit_path_state();

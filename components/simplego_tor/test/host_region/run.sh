@@ -35,6 +35,19 @@ ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variabl
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_region_131"
 "$out/test_region_131"
+# #137: Tor's mutexes and condition variables in the region (sg_tor_sync.c),
+# with the image's wraps of pthread_mutex_init/_destroy and pthread_cond_init/_destroy.
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" -I"$here/stubs137" $inc \
+    "$here/test_sync_137.c" "$here/../../sg_tor_sync.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_sync_137"
+"$out/test_sync_137"
+# #137: the refusal rule with #136's figures.
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
+    "$here/test_refusal_137.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_refusal_137"
+"$out/test_refusal_137"
 # #133: the large place (3.5 MiB) and the exact foreign figure; the control without the place.
 for large in 3670016 0; do
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
@@ -50,3 +63,6 @@ ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" "$here/.
 # #135: #134's cold starts A, B, E replayed (rows from gen_rows_135.py).
 ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here/../host_eta" "$here/../host_eta/test_eta_135.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_135"
 "$out/test_eta_135"
+# #137: #134's and #136's cold starts with the consensus body's own bytes (rows from gen_rows_137.py).
+${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here/../host_eta" "$here/../host_eta/test_eta_137.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_137"
+"$out/test_eta_137"
