@@ -917,3 +917,40 @@ sgtor_set_start_ceiling(0);   /* the region bounds Tor; no ceiling needed */
 - **`foreign` in `mem_tor.region`**: judge it as "0 in every row with `foreign_exact` 1"; rows with `foreign_exact`
   0 (Tor was allocating in all 64 tries) are counted, not judged. No foreign allocation can reach the region by
   construction (section 27.1: the region's heap has only Tor's capability).
+
+## 28. Archive 0.142.0: one region for all of Tor, for measurement on the Phone (#144)
+
+Archive **0.142.0** replaces 0.127.0. It is built from the lab state r142b (lab commit 5569934) without lab features:
+zones off, caller tags off, lab rows off. Released **for measurement on the Phone** although the desk board's archive
+gate is not fully met (open points below). Details: [#143 board series](engineering/143-board-r142b-results.md) and
+sections 27.x above.
+
+| | |
+| --- | --- |
+| Archive 0.142.0 | 65,324,002 B, SHA-256 `618c96c2a1123980687806e4bd7276440ebe88d2c308949d422ed348a59f3820`, pinned in `prebuilt/archive.cmake`; no lab symbol (no `sgtor_lab_*`, no lab service rows, no tag or zone rows); Phone link check **PASS** (build only) |
+
+**What the Phone does**
+
+- **One region of 8,000,000 B for all of Tor**: Rust heap, C heap, thread stacks, sync objects (mutexes, condvars) and
+  the SD bounce buffer (DMA). Allocate it in PSRAM (16-byte aligned) and call `simplego_tor_set_arena()` **before**
+  `simplego_tor_init()` (and before anything of Tor allocates). `SIMPLEGO_TOR_ARENA_MIN_BYTES` = 8,000,000.
+- **After a stop call `simplego_tor_region_wipe()`** to clear Tor's data. Do not zero the region with `memset`: it
+  holds the heap's own records. Never free the region.
+- **Link wraps** (added by the component's `CMakeLists.txt`, do not remove): `heap_caps_malloc`, `heap_caps_free`,
+  `pthread_mutex_init/destroy`, `pthread_cond_init/destroy`, and the pthread TLS calls (`pthread_key_create/delete`,
+  `pthread_getspecific/setspecific`). **ESP-IDF heap tracing cannot be combined with these wraps**; leave it off.
+- **On-card formats:** new files are written as **SGTDIR05** (microdescriptor blocks) and **SGTCMP20** (compact
+  store), 32 KiB blocks. Files in the older formats are still read.
+- **`SIMPLEGO_TOR_STACKS_133`** stays at its default, **off**. Leave it off.
+- **New call `simplego_tor_status_eta(sg_tor_eta_t *)`**: estimated seconds to READY revised from the phase's progress,
+  its basis (`SG_TOR_ETA_PROGRESS`), progress in per mille and `uncertain` (show "about" or no number then).
+  `simplego_tor_status_public_v2()` is unchanged.
+
+**Known open points** (the archive gate of the desk board is not fully met; measure these on the Phone):
+
+1. **Refused requests after a refresh under load.** After a refresh under load a few requests can be refused by the
+   region (#143: 5 requests of 36,864 B) and are served outside it. Never an abort; they are counted (`escaped`).
+2. **Small region leak.** About 16 blocks per stop/start cycle stay in the region (internal RAM stays flat). A
+   `simplego_tor_region_wipe()` after the stop clears them.
+3. **Caller tags do not resolve on this chip.** The tags of #141 (a lab feature, off in this archive) could not
+   name their callers on the esp32p4, so the leak's owner is still not named.
