@@ -973,3 +973,20 @@ every save done (after a refresh under load 9.3 min after READY), no stack overf
   point 2 (small leak) remains: about 19 blocks and 1.4 KB per stop/start cycle, internal RAM flat, cleared by the wipe; its owner is still
   not named. Debug host builds of `pack_109` and `cons_round_trip` still overflow the `dirpack` stack (release passes).
 
+
+## 30. Archive 0.150.0: channel log dropped at a session's end (#152)
+
+Archive **0.150.0** replaces 0.145.0. Built from the lab state r150a (lab commit 04a6ad3) with `build-archive.ps1 -Version 0.150.0`,
+production profile: activity labels, generation tags and lab rows off. Approved by the project owner although the leak check of #151 was not flat.
+
+| | |
+| --- | --- |
+| Archive 0.150.0 | 65,393,592 B, SHA-256 `3913deff2e01931332a99b2eaa38256e1467fc3b712efb228e58496ff9a8764c`, pinned in `prebuilt/archive.cmake`; Phone link check **PASS** (build only) |
+| Symbol check | no `sgtor_lab_*` exports, no `SG150`/`SG145`/`SG141` rows; `tor_chanmgr::lab::end_session` is in the archive and called from `p4_tor`; the only open label name is `sgtor_label_set` (no-op with labels off, as in 0.145.0) |
+
+- **Changed against 0.145.0:** at a session's end the `tor-chanmgr` channel log (`Weak<Channel>` entries) is dropped (`end_session`, #150).
+  0.145.0 carries that log without ever dropping it. No change for the Phone's calls (same region, wipe, wraps and formats as section 29).
+- **Known small leak (open):** each start leaves about 10 small blocks in the region under the circuit activity, about 124 B each, sometimes
+  more, once one block of about 10 KB. Internal RAM stays flat. `region_left` still grows by one circuit group per start (#151, 15 cycles in
+  case L). `simplego_tor_region_wipe()` after the stop clears them. The owner of the blocks is not named yet.
+- **Not covered:** no board series was run on this exact archive; the desk series is r150a (#151, case A cold ok).
