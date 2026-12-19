@@ -215,6 +215,26 @@ void lab_label_rows(const char *tag)
     printf("]}\n");
 }
 
+/* #150: generation tags. After a stop: the region's live blocks by the start
+ * that made them and their activity (one row per group), and one summary row
+ * (current start, blocks followed, frees of earlier starts' blocks, groups
+ * that did not fit). Sizes and counts only. Nothing with generation tags off. */
+typedef struct { uint32_t gen, act, n, bytes; } lab_gen_row_t;
+extern size_t sgtor_label_gens(lab_gen_row_t *out, size_t max, uint32_t misc[4]);
+void lab_gen_rows(const char *tag)
+{
+    if (!region_set) return;
+    static lab_gen_row_t g[64];
+    uint32_t misc[4];
+    size_t k = sgtor_label_gens(g, 64, misc);
+    if (!misc[0]) return;   /* off */
+    for (size_t i = 0; i < k; i++)
+        printf("SG150 {\"event\":\"gen\",\"tag\":\"%s\",\"now\":%u,\"gen\":%u,\"act\":\"%s\",\"n\":%u,\"bytes\":%u}\n", tag,
+               (unsigned)misc[0], (unsigned)g[i].gen, lab_act[g[i].act & 15u], (unsigned)g[i].n, (unsigned)g[i].bytes);
+    printf("SG150 {\"event\":\"gen_misc\",\"tag\":\"%s\",\"now\":%u,\"live\":%u,\"old_free\":%u,\"groups\":%u,\"not_listed\":%u}\n", tag,
+           (unsigned)misc[0], (unsigned)misc[1], (unsigned)misc[2], (unsigned)k, (unsigned)misc[3]);
+}
+
 /* After a stop: what the start left, by caller (one row per group, at most 24). */
 static void lab_leak_rows(const char *tag)
 {
@@ -251,6 +271,7 @@ int lab_region_wipe(const char *tag)
     printf("]}\n");
     lab_leak_rows(tag);   /* #141 */
     lab_label_rows(tag);  /* #145: after the stop, live = what the start left, by activity */
+    lab_gen_rows(tag);    /* #150: after the stop, live blocks by the start that made them */
     return (int)rc;
 }
 

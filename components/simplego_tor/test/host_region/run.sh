@@ -77,6 +77,8 @@ ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -I"$here/stubs139" $cnt -c "$here/../../
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -I"$here/stubs139" "$here/test_tls_139.c" "$out/pls139.o" "$out/tls139.o" -pthread -o "$out/test_tls_139"
 "$out/test_tls_139" idf
 "$out/test_tls_139" wrap
+# #150: keys made per start and deleted at the stop, twenty cycles, flat after cycle 1.
+"$out/test_tls_139" keys
 # #139: #134's, #136's and #138's cold starts (rows from gen_rows_139.py), BLOCKED while Arti retries included.
 ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here/../host_eta" "$here/../host_eta/test_eta_139.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_139"
 "$out/test_eta_139"
@@ -132,4 +134,14 @@ for cal in base heavy; do for seed in 141 7 99 1 2 3 4 5 6 8; do
 done; done
 grep -E "labels:" "$out/r145.txt"
 echo "#145 replay: $r145_bad of 20 runs with the gate failed (refusals or a put-off save)"
+# #150: generation tags (labels on; tags on and off): twenty start/stop cycles,
+# every live block listed by the start that made it and its activity.
+for gens in 1 0; do
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
+    -DCONFIG_SIMPLEGO_TOR_LABELS_145=1 -DCONFIG_SIMPLEGO_TOR_GENS_150=$gens \
+    "$here/test_gens_150.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_gens_150_$gens"
+"$out/test_gens_150_$gens"
+done
 [ "$r142_bad" -eq 0 ] && [ "$r145_bad" -eq 0 ]
