@@ -24,6 +24,16 @@
  * freed on its own task. Also: a FreeRTOS task (not a pthread) ends through the
  * idle task's deletion callback: its table is freed there, not kept by the idle task.
  *
+ * Mode "keys" (#150): as "wrap", and every start (cycle) also makes three keys
+ * of its own (two without a destructor, one with destroy_value), which its
+ * threads use; two threads that live across the cycles (the app's, which stops
+ * Tor and deletes the start's keys, and another one) set a value under one of
+ * them. Expected: handles 0, and the blocks of ESP-IDF's file and sg_tor_tls.c,
+ * the key count and the tables live flat after cycle 1 for twenty cycles; no
+ * spill. Also printed: whether a persistent thread that did not delete the key
+ * sees its old value under the next start's key (ESP-IDF reuses key numbers and
+ * keeps values of deleted keys, as its pthread_key_delete says).
+ *
  * SPDX-License-Identifier: AGPL-3.0
  */
 #include <assert.h>
@@ -38,7 +48,9 @@ typedef unsigned int pthread_key_t;
 int __real_pthread_key_create(pthread_key_t *, void (*)(void *));
 void *__real_pthread_getspecific(pthread_key_t);
 int __real_pthread_setspecific(pthread_key_t, const void *);
+int __real_pthread_key_delete(pthread_key_t);
 int __wrap_pthread_key_create(pthread_key_t *, void (*)(void *));
+int __wrap_pthread_key_delete(pthread_key_t);
 void *__wrap_pthread_getspecific(pthread_key_t);
 int __wrap_pthread_setspecific(pthread_key_t, const void *);
 void pthread_internal_local_storage_destructor_callback(TaskHandle_t handle);
@@ -56,6 +68,7 @@ void h139_free(void *p) { if (p) { blocks--; free(p); } }
 static int (*k_create)(pthread_key_t *, void (*)(void *));
 static void *(*k_get)(pthread_key_t);
 static int (*k_set)(pthread_key_t, const void *);
+static int (*k_delete)(pthread_key_t);
 
 /* --- the model of Rust std --- */
 #define DEFER ((void *)1)
@@ -109,6 +122,8 @@ static void make_keys(void)
 }
 
 /* std::thread::Builder::spawn ... the thread's main ... pthread_exit, join */
+static pthread_key_t KS[3];   /* #150: the current start's own keys */
+static int per_start_keys;
 static void run_thread(int task, unsigned id, int body)
 {
     handle_t *h = malloc(sizeof *h);
@@ -121,6 +136,7 @@ static void run_thread(int task, unsigned id, int body)
     guard_enable();                      /* set_current */
     k_set(K_CURRENT, h);
     if (body) { storage_get(K_CTX); storage_get(K_CTX2); (void)k_get(K_CURRENT); }
+    if (body && per_start_keys) { k_set(KS[0], h); k_set(KS[1], (void *)(uintptr_t)id); storage_get(KS[2]); }
     pthread_internal_local_storage_destructor_callback(NULL); /* pthread_exit */
     host139_tasks[task].tls = NULL; host139_tasks[task].cb = NULL;
     host139_cur = was;
@@ -132,18 +148,57 @@ static int run(int wrap)
     k_create = wrap ? __wrap_pthread_key_create : __real_pthread_key_create;
     k_get = wrap ? __wrap_pthread_getspecific : __real_pthread_getspecific;
     k_set = wrap ? __wrap_pthread_setspecific : __real_pthread_setspecific;
+    k_delete = wrap ? __wrap_pthread_key_delete : __real_pthread_key_delete;
     make_keys();
     int fail = 0;
-    long b0 = blocks, live0 = handle_live;
+    long b0 = blocks, live0 = handle_live, b1 = 0;
+    int64_t s1[8] = {0};
+    int stale = 0;
     for (int cycle = 1; cycle <= 20; cycle++) {
+        if (per_start_keys) {
+            /* the start makes its keys (on the app's thread, task 50) */
+            host139_cur = 50;
+            assert(k_create(&KS[0], NULL) == 0 && k_create(&KS[1], NULL) == 0 && k_create(&KS[2], destroy_value) == 0);
+            k_set(KS[0], (void *)0x50);
+            host139_cur = 51;
+            if (k_get(KS[0]) != NULL) stale++;   /* the last start's value under this start's key number */
+            k_set(KS[0], (void *)0x51);
+            host139_cur = 0;
+        }
         for (int t = 0; t < 9; t++) run_thread(1 + t, (unsigned)(cycle * 16 + t), t != 3);
+        if (per_start_keys) {
+            /* the stop: the app's thread deletes the start's keys */
+            host139_cur = 50;
+            for (int i = 2; i >= 0; i--) assert(k_delete(KS[i]) == 0);
+            host139_cur = 0;
+        }
         long left = handle_live - live0;
         long db = blocks - b0;
+        if (per_start_keys) {
+            int64_t s[8];
+            assert(sgtor_tls_stats(s, 8) == 8);
+            if (cycle == 1) { b1 = db; memcpy(s1, s, sizeof s); }
+            else if (db != b1 || s[0] != s1[0] || s[1] != s1[1] || s[5] != 0) {
+                fail = 1;
+                printf("  keys cycle %2d: blocks %+ld (cycle 1: %+ld), keys %lld (%lld), tables live %lld (%lld), spill %lld\n", cycle, db, b1,
+                       (long long)s[0], (long long)s1[0], (long long)s[1], (long long)s1[1], (long long)s[5]);
+            }
+            if (cycle <= 2 || cycle == 20)
+                printf("  keys cycle %2d: handles left %ld, blocks %+ld (cycle 1: %+ld), keys %lld, tables live %lld, made %lld, freed %lld, spill %lld, values live %ld\n",
+                       cycle, left, db, b1, (long long)s[0], (long long)s[1], (long long)s[2], (long long)s[3], (long long)s[5], values_live);
+            if (left != 0 || values_live != 0) fail = 1;
+            continue;
+        }
         if (cycle <= 2 || cycle == 20)
             printf("  %s cycle %2d: handles left %ld (%ld per cycle), ESP-IDF/sg blocks %+ld, values live %ld, cleanup RUN calls %ld\n",
                    wrap ? "wrap" : "idf ", cycle, left, left / cycle, db, values_live, cleanup_calls);
         if (wrap && (left != 0 || db != 0 || values_live != 0)) fail = 1;
         if (!wrap && left != 9L * cycle) fail = 1; /* the leak reproduced */
+    }
+    if (per_start_keys) {
+        printf("  keys: a persistent thread that did not delete the key saw the last start's value under the new key in %d of 19 cycles\n", stale);
+        printf("test_tls_139 keys (#150, 20 cycles, keys per start): %s\n", fail ? "FAIL" : "PASS");
+        return fail;
     }
     if (wrap) {
         int64_t s[8];
@@ -170,6 +225,7 @@ static int run(int wrap)
 
 int main(int argc, char **argv)
 {
-    int wrap = argc > 1 && strcmp(argv[1], "wrap") == 0;
+    per_start_keys = argc > 1 && strcmp(argv[1], "keys") == 0;
+    int wrap = per_start_keys || (argc > 1 && strcmp(argv[1], "wrap") == 0);
     return run(wrap);
 }
