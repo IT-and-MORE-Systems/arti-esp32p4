@@ -12,8 +12,8 @@ directory copy (`SG_DIR_117`) was read locally by the host tests only; nothing f
 | 2. Save rule | **Done.** With a region a due save starts only when one directory is alive (`tor_netdir::compact::lab_live_dirs() == 1`), the region's free bytes are at least 1,048,576 B (reserve 256 KiB + 768 KiB) and its largest free block at least 131,072 B; else `dir_save_deferred` with `reason` (`old directory live`, `region free below threshold`, `region largest block below threshold`), `dirs_live`, `psram`, `need`, the first time and every tenth, checked again every 5 s (section 2) |
 | 3. Refresh peak | **Found and lowered.** #143's refused size is a per-relay index: 9,216 relays x 4 B = **36,864 B** (two sorted indexes, their sort vectors, the microdescriptor map, the compact export's row map); with it the 65,536 B ed25519 index, the 81,920 B row chunks and the 110,592 B export table (9,216 x 12 B). All now in pieces of at most 30,720 B; a directory clone that gains a microdescriptor copies one 16 KiB chunk of the map and of the ed25519 index instead of both whole. Replay of #143 C: refusals **4 to 9 per run (20 of 20 runs) -> 0 (0 of 20)**; C's peak **7,373,628 -> 7,209,412 B** on average (section 3) |
 | 4. Leak owner | **Not resolved on the host.** The labels put every block a start leaves under the activity that made it (`SG145 act` after `region_wipe`: `live_n`/`live_b` per activity); no host run reproduces the board's ~320 blocks per start. Only the next L series can name it (section 4) |
-| 5. Host tests | See section 5 |
-| 6. r145a | See section 6 |
+| 5. Host tests | C tests and the #145 replay PASS (0 of 20 runs refused); side-by-side 0 differences; tor-netdir 49 + 1, tor-consdiff, tor-dirclient 26 PASS; p4-tor 31 of 34 files PASS. **Open:** tor-dirmgr `cons_round_trip` overflows the `dirpack` stack (also on lab142b: not caused by #145), p4-tor `pack_109` aborted (probably the same), `region_130` and `stream_120` stopped at the time limit (section 5) |
+| 6. r145a | Built, **not flashed**: `D:/t145/desk-r145a/build/sg_desk_device.bin`, SHA-256 `60e511e4b020d9c0a58e48693f25767167d29ff08ce0715b28f4cafa2484cd85` |
 
 ## 1. Activity labels
 
@@ -124,7 +124,31 @@ series can show which activity (expected candidates by #143's pattern: `start` o
 
 ## 5. Host tests
 
-(filled in below)
+| Suite | Result |
+| --- | --- |
+| C host tests (`test/host_region/run.sh`, WSL, ESP-IDF 6.1.1): #131 to #139, `test_zones_141` (one and two zones), the #142 replay (20 runs, asserted), and new: `test_labels_145` (r145a's build: one zone, tags off, labels on; the label table's unit test, #143 C replayed `before` / `gate` / `fix` / `gate fix` over 10 seeds x base/heavy, `gate fix` asserted) | **PASS**, `run.sh` exit 0: every C test 0 failures; #142 replay 0 of 20; **#145 replay 0 of 20 runs with a refusal** (section 3) |
+| p4-tor `gate_145` (new) | **PASS, 2**: the save gate's reasons and thresholds, #143 C's figures put off; labels set and restored by spans and guards, nested, per thread, through the hook |
+| tor-netdir `--lib` + `lab_live_145` (`hs-common hs-service testing`) | **PASS, 49 + 1** (47 as before, 2 new: the chunked sort equals the one-vector sort over 8 lengths x 5 key ranges; chunked binary search and copy-on-write chunks); live directories: a clone shares, a second directory adds one, the count falls when the last holder goes |
+| Side-by-side (`tor-netdir-sbs --test side_by_side`, `SG_DIR_117`) | **PASS, 0 differences**: 5 of 5 cases, `fails` 0 in every row |
+| tor-consdiff | **PASS, 17 + 2** |
+| tor-dirclient (`--test-threads=1`) | **PASS, 26** |
+| tor-dirmgr `--lib` (`lab-private-cache,lab-compact-cache,static,rusqlite/bundled`) | **Not passed: `lab_pack::test::cons_round_trip` overflows the `dirpack` worker's 96 KiB stack** (debug build, `Box::<CompressorOxide>::default()` built on the stack). **The same on lab142b (`5569934`) without #145's changes** (checked in a worktree, same build directory): not caused by #145; every other dirmgr test before it passed. Not fixed here |
+| p4-tor regression #103 to #145 (`--features host-compact`, `--test-threads=1`, `SG_DIR_117`, `SG_COLD_122`), serially | **31 of 34 files PASS, 1 aborted, 2 stopped at the time limit** (below) |
+
+p4-tor, file by file (each file serially, `--test-threads=1`; files `arena_114` to `refresh_121` in one run, the ten
+from `save_after_refresh_135` on in a second build directory at the same time, because `cold_122` (25 min) and
+`refresh_121` (27.5 min, 400 mutations parsed by stock and the lab in debug) took most of the hour):
+
+- **PASS**: `arena_114` 1, `card_phase_127` 1, `chunks_142` 1, `clock090` 5, `clock092` 8, `cold_122` 4, `compact_118` 1,
+  `compact_119` 1, `decode_139` 4, `decoders088` 4, `decoders090` 3, `files_125` 2, `gate_145` 2 (new), `large_save_133` 1,
+  `lzma_window_112` 1, `md_123` 4, `md_fault_127` 1, `provision_112` 1, `refresh_121` 1, `save_after_refresh_135` 2,
+  `save_check_121` 1, `save_place_120` 1, `save_wait_124` 1, `sgtor` 22, `sha3_098` 1, `stop_106` 1, `stop_load_107` 1,
+  `store_103` 1, `xz_099` 2; `leak_137` 1 ignored (as before).
+- **Aborted: `pack_109`** (`packed_texts_save_and_read_back`, the process ended without a result line). It packs texts through
+  the same `dirpack` worker as tor-dirmgr's `cons_round_trip`, which overflows its 96 KiB stack in this debug build also
+  without #145's changes; probably the same cause, **not confirmed** (the rerun did not finish compiling in the time left).
+- **Stopped at the time limit, no result**: `region_130` (the #120 to #127 flows under the twin; running 26 min) and
+  `stream_120` (the streamed-consensus mutation test; running 24 min). Both have to be run again.
 
 ## 6. Desk image r145a
 
@@ -147,3 +171,5 @@ bootloader `84ecb838...` (build time only, as #142 section 4; the installer does
 live` until the old directory goes, then the save; the save should no longer land 14 min after the request); B: whether
 the gate's thresholds put the save off (rows say so). L: `SG145 act` after each `region_wipe` = what each start left,
 by activity (`labels145.py`).
+
+Time used: about 1 h 35 min of the 1 h 45 min (09:48 to 11:23 local), most of it waiting on the debug mutation tests.
