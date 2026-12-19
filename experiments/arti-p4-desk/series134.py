@@ -1,0 +1,130 @@
+"""#134 (LAB ONLY): the board series for image r133a on COM8 (#133: large requests split at
+their source, exact `foreign`, the rest outside fixed, smaller stacks, ETA). From series132.py;
+one plan per case.
+
+  python -B series134.py PRIVATE PLAN RUN [MINUTES]
+
+Plans, in the series' order:
+  first    O: install r133a with --hold, `comreset`; the first boot watched (a panic, a stack
+           overflow or an unexpected boot holds the board), a warm start from #132's last save
+  colda    A: Tor stopped, `sdformat16`, a cold start without the load, its save
+  warm     D: a warm start from the newest save
+  idle     no request: the running board captured for MINUTES until C's window
+  refresh  C: on the running board, the load on, a requested refresh (one wait), its save
+  coldb    B (and E): as colda under the #115 load, its save
+  wipe     W: on the running board, `torarenastop` (stop, wipe, start in the same boot),
+           then `torwipe` while Tor runs (must be refused)
+
+The console steps run through console114.py in a child process that also finds a
+`dir_saved` row another task's print cut in the capture, and that takes FreeRTOS's
+stack-overflow line and a stack protection fault as a panic.
+A receipt with a panic or an unexpected boot holds the board in the ROM loader.
+"""
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+PY = sys.executable
+LABEL = "r133a"
+FIG = ["send:torarena", "sleep:2", "send:mem"]
+STK = ["sleep:2", "send:torstk", "sleep:3"]
+LOAD_ON = ["send:cpusample on", "send:dispload on 3000 15000"]
+CLEAR = ["sleep:5", "send:torcancelat 0", "sleep:20", "send:sdformat16", "wait:sdformat:120", "sleep:3",
+         "boot:torphone warm 12288", "sleep:30"]
+END = ["wait:ready:600", "wait:dir_saved:900", "sleep:20", *FIG, *STK]
+PLANS = {
+    "first": (["comreset", "wait:ready:600", "sleep:20", *FIG, *STK, "sleep:90", *FIG, *STK, "sleep:3"], 15, True),
+    "colda": ([*CLEAR, "send:torprio 255 255 0", "sleep:5", "send:torgo", *END], 30, False),
+    "coldb": ([*CLEAR, *LOAD_ON, "send:torprio 255 255 0", "sleep:10", "send:torgo", *END,
+               "send:dispload off", "sleep:30", *FIG], 36, False),
+    "refresh": (["sleep:5", *FIG, *LOAD_ON, "sleep:5", "send:torupdate", "wait:dir_saved:1195",
+                 "sleep:20", *FIG, *STK, "send:dispload off", "sleep:20", *FIG, "sleep:3"], 24, False),
+    "look": (["sleep:2", "wait:dir_saved:300", "sleep:10", *FIG, *STK, "sleep:3"], 7, False),
+    "warm": (["sleep:5", "boot:torphone warm 12288", "wait:ready:300", "sleep:20", *FIG, *STK,
+              "sleep:60", *FIG], 12, False),
+    "wipe": (["sleep:5", *FIG, *STK, "send:torarenastop", "wait:ready:400", "sleep:20", *FIG, *STK,
+              "send:torwipe", "sleep:10", "send:torstatus", "sleep:5", *FIG, *STK, "sleep:3"], 13, False),
+}
+
+
+def console():
+    """Child process: console114 with `dir_saved` also found in the raw capture."""
+    import console114
+    import run092 as r92
+    write, find, line0 = r92.Device.write, r92.Device.find, r92.Device.line
+
+    def watched_line(self, line, ref_ms):
+        if "stack overflow" in line or "Stack protection fault" in line:
+            self.panic = True
+        line0(self, line, ref_ms)
+
+    r92.Device.line = watched_line
+
+    def marked_write(self, line):
+        if line in ("torgo", "torupdate"):
+            self.mark = self.out.tell()
+        write(self, line)
+
+    def raw_find(self, pred, since=0.0):
+        if not pred({"event": "dir_saved"}):
+            return find(self, pred, since)
+        with open(self.out.name, "rb") as f:
+            f.seek(getattr(self, "mark", 0))
+            return [{"event": "dir_saved"}] if b'"event":"dir_saved"' in f.read() else []
+
+    r92.Device.write, r92.Device.find = marked_write, raw_find
+    sys.argv = [sys.argv[0], *sys.argv[2:]]
+    console114.main()
+
+
+def install(root):
+    cfg = json.loads((root / "app.json").read_text())
+    cmd = [PY, "-B", str(HERE / "board092.py"), "install", str(root), "--identity-log", cfg["identity_log"],
+           "--candidate", str(root / "matched" / LABEL), "--hold"]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+    with (root / "board.log").open("a") as log:
+        log.write(f"{time.time():.0f} install-hold {LABEL} rc={r.returncode} {(r.stdout + r.stderr).strip()[-300:]}\n")
+    if r.returncode != 0:
+        raise SystemExit(f"install {LABEL} failed")
+    (root / "installed.json").write_text(json.dumps({"matched": LABEL}, indent=1))
+
+
+def hold():
+    subprocess.run([PY, "-m", "esptool", "--chip", "esp32p4", "-p", "COM8", "--after", "no-reset", "chip-id"],
+                   capture_output=True, text=True, timeout=120)
+
+
+def main():
+    root, plan, run = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+    if plan == "idle":
+        n = int(sys.argv[4])
+        PLANS["idle"] = ([*FIG, *["sleep:295", *FIG] * (n // 5), "sleep:%d" % (n % 5 * 60 + 3)], n + 4, False)
+    steps, minutes, install_first = PLANS[plan]
+    print(json.dumps({"plan": plan, "run": run, "label": LABEL, "at": time.strftime("%H:%M:%S")}), flush=True)
+    if install_first:
+        install(root)
+    r = subprocess.run([PY, "-B", __file__, "--console", str(root), LABEL, run, str(minutes), *steps],
+                       capture_output=True, text=True)
+    out = r.stdout.strip().splitlines()
+    receipt = json.loads(out[-1]) if r.returncode == 0 and out else {}
+    waits = {s["step"]: [s.get("found"), s.get("after_s")] for s in receipt.get("steps", []) if s["step"].startswith("wait:")}
+    print(json.dumps({"run": run, "rc": r.returncode, "panic": receipt.get("panic"),
+                      "unexplained": receipt.get("unexplained_boot"), "waits": waits,
+                      "err": r.stderr.strip()[-600:] if r.returncode else "",
+                      "end_at": time.strftime("%H:%M:%S")}), flush=True)
+    if r.returncode != 0 or receipt.get("panic") or receipt.get("unexplained_boot"):
+        hold()
+        print(json.dumps({"stopped": run, "held": True}), flush=True)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--console":
+        console()
+    else:
+        sys.exit(main())

@@ -18,7 +18,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#define PS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+/* #130: the device's PSRAM heap only (it has MALLOC_CAP_DEFAULT, Tor's region has not): never Tor's region. */
+#define PS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)
 
 /* ---- the Phone-like heap ---------------------------------------------------
  * All free PSRAM is taken in holes of `hole` bytes, each followed by a small

@@ -90,6 +90,7 @@ pub struct Raw {
     pub onion_streams: u32,
     /// #105: primary Guards Arti keeps (its guard parameters; UNKNOWN_U32 before the client exists).
     pub guards_primary: u32,
+    /// #133: Tor's channel kilobytes received since boot (wrapping; the estimate's consensus progress).
     pub pad2: u32,
     /// Consensus age (trusted now minus valid-after), seconds; UNKNOWN_AGE before the clock.
     pub dir_age_s: i64,

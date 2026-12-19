@@ -1,0 +1,363 @@
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index fac4623..25f874a 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -196,6 +196,35 @@ pub fn save_checks() -> [u32; 5] {
+     CHECKS.each_ref().map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+ }
+ 
++/// #135: the snapshot thread's memory filter before a save (a first filter: the
++/// save's requests are fallible and an out-of-memory defers it, #114).
++/// Without one region: 2 MiB free and a 768 KiB block, as before.
++pub const SAVE_NEED_FREE: i64 = 2 * 1024 * 1024;
++/// #130: with one region the free figure is the region's: the save's need
++/// (#128 `save_heap`: up to +1.37 MB) plus the region's reserve.
++pub const SAVE_NEED_FREE_REGION: i64 = 1_310_720 + crate::alloc::one::RESERVE as i64;
++/// The largest block a save asked for before #133 (the snapshot vector, the
++/// index buffer: 0.5 to 0.8 MB in one request).
++pub const SAVE_NEED_LARGEST: i64 = 768 * 1024;
++/// #135: with one region since #133 the save makes no request of 256 KiB or
++/// more (index in 48 KiB pieces, the snapshot list in 64 KiB chunks;
++/// `large_save_133`). #134's C: after a refresh the region's largest free block
++/// stayed between 393,216 and 638,976 B for 26 min, below 768 KiB at every
++/// check, so the save was put off at every check without a row and never ran.
++pub const SAVE_NEED_LARGEST_REGION: i64 = 256 * 1024;
++
++/// #135: whether the snapshot thread lets a save check run: `free` and
++/// `largest` as `board::psram()` reads them (with one region: the region's).
++pub fn save_room(free: i64, largest: i64, one_region: bool) -> bool {
++    let (need_free, need_largest) = save_need(one_region);
++    free >= need_free && largest >= need_largest
++}
++
++/// #135: [free, largest] the filter asks for.
++pub fn save_need(one_region: bool) -> (i64, i64) {
++    if one_region { (SAVE_NEED_FREE_REGION, SAVE_NEED_LARGEST_REGION) } else { (SAVE_NEED_FREE, SAVE_NEED_LARGEST) }
++}
++
+ /// #124: the longest a due save waits for the microdescriptors the directory in
+ /// use still misses (counted from the first check that found it waiting).
+ pub const MD_WAIT: Duration = Duration::from_secs(300);
+diff --git a/p4-tor/tests/save_after_refresh_135.rs b/p4-tor/tests/save_after_refresh_135.rs
+new file mode 100644
+index 0000000..85c9071
+--- /dev/null
++++ b/p4-tor/tests/save_after_refresh_135.rs
+@@ -0,0 +1,317 @@
++//! #135: the save after a refresh (#134's C: a refresh with two diffs applied,
++//! READY again, then no save, no `dir_save_*` and no `md_wait` row for 26 min).
++//!
++//! Cause: the snapshot thread's memory filter. With one region (#130) the
++//! filter read the region's free bytes and its largest free block and asked for
++//! a block of 768 KiB (the snapshot vector and the save index of #114, each one
++//! request of 0.5 to 0.8 MB). After a refresh the region is fragmented: #134's
++//! C rows read 2.9 MB free with the largest free block between 393,216 and
++//! 638,976 B for the whole 26 min, so every check put the save off by 60 s,
++//! silently (only a counter). Since #133 the save asks for no block of 256 KiB
++//! or more (`large_save_133`), so the filter's block was 3 times what the save
++//! needs. Now (`warm::save_room`) with one region it asks for 256 KiB; the
++//! free figure is unchanged, and without a region both are unchanged.
++//!
++//! The round, on the host, under #127's concurrency (`card_phase_127`): a
++//! refresh with a real diff (`gen_cons_diff` from a base to a newer text, the
++//! lab's streamed apply into the result file under the refresh phase and both
++//! card permits, slowly, then its result read back slowly), spooled responses
++//! polling permits, microdescriptor appends, and the snapshot thread's loop as
++//! `board_smp` runs it (every check: the filter with the region's figures,
++//! then the card phase, then the save). The region's figures are C's (free
++//! 2,947,564 B; largest 393,216 to 638,976 B). The save must follow the
++//! refresh at the first check after its update, make no request of 256 KiB or
++//! more, and every check (#127's phase and permits) stays as it is. The same
++//! round with #134's filter does not save (the board's fault reproduced).
++use arti_client::lab_observe::dir::dirclient_card::{self as card, gate};
++use arti_client::lab_observe::dir_snapshot::{self as snap, ConsFile, DocText, MdFile, SnapMd, Snapshot};
++use digest::Digest as _;
++use p4_tor::alloc::{self, Counting};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use p4_tor::warm;
++use std::io::{Read as _, Write as _};
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant};
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++use std::alloc::System;
++
++/// #134's C rows (`psram`: free, largest) after the refresh: every pair seen.
++const C_FREE: i64 = 2_947_564;
++const C_LARGEST: [i64; 5] = [393_216, 458_752, 524_288, 589_824, 638_976];
++
++fn retry<T>(mut f: impl FnMut() -> std::io::Result<T>) -> T {
++    loop {
++        if let Ok(t) = f() {
++            return t;
++        }
++    }
++}
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let d = std::env::temp_dir().join(format!("save135-{name}-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    d
++}
++
++fn sha3(b: &[u8]) -> [u8; 32] {
++    tor_llcrypto::d::Sha3_256::digest(b).into()
++}
++
++fn texts(n: usize) -> Vec<(String, [u8; 32])> {
++    (0..n).map(|i| {
++        let t = format!("onion-key\n-----BEGIN RSA PUBLIC KEY-----\nMIGJAoGBA{i:08}\n-----END RSA PUBLIC KEY-----\nntor-onion-key {i:043}=\np accept 80,443\nid ed25519 {i:043}\n");
++        let d: [u8; 32] = tor_llcrypto::d::Sha256::digest(t.as_bytes()).into();
++        (t, d)
++    }).collect()
++}
++
++/// A consensus-shaped text (made up: documentation addresses, no real relay).
++fn consensus(g: u32, n: usize) -> String {
++    let mut t = format!("network-status-version 3 microdesc\nvote-status consensus\nvalid-after 2026-12-16 1{g}:00:00\n");
++    for i in 0..n {
++        // A twentieth of the relays change per generation (a diff, not a new text).
++        let v = if i % 20 == g as usize % 20 { g } else { 0 };
++        t.push_str(&format!("r relay{i} AAAA{i:016} 2026-12-16 10:00:00 198.51.100.{} 9001 0\nm {i:039}{v:04}\ns Fast Running Valid\n", i % 250));
++    }
++    t.push_str("directory-footer\nbandwidth-weights Wbd=0\ndirectory-signature sha256 AAAA BBBB\n-----BEGIN SIGNATURE-----\nAAAA\n-----END SIGNATURE-----\n");
++    t
++}
++
++/// The refresh as the lab does it: the refresh phase, both permits, the base
++/// streamed through the diff into the result file (slowly: a loaded board),
++/// then the result read back slowly (its parse), its digest that of the target.
++fn refresh(base: &ConsFile, diff: &str, want: [u8; 32], d: &std::path::Path) -> Result<(), String> {
++    let _phase = gate::phase(gate::PhaseKind::Refresh);
++    let made = {
++        let _two = gate::reserve(2).map_err(|e| e.to_string())?;
++        let path = d.join("cns11.txt");
++        let (f, p) = gate::open(|| std::fs::File::create(&path)).map_err(|e| e.to_string())?;
++        let mut w = card::CardWriter::with_permit(f, true, p).map_err(|e| e.to_string())?;
++        struct Slow<'a>(&'a mut card::CardWriter);
++        impl std::io::Write for Slow<'_> {
++            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
++                std::thread::sleep(Duration::from_millis(2));
++                self.0.write(b)
++            }
++            fn flush(&mut self) -> std::io::Result<()> { self.0.flush() }
++        }
++        let mut rd = std::io::BufReader::with_capacity(4096, base.reader().map_err(|e| e.to_string())?);
++        let mut out = std::io::BufWriter::with_capacity(16 * 1024, Slow(&mut w));
++        let a = tor_consdiff::lab_apply_diff_to(&mut rd, base.len as usize, diff, None,
++                                                tor_consdiff::DiffSizeStrictness::Apply, &mut out)
++            .map_err(|e| format!("apply: {e}"))?;
++        drop(out);
++        drop(rd);
++        let (f, len, whole, p) = w.finish_permit().map_err(|e| e.to_string())?;
++        drop((f, p));
++        if whole != a.output_sha3 {
++            return Err("file digest".into());
++        }
++        ConsFile { path, len, whole }
++    };
++    let mut rd = made.reader().map_err(|e| e.to_string())?;
++    let mut back = Vec::new();
++    let mut buf = vec![0u8; 64 * 1024];
++    loop {
++        let k = rd.read(&mut buf).map_err(|e| e.to_string())?;
++        if k == 0 {
++            break;
++        }
++        back.extend_from_slice(&buf[..k]);
++        std::thread::sleep(Duration::from_millis(30));
++    }
++    if sha3(&back) != want {
++        return Err("result is not the target".into());
++    }
++    Ok(())
++}
++
++struct Out {
++    refresh: Result<(), String>,
++    /// Checks of the snapshot thread after the refresh's update, until the save (None: no save).
++    checks_to_save: Option<u32>,
++    deferred: u32,
++    save_err: u32,
++    /// Requests of 256 KiB or more made inside the save.
++    large: Vec<usize>,
++    ran_out: u32,
++    peak: u32,
++}
++
++/// One round; `room` is the snapshot thread's memory filter.
++fn round(name: &str, room: fn(i64, i64) -> bool) -> Out {
++    let d = tmp(name);
++    snap::set_refresh_dir(Some(d.clone()));
++    gate::reset_peak();
++    // The base on the card and the diff to the newer consensus.
++    let (old, new) = (consensus(1, 12_000), consensus(2, 12_000));
++    let diff = tor_consdiff::gen_cons_diff(&old, &new, tor_consdiff::DiffSizeStrictness::Apply).expect("a diff");
++    assert!(diff.len() < new.len() / 4, "a diff, not a new text: {} of {}", diff.len(), new.len());
++    let path = d.join("cnsd0.txt");
++    std::fs::write(&path, &old).unwrap();
++    let base = ConsFile { path, len: old.len() as u64, whole: sha3(old.as_bytes()) };
++    let want = sha3(new.as_bytes());
++    let slots: Arc<dyn Flash> = Arc::new(retry(|| FileSlots::open(&d.join("slots"))));
++    let (mdf_save, mdf_load) = (retry(|| MdFile::create(&d)), retry(|| MdFile::create(&d)));
++    let ran0 = gate::counts()[3];
++    let complete = Arc::new(AtomicU32::new(0));
++    let stop = Arc::new(AtomicBool::new(false));
++    let refresh_out = Arc::new(Mutex::new(Err::<(), String>("not run".into())));
++    let mut hs = Vec::new();
++    {
++        let (complete, d, out) = (Arc::clone(&complete), d.clone(), Arc::clone(&refresh_out));
++        hs.push(std::thread::spawn(move || {
++            std::thread::sleep(Duration::from_millis(100));
++            let r = refresh(&base, &diff, want, &d);
++            *out.lock().unwrap() = r;
++            // The update: the directory in use is the new one (`dir::COMPLETE`).
++            complete.fetch_add(1, Relaxed);
++        }));
++    }
++    // The snapshot thread (board_smp's loop, 0.5 s per check scaled to 50 ms;
++    // the 60 s put-off to 600 ms): the save is due from the refresh's update.
++    let (save_tx, save_rx) = std::sync::mpsc::channel();
++    {
++        let (complete, stop, slots) = (Arc::clone(&complete), Arc::clone(&stop), Arc::clone(&slots));
++        hs.push(std::thread::spawn(move || {
++            let mut s = Snapshot::default();
++            for (i, (t, dg)) in texts(3000).iter().enumerate() {
++                let off = mdf_save.append(t.as_bytes()).unwrap();
++                s.microdescs.push(SnapMd { digest: *dg, listed: 7, seq: i as u32,
++                                           text: DocText::Card { file: Arc::clone(&mdf_save), off, len: t.len() as u32 } });
++            }
++            let mut seen = complete.load(Relaxed);
++            let mut next = Instant::now() + Duration::from_millis(200);
++            let (mut due, mut checks, mut deferred, mut k) = (false, 0u32, 0u32, 0usize);
++            while !stop.load(Relaxed) {
++                std::thread::sleep(Duration::from_millis(50));
++                let c = complete.load(Relaxed);
++                let after_update = c != seen;
++                seen = c;
++                if after_update { due = true; }
++                if !after_update && Instant::now() < next { continue; }
++                // The region's figures (C's rows, in turn).
++                let (free, largest) = (C_FREE, C_LARGEST[k % C_LARGEST.len()]);
++                k += 1;
++                if due { checks += 1; }
++                if !room(free, largest) {
++                    next = Instant::now() + Duration::from_millis(600);
++                    deferred += 1;
++                    continue;
++                }
++                next = Instant::now() + Duration::from_millis(600);
++                if !due { continue; }
++                // `maybe_save`: the card phase (put off while a refresh runs).
++                let Some(phase) = gate::try_phase(gate::PhaseKind::Save) else { next = Instant::now(); continue };
++                alloc::sites::set_min(256 * 1024);
++                alloc::sites::on();
++                let _ = alloc::sites::take();
++                let r = dirflash::save_for_test(&dirflash::open_dir(Arc::clone(&slots)), &s);
++                let large: Vec<usize> = alloc::sites::take().into_iter().map(|b| b.0).collect();
++                drop(phase);
++                save_tx.send((checks, deferred, r.is_err(), large)).unwrap();
++                return;
++            }
++            let _ = save_tx.send((0, deferred, false, Vec::new()));
++        }));
++    }
++    // Spooled responses: permits polled every 10 ms (never waited for).
++    {
++        let (d, stop) = (d.clone(), Arc::clone(&stop));
++        hs.push(std::thread::spawn(move || {
++            let piece = vec![b'x'; 64 * 1024];
++            let mut n = 0u32;
++            while !stop.load(Relaxed) {
++                let Some(p) = gate::try_acquire() else {
++                    std::thread::sleep(Duration::from_millis(10));
++                    continue;
++                };
++                let path = d.join(format!("mdr{}.txt", n % 5));
++                std::fs::File::create(&path).unwrap().write_all(&piece).unwrap();
++                drop(p);
++                let _ = std::fs::remove_file(&path);
++                n += 1;
++                std::thread::sleep(Duration::from_millis(5));
++            }
++        }));
++    }
++    // Microdescriptor appends.
++    {
++        let stop = Arc::clone(&stop);
++        hs.push(std::thread::spawn(move || {
++            for _ in 0..40 {
++                if stop.load(Relaxed) { break; }
++                for (t, _) in texts(200) {
++                    let _ = mdf_load.append(t.as_bytes());
++                }
++                std::thread::sleep(Duration::from_millis(20));
++            }
++        }));
++    }
++    // The refresh ends, then the save gets 6 s ("a few minutes" at this scale: ten put-offs).
++    let saved = loop {
++        if complete.load(Relaxed) != 0 {
++            break save_rx.recv_timeout(Duration::from_secs(6)).ok();
++        }
++        std::thread::sleep(Duration::from_millis(20));
++    };
++    stop.store(true, Relaxed);
++    for h in hs {
++        h.join().unwrap();
++    }
++    // No save: the snapshot thread's counts as it stopped.
++    let saved = saved.or_else(|| save_rx.try_recv().ok());
++    let g = gate::counts();
++    snap::set_refresh_dir(None);
++    let _ = std::fs::remove_dir_all(&d);
++    let refresh = refresh_out.lock().unwrap().clone();
++    let (checks, deferred, err, large) = saved.unwrap_or((0, 0, false, Vec::new()));
++    let out = Out { refresh, checks_to_save: (checks != 0).then_some(checks), deferred, save_err: err as u32, large,
++                    ran_out: g[3] - ran0, peak: g[1] };
++    println!("P4TOR {}", serde_json::json!({"event":"save135","round":name,"refresh_ok":out.refresh.is_ok(),
++        "checks_to_save":out.checks_to_save,"deferred":out.deferred,"save_err":out.save_err,"large":out.large,
++        "ran_out":out.ran_out,"card_peak":out.peak,"phases":gate::phase_counts()}));
++    out
++}
++
++#[test]
++fn filter_figures_135() {
++    // #134's C: the old filter refused every row, the new one lets each through.
++    for l in C_LARGEST {
++        assert!(!(C_FREE >= warm::SAVE_NEED_FREE_REGION && l >= warm::SAVE_NEED_LARGEST), "old rule {l}");
++        assert!(warm::save_room(C_FREE, l, true), "new rule {l}");
++    }
++    // The free figure is unchanged, and without a region nothing changed.
++    assert!(!warm::save_room(warm::SAVE_NEED_FREE_REGION - 1, 1 << 20, true));
++    assert!(!warm::save_room(C_FREE, warm::SAVE_NEED_LARGEST_REGION - 1, true));
++    assert_eq!(warm::save_need(false), (2 * 1024 * 1024, 768 * 1024));
++    assert!(!warm::save_room(C_FREE, 638_976, false));
++}
++
++#[test]
++fn save_follows_refresh_135() {
++    gate::set_wait_max_ms(1500);
++    // #134's filter: the refresh is applied, the save never runs.
++    let old = round("old", |f, l| f >= warm::SAVE_NEED_FREE_REGION && l >= warm::SAVE_NEED_LARGEST);
++    assert!(old.refresh.is_ok(), "refresh {:?}", old.refresh);
++    assert_eq!(old.checks_to_save, None, "the old filter saved");
++    assert!(old.deferred >= 5, "put off {}", old.deferred);
++    // #135's filter: the save at the first check after the update.
++    let p0 = gate::phase_counts();
++    let new = round("new", |f, l| warm::save_room(f, l, true));
++    assert!(new.refresh.is_ok(), "refresh {:?}", new.refresh);
++    assert_eq!(new.checks_to_save, Some(1), "checks after the update until the save");
++    assert_eq!(new.save_err, 0);
++    assert!(new.large.is_empty(), "save requests of 256 KiB or more: {:?}", new.large);
++    // #127's checks unchanged: no wait ran out, never a third card file, no phase left held.
++    assert_eq!((old.ran_out, new.ran_out), (0, 0));
++    assert!(new.peak <= gate::MAX_OPEN, "card files peak {}", new.peak);
++    let p = gate::phase_counts();
++    assert!(p[0] > p0[0] && p[1] > p0[1], "a save and a refresh ran: {p:?}");
++    assert_eq!(p[5], 0, "a phase is still held");
++    gate::set_wait_max_ms(0);
++}

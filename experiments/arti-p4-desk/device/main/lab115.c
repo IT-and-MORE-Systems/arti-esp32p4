@@ -34,7 +34,8 @@
 #include "lwip/tcpip.h"
 #include "lwip/priv/tcp_priv.h"
 
-#define PS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+/* #130: the device's PSRAM heap only (it has MALLOC_CAP_DEFAULT, Tor's region has not): never Tor's region. */
+#define PS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)
 #define FB_BYTES (480u * 800u * 2u)
 
 extern void sgtor_lab_prio(uint32_t rt, uint32_t dec, uint32_t fixed_timeout);

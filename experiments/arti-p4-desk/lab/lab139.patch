@@ -1,0 +1,452 @@
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index 21d1b7b..a0d47ee 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -863,6 +863,28 @@ impl SpoolWriter {
+         Ok(v)
+     }
+ 
++    /// #139: replace the file's content by `pieces` in order (the text in
++    /// pieces of 64 KiB; one write per piece, its digest over all of them).
++    pub(crate) fn into_text_pieces(mut self, pieces: &[Vec<u8>], _permit: &gate::Permit) -> io::Result<SpoolFile> {
++        let mut sha = tor_llcrypto::d::Sha3_256::new();
++        let mut len = 0u64;
++        {
++            let mut f = timed_open(|| std::fs::File::create(&self.path))?;
++            self.made = true;
++            for p in pieces {
++                timed_write(&mut f, p)?;
++                sha.update(p);
++                len += p.len() as u64;
++            }
++        }
++        spool_count(0, 1);
++        spool_count(2, len);
++        let whole: [u8; 32] = sha.finalize().into();
++        let path = std::mem::take(&mut self.path);
++        self.made = false;
++        Ok(SpoolFile { path, len, whole })
++    }
++
+     /// Replace the file's content by `text`: the spooled body.
+     pub(crate) fn into_text(mut self, text: &[u8], _permit: &gate::Permit) -> io::Result<SpoolFile> {
+         {
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index befedec..6164c09 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -364,11 +364,14 @@ where
+             let decoding = crate::lab_card::Decoding::start();
+             let t = std::time::Instant::now();
+             let mut result = Vec::new();
++            // #139: an x-tor-lzma body is decoded into pieces of 64 KiB, which go
++            // to the spool file one by one: no block of the text's size.
++            let mut pieces: Vec<Vec<u8>> = Vec::new();
+             let ok: RequestResult<()> = match sp.read_back(&permit) {
+                 Err(e) => Err(RequestError::IoError(Arc::new(e))),
+                 Ok(compressed) => match one {
+                     Some(kind) => match read {
+-                        Ok(()) => lab::decode(kind, &compressed, maxlen, &mut result, false),
++                        Ok(()) => lab::decode_pieces(kind, &compressed, maxlen, &mut result, &mut pieces),
+                         Err(e) => Err(e),
+                     },
+                     None => {
+@@ -384,16 +387,21 @@ where
+                     }
+                 },
+             };
+-            note(200, t.elapsed(), wire, result.len() as u64);
+-            let ok = match (partial_ok, ok, result.len()) {
++            let text_len = result.len() + pieces.iter().map(Vec::len).sum::<usize>();
++            note(200, t.elapsed(), wire, text_len as u64);
++            let ok = match (partial_ok, ok, text_len) {
+                 (true, Err(e), n) if n > 0 => Err(e),
+                 (_, Err(e), _) => return Err(wrap_err(e)),
+                 (_, Ok(()), _) => Ok(()),
+             };
++            if pieces.is_empty() {
++                pieces.push(std::mem::take(&mut result));
++            }
+             let file = sp
+-                .into_text(&result, &permit)
++                .into_text_pieces(&pieces, &permit)
+                 .map_err(|e| wrap_err(RequestError::IoError(Arc::new(e))))?;
+             drop(result);
++            drop(pieces);
+             drop(decoding);
+             drop(permit);
+             let mut r = DirResponse::new(method, 200, None, ok.err(), vec![], source);
+@@ -1451,6 +1459,53 @@ pub mod lab {
+         r
+     }
+ 
++    /// #139: as [`decode`] for a microdescriptor body (not a consensus): an
++    /// LZMA-alone stream is decoded into `pieces` of 64 KiB (lzma-rs lab
++    /// `lzma_decompress_into_pieces`, the same checks and limit); every other
++    /// encoding is decoded by [`decode`] into `out` (pieces stay empty).
++    pub(crate) fn decode_pieces(kind: OneShot, src: &[u8], maxlen: usize, out: &mut Vec<u8>, pieces: &mut Vec<Vec<u8>>)
++        -> crate::RequestResult<()> {
++        pieces.clear();
++        #[cfg(feature = "xz")]
++        if matches!(kind, OneShot::Lzma) && !src.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0]) {
++            use crate::err::RequestError;
++            use lzma_rs::lab::IntoError;
++            let io = |k: std::io::ErrorKind| RequestError::IoError(std::sync::Arc::new(std::io::Error::from(k)));
++            out.clear();
++            let t0 = std::time::Instant::now();
++            let r = match lzma_rs::lab::lzma_decompress_into_pieces(&mut &src[..], pieces, maxlen) {
++                Ok(_) => Ok(()),
++                Err(IntoError::TooLong) => Err(RequestError::ResponseTooLong(maxlen.saturating_add(1))),
++                Err(IntoError::OutOfMemory) => Err(io(std::io::ErrorKind::OutOfMemory)),
++                Err(IntoError::Invalid(_)) => Err(io(std::io::ErrorKind::InvalidData)),
++            };
++            if r.is_err() {
++                *pieces = Vec::new();
++                DECODE_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            }
++            DECODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            let d = Decoded {
++                encoding: "x-tor-lzma", input: src.len(), output: pieces.iter().map(Vec::len).sum(),
++                ms: t0.elapsed().as_millis() as u32, consensus: false, ok: r.is_ok(), ..Decoded::default()
++            };
++            if let Ok(mut l) = LAST_DECODE.lock() { l[1] = d; }
++            return r;
++        }
++        decode(kind, src, maxlen, out, false)
++    }
++
++    /// #139: [`decode_pieces`] for tests outside this crate: the pieces (one
++    /// for an encoding decoded into one vector; `Err` carries the error's kind).
++    pub fn decode_pieces_for_test(encoding: &str, src: &[u8], maxlen: usize) -> Result<Vec<Vec<u8>>, &'static str> {
++        let Some(kind) = one_shot(Some(encoding), crate::AnonymizedRequest::Direct) else { return Err("not one-shot") };
++        let (mut out, mut pieces) = (Vec::new(), Vec::new());
++        match decode_pieces(kind, src, maxlen, &mut out, &mut pieces) {
++            Ok(()) => Ok(if pieces.is_empty() { vec![out] } else { pieces }),
++            Err(crate::err::RequestError::ResponseTooLong(_)) => Err("too long"),
++            Err(_) => Err("error"),
++        }
++    }
++
+     /// #088: the one-shot decoding of a direct request's response body, for
+     /// tests outside this crate. `Err` carries the error's kind.
+     pub fn decode_for_test(encoding: &str, src: &[u8], maxlen: usize) -> Result<Vec<u8>, &'static str> {
+diff --git a/p4-deps/lzma-rs-0.3.0/src/lab.rs b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+index 58d8781..03842b6 100644
+--- a/p4-deps/lzma-rs-0.3.0/src/lab.rs
++++ b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+@@ -188,6 +188,133 @@ pub fn lzma_decompress_into_grow<R: io::BufRead>(
+ }
+ 
+ 
++/// #139: piece size of [`lzma_decompress_into_pieces`] (64 KiB): no block of
++/// the output reaches 128 KiB.
++pub const PIECE: usize = 1 << 16;
++
++/// #139: the output in pieces of [`PIECE`] bytes (each reserved exactly; the
++/// last one holds the rest). The checks are [`VecBuffer`]'s: distances against
++/// the declared dictionary and the output so far, the limit.
++struct PiecesBuffer<'v> {
++    out: &'v mut Vec<Vec<u8>>,
++    len: usize,
++    dict_size: usize,
++    limit: usize,
++    sink: io::Sink,
++    failure: Option<IntoError>,
++}
++
++impl PiecesBuffer<'_> {
++    fn at(&self, pos: usize) -> u8 {
++        self.out[pos / PIECE][pos % PIECE]
++    }
++    fn push(&mut self, b: u8) -> error::Result<()> {
++        if self.len + 1 > self.limit {
++            self.failure = Some(IntoError::TooLong);
++            return Err(error::Error::LzmaError("output exceeds the object size limit".into()));
++        }
++        if self.len % PIECE == 0 {
++            let mut p: Vec<u8> = Vec::new();
++            if p.try_reserve_exact(PIECE).is_err() || self.out.try_reserve(1).is_err() {
++                self.failure = Some(IntoError::OutOfMemory);
++                return Err(error::Error::LzmaError("out of memory".into()));
++            }
++            self.out.push(p);
++        }
++        let last = self.out.len() - 1;
++        self.out[last].push(b);
++        self.len += 1;
++        Ok(())
++    }
++    fn check(&self, dist: usize, what: &str) -> error::Result<()> {
++        if dist > self.dict_size {
++            return Err(error::Error::LzmaError(format!(
++                "{} distance {} is beyond dictionary size {}",
++                what, dist, self.dict_size
++            )));
++        }
++        if dist > self.len {
++            return Err(error::Error::LzmaError(format!(
++                "{} distance {} is beyond output size {}",
++                what, dist, self.len
++            )));
++        }
++        Ok(())
++    }
++}
++
++impl LzBuffer<io::Sink> for PiecesBuffer<'_> {
++    fn len(&self) -> usize {
++        self.len
++    }
++    fn last_or(&self, lit: u8) -> u8 {
++        if self.len == 0 { lit } else { self.at(self.len - 1) }
++    }
++    fn last_n(&self, dist: usize) -> error::Result<u8> {
++        self.check(dist, "Match")?;
++        Ok(self.at(self.len - dist))
++    }
++    fn append_literal(&mut self, lit: u8) -> error::Result<()> {
++        self.push(lit)
++    }
++    fn append_lz(&mut self, len: usize, dist: usize) -> error::Result<()> {
++        self.check(dist, "LZ")?;
++        if self.len + len > self.limit {
++            self.failure = Some(IntoError::TooLong);
++            return Err(error::Error::LzmaError("output exceeds the object size limit".into()));
++        }
++        let mut offset = self.len - dist;
++        for _ in 0..len {
++            let x = self.at(offset);
++            self.push(x)?;
++            offset += 1;
++        }
++        Ok(())
++    }
++    fn get_output(&self) -> &io::Sink {
++        &self.sink
++    }
++    fn get_output_mut(&mut self) -> &mut io::Sink {
++        &mut self.sink
++    }
++    fn finish(self) -> io::Result<io::Sink> {
++        Ok(io::sink())
++    }
++    fn into_output(self) -> io::Sink {
++        io::sink()
++    }
++}
++
++/// #139: as [`lzma_decompress_into`], the output appended to `out` in pieces
++/// of [`PIECE`] bytes (`out` empty at the start); returns the output's length.
++pub fn lzma_decompress_into_pieces<R: io::BufRead>(
++    input: &mut R,
++    out: &mut Vec<Vec<u8>>,
++    limit: usize,
++) -> Result<usize, IntoError> {
++    let options = Options {
++        unpacked_size: UnpackedSize::ReadFromHeader,
++        memlimit: Some(limit),
++        allow_incomplete: false,
++    };
++    out.clear();
++    let params = LzmaParams::read_header(input, &options).map_err(IntoError::Invalid)?;
++    if let Some(n) = params.unpacked_size {
++        let n = usize::try_from(n).map_err(|_| IntoError::TooLong)?;
++        if n > limit {
++            return Err(IntoError::TooLong);
++        }
++    }
++    let mut state = DecoderState::new(params.properties, params.unpacked_size);
++    let mut buf = PiecesBuffer { out, len: 0, dict_size: params.dict_size as usize, limit, sink: io::sink(), failure: None };
++    let mut rc = RangeDecoder::new(input)
++        .map_err(|e| IntoError::Invalid(error::Error::LzmaError(format!("LZMA stream too short: {}", e))))?;
++    match state.process(&mut buf, &mut rc) {
++        Ok(()) => Ok(buf.len),
++        Err(e) => Err(buf.failure.take().unwrap_or(IntoError::Invalid(e))),
++    }
++}
++
+ /// #122: where [`lzma_decompress_to_pages`] puts its output: whole pages of
+ /// [`OUT_PAGE`] bytes in order (the last one may be shorter), and pages already
+ /// put read back when a match reaches that far.
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 730a8a5..020039a 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -707,6 +707,8 @@ pub mod one {
+         fn sgtor_region_foreign(out: *mut i64) -> usize;
+         fn sgtor_region_large_row(out: *mut i64, n: usize) -> usize;
+         fn sgtor_region_sync(out: *mut i64, n: usize) -> usize;
++        // #139 (sg_tor_tls.c): thread-specific values without a destructor.
++        fn sgtor_tls_stats(out: *mut i64, n: usize) -> usize;
+         fn sgtor_region_refusal(out: *mut i64) -> usize;
+         fn sgtor_region_dma(out: *mut i64) -> usize;
+         fn sgtor_arena_bounds(lo: *mut usize, hi: *mut usize);
+@@ -803,15 +805,18 @@ pub mod one {
+             // shortage]; Tor's mutexes and condition variables in the region
+             // (sg_tor_sync.c): [mutexes now, condvars now, mutexes made, condvars
+             // made, mutexes outside, condvars outside, busy, bytes a mutex, bytes a condvar].
+-            let (mut dm, mut rf, mut sy) = ([0i64; 3], [0i64; 4], [0i64; 9]);
++            // #139: [keys without a destructor, tables live, made, freed, freed on
++            // another task, spilled, most turns at a thread's end, set during an end].
++            let (mut dm, mut rf, mut sy, mut tl) = ([0i64; 3], [0i64; 4], [0i64; 9], [0i64; 8]);
+             if n != 0 {
+                 unsafe { sgtor_region_dma(dm.as_mut_ptr()); sgtor_region_refusal(rf.as_mut_ptr()); sgtor_region_sync(sy.as_mut_ptr(), sy.len()); }
+             }
++            unsafe { sgtor_tls_stats(tl.as_mut_ptr(), tl.len()); }
+             json!({"on":n != 0,"heap":if n != 0 { json!(h) } else { json!([]) },"stacks":st,
+                    "rust_outside":outside,"c_heap":crate::alloc::c_heap_now(),"foreign":foreign,
+                    "foreign_exact":if fxn != 0 { json!(fx) } else { json!([]) },
+                    "large":if lgn != 0 { json!(lg) } else { json!([]) },
+-                   "dma":dm,"refusal":rf,"sync":sy})
++                   "dma":dm,"refusal":rf,"sync":sy,"tls":tl})
+         }
+         #[cfg(not(target_os = "espidf"))]
+         { json!({"on":on(),"twin":twin::stats(),"rust_outside":outside}) }
+diff --git a/p4-tor/tests/decode_139.rs b/p4-tor/tests/decode_139.rs
+new file mode 100644
+index 0000000..42a0097
+--- /dev/null
++++ b/p4-tor/tests/decode_139.rs
+@@ -0,0 +1,142 @@
++//! #139: census of requests of 128 KiB or more in the download decode paths,
++//! with real bodies from the private directory copy (`SG_DIR_117`, default
++//! C:/Projects/SimpleGo-private/116), under a counting allocator.
++//!  1. microdescriptor bodies (batches of 500 of the real microdescriptors,
++//!     x-tor-lzma as a cache makes them): the spool's one-shot decode (#125),
++//!     before (into one vector) and since #139 (into pieces of 64 KiB); the
++//!     text must be byte for byte the same;
++//!  2. the same batches as x-zstd (one-shot into one buffer: zstd's own limit);
++//!  3. the cold consensus (`full.arti`) decoded into a file on the card with
++//!     the board's window (block 4 KiB, cache 2 MiB), and the refresh's diff body
++//!     (`diff.arti`) the same way (#122);
++//!  4. a consensus body as x-zstd (one-shot, `full.zstd`).
++//! Each request of SG_LARGE_MIN (default 131072) bytes or more is printed with
++//! its site (`P4TOR {"event":"large_139",...}`).
++use arti_client::lab_observe::dir::{dirclient as dc, dirclient_card as card};
++use p4_tor::alloc::{sites, Counting};
++use std::alloc::System;
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++
++fn private() -> std::path::PathBuf {
++    std::env::var("SG_DIR_117").map(Into::into).unwrap_or_else(|_| "C:/Projects/SimpleGo-private/116".into())
++}
++
++fn min() -> usize {
++    std::env::var("SG_LARGE_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(128 << 10)
++}
++
++/// Run `f` with the census on; the requests of `min()` bytes or more.
++fn census<T>(path: &str, f: impl FnOnce() -> T) -> (T, Vec<(usize, String)>) {
++    sites::set_min(min());
++    sites::on();
++    let _ = sites::take();
++    let r = f();
++    let big = sites::take();
++    for (size, site) in &big {
++        println!("P4TOR {}", serde_json::json!({"event":"large_139","path":path,"size":size,"site":site}));
++    }
++    println!("P4TOR {}", serde_json::json!({"event":"census_139","path":path,"min":min(),"requests":big.len(),
++        "largest":big.iter().map(|b| b.0).max().unwrap_or(0)}));
++    (r, big)
++}
++
++/// The real microdescriptors in batches of 500 (each starts with "onion-key").
++fn md_batches() -> Vec<Vec<u8>> {
++    let text = std::fs::read_to_string(private().join("microdescs.txt")).expect("private copy");
++    let starts: Vec<usize> = text.match_indices("onion-key\n").map(|(i, _)| i).filter(|&i| i == 0 || text.as_bytes()[i - 1] == b'\n').collect();
++    let mut out = Vec::new();
++    for w in starts.chunks(500) {
++        let a = w[0];
++        let b = starts.iter().copied().find(|&s| s > *w.last().unwrap()).unwrap_or(text.len());
++        out.push(text.as_bytes()[a..b].to_vec());
++    }
++    out
++}
++
++const MAX: usize = 32 << 20;
++
++#[test]
++fn md_lzma_pieces_no_request_of_128k_139() {
++    let batches = md_batches();
++    assert!(batches.len() >= 10, "{} batches", batches.len());
++    let mut before = 0;
++    let mut since = 0;
++    let mut bytes = 0usize;
++    for (i, text) in batches.iter().take(12).enumerate() {
++        let mut body = Vec::new();
++        lzma_rs::lzma_compress(&mut &text[..], &mut body).unwrap();
++        bytes += body.len();
++        let (one, big1) = census("md_lzma_one_vector", || dc::decode_for_test("x-tor-lzma", &body, MAX));
++        let (pieces, big2) = census("md_lzma_pieces", || dc::decode_pieces_for_test("x-tor-lzma", &body, MAX));
++        let one = one.expect("one-shot");
++        let pieces = pieces.expect("pieces");
++        let sizes: Vec<usize> = pieces.iter().map(Vec::capacity).collect();
++        let joined = pieces.concat();
++        assert_eq!(one, *text, "batch {i}: one-shot text");
++        assert_eq!(joined, *text, "batch {i}: pieces text");
++        assert!(sizes.iter().all(|&s| s <= 64 << 10), "{sizes:?}");
++        println!("batch {i}: body {} B, text {} B, one vector: {} large, pieces {}: {} large", body.len(), text.len(), big1.len(), sizes.len(), big2.len());
++        before += big1.len();
++        since += big2.len();
++        // A changed byte: the same verdict both ways.
++        for k in 0..8 {
++            let mut m = body.clone();
++            let at = 13 + k * (m.len() - 14) / 7;
++            m[at] ^= 0x41;
++            let a = dc::decode_for_test("x-tor-lzma", &m, MAX).map(|_| ()).map_err(|_| ());
++            let b = dc::decode_pieces_for_test("x-tor-lzma", &m, MAX).map(|_| ()).map_err(|_| ());
++            assert_eq!(a.is_ok(), b.is_ok(), "batch {i} byte {at}");
++            if let (Ok(()), Ok(())) = (a, b) {
++                assert_eq!(dc::decode_for_test("x-tor-lzma", &m, MAX).unwrap(), dc::decode_pieces_for_test("x-tor-lzma", &m, MAX).unwrap().concat());
++            }
++        }
++        // The limit: one byte short of the text.
++        assert_eq!(dc::decode_pieces_for_test("x-tor-lzma", &body, text.len() - 1).err(), Some("too long"));
++        assert!(dc::decode_pieces_for_test("x-tor-lzma", &body, text.len()).is_ok());
++    }
++    println!("md x-tor-lzma: {} B of bodies; requests >= {} B: one vector {before}, pieces {since}", bytes, min());
++    assert_eq!(since, 0);
++}
++
++#[test]
++fn md_zstd_census_139() {
++    let batches = md_batches();
++    let mut n = 0;
++    for text in batches.iter().take(4) {
++        let body = zstd::bulk::compress(text, 9).unwrap();
++        let (r, big) = census("md_zstd", || dc::decode_for_test("x-zstd", &body, MAX));
++        assert_eq!(r.unwrap(), *text);
++        n += big.len();
++    }
++    println!("md x-zstd: {n} requests of {} B or more in 4 batches (one-shot: zstd needs its history in one buffer)", min());
++}
++
++#[test]
++fn consensus_and_diff_to_card_census_139() {
++    for name in ["full.arti", "diff.arti"] {
++        let body = std::fs::read(private().join(name)).expect("private copy");
++        let d = std::env::temp_dir().join(format!("decode139-{}-{}", name, std::process::id()));
++        let _ = std::fs::remove_dir_all(&d);
++        std::fs::create_dir_all(&d).unwrap();
++        card::set_body_dir(Some(d.clone()), 4096, 2 << 20);
++        let (r, big) = census(if name == "full.arti" { "cold_lzma_card" } else { "diff_lzma_card" },
++            || dc::lzma_body_for_test(&body, 1498, MAX));
++        let f = r.unwrap().expect("to the card");
++        println!("{name}: body {} B -> file {} B, pages {} read_back {}; requests >= {} B: {}", body.len(), f.len, f.stats.pages,
++            f.stats.read_back, min(), big.len());
++        drop(f);
++        card::set_body_dir(None, 4096, 1 << 19);
++        let _ = std::fs::remove_dir_all(&d);
++        assert_eq!(big.len(), 0, "{name}");
++    }
++}
++
++#[test]
++fn consensus_zstd_census_139() {
++    let body = std::fs::read(private().join("full.zstd")).expect("private copy");
++    let (r, big) = census("consensus_zstd_one_shot", || dc::decode_for_test("x-zstd", &body, MAX));
++    println!("full.zstd: body {} B -> {} B; requests >= {} B: {} (largest {})", body.len(), r.map(|t| t.len()).unwrap_or(0), min(),
++        big.len(), big.iter().map(|b| b.0).max().unwrap_or(0));
++}

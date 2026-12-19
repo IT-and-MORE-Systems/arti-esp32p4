@@ -80,7 +80,9 @@ pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
     let (nn, np, al, ar) = crate::alloc::normal();
     svc().sink.emit(json!({"event":"mem_tor","tag":tag,"ms":boot_ms(),"heap":[h.current,h.peak],"blocks":[h.blocks,h.blocks_peak],
         "c_heap":[c.0,c.1],"live_large":[n,bytes],"peak_top":top,"peak_top_level":level,"large_untracked":lost,
-        "normal":[nn,np],"arena":[al,ar],"save_checks":warm::save_checks(),"place_idle":crate::alloc::save_place::idle()}));
+        "normal":[nn,np],"arena":[al,ar],"save_checks":warm::save_checks(),"place_idle":crate::alloc::save_place::idle(),
+        // #130: the one region (all of Tor) and what of Tor is outside it.
+        "region":crate::alloc::region_row()}));
 }
 
 /// #102 lab: a directory update now: an ordinary one (a diff when possible)
@@ -131,9 +133,29 @@ const RUNTIME_STACK: usize = 200 * 1024;
 // marks (touched bytes) they failed: tor-dirpre at 16 KiB hit the stack guard
 // (its stack pointer went past 17.8 KB while only 6,804 B had been touched), so
 // those marks understate the need. See 115-load-download-results.md.
-const STACK_MAIN: usize = 48 * 1024;
-const STACK_DIRPRE: usize = 48 * 1024;
-const STACK_DIRSNAP: usize = 48 * 1024;
+const STACK_MAIN_48: usize = 48 * 1024;
+const STACK_DIRPRE_48: usize = 48 * 1024;
+const STACK_DIRSNAP_48: usize = 48 * 1024;
+// #133 (lab, Kconfig SIMPLEGO_TOR_STACKS_133, off by default): the larger of
+// twice #132's high-water mark and #115's ratio (17.8 KB reached against a
+// 6,804 B mark: 2.62 times), rounded up to 4 KiB, never below 12 KiB.
+// tor-main 6,092 B -> 16 KiB, tor-dirpre 13,976 B -> 36 KiB, tor-dirsnap
+// 13,820 B -> 36 KiB. The runtime's 200 KiB stays.
+// #135: tor-main 20 KiB: #134's mark 6,112 B x 2.62 = 16,013 B was 2 % under
+// 16 KiB; 20 KiB leaves 4.4 KB (22 %) above it.
+const STACK_MAIN_133: usize = 20 * 1024;
+const STACK_DIRPRE_133: usize = 36 * 1024;
+const STACK_DIRSNAP_133: usize = 36 * 1024;
+unsafe extern "C" {
+    fn sgtor_stacks_133() -> i32;
+}
+fn stacks_133() -> bool { unsafe { sgtor_stacks_133() != 0 } }
+
+fn stack_main() -> usize { if stacks_133() { STACK_MAIN_133 } else { STACK_MAIN_48 } }
+
+fn stack_dirpre() -> usize { if stacks_133() { STACK_DIRPRE_133 } else { STACK_DIRPRE_48 } }
+
+fn stack_dirsnap() -> usize { if stacks_133() { STACK_DIRSNAP_133 } else { STACK_DIRSNAP_48 } }
 const RUNTIME_ROOM: i64 = (4 * RUNTIME_STACK + 512 * 1024) as i64;
 const MEMORY_MAX: usize = 8 * 1024 * 1024;
 /// Shortest time between two snapshot saves of one session (#084: flash wear).
@@ -142,20 +164,9 @@ const DIR_INTERVAL: Duration = Duration::from_secs(600);
 /// #120: with a region these no longer apply: the save's working memory comes
 /// from the region's idle text place (`alloc::save_place`). Kept for a device
 /// without a region.
-/// #114: what a directory save needs free in PSRAM outside Tor's region (the
-/// fixed 5 MiB of #088 kept the first save after a cold start from ever
-/// running on the Phone's heap). Measured on the desk board (#113, #114): the
-/// save's own blocks (snapshot vector about 0.65 MB, the index about 0.55 MB,
-/// the 64 KiB chunk and block buffers, the deflate state) peak at about
-/// 1.6 MB above Tor's heap before the check; the largest of them is the
-/// snapshot vector. The save then frees the texts that waited for it. Room
-/// for that plus 0.4 MB for the rest of the system meanwhile, and the largest
-/// free block must hold the snapshot vector with room to spare. (#114 follow-up:
-/// this is a first filter only; the vector is asked for fallibly and its sort
-/// needs no second block, so a heap that passes the rule but has no such hole
-/// defers the save to the next check instead of aborting.)
-const SAVE_NEED_FREE: i64 = 2 * 1024 * 1024;
-const SAVE_NEED_LARGEST: i64 = 768 * 1024;
+/// #114/#130: the memory filter before a save check: `warm::save_room`
+/// (#135: moved there with its figures, host-tested; with one region the
+/// largest block it asks for is 256 KiB since #133's pieces and chunks).
 const RES_INTERVAL: Duration = Duration::from_secs(60);
 /// #092: the clock is re-estimated from Arti's channels this often.
 const REESTIMATE: Duration = Duration::from_secs(3 * 3600);
@@ -321,8 +332,8 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     arti_client::lab_observe::dir_pack::set_thread_hook(|| unsafe { board::tor_task_priority(1) });
     dir_snapshot::preload_begin();
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
-    board::thread_next(c"tor-dirpre", STACK_DIRPRE);
-    let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(STACK_DIRPRE).spawn(move || {
+    board::thread_next(c"tor-dirpre", stack_dirpre());
+    let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(stack_dirpre()).spawn(move || {
         /// Ends the preload for every waiter, even after a panic.
         struct End;
         impl Drop for End { fn drop(&mut self) { arti_client::lab_observe::dir_snapshot::preload_end(); } }
@@ -614,8 +625,8 @@ fn start(provision: bool) -> i32 {
     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
-    board::thread_next(c"tor-main", STACK_MAIN);
-    let thread = std::thread::Builder::new().name("tor".into()).stack_size(STACK_MAIN).spawn(move || {
+    board::thread_next(c"tor-main", stack_main());
+    let thread = std::thread::Builder::new().name("tor".into()).stack_size(stack_main()).spawn(move || {
         let sink = svc().sink.clone();
         let rc = match session(stop2, provision) {
             Ok(()) => { st::set_svc(st::SVC_OFF); t::set_status(t::STATE_OFF, 0, "Tor off"); 0 }
@@ -628,6 +639,11 @@ fn start(provision: bool) -> i32 {
                 1
             }
         };
+        // #131: the session's data leaves the region's live blocks: the compact
+        // store's key (loaded again at the next start, warm::load_compact_key) and
+        // the transport's isolation groups. Freed, the wipe reaches them.
+        dirflash::set_mac_key(None);
+        t::forget_session();
         sink.emit(json!({"event":"tor_thread_end","rc":rc,"res":sink.resources()}));
     });
     match thread {
@@ -803,6 +819,11 @@ pub extern "C" fn sgtor_status_raw(out: *mut st::Raw, size: usize) -> bool {
     }
     let circ = &arti_client::lab_observe::circ::OPEN;
     r.circ_open = circ.load(Relaxed);
+    // #133: kilobytes since boot (wrapping) for the estimate's consensus
+    // progress (sg_tor_status.c). #137: the consensus response body's own
+    // bytes (tor-dirclient), no longer all of Tor's channel bytes (the load's
+    // streams counted too and ran the figure ahead of the download).
+    r.pad2 = (arti_client::lab_observe::dir::dirclient::trace::consensus_body_rx() / 1024) as u32;
     r.circ_built = st::built_since(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     r.onion_streams = u32::try_from(t::counters().live_onion.load(Relaxed)).unwrap_or(u32::MAX);
     r.exit = super::arti::exit_path_state();
@@ -840,6 +861,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
     let t0 = Instant::now();
     // #097: the steps of the boot-time preload stay (one session per boot).
+    // #141: an earlier session's steps of this boot go (#140 L ran 15 sessions
+    // on one boot: STEPS grew by about 16 entries a start and was never cut).
+    {
+        let mut st = lock(&STEPS);
+        if let Some(i) = st.iter().position(|(n, _)| *n == "session") { st.truncate(i); st.shrink_to_fit(); }
+    }
     step("session");
     sink.emit(json!({"event":"tor_start","lab":cfg!(feature = "lab"),"provision":provision,"rtc":rtc_ms > 0,"lab_start":lab_ms > 0,
                      "res":sink.resources()}));
@@ -1182,8 +1209,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let snap = {
             let (snap_stop, policy, owner, sink, dirs) = (snap_stop.clone(), policy.clone(), owner.clone(), sink.clone(), dirs.clone());
             // #112: its own name, the Kconfig priority and core (FreeRTOS).
-            board::thread_next(c"tor-dirsnap", STACK_DIRSNAP);
-            std::thread::Builder::new().name("dirsnap".into()).stack_size(STACK_DIRSNAP).spawn(move || {
+            board::thread_next(c"tor-dirsnap", stack_dirsnap());
+            std::thread::Builder::new().name("dirsnap".into()).stack_size(stack_dirsnap()).spawn(move || {
                 unsafe { board::tor_lower_priority() };
                 let pause = || std::thread::sleep(Duration::from_millis(20));
                 let mut next = Instant::now() + Duration::from_secs(20);
@@ -1206,9 +1233,17 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
                             waited += 1; next = Instant::now(); continue;
                         }
-                    } else if free < SAVE_NEED_FREE || largest < SAVE_NEED_LARGEST {
+                    } else if !warm::save_room(free, largest, crate::alloc::one::on()) {
                         next = Instant::now() + Duration::from_secs(60);
                         deferred += 1;
+                        // #135: a due save put off by the filter shows (#134's C
+                        // was put off at every check for 26 min without a row):
+                        // the first time and every tenth.
+                        if deferred % 10 == 1 && warm::save_due(&policy, false) == warm::Due::Save {
+                            let need = warm::save_need(crate::alloc::one::on());
+                            sink.emit(json!({"event":"dir_save_deferred","reason":"low memory","psram":[free, largest],
+                                             "need":[need.0, need.1],"deferred_low_memory":deferred}));
+                        }
                         continue;
                     }
                     next = Instant::now() + Duration::from_secs(60);
@@ -1218,7 +1253,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         row["waited_text_place"] = json!(waited);
                         row["deferred_low_memory"] = json!(deferred);
                         row["psram_before"] = json!([free, largest]);
-                        row["need"] = json!([SAVE_NEED_FREE, SAVE_NEED_LARGEST]);
+                        row["need"] = { let n = warm::save_need(crate::alloc::one::on()); json!([n.0, n.1]) };
                         row["res"] = sink.resources();
                         row["flash"] = board::flash_stats();
                         sink.emit(row);

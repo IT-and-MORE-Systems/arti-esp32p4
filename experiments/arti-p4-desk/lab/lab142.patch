@@ -1,0 +1,667 @@
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index a0d47ee..3357c66 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -1,8 +1,8 @@
+ //! #122 laboratory addition: directory text files on the card.
+ //!
+-//! - [`CardWriter`] / [`CardReader`]: 64 KiB buffers aligned for the card's
++//! - [`CardWriter`] / [`CardReader`]: 32 KiB (#142; was 64 KiB) buffers aligned for the card's
+ //!   DMA, whole buffers written and read at offsets that are multiples of
+-//!   64 KiB, one sync at the end. Time spent in the file calls is counted
++//!   32 KiB, one sync at the end. Time spent in the file calls is counted
+ //!   (`counters`), so a phase can say how much of it was the card.
+ //! - A consensus body decoded while it arrives straight into a new file in the
+ //!   store's folder ([`BodyFile`], `start_body_file`), its SHA3-256 computed
+@@ -394,8 +394,8 @@ pub mod gate {
+     }
+ }
+ 
+-/// A file written through one aligned 64 KiB buffer: whole buffers at offsets
+-/// that are multiples of 64 KiB, the rest at [`CardWriter::finish`], then one
++/// A file written through one aligned 32 KiB buffer: whole buffers at offsets
++/// that are multiples of 32 KiB, the rest at [`CardWriter::finish`], then one
+ /// sync. Optionally the SHA3-256 of everything written.
+ pub struct CardWriter {
+     f: std::fs::File,
+@@ -460,7 +460,7 @@ impl Write for CardWriter {
+     }
+ }
+ 
+-/// A file read through one aligned 64 KiB buffer (whole buffers from offset 0).
++/// A file read through one aligned 32 KiB buffer (whole buffers from offset 0).
+ pub struct CardReader {
+     f: std::fs::File,
+     /// #125: the file's permit (see [`gate`]).
+@@ -717,7 +717,7 @@ pub fn decode_to_file_for_test(body: &[u8], dir: &std::path::Path, block: usize,
+ // #125: microdescriptor response bodies on the card.
+ //
+ // A microdescriptor response is read off the network into a file on the card
+-// (`mdrN.txt`, one 64 KiB piece in RAM per request in flight), decoded there
++// (`mdrN.txt`, one 32 KiB piece in RAM per request in flight), decoded there
+ // one response at a time (`DECODE`: the wire bytes and the decoded text of one
+ // response are in RAM together, as before, but never two responses), and the
+ // decoded text goes back into the same file. The directory manager reads it
+@@ -864,7 +864,7 @@ impl SpoolWriter {
+     }
+ 
+     /// #139: replace the file's content by `pieces` in order (the text in
+-    /// pieces of 64 KiB; one write per piece, its digest over all of them).
++    /// pieces of 32 KiB; one write per piece, its digest over all of them).
+     pub(crate) fn into_text_pieces(mut self, pieces: &[Vec<u8>], _permit: &gate::Permit) -> io::Result<SpoolFile> {
+         let mut sha = tor_llcrypto::d::Sha3_256::new();
+         let mut len = 0u64;
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 6164c09..5bb9ac1 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -702,7 +702,8 @@ where
+     // (a 4 MiB block for a 3.6 MiB consensus, and a copy of the old one); the
+     // pieces fit wherever there is room, and the one block is allocated with
+     // `try_reserve_exact`, so a failure is an error that Arti retries.
+-    const PIECE: usize = 64 * 1024;
++    // #142: 32 KiB pieces (was 64 KiB).
++    const PIECE: usize = 32 * 1024;
+     let oom = || RequestError::IoError(Arc::new(std::io::Error::from(std::io::ErrorKind::OutOfMemory)));
+     let mut pieces: Vec<Vec<u8>> = Vec::new();
+     let mut fill = PIECE; // bytes used in the last piece
+diff --git a/crates/tor-dirmgr/src/storage/lab_pack.rs b/crates/tor-dirmgr/src/storage/lab_pack.rs
+index dff133a..b2a7ea7 100644
+--- a/crates/tor-dirmgr/src/storage/lab_pack.rs
++++ b/crates/tor-dirmgr/src/storage/lab_pack.rs
+@@ -28,12 +28,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
+ use std::sync::{Arc, Condvar, Mutex};
+ 
+ /// Raw bytes per microdescriptor block (as a v4 slot block).
+-pub const BLOCK: usize = 64 * 1024;
++pub const BLOCK: usize = 32 * 1024;
+ /// The worker's stack: the compressor's state is built on it before it is
+ /// boxed (about 70 KiB, `size_of::<CompressorOxide>()`).
+ const STACK: usize = 96 * 1024;
+ /// Output grows in steps of this many bytes (no doubling).
+-const STEP: usize = 64 * 1024;
++const STEP: usize = 32 * 1024;
+ 
+ static ON: AtomicBool = AtomicBool::new(true);
+ static LEVEL: AtomicU32 = AtomicU32::new(1);
+@@ -576,7 +576,8 @@ mod test {
+     fn block_round_trip() {
+         let b = Block::new().unwrap();
+         let mut offs = Vec::new();
+-        let texts: Vec<String> = (0..50).map(|i| text(700 + i * 13, i as u32)).collect();
++        // #142: 30 texts (26,655 B) fit one block of 32 KiB (50 texts, 51 KB, fit the 64 KiB block before).
++        let texts: Vec<String> = (0..30).map(|i| text(700 + i * 13, i as u32)).collect();
+         for t in &texts {
+             offs.push(b.push(t.as_bytes()).unwrap());
+         }
+@@ -591,7 +592,7 @@ mod test {
+         for (t, &o) in texts.iter().zip(&offs) {
+             assert_eq!(r.get(&b, o, t.len() as u32).unwrap(), t.as_bytes());
+         }
+-        assert!(r.get(&b, offs[49], 1_000_000).is_err());
++        assert!(r.get(&b, offs[29], 1_000_000).is_err());
+     }
+ 
+     #[test]
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 09b1c74..c854b9d 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -77,7 +77,7 @@ pub struct ConsFile {
+ impl ConsFile {
+     /// A fresh reader of the file.
+     pub fn reader(&self) -> io::Result<Box<dyn io::BufRead + Send>> {
+-        // #122: one aligned 64 KiB buffer, whole buffers (was 8 KiB).
++        // #122: one aligned 32 KiB (#142) buffer, whole buffers (was 8 KiB).
+         Ok(Box::new(tor_dirclient::lab_card::CardReader::open(&self.path)?))
+     }
+     /// Copy the file into `out` in pieces of 8 KiB; its length and SHA3-256 must
+@@ -119,7 +119,7 @@ impl Drop for ConsFile {
+ }
+ 
+ /// #123: microdescriptor texts on the card (one file per run of downloads
+-/// between two saves). Texts are appended in arrival order through a 64 KiB
++/// between two saves). Texts are appended in arrival order through a 32 KiB
+ /// buffer; a text still in the buffer is read from there. The file goes with
+ /// its last reference (the store re-points every text to the slot after a
+ /// save, then opens a new file for later downloads).
+@@ -146,7 +146,7 @@ impl std::fmt::Debug for MdFile {
+ }
+ 
+ /// Bytes the file buffers before a write.
+-const MD_PAGE: usize = 64 * 1024;
++const MD_PAGE: usize = 32 * 1024;
+ /// #127: flushes that found the file on the card shorter or longer than written.
+ pub static MD_SHORT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+ /// #127: texts dropped from the store after their card text was refused.
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index cad9665..23dfe29 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -25,7 +25,7 @@ const MAX_AUTHCERTS: usize = 32;
+ /// Reads of neighbouring microdescriptors are merged when at most this far apart.
+ const MERGE_GAP: u32 = 2048;
+ /// Largest merged read.
+-const MERGE_MAX: u32 = 64 * 1024;
++const MERGE_MAX: u32 = 32 * 1024;
+ 
+ pub(crate) struct Consensus {
+     pub(crate) meta: ConsensusMeta,
+diff --git a/p4-deps/lzma-rs-0.3.0/src/lab.rs b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+index 03842b6..f285a4f 100644
+--- a/p4-deps/lzma-rs-0.3.0/src/lab.rs
++++ b/p4-deps/lzma-rs-0.3.0/src/lab.rs
+@@ -188,9 +188,9 @@ pub fn lzma_decompress_into_grow<R: io::BufRead>(
+ }
+ 
+ 
+-/// #139: piece size of [`lzma_decompress_into_pieces`] (64 KiB): no block of
++/// #139: piece size of [`lzma_decompress_into_pieces`] (#142: 32 KiB, was 64 KiB): no block of
+ /// the output reaches 128 KiB.
+-pub const PIECE: usize = 1 << 16;
++pub const PIECE: usize = 1 << 15;
+ 
+ /// #139: the output in pieces of [`PIECE`] bytes (each reserved exactly; the
+ /// last one holds the rest). The checks are [`VecBuffer`]'s: distances against
+@@ -326,8 +326,8 @@ pub trait PageSink {
+     fn get_block(&mut self, at: usize, out: &mut [u8]) -> io::Result<()>;
+ }
+ 
+-/// #122: page size of [`lzma_decompress_to_pages`] (64 KiB).
+-pub const OUT_PAGE: usize = 1 << 16;
++/// #122: page size of [`lzma_decompress_to_pages`] (#142: 32 KiB, was 64 KiB).
++pub const OUT_PAGE: usize = 1 << 15;
+ 
+ /// #122: counts of one [`lzma_decompress_to_pages`].
+ #[derive(Clone, Copy, Debug, Default)]
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 270e1e9..74e8160 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -36,7 +36,10 @@ use std::time::Instant;
+ pub const SLOT: u32 = 8 * 1024 * 1024;
+ /// Header block (erase unit 64 KiB keeps payload chunks block-aligned).
+ const HEAD: u32 = 64 * 1024;
+-const CHUNK: usize = 64 * 1024;
++/// #142: the slot writer's buffer, erase and program unit (#142b: 16 KiB; 64 KiB
++/// before #142, 32 KiB in r142a; a multiple of the flash's 4 KiB sector,
++/// payload offsets stay sector-aligned).
++const CHUNK: usize = 16 * 1024;
+ const MAGIC2: &[u8; 8] = b"SGTDIR02";
+ const MAGIC3: &[u8; 8] = b"SGTDIR03";
+ const HEADER2_LEN: usize = 8 + 8 + 4 + 4 + 32 + 8 + 4;
+@@ -52,6 +55,9 @@ const END_MARK: u32 = 0x4449_4753;
+ pub const SKIPPED: u32 = u32::MAX;
+ /// #103: v4 slots: the microdescriptor texts are compressed block by block.
+ const MAGIC4: &[u8; 8] = b"SGTDIR04";
++/// #142: a v4 slot whose microdescriptor blocks hold [`BLOCK_RAW5`] raw bytes
++/// (same layout and checks; the block size is the only difference).
++const MAGIC5: &[u8; 8] = b"SGTDIR05";
+ const HEADER4_LEN: usize = 8 + 4 + 8 + 9 * 4 + 32 + 4;
+ /// #103: in a v4 slot the microdescriptor texts live at virtual offsets from
+ /// here (beyond the slot's bytes, so no physical offset can be one); a read
+@@ -59,6 +65,9 @@ const HEADER4_LEN: usize = 8 + 4 + 8 + 9 * 4 + 32 + 4;
+ pub const VBASE: u32 = SLOT;
+ /// #103: raw bytes per compressed microdescriptor block.
+ pub const BLOCK_RAW: usize = 64 * 1024;
++/// #142: raw bytes per block in slots written now (`SGTDIR05`); `SGTDIR04`
++/// slots (64 KiB blocks) are still read.
++pub const BLOCK_RAW5: usize = 32 * 1024;
+ /// #103: the largest raw microdescriptor stream a v4 slot may declare.
+ const MAX_MD_RAW: u32 = 64 * 1024 * 1024;
+ /// #103: new snapshots are written as v4 (compressed); off: v3 as before.
+@@ -139,6 +148,9 @@ struct Header4 {
+     index_off: u32,
+     index_len: u32,
+     index_sha: [u8; 32],
++    /// #142: raw bytes per microdescriptor block (not stored: `SGTDIR04` 64 KiB,
++    /// `SGTDIR05` 32 KiB).
++    block: usize,
+ }
+ 
+ #[derive(Clone, Copy, Debug)]
+@@ -206,7 +218,7 @@ impl Header3 {
+ impl Header4 {
+     fn encode(&self) -> [u8; HEADER4_LEN] {
+         let mut b = [0u8; HEADER4_LEN];
+-        b[..8].copy_from_slice(MAGIC4);
++        b[..8].copy_from_slice(if self.block == BLOCK_RAW { MAGIC4 } else { MAGIC5 });
+         b[8..12].copy_from_slice(&self.generation.to_le_bytes());
+         b[12..20].copy_from_slice(&self.newest_va.to_le_bytes());
+         let f = [self.cons_off, self.cons_len, self.mdz_off, self.mdz_len, self.md_raw, self.table_off, self.table_len,
+@@ -220,7 +232,12 @@ impl Header4 {
+         b
+     }
+     fn decode(b: &[u8]) -> Option<Self> {
+-        if b.len() < HEADER4_LEN || &b[..8] != MAGIC4 || crc32(&b[..88]).to_le_bytes() != b[88..92] {
++        let block = match b.get(..8) {
++            Some(m) if m == MAGIC4 => BLOCK_RAW,
++            Some(m) if m == MAGIC5 => BLOCK_RAW5,
++            _ => return None,
++        };
++        if b.len() < HEADER4_LEN || crc32(&b[..88]).to_le_bytes() != b[88..92] {
+             return None;
+         }
+         let u = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap_or_default());
+@@ -237,9 +254,10 @@ impl Header4 {
+             index_off: u(48),
+             index_len: u(52),
+             index_sha: b[56..88].try_into().ok()?,
++            block,
+         };
+         let ok = |off: u32, len: u32| off >= HEAD && u64::from(off) + u64::from(len) <= u64::from(SLOT);
+-        let blocks = (h.md_raw as usize).div_ceil(BLOCK_RAW);
++        let blocks = (h.md_raw as usize).div_ceil(h.block);
+         (ok(h.cons_off, h.cons_len) && ok(h.mdz_off, h.mdz_len) && ok(h.table_off, h.table_len) && ok(h.index_off, h.index_len)
+             && h.index_len > 0 && h.index_len <= MAX_INDEX && h.md_raw <= MAX_MD_RAW
+             && h.table_len as usize == 4 + 8 * blocks)
+@@ -281,6 +299,8 @@ fn bad(what: &'static str) -> io::Error {
+ struct Table {
+     blocks: Vec<(u32, u32)>,
+     raw: u32,
++    /// #142: raw bytes per block (the header's).
++    block: usize,
+ }
+ 
+ pub struct Dir {
+@@ -329,8 +349,8 @@ impl Dir {
+         let mut rel = (off - VBASE) as usize;
+         let mut done = 0usize;
+         while done < buf.len() {
+-            let i = rel / BLOCK_RAW;
+-            let within = rel % BLOCK_RAW;
++            let i = rel / t.block;
++            let within = rel % t.block;
+             let n = self.with_block(slot, &t, i as u32, |raw| {
+                 let n = (raw.len().saturating_sub(within)).min(buf.len() - done);
+                 buf[done..done + n].copy_from_slice(&raw[within..within + n]);
+@@ -352,8 +372,8 @@ impl Dir {
+             // the save's place.
+             crate::alloc::save_place::outside(|| -> io::Result<()> {
+             let &(off, len) = t.blocks.get(i as usize).ok_or_else(|| bad("block index"))?;
+-            let want = (t.raw as usize - i as usize * BLOCK_RAW).min(BLOCK_RAW);
+-            if len as usize > 2 * BLOCK_RAW {
++            let want = (t.raw as usize - i as usize * t.block).min(t.block);
++            if len as usize > 2 * t.block {
+                 return Err(bad("block size"));
+             }
+             let mut comp = Vec::new();
+@@ -798,7 +818,7 @@ fn read_table(flash: &dyn Flash, base: u32, h: &Header4) -> Result<Table, &'stat
+     flash.read(base + h.table_off, &mut b).map_err(|_| "read error")?;
+     let mut c = Cur(&b);
+     let n = c.u32().map_err(|_| "block table")? as usize;
+-    if n != (h.md_raw as usize).div_ceil(BLOCK_RAW) {
++    if n != (h.md_raw as usize).div_ceil(h.block) {
+         return Err("block table");
+     }
+     let mut blocks = Vec::with_capacity(n);
+@@ -809,7 +829,7 @@ fn read_table(flash: &dyn Flash, base: u32, h: &Header4) -> Result<Table, &'stat
+         }
+         blocks.push((off, len));
+     }
+-    Ok(Table { blocks, raw: h.md_raw })
++    Ok(Table { blocks, raw: h.md_raw, block: h.block })
+ }
+ 
+ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layout, out: &mut Loaded, t: Instant) -> Result<Summary, &'static str> {
+@@ -950,7 +970,7 @@ impl SlotWriter<'_> {
+         if self.off + self.buf.len() as u32 > SLOT {
+             return Err(io::Error::new(io::ErrorKind::StorageFull, "directory snapshot exceeds its slot"));
+         }
+-        // One 64 KiB block per chunk: erase, then program.
++        // One chunk (#142b: 16 KiB) at a time: erase, then program.
+         self.flash.erase(self.base + self.off, CHUNK as u32)?;
+         self.flash.write(self.base + self.off, &self.buf)?;
+         self.sha.update(&self.buf);
+@@ -975,7 +995,7 @@ impl Write for SlotWriter<'_> {
+     }
+ }
+ 
+-/// Sequential reads of texts from the old slot through a 64 KiB window.
++/// Sequential reads of texts from the old slot through a window of `CHUNK` bytes.
+ struct OldReader<'a> {
+     dir: &'a Dir,
+     gn: u32,
+@@ -1117,7 +1137,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     }
+     let cons_len = w.pos() - cons_off;
+ 
+-    // 2. microdescriptor texts (#103: in v4 compressed in blocks of BLOCK_RAW
++    // 2. microdescriptor texts (#103: in v4 compressed in blocks of BLOCK_RAW5 (#142; SGTDIR04: BLOCK_RAW)
+     // raw bytes; the store's locators then point into the virtual stream)
+     let compress = COMPRESS_MD.load(std::sync::atomic::Ordering::Relaxed);
+     let md_off = w.pos();
+@@ -1131,7 +1151,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let mut table: Vec<(u32, u32)> = Vec::new();
+     let mut raw_pos: u32 = 0;
+     if compress {
+-        blk.try_reserve_exact(BLOCK_RAW).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++        blk.try_reserve_exact(BLOCK_RAW5).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+     }
+     fn flush_block(w: &mut SlotWriter, blk: &mut Vec<u8>, table: &mut Vec<(u32, u32)>) -> io::Result<()> {
+         if blk.is_empty() {
+@@ -1184,10 +1204,10 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         if compress {
+             let mut d = text;
+             while !d.is_empty() {
+-                let n = (BLOCK_RAW - blk.len()).min(d.len());
++                let n = (BLOCK_RAW5 - blk.len()).min(d.len());
+                 blk.extend_from_slice(&d[..n]);
+                 d = &d[n..];
+-                if blk.len() == BLOCK_RAW {
++                if blk.len() == BLOCK_RAW5 {
+                     flush_block(&mut w, &mut blk, &mut table)?;
+                 }
+             }
+@@ -1223,8 +1243,42 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     // microdescriptor entries 1,024 at a time. One buffer of 64 KiB + 48 B per
+     // microdescriptor (539,968 to 551,920 B on the board) did not fit in a
+     // fragmented region during saves (#132).
++    // #142b: the head too goes in pieces (written once 12 KiB are in; one buffer of
++    // 16 KiB, was 64 KiB then 32 KiB). Its length is counted first, item by
++    // item as written below, so the whole index's length is known (and checked
++    // against MAX_INDEX) before a byte of it is written, as before; the length
++    // written is checked against it at the end, as before.
++    const IDX_BUF: usize = 16 * 1024;
++    const IDX_FLUSH: usize = 12 * 1024;
++    let mut head_len: u64 = 4;
++    for c in &snap.consensuses {
++        head_len += (2 + 8 * c.times.len() + c.signed.len() + c.whole.len() + 12) as u64;
++    }
++    head_len += 4;
++    for c in &snap.certs {
++        head_len += (c.id.len() + c.sk.len() + 8 + 4 + c.text.len()) as u64;
++    }
++    head_len += match &snap.protocols { Some((_, json)) => (1 + 8 + 4 + json.len()) as u64, None => 1 };
++    head_len += 4;
++    let kept = snap.microdescs.len() as u32 - left_out;
++    // The whole index's length, known before a byte of it is written: the head,
++    // 48 B per kept microdescriptor, the end mark.
++    let total = head_len + 48 * u64::from(kept) + 4;
++    if total > u64::from(MAX_INDEX) {
++        return Err(io::Error::new(io::ErrorKind::StorageFull, "directory index too large"));
++    }
++    let index_off = w.pos();
++    let mut isha = Context::new(&SHA256);
+     let mut idx: Vec<u8> = Vec::new();
+-    idx.try_reserve_exact(64 * 1024).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    idx.try_reserve_exact(IDX_BUF).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    fn piece(w: &mut SlotWriter, isha: &mut Context, idx: &mut Vec<u8>, at_least: usize) -> io::Result<()> {
++        if !idx.is_empty() && idx.len() >= at_least {
++            w.write_all(idx)?;
++            isha.update(idx);
++            idx.clear();
++        }
++        Ok(())
++    }
+     put_u32(&mut idx, snap.consensuses.len() as u32);
+     for (c, &(off, len, raw)) in snap.consensuses.iter().zip(&at.consensuses) {
+         idx.extend_from_slice(&[c.flavor, u8::from(c.pending)]);
+@@ -1234,6 +1288,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         put_u32(&mut idx, off);
+         put_u32(&mut idx, len);
+         put_u32(&mut idx, raw);
++        piece(&mut w, &mut isha, &mut idx, IDX_FLUSH)?;
+     }
+     put_u32(&mut idx, snap.certs.len() as u32);
+     for c in &snap.certs {
+@@ -1242,6 +1297,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         put_u64(&mut idx, c.expires);
+         put_u32(&mut idx, c.text.len() as u32);
+         idx.extend_from_slice(c.text.as_bytes());
++        piece(&mut w, &mut isha, &mut idx, IDX_FLUSH)?;
+     }
+     match &snap.protocols {
+         Some((t, json)) => {
+@@ -1252,20 +1308,10 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         }
+         None => idx.push(0),
+     }
+-    let kept = snap.microdescs.len() as u32 - left_out;
+     put_u32(&mut idx, kept);
+-    // The whole index's length, known before a byte of it is written: the head,
+-    // 48 B per kept microdescriptor, the end mark.
+-    let total = idx.len() as u64 + 48 * u64::from(kept) + 4;
+-    if total > u64::from(MAX_INDEX) {
+-        return Err(io::Error::new(io::ErrorKind::StorageFull, "directory index too large"));
+-    }
+-    let index_off = w.pos();
+-    let mut isha = Context::new(&SHA256);
+-    w.write_all(&idx)?;
+-    isha.update(&idx);
+-    idx.clear();
+-    const IDX_PIECE: usize = 1024;
++    piece(&mut w, &mut isha, &mut idx, 0)?;
++    // #142b: 256 entries per piece (12,288 B; 512 in #142, 1,024 before).
++    const IDX_PIECE: usize = 256;
+     let mut in_piece = 0usize;
+     for (m, &(_, len)) in snap.microdescs.iter().zip(&at.microdescs).filter(|&(_, &(o, _))| o != SKIPPED) {
+         idx.extend_from_slice(&m.digest);
+@@ -1298,7 +1344,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let newest_va = summary.newest_usable_valid_after;
+     if compress {
+         let h = Header4 { generation, newest_va, cons_off, cons_len, mdz_off: md_off, mdz_len: md_len, md_raw: raw_pos,
+-                          table_off, table_len, index_off, index_len, index_sha };
++                          table_off, table_len, index_off, index_len, index_sha, block: BLOCK_RAW5 };
+         flash.write(base, &h.encode())?;
+     } else {
+         let h = Header3 { generation, newest_va, cons_off, cons_len, md_off, md_len, index_off, index_len, index_sha };
+@@ -1319,7 +1365,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let freed = crate::alloc::save_place::outside(|| {
+         if compress {
+             let blocks: Vec<(u32, u32)> = table.to_vec();
+-            dir.set_table(slot, Some(Arc::new(Table { blocks, raw: raw_pos })));
++            dir.set_table(slot, Some(Arc::new(Table { blocks, raw: raw_pos, block: BLOCK_RAW5 })));
+         }
+         dir.set(slot, Some(generation));
+         dir_snapshot::commit(snap, &at)
+@@ -1620,11 +1666,17 @@ pub fn export_texts(flash: Arc<dyn Flash>) -> io::Result<(u32, Vec<(u8, String)>
+ pub static COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+ /// #119: the keyed header (#118's `SGTCMP18` files carry no MAC and are refused).
+ const CMAGIC: &[u8; 8] = b"SGTCMP19";
++/// #142: as `SGTCMP19` (same layout, MAC and checks) with blocks of [`CBLOCK20`]
++/// bytes; written now, `SGTCMP19` files (64 KiB blocks) still read.
++const CMAGIC20: &[u8; 8] = b"SGTCMP20";
+ const CMAGIC_118: &[u8; 8] = b"SGTCMP18";
+ /// Header room; the payload follows.
+ const CHEAD: usize = 4096;
+-/// Payload block size.
++/// Payload block size of `SGTCMP19` files.
+ const CBLOCK: usize = 64 * 1024;
++/// #142: payload block size of `SGTCMP20` files (largest payload 124 blocks,
++/// 4,063,232 B; the board's files are 1.1 to 1.4 MB).
++const CBLOCK20: usize = 32 * 1024;
+ /// Most blocks a header can list (magic, four counts, index digest, whole digest,
+ /// CRC, MAC).
+ const CMAX_BLOCKS: usize = (CHEAD - 8 - 4 * 4 - 32 - 32 - 4 - 32) / 32;
+@@ -1693,6 +1745,8 @@ struct CHeader {
+     payload_len: u32,
+     blocks: Vec<[u8; 32]>,
+     whole: [u8; 32],
++    /// #142: payload bytes per block (not a field: the magic says it).
++    block: usize,
+     /// #119: HMAC-SHA256 under the device key over every byte before it (magic,
+     /// slot, generation, length, block count, index digest, the digest of every
+     /// block, the whole payload's digest, CRC). The block digests are SHA-256, so
+@@ -1704,7 +1758,7 @@ impl CHeader {
+     /// The bytes the MAC covers (everything before it).
+     fn covered(&self) -> Vec<u8> {
+         let mut b = Vec::with_capacity(CHEAD);
+-        b.extend_from_slice(CMAGIC);
++        b.extend_from_slice(if self.block == CBLOCK { CMAGIC } else { CMAGIC20 });
+         put_u32(&mut b, self.slot);
+         put_u32(&mut b, self.generation);
+         put_u32(&mut b, self.payload_len);
+@@ -1734,9 +1788,14 @@ impl CHeader {
+         if b.len() >= 8 && &b[..8] == CMAGIC_118 {
+             return Err("compact: old format");
+         }
+-        if b.len() < 8 + 16 + 32 + 32 + 4 + 32 || &b[..8] != CMAGIC {
++        if b.len() < 8 + 16 + 32 + 32 + 4 + 32 {
+             return Err("compact: no header");
+         }
++        let block = match &b[..8] {
++            m if m == CMAGIC => CBLOCK,
++            m if m == CMAGIC20 => CBLOCK20,
++            _ => return Err("compact: no header"),
++        };
+         let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+         let n = u(20) as usize;
+         if n > CMAX_BLOCKS {
+@@ -1749,9 +1808,9 @@ impl CHeader {
+         let arr = |i: usize| -> [u8; 32] { let mut a = [0u8; 32]; a.copy_from_slice(&b[i..i + 32]); a };
+         let h = CHeader {
+             slot: u(8), generation: u(12), payload_len: u(16), index_sha: arr(24),
+-            blocks: (0..n).map(|i| arr(56 + 32 * i)).collect(), whole: arr(56 + 32 * n), mac: arr(end + 4),
++            blocks: (0..n).map(|i| arr(56 + 32 * i)).collect(), whole: arr(56 + 32 * n), block, mac: arr(end + 4),
+         };
+-        if (h.payload_len as usize).div_ceil(CBLOCK) != n || h.payload_len == 0 {
++        if (h.payload_len as usize).div_ceil(h.block) != n || h.payload_len == 0 {
+             return Err("compact: header");
+         }
+         Ok(h)
+@@ -1821,8 +1880,8 @@ impl Read for CheckedReader {
+             if self.block == self.h.blocks.len() {
+                 return Ok(0);
+             }
+-            let start = self.block * CBLOCK;
+-            let n = (self.h.payload_len as usize - start).min(CBLOCK);
++            let start = self.block * self.h.block;
++            let n = (self.h.payload_len as usize - start).min(self.h.block);
+             self.buf.resize(n, 0);
+             self.file.seek(SeekFrom::Start((CHEAD + start) as u64))?;
+             self.file.read_exact(&mut self.buf)?;
+@@ -1899,9 +1958,9 @@ impl CompactWriter<'_> {
+ 
+ impl Write for CompactWriter<'_> {
+     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+-        let n = data.len().min(CBLOCK - self.buf.len());
++        let n = data.len().min(CBLOCK20 - self.buf.len());
+         self.buf.extend_from_slice(&data[..n]);
+-        if self.buf.len() == CBLOCK {
++        if self.buf.len() == CBLOCK20 {
+             self.emit()?;
+         }
+         Ok(n)
+@@ -1939,7 +1998,7 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+     f.write_all(&[0u8; CHEAD])?;
+     f.sync_data()?;
+     let mut w = CompactWriter { file: &mut f, buf: Vec::new(), off: 0, blocks: Vec::new(), whole: Context::new(&SHA256), pause };
+-    w.buf.try_reserve_exact(CBLOCK).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    w.buf.try_reserve_exact(CBLOCK20).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+     let rows = export(&mut w)?;
+     w.emit()?;
+     let (payload_len, blocks, whole) = (w.off, std::mem::take(&mut w.blocks), w.whole.clone().finish());
+@@ -1947,7 +2006,7 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+     let whole: [u8; 32] = whole.as_ref().try_into().map_err(|_| bad("digest"))?;
+     f.set_len((CHEAD + payload_len) as u64)?;
+     f.sync_data()?;
+-    let mut h = CHeader { slot, generation: gn, index_sha, payload_len: payload_len as u32, blocks, whole, mac: [0; 32] };
++    let mut h = CHeader { slot, generation: gn, index_sha, payload_len: payload_len as u32, blocks, whole, block: CBLOCK20, mac: [0; 32] };
+     h.sign(&key);
+     drop(key);
+     let enc = h.encode();
+@@ -2049,8 +2108,8 @@ pub fn lab_tamper_compact_file(path: &std::path::Path, at: Option<u32>) -> Resul
+     f.seek(SeekFrom::Start(CHEAD as u64)).map_err(|e| e.to_string())?;
+     f.read_exact(&mut payload).map_err(|e| format!("read payload: {e}"))?;
+     payload[at] ^= 0x01;
+-    let blk = at / CBLOCK;
+-    let range = blk * CBLOCK..((blk + 1) * CBLOCK).min(len);
++    let blk = at / h.block;
++    let range = blk * h.block..((blk + 1) * h.block).min(len);
+     h.blocks[blk].copy_from_slice(ring::digest::digest(&SHA256, &payload[range]).as_ref());
+     h.whole.copy_from_slice(ring::digest::digest(&SHA256, &payload).as_ref());
+     // `encode` recomputes the CRC; `mac` stays the old one.
+diff --git a/p4-tor/tests/chunks_142.rs b/p4-tor/tests/chunks_142.rs
+new file mode 100644
+index 0000000..8b03c67
+--- /dev/null
++++ b/p4-tor/tests/chunks_142.rs
+@@ -0,0 +1,65 @@
++//! #142: no piece of 64 KiB while Tor runs; the slot's microdescriptor blocks
++//! are 32 KiB (`SGTDIR05`), slots written before (`SGTDIR04`, 64 KiB blocks)
++//! are still read. With the private directory copy (`SG_DIR_117`, default
++//! C:/Projects/SimpleGo-private/116; two `SGTDIR04` slots): every text read
++//! from the old slot, saved into a new store, is read back the same from the
++//! new slot (its header `SGTDIR05`).
++use arti_client::lab_observe::dir_snapshot::{Backing, DocText, SnapMd, Snapshot};
++use p4_tor::dirflash::{self, FileFlash, FileSlots, Flash};
++use std::sync::Arc;
++
++fn private() -> std::path::PathBuf {
++    std::env::var("SG_DIR_117").map(Into::into).unwrap_or_else(|_| "C:/Projects/SimpleGo-private/116".into())
++}
++
++fn texts(flash: Arc<dyn Flash>) -> Vec<([u8; 32], Vec<u8>)> {
++    let (dir, _, snap, _) = dirflash::inspect(flash).expect("a valid slot");
++    snap.microdescs.iter().map(|m| {
++        let DocText::Flash { gn, off, len } = m.text else { panic!("flash locator") };
++        let mut b = vec![0u8; len as usize];
++        dir.read(gn, off, &mut b).unwrap();
++        (m.digest, b)
++    }).collect()
++}
++
++#[test]
++fn old_slot_read_new_slot_32k_142() {
++    let tag = std::process::id();
++    let copy = std::env::temp_dir().join(format!("chunks142-copy-{tag}.bin"));
++    std::fs::copy(private().join("dir-copy.bin"), &copy).unwrap();
++    let mut head = [0u8; 8];
++    use std::io::Read as _;
++    std::fs::File::open(&copy).unwrap().read_exact(&mut head).unwrap();
++    assert_eq!(&head, b"SGTDIR04", "the private copy is an old slot");
++    let old = texts(Arc::new(FileFlash::open(&copy).unwrap()));
++    assert!(old.len() > 5_000, "microdescriptors: {}", old.len());
++
++    let folder = std::env::temp_dir().join(format!("chunks142-new-{tag}"));
++    let _ = std::fs::remove_dir_all(&folder);
++    std::fs::create_dir_all(&folder).unwrap();
++    let mut snap = Snapshot::default();
++    for (i, (d, t)) in old.iter().enumerate() {
++        let t = std::str::from_utf8(t).unwrap();
++        snap.microdescs.push(SnapMd { digest: *d, listed: 7, seq: i as u32, text: DocText::Ram(Arc::from(t)) });
++    }
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    dirflash::save_for_test(&dirflash::open_dir(flash), &snap).expect("save");
++    drop(snap);
++
++    // The new slot: SGTDIR05, the same texts in the same order.
++    let mut heads = Vec::new();
++    for f in std::fs::read_dir(&folder).unwrap() {
++        let b = std::fs::read(f.unwrap().path()).unwrap();
++        if b.len() >= 8 { heads.push(b[..8].to_vec()); }
++    }
++    assert!(heads.iter().any(|h| h == b"SGTDIR05"), "no SGTDIR05 header among {} files", heads.len());
++    assert!(!heads.iter().any(|h| h == b"SGTDIR04"), "an old header written");
++    let new = texts(Arc::new(FileSlots::open(&folder).unwrap()));
++    assert_eq!(new.len(), old.len());
++    let diff = old.iter().zip(&new).filter(|(a, b)| a != b).count();
++    assert_eq!(diff, 0, "texts differ between the old and the new slot");
++    eprintln!("chunks142: {} microdescriptors read from SGTDIR04, saved and read back from SGTDIR05, 0 differences",
++              new.len());
++    let _ = std::fs::remove_dir_all(&folder);
++    let _ = std::fs::remove_file(&copy);
++}
+diff --git a/p4-tor/tests/compact_119.rs b/p4-tor/tests/compact_119.rs
+index d095fbc..0ed6e1a 100644
+--- a/p4-tor/tests/compact_119.rs
++++ b/p4-tor/tests/compact_119.rs
+@@ -84,7 +84,7 @@ fn compact_mac() {
+     assert_eq!(dirflash::compact_read_all(&dir).unwrap(), data);
+     assert!(!dirflash::compact_needed(&dir));
+     let good = std::fs::read(&path).unwrap();
+-    assert_eq!(&good[..8], b"SGTCMP19");
++    assert_eq!(&good[..8], b"SGTCMP20");
+     // The key is not on the card (neither its bytes nor its text).
+     for f in std::fs::read_dir(&folder).unwrap() {
+         let b = std::fs::read(f.unwrap().path()).unwrap();
+@@ -124,7 +124,7 @@ fn compact_mac() {
+ 
+     // A changed MAC byte alone: refused.
+     let mut bad = good.clone();
+-    let n_blocks = data.len().div_ceil(65536);
++    let n_blocks = data.len().div_ceil(32 * 1024);
+     let mac_at = 24 + 32 + 32 * n_blocks + 32 + 4;
+     bad[mac_at] ^= 0x80;
+     std::fs::write(&path, &bad).unwrap();

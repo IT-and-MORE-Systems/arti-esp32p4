@@ -28,3 +28,7 @@ endif()
 if(DESK_ARENA_KB)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE DESK_ARENA_KB=${DESK_ARENA_KB})
 endif()
+# #130 (LAB ONLY): the region in bytes (8,000,000 is not a whole KiB); wins over DESK_ARENA_KB.
+if(DESK_ARENA_BYTES)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE DESK_ARENA_BYTES=${DESK_ARENA_BYTES})
+endif()

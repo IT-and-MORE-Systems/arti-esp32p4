@@ -1,0 +1,2216 @@
+{
+ "assignment": "134",
+ "image": {
+  "label": "r133a",
+  "sha256_prefix": "56566e2a",
+  "region_bytes": 8000000
+ },
+ "runs": {
+  "t134a": {
+   "what": "O: first boot after the install, warm from #132 last save (about 2 h 20 min old)",
+   "waits": {
+    "wait:ready:600": [
+     true,
+     58.0
+    ]
+   },
+   "boots": [
+    {
+     "rows": 29,
+     "peak_boot": 7308888,
+     "largest_free_lowest": 524288,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 384,
+     "foreign_nonzero_rows": 8,
+     "heap_meta_max": 20972,
+     "frag_permille_max": 827,
+     "used_blocks_max": 4381,
+     "overhead_at_most_used": {
+      "heap_meta": 20972,
+      "used_blocks_bytes": 5577428,
+      "tor_block_bytes": 4451028,
+      "free": 2401600,
+      "largest_free": 1857068,
+      "free_blocks": 286,
+      "frag_permille": 227,
+      "used_blocks": 4381
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 210444,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 204800": 42588,
+      "tor-rt 12288": 9948,
+      "tor-main 16384": 10376,
+      "tor-dirpre 36864": 22736,
+      "tor-dirsnap 36864": 31192
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "net_link",
+       136
+      ],
+      [
+       "net_dhcp",
+       3036
+      ],
+      [
+       "off",
+       4036
+      ],
+      [
+       "guards_load",
+       4293
+      ],
+      [
+       "clock",
+       4803
+      ],
+      [
+       "dir_certs",
+       21967
+      ],
+      [
+       "dir_microdescs",
+       24836
+      ],
+      [
+       "first_circuit",
+       24964
+      ],
+      [
+       "relay_connect",
+       26214
+      ],
+      [
+       "dir_update",
+       33430
+      ],
+      [
+       "ready",
+       55445
+      ]
+     ],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 11,
+      "exact_rows": 8,
+      "inexact_rows": 3,
+      "foreign_exact_nonzero": [],
+      "foreign_min": 0,
+      "foreign_max": 188,
+      "tries_max": 64,
+      "large_last": [
+       496617,
+       262144
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 13,
+      "archive_inexact_rows": 6,
+      "archive_exact_nonzero": []
+     },
+     "eta": [
+      {
+       "ready_ms": 55445,
+       "longest_unchanged_steps": 0,
+       "rows": [
+        [
+         "dir_stored",
+         26,
+         46,
+         0
+        ],
+        [
+         "dir_stored",
+         30,
+         41,
+         1
+        ],
+        [
+         "dir_stored",
+         32,
+         36,
+         1
+        ],
+        [
+         "dir_certs",
+         22,
+         31,
+         0
+        ],
+        [
+         "relay_connect",
+         16,
+         26,
+         0
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "t134b": {
+   "what": "A: cold, no load",
+   "waits": {
+    "wait:sdformat:120": [
+     true,
+     1.0
+    ],
+    "wait:ready:600": [
+     true,
+     99.1
+    ],
+    "wait:dir_saved:900": [
+     true,
+     42.0
+    ]
+   },
+   "boots": [
+    {
+     "rows": 49,
+     "peak_boot": 6952352,
+     "largest_free_lowest": 868352,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 504,
+     "foreign_nonzero_rows": 11,
+     "heap_meta_max": 19964,
+     "frag_permille_max": 670,
+     "used_blocks_max": 3729,
+     "overhead_at_most_used": {
+      "heap_meta": 18588,
+      "used_blocks_bytes": 6689528,
+      "tor_block_bytes": 5960440,
+      "free": 1291884,
+      "largest_free": 792068,
+      "free_blocks": 488,
+      "frag_permille": 387,
+      "used_blocks": 3583
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 205296,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 204800": 42584,
+      "tor-rt 12288": 9952,
+      "tor-main 16384": 10272,
+      "tor-dirpre 36864": 29248,
+      "tor-dirsnap 36864": 26584
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "net_link",
+       136
+      ],
+      [
+       "net_dhcp",
+       36436
+      ],
+      [
+       "off",
+       37436
+      ],
+      [
+       "guards_load",
+       37651
+      ],
+      [
+       "clock",
+       38115
+      ],
+      [
+       "dir_consensus",
+       39284
+      ],
+      [
+       "dir_certs",
+       79129
+      ],
+      [
+       "dir_microdescs",
+       81968
+      ],
+      [
+       "relay_connect",
+       123019
+      ],
+      [
+       "ready",
+       132263
+      ]
+     ],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 9,
+      "exact_rows": 7,
+      "inexact_rows": 2,
+      "foreign_exact_nonzero": [],
+      "foreign_min": 0,
+      "foreign_max": 192,
+      "tries_max": 64,
+      "large_last": [
+       459552,
+       454344,
+       456712,
+       453728,
+       453232,
+       454864,
+       452512,
+       454640,
+       262144
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 20,
+      "archive_inexact_rows": 21,
+      "archive_exact_nonzero": []
+     },
+     "eta": [
+      {
+       "ready_ms": 132263,
+       "longest_unchanged_steps": 5,
+       "rows": [
+        [
+         "dir_consensus",
+         42,
+         90,
+         0
+        ],
+        [
+         "dir_consensus",
+         38,
+         85,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         80,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         75,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         70,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         65,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         60,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         55,
+         0
+        ],
+        [
+         "dir_microdescs",
+         29,
+         49,
+         1
+        ],
+        [
+         "dir_microdescs",
+         123,
+         44,
+         1
+        ],
+        [
+         "dir_microdescs",
+         53,
+         39,
+         0
+        ],
+        [
+         "dir_microdescs",
+         48,
+         33,
+         0
+        ],
+        [
+         "dir_microdescs",
+         31,
+         28,
+         0
+        ],
+        [
+         "dir_microdescs",
+         27,
+         23,
+         0
+        ],
+        [
+         "dir_microdescs",
+         20,
+         18,
+         0
+        ],
+        [
+         "dir_microdescs",
+         15,
+         13,
+         0
+        ],
+        [
+         "relay_connect",
+         7,
+         8,
+         0
+        ],
+        [
+         "relay_connect",
+         2,
+         3,
+         0
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "t134c": {
+   "what": "D: warm from A save",
+   "waits": {
+    "wait:ready:300": [
+     true,
+     37.0
+    ]
+   },
+   "boots": [
+    {
+     "rows": 22,
+     "peak_boot": 5895020,
+     "largest_free_lowest": 1867776,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 64,
+     "foreign_nonzero_rows": 1,
+     "heap_meta_max": 16024,
+     "frag_permille_max": 313,
+     "used_blocks_max": 3167,
+     "overhead_at_most_used": {
+      "heap_meta": 15732,
+      "used_blocks_bytes": 5444076,
+      "tor_block_bytes": 4534752,
+      "free": 2540192,
+      "largest_free": 1868032,
+      "free_blocks": 243,
+      "frag_permille": 265,
+      "used_blocks": 3114
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 216600,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 204800": 42588,
+      "tor-rt 12288": 9952,
+      "tor-main 16384": 10280,
+      "tor-dirpre 36864": 22736,
+      "tor-dirsnap 36864": 31184
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "net_link",
+       136
+      ],
+      [
+       "net_dhcp",
+       3036
+      ],
+      [
+       "off",
+       4036
+      ],
+      [
+       "guards_load",
+       4293
+      ],
+      [
+       "clock",
+       4802
+      ],
+      [
+       "dir_certs",
+       23481
+      ],
+      [
+       "first_circuit",
+       26559
+      ],
+      [
+       "relay_connect",
+       27163
+      ],
+      [
+       "ready",
+       33044
+      ]
+     ],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 8,
+      "exact_rows": 6,
+      "inexact_rows": 2,
+      "foreign_exact_nonzero": [],
+      "foreign_min": 0,
+      "foreign_max": 44,
+      "tries_max": 64,
+      "large_last": [
+       498777,
+       262144
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 10,
+      "archive_inexact_rows": 5,
+      "archive_exact_nonzero": []
+     },
+     "eta": [
+      {
+       "ready_ms": 33044,
+       "longest_unchanged_steps": 0,
+       "rows": [
+        [
+         "dir_stored",
+         26,
+         24,
+         0
+        ],
+        [
+         "dir_stored",
+         30,
+         19,
+         1
+        ],
+        [
+         "dir_stored",
+         32,
+         14,
+         1
+        ],
+        [
+         "dir_certs",
+         22,
+         9,
+         0
+        ],
+        [
+         "relay_connect",
+         17,
+         4,
+         0
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "t134d": {
+   "what": "C: refresh under load, first wait (21:07 to 21:28)",
+   "waits": {
+    "wait:dir_saved:1195": [
+     false,
+     1196.0
+    ]
+   },
+   "boots": [
+    {
+     "rows": 116,
+     "peak_boot": 5895020,
+     "largest_free_lowest": 1867776,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 64,
+     "foreign_nonzero_rows": 10,
+     "heap_meta_max": 18464,
+     "frag_permille_max": 378,
+     "used_blocks_max": 3532,
+     "overhead_at_most_used": {
+      "heap_meta": 15884,
+      "used_blocks_bytes": 5267172,
+      "tor_block_bytes": 4562660,
+      "free": 2716944,
+      "largest_free": 1868032,
+      "free_blocks": 252,
+      "frag_permille": 313,
+      "used_blocks": 3143
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 196352,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 12288": 9940,
+      "tor-dirsnap 36864": 31184,
+      "tor-rt 204800": 42584,
+      "tor-main 16384": 10280
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "dir_update",
+       145767
+      ]
+     ],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 47,
+      "exact_rows": 33,
+      "inexact_rows": 14,
+      "foreign_exact_nonzero": [],
+      "foreign_min": 0,
+      "foreign_max": 4096,
+      "tries_max": 64,
+      "large_last": [
+       262144
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 54,
+      "archive_inexact_rows": 15,
+      "archive_exact_nonzero": []
+     },
+     "eta": []
+    }
+   ]
+  },
+  "t134e": {
+   "what": "idle capture 21:29 to 22:04 (no request)",
+   "waits": {},
+   "boots": [
+    {
+     "rows": 195,
+     "peak_boot": 7460764,
+     "largest_free_lowest": 393216,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 80,
+     "foreign_nonzero_rows": 13,
+     "heap_meta_max": 20304,
+     "frag_permille_max": 864,
+     "used_blocks_max": 4025,
+     "overhead_at_most_used": {
+      "heap_meta": 20304,
+      "used_blocks_bytes": 5437404,
+      "tor_block_bytes": 4540380,
+      "free": 2542292,
+      "largest_free": 1868032,
+      "free_blocks": 475,
+      "frag_permille": 266,
+      "used_blocks": 4025
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 187416,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 204800": 42584,
+      "tor-rt 12288": 9936,
+      "tor-dirsnap 36864": 31184,
+      "tor-main 16384": 10280,
+      "tor-dirsnap 204800": 189380
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "ready",
+       2456389
+      ]
+     ],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 84,
+      "exact_rows": 69,
+      "inexact_rows": 15,
+      "foreign_exact_nonzero": [],
+      "foreign_min": 0,
+      "foreign_max": 64,
+      "tries_max": 64,
+      "large_last": [
+       262144
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 101,
+      "archive_inexact_rows": 12,
+      "archive_exact_nonzero": []
+     },
+     "eta": []
+    }
+   ]
+  },
+  "t134f": {
+   "what": "C: refresh, second wait (22:04 to 22:24)",
+   "waits": {
+    "wait:dir_saved:1195": [
+     false,
+     1195.6
+    ]
+   },
+   "boots": [
+    {
+     "rows": 116,
+     "peak_boot": 7538660,
+     "largest_free_lowest": 393216,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 64,
+     "foreign_nonzero_rows": 14,
+     "heap_meta_max": 19944,
+     "frag_permille_max": 865,
+     "used_blocks_max": 3926,
+     "overhead_at_most_used": {
+      "heap_meta": 18364,
+      "used_blocks_bytes": 6365448,
+      "tor_block_bytes": 5468584,
+      "free": 1616188,
+      "largest_free": 399892,
+      "free_blocks": 421,
+      "frag_permille": 753,
+      "used_blocks": 3594
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 187416,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-dirsnap 36864": 31184,
+      "tor-rt 12288": 9936,
+      "tor-rt 204800": 42584,
+      "tor-dirsnap 204800": 189380,
+      "tor-main 16384": 10280
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "dir_update",
+       3507468
+      ],
+      [
+       "ready",
+       4329456
+      ]
+     ],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 48,
+      "exact_rows": 38,
+      "inexact_rows": 10,
+      "foreign_exact_nonzero": [],
+      "foreign_min": -32,
+      "foreign_max": 64,
+      "tries_max": 64,
+      "large_last": [
+       262144
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 54,
+      "archive_inexact_rows": 14,
+      "archive_exact_nonzero": []
+     },
+     "eta": []
+    }
+   ]
+  },
+  "t134g": {
+   "what": "C: extra look, 22:25 to 22:30",
+   "waits": {
+    "wait:dir_saved:300": [
+     false,
+     300.1
+    ]
+   },
+   "boots": [
+    {
+     "rows": 28,
+     "peak_boot": 7538660,
+     "largest_free_lowest": 638976,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 0,
+     "foreign_nonzero_rows": 0,
+     "heap_meta_max": 17288,
+     "frag_permille_max": 780,
+     "used_blocks_max": 3191,
+     "overhead_at_most_used": {
+      "heap_meta": 17252,
+      "used_blocks_bytes": 5032384,
+      "tor_block_bytes": 4340160,
+      "free": 2950364,
+      "largest_free": 650704,
+      "free_blocks": 546,
+      "frag_permille": 780,
+      "used_blocks": 3191
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 187416,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-rt 12288": 9936,
+      "tor-rt 204800": 42584,
+      "tor-dirsnap 36864": 31184,
+      "tor-dirsnap 204800": 200468,
+      "tor-main 16384": 10280
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 12,
+      "exact_rows": 12,
+      "inexact_rows": 0,
+      "foreign_exact_nonzero": [],
+      "foreign_min": 0,
+      "foreign_max": 0,
+      "tries_max": 1,
+      "large_last": [
+       262144
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 16,
+      "archive_inexact_rows": 0,
+      "archive_exact_nonzero": []
+     },
+     "eta": []
+    }
+   ]
+  },
+  "t134h": {
+   "what": "B: cold, load",
+   "waits": {
+    "wait:sdformat:120": [
+     true,
+     1.0
+    ],
+    "wait:ready:600": [
+     true,
+     365.4
+    ],
+    "wait:dir_saved:900": [
+     true,
+     252.4
+    ]
+   },
+   "boots": [
+    {
+     "rows": 88,
+     "peak_boot": 7307620,
+     "largest_free_lowest": 352256,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 3740,
+     "foreign_nonzero_rows": 20,
+     "heap_meta_max": 22436,
+     "frag_permille_max": 812,
+     "used_blocks_max": 4251,
+     "overhead_at_most_used": {
+      "heap_meta": 22316,
+      "used_blocks_bytes": 6996892,
+      "tor_block_bytes": 6280092,
+      "free": 980792,
+      "largest_free": 360244,
+      "free_blocks": 796,
+      "frag_permille": 633,
+      "used_blocks": 4207
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 175556,
+     "task_wdt": 6,
+     "stacks": {
+      "tor-dirpre 36864": 29248,
+      "tor-rt 204800": 42576,
+      "tor-rt 12288": 9908,
+      "tor-main 16384": 10352,
+      "tor-rt 32768": 25812,
+      "tor-dirsnap 36864": 26576,
+      "tor-dirsnap 12288": 9960
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "net_link",
+       136
+      ],
+      [
+       "net_dhcp",
+       45103
+      ],
+      [
+       "off",
+       46101
+      ],
+      [
+       "clock",
+       48705
+      ],
+      [
+       "dir_consensus",
+       50963
+      ],
+      [
+       "dir_certs",
+       197293
+      ],
+      [
+       "dir_microdescs",
+       206471
+      ],
+      [
+       "first_circuit",
+       355714
+      ],
+      [
+       "relay_connect",
+       358122
+      ],
+      [
+       "ready",
+       404043
+      ]
+     ],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 27,
+      "exact_rows": 21,
+      "inexact_rows": 6,
+      "foreign_exact_nonzero": [],
+      "foreign_min": -176,
+      "foreign_max": 96,
+      "tries_max": 64,
+      "large_last": [
+       318016,
+       335872,
+       671744,
+       459240,
+       454336,
+       453824,
+       456496,
+       454896,
+       453264,
+       452496,
+       454928,
+       455376,
+       456664,
+       262144
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 35,
+      "archive_inexact_rows": 27,
+      "archive_exact_nonzero": []
+     },
+     "eta": [
+      {
+       "ready_ms": 404043,
+       "longest_unchanged_steps": 20,
+       "rows": [
+        [
+         "dir_consensus",
+         47,
+         353,
+         1
+        ],
+        [
+         "dir_consensus",
+         59,
+         346,
+         0
+        ],
+        [
+         "dir_consensus",
+         58,
+         340,
+         0
+        ],
+        [
+         "dir_consensus",
+         54,
+         334,
+         0
+        ],
+        [
+         "dir_consensus",
+         48,
+         327,
+         0
+        ],
+        [
+         "dir_consensus",
+         41,
+         321,
+         0
+        ],
+        [
+         "dir_consensus",
+         36,
+         315,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         310,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         305,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         300,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         295,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         290,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         285,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         280,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         275,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         270,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         265,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         259,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         254,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         249,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         244,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         239,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         234,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         229,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         223,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         218,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         213,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         208,
+         0
+        ],
+        [
+         "dir_certs",
+         32,
+         202,
+         1
+        ],
+        [
+         "dir_microdescs",
+         30,
+         197,
+         1
+        ],
+        [
+         "dir_microdescs",
+         25,
+         192,
+         1
+        ],
+        [
+         "dir_microdescs",
+         20,
+         187,
+         1
+        ],
+        [
+         "dir_microdescs",
+         14,
+         182,
+         1
+        ],
+        [
+         "dir_microdescs",
+         482,
+         173,
+         1
+        ],
+        [
+         "dir_microdescs",
+         281,
+         167,
+         1
+        ],
+        [
+         "dir_microdescs",
+         214,
+         161,
+         1
+        ],
+        [
+         "dir_microdescs",
+         175,
+         156,
+         0
+        ],
+        [
+         "dir_microdescs",
+         202,
+         149,
+         0
+        ],
+        [
+         "dir_microdescs",
+         136,
+         143,
+         0
+        ],
+        [
+         "dir_microdescs",
+         122,
+         136,
+         0
+        ],
+        [
+         "dir_microdescs",
+         108,
+         131,
+         0
+        ],
+        [
+         "dir_microdescs",
+         115,
+         126,
+         0
+        ],
+        [
+         "dir_microdescs",
+         128,
+         118,
+         0
+        ],
+        [
+         "dir_microdescs",
+         112,
+         112,
+         0
+        ],
+        [
+         "dir_microdescs",
+         118,
+         107,
+         0
+        ],
+        [
+         "dir_microdescs",
+         103,
+         102,
+         0
+        ],
+        [
+         "dir_microdescs",
+         91,
+         96,
+         0
+        ],
+        [
+         "dir_microdescs",
+         79,
+         91,
+         0
+        ],
+        [
+         "dir_microdescs",
+         58,
+         86,
+         0
+        ],
+        [
+         "dir_microdescs",
+         49,
+         79,
+         0
+        ],
+        [
+         "dir_microdescs",
+         51,
+         74,
+         0
+        ],
+        [
+         "dir_microdescs",
+         42,
+         68,
+         0
+        ],
+        [
+         "dir_microdescs",
+         43,
+         63,
+         0
+        ],
+        [
+         "dir_microdescs",
+         45,
+         58,
+         0
+        ],
+        [
+         "dir_microdescs",
+         84,
+         48,
+         1
+        ],
+        [
+         "relay_connect",
+         5,
+         42,
+         0
+        ],
+        [
+         "relay_connect",
+         5,
+         36,
+         1
+        ],
+        [
+         "relay_connect",
+         9,
+         30,
+         1
+        ],
+        [
+         "relay_connect",
+         12,
+         23,
+         1
+        ],
+        [
+         "relay_connect",
+         14,
+         18,
+         1
+        ],
+        [
+         "relay_connect",
+         17,
+         13,
+         1
+        ],
+        [
+         "relay_connect",
+         19,
+         8,
+         1
+        ],
+        [
+         "relay_connect",
+         22,
+         3,
+         1
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "t134i": {
+   "what": "W: stop, wipe, start, torwipe while running (B boot)",
+   "waits": {
+    "wait:ready:400": [
+     true,
+     34.0
+    ]
+   },
+   "boots": [
+    {
+     "rows": 29,
+     "peak_boot": 7307620,
+     "largest_free_lowest": 458752,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 80,
+     "foreign_nonzero_rows": 3,
+     "heap_meta_max": 21972,
+     "frag_permille_max": 812,
+     "used_blocks_max": 4093,
+     "overhead_at_most_used": {
+      "heap_meta": 21968,
+      "used_blocks_bytes": 5544872,
+      "tor_block_bytes": 4852648,
+      "free": 2433160,
+      "largest_free": 458916,
+      "free_blocks": 823,
+      "frag_permille": 812,
+      "used_blocks": 4093
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 175556,
+     "task_wdt": 0,
+     "stacks": {
+      "tor-dirsnap 12288": 9960,
+      "tor-rt 12288": 9908,
+      "tor-dirsnap 36864": 26576,
+      "tor-rt 204800": 42576,
+      "tor-main 16384": 10352
+     },
+     "wipe": [
+      {
+       "event": "region_wipe",
+       "tag": "after_stop",
+       "rc": 0,
+       "took_ms": 207,
+       "len": 8000000,
+       "wiped": 7953644,
+       "metadata_free": 3876,
+       "free_blocks": 323,
+       "left_blocks": 416,
+       "left_bytes": 37220,
+       "not_wiped": 0,
+       "escaped_live": 0,
+       "threads_alive": 0,
+       "intact": 1
+      },
+      {
+       "event": "region_wipe",
+       "tag": "ask",
+       "rc": 259,
+       "took_ms": 10,
+       "len": 0,
+       "wiped": 0,
+       "metadata_free": 0,
+       "free_blocks": 0,
+       "left_blocks": 0,
+       "left_bytes": 0,
+       "not_wiped": 0,
+       "escaped_live": 0,
+       "threads_alive": 8,
+       "intact": 0
+      }
+     ],
+     "left": [
+      {
+       "event": "region_left",
+       "tag": "after_stop",
+       "blocks": 416
+      },
+      {
+       "event": "region_left",
+       "tag": "ask",
+       "blocks": 3234
+      }
+     ],
+     "blocked": [],
+     "phases": [
+      [
+       "reconnecting",
+       741879
+      ],
+      [
+       "off",
+       742080
+      ],
+      [
+       "guards_load",
+       743313
+      ],
+      [
+       "clock",
+       744462
+      ],
+      [
+       "dir_stored",
+       745165
+      ],
+      [
+       "dir_certs",
+       763596
+      ],
+      [
+       "ready",
+       774364
+      ]
+     ],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 11,
+      "exact_rows": 10,
+      "inexact_rows": 1,
+      "foreign_exact_nonzero": [],
+      "foreign_min": 0,
+      "foreign_max": 0,
+      "tries_max": 64,
+      "large_last": [
+       262144,
+       499209
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 13,
+      "archive_inexact_rows": 5,
+      "archive_exact_nonzero": []
+     },
+     "eta": [
+      {
+       "ready_ms": 774364,
+       "longest_unchanged_steps": 0,
+       "rows": [
+        [
+         "dir_stored",
+         27,
+         27,
+         0
+        ],
+        [
+         "dir_stored",
+         29,
+         22,
+         1
+        ],
+        [
+         "dir_stored",
+         32,
+         17,
+         1
+        ],
+        [
+         "dir_stored",
+         34,
+         12,
+         1
+        ],
+        [
+         "relay_connect",
+         18,
+         7,
+         0
+        ],
+        [
+         "relay_connect",
+         13,
+         2,
+         0
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "t134j": {
+   "what": "E: cold, load, second",
+   "waits": {
+    "wait:sdformat:120": [
+     true,
+     1.0
+    ],
+    "wait:ready:600": [
+     true,
+     349.3
+    ],
+    "wait:dir_saved:900": [
+     true,
+     251.4
+    ]
+   },
+   "boots": [
+    {
+     "rows": 86,
+     "peak_boot": 7206632,
+     "largest_free_lowest": 368640,
+     "refused": 0,
+     "refused_size": 0,
+     "below_reserve": 0,
+     "escaped": 0,
+     "escaped_bytes": 0,
+     "escaped_live_peak": 0,
+     "rust_outside_max": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_first": [
+      0,
+      0,
+      0
+     ],
+     "rust_outside_last": [
+      0,
+      0,
+      0
+     ],
+     "stacks_outside_max": 0,
+     "other_stacks_inside_max": 0,
+     "foreign_max": 204800,
+     "foreign_nonzero_rows": 18,
+     "heap_meta_max": 23836,
+     "frag_permille_max": 821,
+     "used_blocks_max": 5061,
+     "overhead_at_most_used": {
+      "heap_meta": 22020,
+      "used_blocks_bytes": 6918940,
+      "tor_block_bytes": 6214428,
+      "free": 1059040,
+      "largest_free": 372172,
+      "free_blocks": 809,
+      "frag_permille": 649,
+      "used_blocks": 4120
+     },
+     "cardfiles_peak": 2,
+     "internal_lowest": 178792,
+     "task_wdt": 6,
+     "stacks": {
+      "tor-dirpre 36864": 29248,
+      "tor-rt 204800": 42576,
+      "tor-main 16384": 10272,
+      "tor-rt 12288": 9928,
+      "tor-rt 32768": 25840,
+      "tor-dirsnap 12288": 9952,
+      "tor-dirsnap 36864": 26580
+     },
+     "wipe": [],
+     "left": [],
+     "blocked": [],
+     "phases": [
+      [
+       "net_link",
+       136
+      ],
+      [
+       "net_dhcp",
+       45410
+      ],
+      [
+       "off",
+       46419
+      ],
+      [
+       "guards_load",
+       49023
+      ],
+      [
+       "clock",
+       49198
+      ],
+      [
+       "dir_consensus",
+       53039
+      ],
+      [
+       "dir_certs",
+       198405
+      ],
+      [
+       "dir_microdescs",
+       207767
+      ],
+      [
+       "first_circuit",
+       328943
+      ],
+      [
+       "relay_connect",
+       344536
+      ],
+      [
+       "ready",
+       387796
+      ]
+     ],
+     "events": {},
+     "overflow": 0,
+     "r133": {
+      "rows": 26,
+      "exact_rows": 16,
+      "inexact_rows": 10,
+      "foreign_exact_nonzero": [],
+      "foreign_min": 0,
+      "foreign_max": 192,
+      "tries_max": 64,
+      "large_last": [
+       318016,
+       335872,
+       671744,
+       453824,
+       456496,
+       454896,
+       459240,
+       454336,
+       454928,
+       412760,
+       455520,
+       453264,
+       452496,
+       456664,
+       456488,
+       455344,
+       457856,
+       456944,
+       424944,
+       401016,
+       455376,
+       456872,
+       454272,
+       262144
+      ],
+      "large_refused": 0,
+      "archive_exact_rows": 41,
+      "archive_inexact_rows": 20,
+      "archive_exact_nonzero": []
+     },
+     "eta": [
+      {
+       "ready_ms": 387796,
+       "longest_unchanged_steps": 19,
+       "rows": [
+        [
+         "clock",
+         49,
+         336,
+         1
+        ],
+        [
+         "dir_consensus",
+         51,
+         331,
+         1
+        ],
+        [
+         "dir_consensus",
+         55,
+         325,
+         0
+        ],
+        [
+         "dir_consensus",
+         53,
+         319,
+         0
+        ],
+        [
+         "dir_consensus",
+         49,
+         312,
+         0
+        ],
+        [
+         "dir_consensus",
+         45,
+         307,
+         0
+        ],
+        [
+         "dir_consensus",
+         40,
+         301,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         292,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         287,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         281,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         276,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         271,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         266,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         261,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         256,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         251,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         245,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         240,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         235,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         230,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         225,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         220,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         215,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         210,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         205,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         199,
+         0
+        ],
+        [
+         "dir_consensus",
+         34,
+         194,
+         0
+        ],
+        [
+         "dir_certs",
+         33,
+         188,
+         1
+        ],
+        [
+         "dir_certs",
+         30,
+         182,
+         0
+        ],
+        [
+         "dir_microdescs",
+         27,
+         177,
+         1
+        ],
+        [
+         "dir_microdescs",
+         22,
+         172,
+         1
+        ],
+        [
+         "dir_microdescs",
+         15,
+         164,
+         1
+        ],
+        [
+         "dir_microdescs",
+         412,
+         159,
+         1
+        ],
+        [
+         "dir_microdescs",
+         268,
+         151,
+         1
+        ],
+        [
+         "dir_microdescs",
+         210,
+         144,
+         1
+        ],
+        [
+         "dir_microdescs",
+         188,
+         135,
+         0
+        ],
+        [
+         "dir_microdescs",
+         159,
+         130,
+         0
+        ],
+        [
+         "dir_microdescs",
+         138,
+         125,
+         0
+        ],
+        [
+         "dir_microdescs",
+         126,
+         116,
+         0
+        ],
+        [
+         "dir_microdescs",
+         113,
+         110,
+         0
+        ],
+        [
+         "dir_microdescs",
+         102,
+         104,
+         0
+        ],
+        [
+         "dir_microdescs",
+         90,
+         99,
+         0
+        ],
+        [
+         "dir_microdescs",
+         81,
+         91,
+         0
+        ],
+        [
+         "dir_microdescs",
+         71,
+         86,
+         0
+        ],
+        [
+         "dir_microdescs",
+         75,
+         80,
+         0
+        ],
+        [
+         "dir_microdescs",
+         65,
+         75,
+         0
+        ],
+        [
+         "dir_microdescs",
+         56,
+         70,
+         0
+        ],
+        [
+         "dir_microdescs",
+         37,
+         64,
+         0
+        ],
+        [
+         "dir_microdescs",
+         70,
+         59,
+         1
+        ],
+        [
+         "first_circuit",
+         16,
+         43,
+         1
+        ],
+        [
+         "relay_connect",
+         3,
+         38,
+         0
+        ],
+        [
+         "relay_connect",
+         6,
+         31,
+         1
+        ],
+        [
+         "relay_connect",
+         9,
+         25,
+         1
+        ],
+        [
+         "relay_connect",
+         12,
+         20,
+         1
+        ],
+        [
+         "relay_connect",
+         15,
+         15,
+         1
+        ],
+        [
+         "relay_connect",
+         17,
+         10,
+         1
+        ],
+        [
+         "relay_connect",
+         20,
+         5,
+         1
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

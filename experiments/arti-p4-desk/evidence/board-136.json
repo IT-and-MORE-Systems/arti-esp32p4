@@ -1,0 +1,1019 @@
+{
+ "O": {
+  "run": "t136a",
+  "region_rows": 33,
+  "peak_boot": 7072620,
+  "largest_free_lowest": 704512,
+  "refused": 0,
+  "refused_size": 0,
+  "below_reserve": 0,
+  "escaped": 0,
+  "escaped_bytes": 0,
+  "rust_outside_max": [
+   0,
+   0,
+   0
+  ],
+  "stacks_outside_max": 0,
+  "cardfiles_peak": 2,
+  "internal_lowest": 210120,
+  "task_wdt": 0,
+  "overflow": 0,
+  "events": {},
+  "heap_meta_max": 32616,
+  "frag_permille_max": 751,
+  "stack_free_fewest": {
+   "tor-rt 204800": 42892,
+   "tor-rt 12288": 9952,
+   "tor-main 20480": 14472,
+   "tor-dirsnap 36864": 22796
+  },
+  "foreign_verdict": "PASS",
+  "foreign_counted": {
+   "exact": 26,
+   "exact_nonzero": 0,
+   "inexact": 8
+  },
+  "foreign_min": 0,
+  "foreign_max": 32,
+  "eta": [
+   {
+    "longest_unchanged_steps": 0,
+    "rows": [
+     [
+      "dir_stored",
+      26,
+      55,
+      0
+     ],
+     [
+      "dir_stored",
+      28,
+      50,
+      1
+     ],
+     [
+      "dir_stored",
+      30,
+      45,
+      1
+     ],
+     [
+      "dir_certs",
+      22,
+      40,
+      1
+     ],
+     [
+      "first_circuit",
+      19,
+      35,
+      1
+     ],
+     [
+      "first_circuit",
+      22,
+      30,
+      1
+     ],
+     [
+      "first_circuit",
+      24,
+      25,
+      1
+     ],
+     [
+      "first_circuit",
+      27,
+      20,
+      1
+     ],
+     [
+      "first_circuit",
+      29,
+      15,
+      1
+     ],
+     [
+      "first_circuit",
+      32,
+      10,
+      1
+     ],
+     [
+      "relay_connect",
+      17,
+      5,
+      0
+     ]
+    ]
+   }
+  ]
+ },
+ "A": {
+  "run": "t136b",
+  "region_rows": 49,
+  "peak_boot": 6961204,
+  "largest_free_lowest": 770048,
+  "refused": 0,
+  "refused_size": 0,
+  "below_reserve": 0,
+  "escaped": 0,
+  "escaped_bytes": 0,
+  "rust_outside_max": [
+   0,
+   0,
+   0
+  ],
+  "stacks_outside_max": 0,
+  "cardfiles_peak": 2,
+  "internal_lowest": 205008,
+  "task_wdt": 0,
+  "overflow": 0,
+  "events": {},
+  "heap_meta_max": 19336,
+  "frag_permille_max": 710,
+  "stack_free_fewest": {
+   "tor-rt 12288": 9944,
+   "tor-rt 204800": 42584,
+   "tor-main 20480": 14368,
+   "tor-dirpre 36864": 29248,
+   "tor-dirsnap 36864": 26544
+  },
+  "foreign_verdict": "PASS",
+  "foreign_counted": {
+   "exact": 28,
+   "exact_nonzero": 0,
+   "inexact": 22
+  },
+  "foreign_min": 0,
+  "foreign_max": 12,
+  "eta": [
+   {
+    "longest_unchanged_steps": 0,
+    "rows": [
+     [
+      "dir_consensus",
+      343,
+      91,
+      1
+     ],
+     [
+      "dir_consensus",
+      338,
+      86,
+      0
+     ],
+     [
+      "dir_consensus",
+      333,
+      81,
+      1
+     ],
+     [
+      "dir_consensus",
+      328,
+      76,
+      1
+     ],
+     [
+      "dir_consensus",
+      323,
+      71,
+      1
+     ],
+     [
+      "dir_consensus",
+      318,
+      66,
+      1
+     ],
+     [
+      "dir_consensus",
+      313,
+      61,
+      1
+     ],
+     [
+      "dir_consensus",
+      308,
+      56,
+      1
+     ],
+     [
+      "dir_certs",
+      190,
+      51,
+      1
+     ],
+     [
+      "dir_microdescs",
+      186,
+      46,
+      1
+     ],
+     [
+      "dir_microdescs",
+      181,
+      41,
+      1
+     ],
+     [
+      "dir_microdescs",
+      137,
+      36,
+      1
+     ],
+     [
+      "dir_microdescs",
+      81,
+      31,
+      0
+     ],
+     [
+      "dir_microdescs",
+      75,
+      26,
+      0
+     ],
+     [
+      "dir_microdescs",
+      69,
+      21,
+      0
+     ],
+     [
+      "dir_microdescs",
+      64,
+      16,
+      0
+     ],
+     [
+      "dir_microdescs",
+      53,
+      11,
+      0
+     ],
+     [
+      "relay_connect",
+      43,
+      6,
+      0
+     ],
+     [
+      "relay_connect",
+      38,
+      1,
+      0
+     ]
+    ]
+   }
+  ]
+ },
+ "C": {
+  "run": "t136c",
+  "region_rows": 109,
+  "peak_boot": 7354516,
+  "largest_free_lowest": 249856,
+  "refused": 1,
+  "refused_size": 244116,
+  "below_reserve": 1,
+  "escaped": 1,
+  "escaped_bytes": 245760,
+  "rust_outside_max": [
+   244116,
+   1,
+   244116
+  ],
+  "stacks_outside_max": 0,
+  "cardfiles_peak": 2,
+  "internal_lowest": 186736,
+  "task_wdt": 0,
+  "overflow": 0,
+  "events": {},
+  "heap_meta_max": 22004,
+  "frag_permille_max": 914,
+  "stack_free_fewest": {
+   "tor-rt 12288": 9944,
+   "tor-dirsnap 36864": 22784,
+   "tor-rt 204800": 42584,
+   "tor-main 20480": 14368,
+   "tor-dirsnap 204800": 189376
+  },
+  "foreign_verdict": "PASS",
+  "foreign_counted": {
+   "exact": 96,
+   "exact_nonzero": 0,
+   "inexact": 13
+  },
+  "foreign_min": 0,
+  "foreign_max": 64,
+  "eta": []
+ },
+ "B": {
+  "run": "t136d",
+  "region_rows": 88,
+  "peak_boot": 7239316,
+  "largest_free_lowest": 262144,
+  "refused": 0,
+  "refused_size": 0,
+  "below_reserve": 0,
+  "escaped": 0,
+  "escaped_bytes": 0,
+  "rust_outside_max": [
+   0,
+   0,
+   0
+  ],
+  "stacks_outside_max": 0,
+  "cardfiles_peak": 2,
+  "internal_lowest": 177596,
+  "task_wdt": 8,
+  "overflow": 0,
+  "events": {},
+  "heap_meta_max": 24468,
+  "frag_permille_max": 830,
+  "stack_free_fewest": {
+   "tor-dirpre 36864": 29248,
+   "tor-rt 204800": 42576,
+   "tor-rt 12288": 9936,
+   "tor-main 20480": 14464,
+   "tor-rt 32768": 25844,
+   "tor-dirsnap 36864": 26544,
+   "tor-dirsnap 12292": 9956,
+   "tor-dirsnap 12288": 9952
+  },
+  "foreign_verdict": "PASS",
+  "foreign_counted": {
+   "exact": 51,
+   "exact_nonzero": 0,
+   "inexact": 37
+  },
+  "foreign_min": -44,
+  "foreign_max": 64,
+  "eta": [
+   {
+    "longest_unchanged_steps": 0,
+    "rows": [
+     [
+      "clock",
+      346,
+      333,
+      1
+     ],
+     [
+      "dir_consensus",
+      339,
+      327,
+      0
+     ],
+     [
+      "dir_consensus",
+      334,
+      322,
+      0
+     ],
+     [
+      "dir_consensus",
+      325,
+      312,
+      0
+     ],
+     [
+      "dir_consensus",
+      318,
+      306,
+      0
+     ],
+     [
+      "dir_consensus",
+      312,
+      299,
+      0
+     ],
+     [
+      "dir_consensus",
+      304,
+      291,
+      0
+     ],
+     [
+      "dir_consensus",
+      298,
+      286,
+      1
+     ],
+     [
+      "dir_consensus",
+      293,
+      281,
+      1
+     ],
+     [
+      "dir_consensus",
+      288,
+      276,
+      1
+     ],
+     [
+      "dir_consensus",
+      283,
+      271,
+      1
+     ],
+     [
+      "dir_consensus",
+      278,
+      266,
+      1
+     ],
+     [
+      "dir_consensus",
+      273,
+      261,
+      1
+     ],
+     [
+      "dir_consensus",
+      268,
+      255,
+      1
+     ],
+     [
+      "dir_consensus",
+      262,
+      250,
+      1
+     ],
+     [
+      "dir_consensus",
+      257,
+      245,
+      1
+     ],
+     [
+      "dir_consensus",
+      251,
+      239,
+      1
+     ],
+     [
+      "dir_consensus",
+      246,
+      234,
+      1
+     ],
+     [
+      "dir_consensus",
+      241,
+      229,
+      1
+     ],
+     [
+      "dir_consensus",
+      236,
+      224,
+      1
+     ],
+     [
+      "dir_consensus",
+      231,
+      219,
+      1
+     ],
+     [
+      "dir_consensus",
+      226,
+      214,
+      1
+     ],
+     [
+      "dir_consensus",
+      220,
+      208,
+      1
+     ],
+     [
+      "dir_consensus",
+      215,
+      203,
+      1
+     ],
+     [
+      "dir_consensus",
+      210,
+      198,
+      1
+     ],
+     [
+      "dir_consensus",
+      205,
+      193,
+      1
+     ],
+     [
+      "dir_certs",
+      197,
+      187,
+      1
+     ],
+     [
+      "dir_certs",
+      191,
+      182,
+      1
+     ],
+     [
+      "dir_microdescs",
+      186,
+      175,
+      1
+     ],
+     [
+      "dir_microdescs",
+      181,
+      170,
+      1
+     ],
+     [
+      "dir_microdescs",
+      173,
+      162,
+      1
+     ],
+     [
+      "dir_microdescs",
+      246,
+      156,
+      1
+     ],
+     [
+      "dir_microdescs",
+      231,
+      150,
+      1
+     ],
+     [
+      "dir_microdescs",
+      222,
+      139,
+      1
+     ],
+     [
+      "dir_microdescs",
+      238,
+      130,
+      0
+     ],
+     [
+      "dir_microdescs",
+      212,
+      123,
+      0
+     ],
+     [
+      "dir_microdescs",
+      195,
+      114,
+      0
+     ],
+     [
+      "dir_microdescs",
+      174,
+      109,
+      0
+     ],
+     [
+      "dir_microdescs",
+      156,
+      104,
+      0
+     ],
+     [
+      "dir_microdescs",
+      143,
+      98,
+      0
+     ],
+     [
+      "dir_microdescs",
+      133,
+      89,
+      0
+     ],
+     [
+      "dir_microdescs",
+      123,
+      83,
+      0
+     ],
+     [
+      "dir_microdescs",
+      112,
+      78,
+      0
+     ],
+     [
+      "dir_microdescs",
+      102,
+      72,
+      0
+     ],
+     [
+      "dir_microdescs",
+      83,
+      67,
+      0
+     ],
+     [
+      "dir_microdescs",
+      74,
+      62,
+      0
+     ],
+     [
+      "dir_microdescs",
+      67,
+      56,
+      0
+     ],
+     [
+      "first_circuit",
+      43,
+      50,
+      1
+     ],
+     [
+      "relay_connect",
+      35,
+      42,
+      0
+     ],
+     [
+      "relay_connect",
+      30,
+      37,
+      0
+     ],
+     [
+      "relay_connect",
+      25,
+      32,
+      0
+     ],
+     [
+      "relay_connect",
+      20,
+      27,
+      0
+     ],
+     [
+      "relay_connect",
+      15,
+      22,
+      0
+     ],
+     [
+      "relay_connect",
+      10,
+      16,
+      0
+     ],
+     [
+      "relay_connect",
+      4,
+      11,
+      0
+     ],
+     [
+      "relay_connect",
+      1,
+      6,
+      1
+     ],
+     [
+      "relay_connect",
+      3,
+      1,
+      1
+     ]
+    ]
+   }
+  ]
+ },
+ "D": {
+  "run": "t136e",
+  "region_rows": 22,
+  "peak_boot": 5902088,
+  "largest_free_lowest": 1835008,
+  "refused": 0,
+  "refused_size": 0,
+  "below_reserve": 0,
+  "escaped": 0,
+  "escaped_bytes": 0,
+  "rust_outside_max": [
+   0,
+   0,
+   0
+  ],
+  "stacks_outside_max": 0,
+  "cardfiles_peak": 2,
+  "internal_lowest": 216260,
+  "task_wdt": 0,
+  "overflow": 0,
+  "events": {},
+  "heap_meta_max": 15948,
+  "frag_permille_max": 331,
+  "stack_free_fewest": {
+   "tor-rt 204800": 42580,
+   "tor-main 20480": 14376,
+   "tor-dirpre 36864": 22736,
+   "tor-rt 12288": 9948,
+   "tor-dirsnap 36864": 31164
+  },
+  "foreign_verdict": "PASS",
+  "foreign_counted": {
+   "exact": 18,
+   "exact_nonzero": 0,
+   "inexact": 5
+  },
+  "foreign_min": 0,
+  "foreign_max": 32,
+  "eta": [
+   {
+    "longest_unchanged_steps": 1,
+    "rows": [
+     [
+      "dir_stored",
+      27,
+      25,
+      0
+     ],
+     [
+      "dir_stored",
+      27,
+      20,
+      1
+     ],
+     [
+      "dir_stored",
+      30,
+      15,
+      1
+     ],
+     [
+      "dir_certs",
+      22,
+      10,
+      1
+     ],
+     [
+      "relay_connect",
+      16,
+      5,
+      0
+     ]
+    ]
+   }
+  ]
+ },
+ "L": {
+  "run": "t136f",
+  "region_rows": 105,
+  "peak_boot": 5929764,
+  "largest_free_lowest": 1703936,
+  "refused": 0,
+  "refused_size": 0,
+  "below_reserve": 0,
+  "escaped": 0,
+  "escaped_bytes": 0,
+  "rust_outside_max": [
+   0,
+   0,
+   0
+  ],
+  "stacks_outside_max": 0,
+  "cardfiles_peak": 2,
+  "internal_lowest": 211752,
+  "task_wdt": 0,
+  "overflow": 0,
+  "events": {},
+  "heap_meta_max": 16640,
+  "frag_permille_max": 710,
+  "stack_free_fewest": {
+   "tor-rt 204800": 42576,
+   "tor-rt 12288": 9936,
+   "tor-dirsnap 36864": 31164,
+   "tor-main 20480": 14360
+  },
+  "foreign_verdict": "PASS",
+  "foreign_counted": {
+   "exact": 70,
+   "exact_nonzero": 0,
+   "inexact": 35
+  },
+  "foreign_min": 0,
+  "foreign_max": 64,
+  "eta": [
+   {
+    "longest_unchanged_steps": 1,
+    "rows": [
+     [
+      "dir_stored",
+      27,
+      24,
+      0
+     ],
+     [
+      "dir_stored",
+      27,
+      19,
+      1
+     ],
+     [
+      "dir_stored",
+      30,
+      14,
+      1
+     ],
+     [
+      "dir_certs",
+      22,
+      9,
+      1
+     ],
+     [
+      "relay_connect",
+      16,
+      4,
+      0
+     ]
+    ]
+   },
+   {
+    "longest_unchanged_steps": 0,
+    "rows": [
+     [
+      "dir_stored",
+      29,
+      25,
+      0
+     ],
+     [
+      "dir_stored",
+      26,
+      20,
+      1
+     ],
+     [
+      "dir_stored",
+      29,
+      15,
+      1
+     ],
+     [
+      "dir_stored",
+      31,
+      10,
+      1
+     ],
+     [
+      "relay_connect",
+      18,
+      5,
+      0
+     ],
+     [
+      "relay_connect",
+      13,
+      0,
+      0
+     ]
+    ]
+   },
+   {
+    "longest_unchanged_steps": 0,
+    "rows": [
+     [
+      "clock",
+      31,
+      30,
+      0
+     ],
+     [
+      "dir_stored",
+      25,
+      25,
+      1
+     ],
+     [
+      "dir_stored",
+      28,
+      20,
+      1
+     ],
+     [
+      "dir_stored",
+      30,
+      15,
+      1
+     ],
+     [
+      "dir_certs",
+      22,
+      10,
+      1
+     ],
+     [
+      "relay_connect",
+      15,
+      5,
+      0
+     ]
+    ]
+   },
+   {
+    "longest_unchanged_steps": 0,
+    "rows": [
+     [
+      "dir_stored",
+      28,
+      26,
+      0
+     ],
+     [
+      "dir_stored",
+      26,
+      21,
+      1
+     ],
+     [
+      "dir_stored",
+      29,
+      16,
+      1
+     ],
+     [
+      "dir_stored",
+      31,
+      11,
+      1
+     ],
+     [
+      "relay_connect",
+      18,
+      6,
+      0
+     ],
+     [
+      "relay_connect",
+      13,
+      1,
+      0
+     ]
+    ]
+   },
+   {
+    "longest_unchanged_steps": 0,
+    "rows": [
+     [
+      "clock",
+      30,
+      28,
+      0
+     ],
+     [
+      "dir_stored",
+      26,
+      23,
+      1
+     ],
+     [
+      "dir_stored",
+      28,
+      18,
+      1
+     ],
+     [
+      "dir_stored",
+      31,
+      13,
+      1
+     ],
+     [
+      "first_circuit",
+      20,
+      8,
+      0
+     ],
+     [
+      "relay_connect",
+      14,
+      2,
+      0
+     ]
+    ]
+   }
+  ]
+ }
+}

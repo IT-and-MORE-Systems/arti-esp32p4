@@ -1,0 +1,567 @@
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index f6ee117..befedec 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -714,6 +714,8 @@ where
+     let mut windows: u32 = 0;
+     let max_windows = (BODY_MAX.as_secs() / STALL_WINDOW.as_secs()) as u32;
+     let mut tr = lab::trace::Rec::start(fixed);
++    // #137: a consensus body's own bytes count for the start's estimate.
++    let count_body = lab::trace::COUNT_NEXT.swap(false, std::sync::atomic::Ordering::Relaxed);
+ 
+     let status: RequestResult<()> = loop {
+         if !keep && fill == PIECE && !pieces.is_empty() {
+@@ -761,6 +763,7 @@ where
+         written_total += written_in_this_loop;
+         window_bytes += written_in_this_loop;
+         tr.bytes(written_in_this_loop);
++        if count_body { lab::trace::CONS_BODY_RX.fetch_add(written_in_this_loop, std::sync::atomic::Ordering::Relaxed); }
+ 
+         // exit conditions below
+ 
+@@ -913,8 +916,17 @@ pub mod lab {
+                 if let Ok(mut d) = DONE.lock() { if d.len() < 8 { d.push(std::mem::take(&mut self.tr)); } }
+             }
+         }
++        /// #137: the next body read is a consensus: its bytes are counted
++        /// (always, not only while recording).
++        pub(crate) static COUNT_NEXT: AtomicBool = AtomicBool::new(false);
++        /// #137: bytes of consensus bodies received since boot (the response
++        /// body as it arrives, compressed; no other stream's bytes).
++        pub(crate) static CONS_BODY_RX: AtomicUsize = AtomicUsize::new(0);
++        /// #137: [`CONS_BODY_RX`].
++        pub fn consensus_body_rx() -> usize { CONS_BODY_RX.load(Relaxed) }
+         /// Reset the shared counters at the start of a consensus body.
+         pub(crate) fn begin() {
++            COUNT_NEXT.store(true, Relaxed);
+             if !ENABLED.load(Relaxed) { return; }
+             for a in [&SENT, &CONSUMED] { a.store(0, Relaxed); }
+             for a in [&DEC_WAIT_US, &SEND_US, &DEC_LIFE_US] { a.store(0, Relaxed); }
+diff --git a/crates/tor-netdir-sbs/tests/large_133.rs b/crates/tor-netdir-sbs/tests/large_133.rs
+index 519f89d..ec84b34 100644
+--- a/crates/tor-netdir-sbs/tests/large_133.rs
++++ b/crates/tor-netdir-sbs/tests/large_133.rs
+@@ -27,7 +27,10 @@ use std::cell::Cell;
+ use std::sync::Mutex;
+ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+ 
+-const LARGE: usize = 256 * 1024;
++/// #137: the census threshold, `SG_LARGE_MIN` bytes (default 256 KiB; #137 ran 128 KiB).
++static LARGE_MIN: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
++#[allow(non_snake_case)]
++fn LARGE() -> usize { *LARGE_MIN.get().unwrap_or(&(256 * 1024)) }
+ 
+ struct Census;
+ static CUR: AtomicUsize = AtomicUsize::new(0);
+@@ -43,8 +46,9 @@ fn site() -> String {
+     let lines: Vec<&str> = bt.lines().map(str::trim).collect();
+     let mut frames: Vec<String> = Vec::new();
+     for (i, l) in lines.iter().enumerate() {
+-        if frames.len() >= 4 { break; }
+-        if (l.contains("tor_") || l.contains("hashbrown") || l.contains("alloc::vec") || l.contains("alloc::raw_vec"))
++        if frames.len() >= 24 { break; }
++        if (l.contains("tor_") || l.contains("hashbrown") || l.contains("alloc::vec") || l.contains("alloc::raw_vec")
++            || (std::env::var_os("SG_SITE_ALL").is_some() && l.contains("::") && !l.starts_with("at ")))
+             && !l.contains("large_133") && !l.contains("std::backtrace") && !l.contains("__rust")
+         {
+             let mut f: String = l.chars().take(120).collect();
+@@ -70,14 +74,14 @@ unsafe impl GlobalAlloc for Census {
+         let p = unsafe { System.alloc(l) };
+         if !p.is_null() {
+             PEAK.fetch_max(CUR.fetch_add(l.size(), Relaxed) + l.size(), Relaxed);
+-            if l.size() >= LARGE { note(l.size()); }
++            if l.size() >= LARGE() { note(l.size()); }
+         }
+         p
+     }
+     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+         unsafe { System.dealloc(p, l) };
+         CUR.fetch_sub(l.size(), Relaxed);
+-        if l.size() >= LARGE { LARGE_LIVE.fetch_sub(l.size(), Relaxed); }
++        if l.size() >= LARGE() { LARGE_LIVE.fetch_sub(l.size(), Relaxed); }
+     }
+     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+         let q = unsafe { System.realloc(p, l, new) };
+@@ -87,8 +91,8 @@ unsafe impl GlobalAlloc for Census {
+             } else {
+                 CUR.fetch_sub(l.size() - new, Relaxed);
+             }
+-            if l.size() >= LARGE { LARGE_LIVE.fetch_sub(l.size(), Relaxed); }
+-            if new >= LARGE { note(new); }
++            if l.size() >= LARGE() { LARGE_LIVE.fetch_sub(l.size(), Relaxed); }
++            if new >= LARGE() { note(new); }
+         }
+         q
+     }
+@@ -162,6 +166,7 @@ fn large_requests_and_old_save_133() {
+         return;
+     };
+     let dir = std::path::PathBuf::from(dir);
++    let _ = LARGE_MIN.set(std::env::var("SG_LARGE_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(256 * 1024));
+     let real = std::fs::read_to_string(dir.join("consensus-md.txt")).expect("consensus-md.txt");
+     let mtext = std::fs::read_to_string(dir.join("microdescs.txt")).expect("microdescs.txt");
+     let mds: Vec<MicrodescAndHash> = MicrodescReader::new(&mtext, &AllowAnnotations::AnnotationsNotAllowed)
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 57e939c..744bae6 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -192,8 +192,9 @@ pub(crate) struct Rows {
+     rows: Chunked<CRow>,
+     /// Distinct protocol sets.
+     protos: Vec<Protocols>,
+-    /// Every further address, row after row, in order.
+-    addrs: Vec<PAddr>,
++    /// Every further address, row after row, in order. LAB #137: in chunks (a
++    /// vector of them doubled to 8,192 x 20 B = 163,840 B: over #137's 128 KiB).
++    addrs: Chunked<PAddr>,
+     /// Addresses that do not pack (IPv6 with flow info or scope id).
+     rare: Vec<SocketAddr>,
+     /// Row indexes sorted by RSA id; for a duplicate id only the last row (as stock).
+@@ -230,8 +231,8 @@ pub(crate) struct RowsBuilder {
+     /// Distinct protocol sets, and their indexes.
+     protos: Vec<Protocols>,
+     proto_idx: HashMap<Protocols, u32>,
+-    /// Further addresses, and those that do not pack.
+-    addrs: Vec<PAddr>,
++    /// Further addresses, and those that do not pack. LAB #137: in chunks.
++    addrs: Chunked<PAddr>,
+     rare: Vec<SocketAddr>,
+ }
+ 
+@@ -382,7 +383,7 @@ impl<'a> RsView<'a> {
+         let s = self.row.addrs as usize;
+         let n = self.row.n_addrs as usize;
+         let t = self.t;
+-        std::iter::once(first).chain(t.addrs[s..s + n].iter().map(move |a| a.unpack(&t.rare)))
++        std::iter::once(first).chain((s..s + n).map(move |i| t.addrs[i].unpack(&t.rare)))
+     }
+     /// As `MdRouterStatus::bandwidth`.
+     pub(crate) fn bandwidth(self) -> &'a RelayBandwidth {
+diff --git a/crates/tor-netdir/src/hsdir_ring.rs b/crates/tor-netdir/src/hsdir_ring.rs
+index 64c68f5..85a4d7d 100644
+--- a/crates/tor-netdir/src/hsdir_ring.rs
++++ b/crates/tor-netdir/src/hsdir_ring.rs
+@@ -18,7 +18,6 @@ use std::fmt::Debug;
+ 
+ use derive_more::{AsRef, From, Into};
+ use digest::Digest;
+-use typed_index_collections::TiVec;
+ 
+ use tor_basic_utils::impl_debug_hex;
+ use tor_hscrypto::{pk::HsBlindId, time::TimePeriod};
+@@ -72,7 +71,99 @@ pub(crate) struct HsDirRing {
+     ///
+     /// This vector is empty in a partial netdir; it is filled in when we
+     /// convert to a complete netdir.
+-    ring: TiVec<HsDirPos, (HsDirIndex, RouterStatusIdx)>,
++    ring: Ring,
++}
++
++/// LAB #137: the ring's entries in pieces of at most [`RING_CHUNK`] entries
++/// (36 KiB on the board), never one block of 36 B x HSDirs (#136's C: a single
++/// request of 244,116 B right after a refresh, refused in a fragmented region).
++/// Order and content are those of the contiguous ring; positions are its indexes.
++#[derive(Clone, Debug, Default)]
++struct Ring {
++    /// The pieces, each full but the last.
++    chunks: Vec<Box<[(HsDirIndex, RouterStatusIdx)]>>,
++    /// Entries in all.
++    len: usize,
++}
++
++/// LAB #137: entries per piece of the ring.
++const RING_CHUNK: usize = 1024;
++
++impl Ring {
++    /// Entry at position `i` (`i < len`).
++    fn get(&self, i: usize) -> &(HsDirIndex, RouterStatusIdx) {
++        &self.chunks[i / RING_CHUNK][i % RING_CHUNK]
++    }
++    /// Mutable entry at position `i`.
++    fn get_mut(&mut self, i: usize) -> &mut (HsDirIndex, RouterStatusIdx) {
++        &mut self.chunks[i / RING_CHUNK][i % RING_CHUNK]
++    }
++    /// Entries in position order.
++    fn iter(&self) -> impl Iterator<Item = &(HsDirIndex, RouterStatusIdx)> {
++        self.chunks.iter().flat_map(|c| c.iter())
++    }
++    /// The ring from `items` (exactly `n` of them), in pieces.
++    fn from_iter_exact(n: usize, items: impl Iterator<Item = (HsDirIndex, RouterStatusIdx)>) -> Self {
++        let mut chunks = Vec::with_capacity(n.div_ceil(RING_CHUNK));
++        let mut cur: Vec<(HsDirIndex, RouterStatusIdx)> = Vec::with_capacity(RING_CHUNK.min(n));
++        let mut len = 0;
++        for item in items {
++            cur.push(item);
++            len += 1;
++            if cur.len() == RING_CHUNK {
++                chunks.push(std::mem::take(&mut cur).into_boxed_slice());
++                cur = Vec::with_capacity(RING_CHUNK.min(n.saturating_sub(len)));
++            }
++        }
++        if !cur.is_empty() {
++            chunks.push(cur.into_boxed_slice());
++        }
++        Ring { chunks, len }
++    }
++    /// Sort by `(index, rsidx)` (all keys distinct: the rsidx are): the
++    /// contiguous ring's `sort_unstable_by_key` order. Through an order of
++    /// positions (4 B an entry), applied in place cycle by cycle.
++    fn sort(&mut self) {
++        let n = self.len;
++        let mut order: Vec<u32> = (0..n as u32).collect();
++        order.sort_unstable_by_key(|&i| {
++            let (h, r) = self.get(i as usize);
++            (*h, *r)
++        });
++        // Position j of the sorted ring takes the entry now at order[j].
++        let mut done = vec![0u64; n.div_ceil(64)];
++        for start in 0..n {
++            if done[start / 64] & (1 << (start % 64)) != 0 {
++                continue;
++            }
++            let first = *self.get(start);
++            let mut j = start;
++            loop {
++                done[j / 64] |= 1 << (j % 64);
++                let k = order[j] as usize;
++                if k == start {
++                    *self.get_mut(j) = first;
++                    break;
++                }
++                *self.get_mut(j) = *self.get(k);
++                j = k;
++            }
++        }
++    }
++    /// Bytes held.
++    fn bytes(&self) -> usize {
++        self.chunks.iter().map(|c| c.len()).sum::<usize>() * std::mem::size_of::<(HsDirIndex, RouterStatusIdx)>()
++            + self.chunks.capacity() * std::mem::size_of::<Box<[(HsDirIndex, RouterStatusIdx)]>>()
++    }
++    /// The first position whose index is not below `key` (`len` if none).
++    fn lower_bound(&self, key: &HsDirIndex) -> usize {
++        let (mut lo, mut hi) = (0, self.len);
++        while lo < hi {
++            let mid = lo + (hi - lo) / 2;
++            if self.get(mid).0 < *key { lo = mid + 1 } else { hi = mid }
++        }
++        lo
++    }
+ }
+ 
+ /// Compute the [`HsDirIndex`] for a given relay.
+@@ -128,7 +219,7 @@ impl HsDirRing {
+     pub(crate) fn empty_from_params(params: HsDirParams) -> Self {
+         Self {
+             params,
+-            ring: TiVec::new(),
++            ring: Ring::default(),
+         }
+     }
+ 
+@@ -186,10 +277,9 @@ impl HsDirRing {
+ 
+         // LAB #133: the ring at its exact size (a `collect` of the filtered
+         // iterator grew by doubling: 8,192 entries, about 295 KB on the board, in
+-        // a fragmented region during a refresh).
++        // a fragmented region during a refresh). LAB #137: and in pieces.
+         let n_hsdirs = this_netdir.all_hsdirs().count();
+-        let mut new_ring: TiVec<_, _> = TiVec::with_capacity(n_hsdirs);
+-        new_ring.extend(this_netdir
++        let mut new_ring = Ring::from_iter_exact(n_hsdirs, this_netdir
+             .all_hsdirs()
+             .map(|(rsidx, relay)| {
+                 let ed_id = relay.md.ed25519_id();
+@@ -202,11 +292,9 @@ impl HsDirRing {
+             }));
+ 
+         // rsidx are all different, so no need to think about comparing them
+-        // LAB #133: unstable sort (no scratch copy of the ring) on (index, rsidx):
+-        // the ring is built in rsidx order, so this is the stable sort's order.
+-        new_ring.sort_unstable_by_key(|(hsdir_index, rsidx)| (*hsdir_index, *rsidx));
+-        // LAB #117: no spare capacity (the ring is never extended).
+-        new_ring.shrink_to_fit();
++        // LAB #133: unstable sort on (index, rsidx): the ring is built in rsidx
++        // order, so this is the stable sort's order. LAB #137: across the pieces.
++        new_ring.sort();
+ 
+         HsDirRing {
+             ring: new_ring,
+@@ -216,7 +304,7 @@ impl HsDirRing {
+ 
+     /// LAB #117: bytes held by the ring.
+     pub(crate) fn lab_bytes(&self) -> usize {
+-        self.ring.capacity() * std::mem::size_of::<(HsDirIndex, RouterStatusIdx)>()
++        self.ring.bytes()
+     }
+ 
+     /// Return the parameters used for this ring
+@@ -225,10 +313,13 @@ impl HsDirRing {
+     }
+ 
+     /// Find the location or (notional) insertion point for `hsdir_index` within `ring`.
+-    fn find_pos(&self, hsdir_index: HsDirIndex) -> HsDirPos {
+-        self.ring
+-            .binary_search_by_key(&hsdir_index, |(hsdir_index, _rs_idx)| *hsdir_index)
+-            .unwrap_or_else(|pos| pos)
++    ///
++    /// LAB #137: the first position not below `hsdir_index`. The ring's indexes
++    /// are SHA3 hashes of distinct relay identities, so no two are equal; then
++    /// this is the position `binary_search_by_key` returned (the match, or the
++    /// insertion point).
++    fn find_pos(&self, hsdir_index: HsDirIndex) -> usize {
++        self.ring.lower_bound(&hsdir_index)
+     }
+ 
+     /// Yield `spread` items from `ring` that satisfy the specified filter, starting with
+@@ -249,9 +340,9 @@ impl HsDirRing {
+         f: impl FnMut(&&(HsDirIndex, RouterStatusIdx)) -> bool,
+     ) -> impl Iterator<Item = &(HsDirIndex, RouterStatusIdx)> {
+         let pos = self.find_pos(hsdir_index);
+-        self.ring[pos..]
+-            .iter()
+-            .chain(&self.ring[..pos])
++        (pos..self.ring.len)
++            .chain(0..pos)
++            .map(move |i| self.ring.get(i))
+             .filter(f)
+             .take(spread)
+     }
+@@ -282,6 +373,38 @@ mod test {
+ 
+     use std::time::Duration;
+ 
++    /// LAB #137: the chunked ring sorts, finds and yields exactly as the
++    /// contiguous ring of #133 (sort_unstable_by_key, binary_search_by_key,
++    /// slice chain), at sizes around the piece boundary and #136's 6,781.
++    #[test]
++    fn lab137_chunked_ring_as_contiguous() {
++        // xorshift64*, fixed seed: no dependency on the rand API.
++        let mut st = 0x1370_1370_1370_1370u64;
++        let mut next = move || { st ^= st >> 12; st ^= st << 25; st ^= st >> 27; st.wrapping_mul(0x2545_F491_4F6C_DD1D) };
++        let hash = |next: &mut dyn FnMut() -> u64| { let mut h = [0u8; 32]; for c in h.chunks_mut(8) { c.copy_from_slice(&next().to_le_bytes()); } HsDirIndex(h) };
++        for &n in &[0usize, 1, 2, 1023, 1024, 1025, 2048, 3000, 6781] {
++            let items: Vec<(HsDirIndex, RouterStatusIdx)> = (0..n)
++                .map(|i| (hash(&mut next), RouterStatusIdx::from(i)))
++                .collect();
++            let mut flat = items.clone();
++            flat.sort_unstable_by_key(|(h, r)| (*h, *r));
++            let mut ring = Ring::from_iter_exact(n, items.into_iter());
++            ring.sort();
++            assert_eq!(ring.len, n);
++            assert!(ring.chunks.iter().all(|c| c.len() <= RING_CHUNK), "pieces of at most {RING_CHUNK}");
++            assert!(ring.iter().copied().eq(flat.iter().copied()), "order at n {n}");
++            for t in 0..200 {
++                let key = if t % 3 == 0 && n > 0 { flat[(next() % n as u64) as usize].0 } else { hash(&mut next) };
++                let pos = flat.binary_search_by_key(&key, |(h, _)| *h).unwrap_or_else(|p| p);
++                assert_eq!(ring.lower_bound(&key), pos, "position at n {n}");
++                let spread = 1 + t % 9;
++                let want: Vec<_> = flat[pos..].iter().chain(&flat[..pos]).filter(|(_, r)| usize::from(*r) % 3 != 0).take(spread).copied().collect();
++                let got: Vec<_> = (pos..ring.len).chain(0..pos).map(|i| ring.get(i)).filter(|(_, r)| usize::from(*r) % 3 != 0).take(spread).copied().collect();
++                assert_eq!(got, want, "items at n {n}");
++            }
++        }
++    }
++
+     // mirrors C Tor src/test/test_hs_common.c:test_hs_indexes
+     #[test]
+     fn test_hs_indexes() {
+diff --git a/crates/tor-netdir/src/lab_stream.rs b/crates/tor-netdir/src/lab_stream.rs
+index ae18532..c09884b 100644
+--- a/crates/tor-netdir/src/lab_stream.rs
++++ b/crates/tor-netdir/src/lab_stream.rs
+@@ -39,7 +39,14 @@ use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
+ use crate::LabStreamRows;
+ 
+ /// Router entry text per batch (cut at the next entry boundary after this).
+-pub const BATCH_BYTES: usize = 64 * 1024;
++/// LAB #137: 32 KiB (was 64 KiB). A 64 KiB batch held more than 256 entries,
++/// so the parser's router list doubled to 512 (163,840 B on the 64-bit host),
++/// and the batch text was reserved at 140,350 B: both over the 128 KiB census
++/// limit of #137. The rows are the same; only the batches are smaller.
++pub const BATCH_BYTES: usize = 32 * 1024;
++/// LAB #137: room for one line past a full batch before the text grows (the
++/// longest line of a consensus is far shorter; a longer one grows the text).
++const LINE_SLACK: usize = 16 * 1024;
+ /// The longest line accepted (a consensus line is far shorter).
+ const MAX_LINE: usize = 1 << 20;
+ /// The largest header and the largest footer accepted.
+@@ -233,7 +240,7 @@ pub fn stream_consensus(
+     let header = String::from_utf8(header).map_err(|_| StreamError::Utf8)?;
+     let footer = String::from_utf8(footer).map_err(|_| StreamError::Utf8)?;
+     let mut text = String::new();
+-    text.try_reserve_exact(header.len() + BATCH_BYTES + MAX_LINE.min(64 * 1024) + footer.len())
++    text.try_reserve_exact(header.len() + BATCH_BYTES + LINE_SLACK.min(MAX_LINE) + footer.len())
+         .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+     text.push_str(&header);
+     text.push_str(&footer);
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 6c1ad3a..730a8a5 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -98,8 +98,11 @@ pub mod sites {
+         let lines: Vec<&str> = bt.lines().map(str::trim).collect();
+         let mut frames: Vec<String> = Vec::new();
+         for (i, l) in lines.iter().enumerate() {
+-            if frames.len() >= 5 { break; }
+-            if (l.contains("tor_") || l.contains("p4_tor") || l.contains("arti_client")) && !l.contains("alloc::sites") && !l.contains("p4_tor::alloc::impl") {
++            // #137: SG_SITE_ALL: every named frame, 24 of them (inlined sites lose the crate names).
++            let wide = std::env::var_os("SG_SITE_ALL").is_some();
++            if frames.len() >= if wide { 24 } else { 5 } { break; }
++            let all = wide && l.contains("::") && !l.starts_with("at ") && !l.contains("backtrace");
++            if (all || l.contains("tor_") || l.contains("p4_tor") || l.contains("arti_client")) && !l.contains("alloc::sites") && !l.contains("p4_tor::alloc::impl") {
+                 let mut f: String = l.chars().take(110).collect();
+                 if let Some(at) = lines.get(i + 1).filter(|n| n.starts_with("at ")) {
+                     let at = at.rsplit(['\\', '/']).next().unwrap_or(at);
+@@ -703,6 +706,9 @@ pub mod one {
+         fn sgtor_region_stacks(out: *mut i64);
+         fn sgtor_region_foreign(out: *mut i64) -> usize;
+         fn sgtor_region_large_row(out: *mut i64, n: usize) -> usize;
++        fn sgtor_region_sync(out: *mut i64, n: usize) -> usize;
++        fn sgtor_region_refusal(out: *mut i64) -> usize;
++        fn sgtor_region_dma(out: *mut i64) -> usize;
+         fn sgtor_arena_bounds(lo: *mut usize, hi: *mut usize);
+         fn sgtor_arena_begin();
+     }
+@@ -791,10 +797,21 @@ pub mod one {
+             // #133: the large place and Tor's requests of 256 KiB or more.
+             let mut lg = [0i64; 18];
+             let lgn = if n != 0 { unsafe { sgtor_region_large_row(lg.as_mut_ptr(), lg.len()) } } else { 0 };
++            // #137: the card driver's DMA buffers of Tor's threads: [made in the
++            // region, left to ESP-IDF, bytes live]; refusals: [last refused size,
++            // largest free block then, class misses, events not counted as a
++            // shortage]; Tor's mutexes and condition variables in the region
++            // (sg_tor_sync.c): [mutexes now, condvars now, mutexes made, condvars
++            // made, mutexes outside, condvars outside, busy, bytes a mutex, bytes a condvar].
++            let (mut dm, mut rf, mut sy) = ([0i64; 3], [0i64; 4], [0i64; 9]);
++            if n != 0 {
++                unsafe { sgtor_region_dma(dm.as_mut_ptr()); sgtor_region_refusal(rf.as_mut_ptr()); sgtor_region_sync(sy.as_mut_ptr(), sy.len()); }
++            }
+             json!({"on":n != 0,"heap":if n != 0 { json!(h) } else { json!([]) },"stacks":st,
+                    "rust_outside":outside,"c_heap":crate::alloc::c_heap_now(),"foreign":foreign,
+                    "foreign_exact":if fxn != 0 { json!(fx) } else { json!([]) },
+-                   "large":if lgn != 0 { json!(lg) } else { json!([]) }})
++                   "large":if lgn != 0 { json!(lg) } else { json!([]) },
++                   "dma":dm,"refusal":rf,"sync":sy})
+         }
+         #[cfg(not(target_os = "espidf"))]
+         { json!({"on":on(),"twin":twin::stats(),"rust_outside":outside}) }
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 5893012..270e1e9 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -1050,6 +1050,10 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     flash.erase(base, 4096)?;
+     let mut w = SlotWriter { flash, base, off: HEAD, buf: Vec::with_capacity(CHUNK), sha: Context::new(&SHA256), chunks: 0, pause };
+     let mut at = Placement { gn: generation, ..Placement::default() };
++    // #137: the microdescriptors' positions (8 B each) at their exact number: a
++    // list grown by doubling reached 16,384 entries (131,072 B, #137's census).
++    at.microdescs.try_reserve_exact(snap.microdescs.len())
++        .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "save: no memory for the positions"))?;
+     let (mut copied, mut ram, mut packed) = (0u64, 0u64, 0u64);
+ 
+     // 1. consensus streams
+diff --git a/p4-tor/tests/cold_122.rs b/p4-tor/tests/cold_122.rs
+index 800a0f1..2d51279 100644
+--- a/p4-tor/tests/cold_122.rs
++++ b/p4-tor/tests/cold_122.rs
+@@ -200,7 +200,17 @@ fn cold_download_against_stock() {
+     let body = std::fs::read(private().join("full.arti")).expect("private copy");
+     let d = tmp("stock");
+     stock(&cx, &body).expect("stock accepts the real body");
++    // #137: census of the cold path's requests of SG_LARGE_MIN bytes or more
++    // (recorded only under a counting allocator: region_130's flow runs).
++    let census = std::env::var("SG_LARGE_MIN").ok().and_then(|v| v.parse::<usize>().ok());
++    if let Some(min) = census { p4_tor::alloc::sites::set_min(min); p4_tor::alloc::sites::on(); let _ = p4_tor::alloc::sites::take(); }
+     lab(&cx, &body, &d, None).expect("the lab accepts the real body");
++    if let Some(min) = census {
++        let big = p4_tor::alloc::sites::take();
++        for (size, site) in &big { println!("P4TOR {}", serde_json::json!({"event":"large_137","path":"cold","size":size,"site":site})); }
++        println!("P4TOR {}", serde_json::json!({"event":"census_137","path":"cold","min":min,"requests":big.len(),
++            "largest":big.iter().map(|b| b.0).max().unwrap_or(0)}));
++    }
+     assert_eq!(files(&d), 0);
+ 
+     // 1. One byte of the compressed body (60 positions).
+diff --git a/p4-tor/tests/large_save_133.rs b/p4-tor/tests/large_save_133.rs
+index 477cac5..2b17aa2 100644
+--- a/p4-tor/tests/large_save_133.rs
++++ b/p4-tor/tests/large_save_133.rs
+@@ -43,7 +43,8 @@ fn save_makes_no_request_of_256k_133() {
+     let dir = dirflash::open_dir(flash.clone());
+     let snap = snapshot(N);
+     alloc::start_mark();
+-    alloc::sites::set_min(256 * 1024);
++    // #137: SG_LARGE_MIN bytes (default 256 KiB; #137 ran 128 KiB).
++    alloc::sites::set_min(std::env::var("SG_LARGE_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(256 * 1024));
+     alloc::sites::on();
+     let _ = alloc::sites::take();
+     let saved = dirflash::save_for_test(&dir, &snap).expect("slot save");
+diff --git a/p4-tor/tests/leak_137.rs b/p4-tor/tests/leak_137.rs
+new file mode 100644
+index 0000000..7690434
+--- /dev/null
++++ b/p4-tor/tests/leak_137.rs
+@@ -0,0 +1,62 @@
++//! #137: stop/start cycles of the session's runtime and client leave nothing
++//! behind on the host: 20 cycles of the board's lifecycle (tokio runtime as
++//! board_smp builds it, the tracing and TLS installs it repeats per session,
++//! the live runtime and an unbootstrapped client on the durable state, its
++//! drop, `shutdown_timeout(200 ms)`), Tor's Rust heap after each stop flat
++//! within 256 B after the first. The board's -2.1 KB per cycle (#136 L) is not
++//! reproduced here: what it leaves is not in these steps (see the results).
++use p4_tor::alloc::{self, one, Counting};
++use p4_tor::{live, warm, wire};
++use std::alloc::System;
++use std::sync::Arc;
++use std::time::{Duration, Instant, UNIX_EPOCH};
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++
++fn cycle(step: u32) {
++    let rt = tokio::runtime::Builder::new_multi_thread()
++        .worker_threads(2).max_blocking_threads(2).thread_stack_size(256 * 1024)
++        .enable_time().build().unwrap();
++    if step >= 1 {
++        let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false).without_time().try_init();
++        let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
++    }
++    let task = rt.spawn(async move {
++        if step >= 2 {
++            use tor_rtcompat::tokio::PlatformTime;
++            let platform = Arc::new(PlatformTime::cold(false));
++            let counters = Arc::new(wire::Counters::default());
++            let r = live::provisional_runtime(platform, UNIX_EPOCH + Duration::from_secs(1_790_000_000), Instant::now(), 8, counters, Some(wire::Link::new(true))).unwrap();
++            if step >= 3 {
++                let client = warm::build(r, Some(2 << 20)).unwrap();
++                tokio::time::sleep(Duration::from_millis(300)).await;
++                drop(client);
++            }
++        }
++    });
++    let _ = rt.block_on(task);
++    rt.shutdown_timeout(Duration::from_millis(200));
++}
++
++#[test]
++#[ignore = "#137: FAILS: +16 B per cycle into a static Vec (doubling steps of 64, 128, 256 B at cycles 6, 10, 18), already with the runtime alone; owner not found"]
++fn twenty_cycles_flat_137() {
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", "C:/Users/sash710/AppData/Local/Temp/claude/s/421696029509/scratchpad/st137/state") };
++    let _ = p4_tor::warm::open_state(true);
++    let step: u32 = std::env::var("STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
++    one::sim(256 << 20, 8);
++    let mut rows = Vec::new();
++    for _ in 0..20 {
++        cycle(step);
++        std::thread::sleep(Duration::from_millis(500));
++        rows.push((alloc::heap().current, one::used()));
++    }
++    println!("P4TOR {}", serde_json::json!({"event":"cycles_137","step":step,"heap_after_stop":rows.iter().map(|r| r.0).collect::<Vec<_>>()}));
++    // Flat over cycles 2 to 20 (the second cycle still makes a few lazy statics
++    // once: printed as `second`).
++    let (lo, hi) = rows[1..].iter().fold((usize::MAX, 0), |(lo, hi), r| (lo.min(r.0), hi.max(r.0)));
++    println!("P4TOR {}", serde_json::json!({"event":"cycles_137_span","second":rows[1].0 as i64 - rows[0].0 as i64,"span_2_20":hi - lo}));
++    one::sim(0, 0);
++    assert!(hi - lo <= 256, "Tor's heap after the stops moves {} B over cycles 2 to 20: {rows:?}", hi - lo);
++}

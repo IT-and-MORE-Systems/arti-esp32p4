@@ -8,11 +8,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "simplego_tor_start.h"
 
-#define PS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+/* #130: the device's PSRAM heap only (it has MALLOC_CAP_DEFAULT, Tor's region has not): never Tor's region. */
+#define PS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)
 
 /* Mirrors sg_tor_arena.c's block record. */
 typedef struct {
@@ -40,9 +42,15 @@ int lab_arena_reserve(size_t len)
     return (int)rc;
 }
 
+void lab_region_row(const char *tag);
+void lab_region131_rows(const char *tag);
+void lab_region141_rows(const char *tag);
 void lab_arena_row(const char *tag)
 {
     if (!region_set) return;
+    lab_region_row(tag);
+    lab_region131_rows(tag);
+    lab_region141_rows(tag);
     simplego_tor_arena_stats_t s = {0};
     (void)simplego_tor_arena_stats(&s);
     printf("SG113 {\"event\":\"arena\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%u,\"used\":%u,\"peak\":%u,"
@@ -54,6 +62,164 @@ void lab_arena_row(const char *tag)
            (unsigned)heap_caps_get_largest_free_block(PS), (unsigned)heap_caps_get_free_size(PS),
            (unsigned)s.text_len, (unsigned)s.list_len, (unsigned)s.text_peak, (unsigned)s.list_peak,
            (unsigned)s.busy_refused);
+}
+
+/* #130: the one region (all of Tor): its figures, Tor's stacks in and out of
+ * it, every other task's stack found in it, and the block bytes in it that are
+ * not Tor's (`foreign`, expected 0; no names, no addresses). */
+extern void sgtor_region_stacks(int64_t out[5]);
+void lab_region_row(const char *tag)
+{
+    if (!region_set) return;
+    simplego_tor_region_stats_t s = {0};
+    (void)simplego_tor_region_stats(&s);
+    int64_t st[5];
+    sgtor_region_stacks(st);
+    /* The device's PSRAM heap alone (PS carries MALLOC_CAP_DEFAULT: the region is not counted). */
+    size_t ps_out = heap_caps_get_free_size(PS);
+    printf("SG130 {\"event\":\"region\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%u,\"used\":%u,\"peak\":%u,"
+           "\"peak_boot\":%u,\"largest_free\":%u,\"blocks\":%u,\"free_blocks\":%u,\"refused\":%u,\"refused_size\":%u,"
+           "\"biggest\":%u,\"below_reserve\":%u,\"reserve\":%u,\"escaped\":%u,\"escaped_bytes\":%u,\"escaped_live\":%u,"
+           "\"starts\":%u,\"used_at_start\":%u,\"stacks\":[%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 "],"
+           "\"tor_block_bytes\":%u,\"all_block_bytes\":%u,\"foreign\":%" PRId64 ","
+           "\"psram_free_outside\":%u,\"internal_free\":%u,\"internal_lowest\":%u}\n",
+           tag, esp_timer_get_time() / 1000, (unsigned)s.len, (unsigned)s.used, (unsigned)s.peak,
+           (unsigned)s.peak_since_boot, (unsigned)s.largest_free, (unsigned)s.blocks, (unsigned)s.free_blocks,
+           (unsigned)s.refused, (unsigned)s.refused_size, (unsigned)s.biggest, (unsigned)s.below_reserve,
+           (unsigned)s.reserve, (unsigned)s.escaped, (unsigned)s.escaped_bytes, (unsigned)s.escaped_live,
+           (unsigned)s.starts, (unsigned)s.used_at_start, st[0], st[1], st[2], st[3], st[4],
+           (unsigned)s.tor_block_bytes, (unsigned)s.all_block_bytes,
+           (int64_t)s.all_block_bytes - (int64_t)s.tor_block_bytes - (st[1] > 0 ? st[1] : 0),
+           (unsigned)ps_out,
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+}
+
+/* #131: the region's overhead next to Tor's bytes, and the stack high-water
+ * marks of Tor's threads (report only: never size a stack from them). */
+typedef struct { char name[16]; uint32_t stack_bytes, min_free, in_region; } lab_stack_mark_t;
+extern size_t sgtor_region_overhead(int64_t *out, size_t n);
+extern size_t sgtor_region_foreign(int64_t out[4]);   /* #133 */
+extern size_t sgtor_region_large_row(int64_t *out, size_t n);   /* #133 */
+extern size_t sgtor_region_stack_marks(lab_stack_mark_t *out, size_t max);
+extern size_t sgtor_region_left_sizes(uint32_t *out, size_t max);
+void lab_region131_rows(const char *tag)
+{
+    if (!region_set) return;
+    /* #133: `foreign` read at one moment, and the large place. */
+    int64_t fx[4] = {0}, lg[18] = {0};
+    if (sgtor_region_foreign(fx) == 4 && sgtor_region_large_row(lg, 18) == 18) {
+        printf("SG133 {\"event\":\"region133\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"foreign\":%" PRId64
+               ",\"foreign_exact\":%" PRId64 ",\"foreign_tries\":%" PRId64 ",\"stack_bytes\":%" PRId64
+               ",\"large_len\":%" PRId64 ",\"large_free\":%" PRId64 ",\"large_largest\":%" PRId64
+               ",\"large_live_n\":%" PRId64 ",\"large_live\":%" PRId64 ",\"large_live_peak\":%" PRId64
+               ",\"large_in_small\":%" PRId64 ",\"small_in_large\":%" PRId64 ",\"large_refused\":%" PRId64
+               ",\"large_min\":%" PRId64 ",\"large_last\":[%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64
+               ",%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 "],\"internal_free\":%u,\"internal_lowest\":%u,"
+               "\"internal_largest\":%u}\n",
+               tag, esp_timer_get_time() / 1000, fx[0], fx[1], fx[2], fx[3], lg[0], lg[1], lg[2], lg[3], lg[4],
+               lg[5], lg[6], lg[7], lg[8], lg[9], lg[10], lg[11], lg[12], lg[13], lg[14], lg[15], lg[16], lg[17],
+               (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+               (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+               (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    }
+    int64_t o[10] = {0};
+    if (sgtor_region_overhead(o, 10) == 10) {
+        printf("SG131 {\"event\":\"region_overhead\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%" PRId64
+               ",\"heap_meta\":%" PRId64 ",\"used_blocks_bytes\":%" PRId64 ",\"tor_block_bytes\":%" PRId64
+               ",\"free\":%" PRId64 ",\"largest_free\":%" PRId64 ",\"free_blocks\":%" PRId64
+               ",\"frag_permille\":%" PRId64 ",\"used_blocks\":%" PRId64 ",\"wipes\":%" PRId64 "}\n",
+               tag, esp_timer_get_time() / 1000, o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7], o[8], o[9]);
+    }
+    static lab_stack_mark_t m[40];
+    size_t n = sgtor_region_stack_marks(m, 40);
+    printf("SG131 {\"event\":\"tor_stacks\",\"tag\":\"%s\",\"n\":%u,\"threads\":[", tag, (unsigned)n);
+    for (size_t i = 0; i < n; i++) {
+        printf("%s[\"%.15s\",%u,%u,%u]", i ? "," : "", m[i].name, (unsigned)m[i].stack_bytes, (unsigned)m[i].min_free,
+               (unsigned)m[i].in_region);
+    }
+    printf("]}\n");
+}
+
+/* #141: the two zones, the caller tags of requests of 64 KiB or more, the
+ * owner of the largest live block, and (after a stop) the blocks a start left
+ * behind, grouped by caller. Code addresses of the image only (resolve with
+ * experiments/arti-p4-desk/tags141.py against the image's ELF); sizes, counts
+ * and ms; no data, no data addresses. */
+typedef struct {
+    uint32_t a[6];
+    char task[12];
+    uint32_t n, live, max_size, max_life_ms, last_life_ms, last_size, bytes_kib, changed;
+} lab_tag_site_t;
+typedef struct { uint32_t a[4]; uint32_t n, bytes, min, max; } lab_leak_group_t;
+extern size_t sgtor_region_zones(int64_t *out, size_t n);
+extern size_t sgtor_tag_site(unsigned i, lab_tag_site_t *out, bool mark);
+extern size_t sgtor_tag_owner(int64_t *out, size_t n);
+extern size_t sgtor_leak_groups(lab_leak_group_t *out, size_t max, uint32_t *total, uint32_t *bytes);
+void lab_region141_rows(const char *tag)
+{
+    if (!region_set) return;
+    int64_t z[12] = {0}, o[11] = {0};
+    if (sgtor_region_zones(z, 12) == 12 && sgtor_tag_owner(o, 11) == 11) {
+        printf("SG141 {\"event\":\"zones\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"zones\":%" PRId64 ",\"large_len\":%" PRId64
+               ",\"small_len\":%" PRId64 ",\"min\":%" PRId64 ",\"large_free\":%" PRId64 ",\"large_largest\":%" PRId64
+               ",\"small_free\":%" PRId64 ",\"small_largest\":%" PRId64 ",\"large_in_small\":%" PRId64 ",\"small_in_large\":%" PRId64
+               ",\"stack_in_large\":%" PRId64 ",\"large_refused\":%" PRId64 ",\"tags\":[%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64
+               ",%" PRId64 "],\"owner\":[%" PRId64 ",%" PRId64 ",%" PRId64 "],\"largest_used\":%" PRId64 ",\"left_tags\":[%" PRId64
+               ",%" PRId64 "]}\n", tag, esp_timer_get_time() / 1000, z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7], z[8], z[9], z[10],
+               z[11], o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7], o[8], o[9], o[10]);
+    }
+    /* One row per site with new requests since its last row. */
+    lab_tag_site_t t;
+    size_t n = sgtor_tag_site(0, NULL, false);
+    for (unsigned i = 0; i < n; i++) {
+        memset(&t, 0, sizeof t);
+        sgtor_tag_site(i, &t, false);
+        if (!t.changed) continue;
+        sgtor_tag_site(i, &t, true);
+        printf("SG141 {\"event\":\"tag_site\",\"tag\":\"%s\",\"site\":%u,\"task\":\"%.11s\",\"n\":%u,\"live\":%u,"
+               "\"max_size\":%u,\"last_size\":%u,\"kib\":%u,\"max_life_ms\":%u,\"last_life_ms\":%u,"
+               "\"at\":[\"%08" PRIx32 "\",\"%08" PRIx32 "\",\"%08" PRIx32 "\",\"%08" PRIx32 "\",\"%08" PRIx32 "\",\"%08" PRIx32 "\"]}\n",
+               tag, i, t.task, (unsigned)t.n, (unsigned)t.live, (unsigned)t.max_size, (unsigned)t.last_size, (unsigned)t.bytes_kib,
+               (unsigned)t.max_life_ms, (unsigned)t.last_life_ms, t.a[0], t.a[1], t.a[2], t.a[3], t.a[4], t.a[5]);
+    }
+}
+/* After a stop: what the start left, by caller (one row per group, at most 24). */
+static void lab_leak_rows(const char *tag)
+{
+    static lab_leak_group_t g[24];
+    uint32_t total = 0, bytes = 0;
+    size_t k = sgtor_leak_groups(g, 24, &total, &bytes);
+    printf("SG141 {\"event\":\"left_new\",\"tag\":\"%s\",\"blocks\":%u,\"bytes\":%u,\"groups\":%u}\n", tag,
+           (unsigned)total, (unsigned)bytes, (unsigned)k);
+    for (size_t i = 0; i < k; i++) {
+        printf("SG141 {\"event\":\"left_group\",\"tag\":\"%s\",\"n\":%u,\"bytes\":%u,\"min\":%u,\"max\":%u,"
+               "\"at\":[\"%08" PRIx32 "\",\"%08" PRIx32 "\",\"%08" PRIx32 "\",\"%08" PRIx32 "\"]}\n", tag, (unsigned)g[i].n,
+               (unsigned)g[i].bytes, (unsigned)g[i].min, (unsigned)g[i].max, g[i].a[0], g[i].a[1], g[i].a[2], g[i].a[3]);
+    }
+}
+
+/* #131: the secure wipe after a stop (simplego_tor_region_wipe). */
+int lab_region_wipe(const char *tag)
+{
+    if (!region_set) return -1;
+    simplego_tor_region_wipe_t w;
+    int64_t t = esp_timer_get_time();
+    esp_err_t rc = simplego_tor_region_wipe(&w);
+    printf("SG131 {\"event\":\"region_wipe\",\"tag\":\"%s\",\"rc\":%d,\"took_ms\":%" PRId64 ",\"len\":%u,"
+           "\"wiped\":%u,\"metadata_free\":%u,\"free_blocks\":%u,\"left_blocks\":%u,\"left_bytes\":%u,"
+           "\"not_wiped\":%u,\"escaped_live\":%u,\"threads_alive\":%u,\"intact\":%d}\n", tag, (int)rc,
+           (esp_timer_get_time() - t) / 1000, (unsigned)w.len, (unsigned)w.wiped, (unsigned)w.metadata_free,
+           (unsigned)w.free_blocks, (unsigned)w.left_blocks, (unsigned)w.left_bytes, (unsigned)w.not_wiped,
+           (unsigned)w.escaped_live, (unsigned)w.threads_alive, w.intact);
+    /* What is left: Tor's boot-time statics (sizes only). */
+    static uint32_t sz[64];
+    size_t n = sgtor_region_left_sizes(sz, 64);
+    printf("SG131 {\"event\":\"region_left\",\"tag\":\"%s\",\"blocks\":%u,\"sizes\":[", tag, (unsigned)n);
+    for (size_t i = 0; i < n && i < 64; i++) printf("%s%u", i ? "," : "", (unsigned)sz[i]);
+    printf("]}\n");
+    lab_leak_rows(tag);   /* #141 */
+    return (int)rc;
 }
 
 /* The most recent region blocks, one row each. */

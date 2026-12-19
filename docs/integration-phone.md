@@ -783,3 +783,174 @@ section 25: the card mount's `max_files` must leave Tor 2 files beside the app's
 | | |
 | --- | --- |
 | Archive 0.127.0 | 65,186,582 B, SHA-256 `bb76df66d4a1853bfa228049da9c966ff19524e619cbcdae75ab555946c35863`, pinned; no lab symbol; Phone link check **PASS** (build only) |
+
+## 27. One region for all of Tor (#130)
+
+**Lab only so far** (desk image r130a, no archive yet; 0.127.0 stays pinned and keeps section 26). This section is
+for the archive that will carry #130. Details: [#130 results](engineering/130-one-region-results.md).
+
+The region becomes Tor's **whole** memory: its Rust heap of every size, its C heap and the stacks of its threads. The
+#114 places are gone. The call is the same; only the size and the rules around it change.
+
+```c
+/* at boot, before simplego_tor_start() and before anything of Tor allocates */
+#include "simplego_tor_start.h"
+static void *tor_region;
+tor_region = heap_caps_aligned_alloc(16, SIMPLEGO_TOR_ARENA_MIN_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+ESP_ERROR_CHECK(simplego_tor_set_arena(tor_region, SIMPLEGO_TOR_ARENA_MIN_BYTES));   /* 8,000,000 B */
+sgtor_set_start_ceiling(0);   /* the region bounds Tor; no ceiling needed */
+```
+
+- **Size:** `SIMPLEGO_TOR_ARENA_MIN_BYTES` = **8,000,000 B** (Kconfig `SIMPLEGO_TOR_REGION_BYTES`, the same value).
+  #128's board figures in one heap: about 7.8 to 8.0 MB at the worst case (a save after a cold start under load); the
+  margin is small and the board series of r130a decides it.
+- **What the Phone no longer reserves outside the region:** Tor's heap outside the region (4.7 to 7.2 MB peak in
+  #128), its C heap (about 0.1 MB) and its thread stacks (1,253,376 B). Tor's PSRAM need is the region and nothing
+  else: about **7.0 MB less PSRAM at Tor's peak** than with 0.127.0 (7 MiB region plus up to about 7.7 MB outside:
+  heap 6.33 MB, C heap 0.1 MB, stacks 1.25 MB),
+  and the Phone's own heap can no longer abort a Tor request (comm-045's 114,480 B abort outside the region).
+- **Broker and admission values:**
+  - Tor's admission needs only `simplego_tor_set_arena()` to have returned `ESP_OK`; no free-PSRAM check for Tor's sake
+    (Tor never takes from the Phone's heap). The start ceiling is not needed (0); a ceiling at or above 8 MB has no
+    effect.
+  - **PSRAM figures keep their meaning (#131):** the region carries Tor's capability alone (`MALLOC_CAP_PID7`), not
+    `MALLOC_CAP_SPIRAM`: `heap_caps_get_free_size(MALLOC_CAP_SPIRAM)` and every other figure of the Phone's heaps
+    leave the region out, as before #130.
+  - **The Phone's own requests need no change (#131):** no request without `MALLOC_CAP_PID7` can land in the region,
+    whatever its caps (plain `MALLOC_CAP_SPIRAM`, `8BIT`, `32BIT`, `DEFAULT`, `malloc`) and however full the Phone's
+    heaps are. #130's advice to add `MALLOC_CAP_DEFAULT` to the Phone's PSRAM requests is withdrawn.
+  - **Never ask for `MALLOC_CAP_PID7`**: it is Tor's.
+  - Do not free the region, and do not zero it with `memset`: it holds the heap's own records. To clear Tor's data
+    after a stop, call `simplego_tor_region_wipe()` (#131, below).
+  - Tor's resource rows (`psram` in `res`) and the save's gate now read the region.
+- **BLOCKED, reason MEMORY (6):** a start stops when the region's free part falls below its 256 KiB reserve or a
+  request of 1 MiB or more does not fit; never an abort. `simplego_tor_start()` again is the retry; the region serves
+  again after the stop. A small request past the reserve is served outside and counted (`escaped`, expected 0).
+- **Internal RAM effect expected: none from #130.** Tor's own allocations already asked for PSRAM explicitly and
+  never fell under `SPIRAM_MALLOC_ALWAYSINTERNAL`. The internal RAM Tor causes is ESP-IDF's and the drivers': lwIP
+  sockets and buffers, esp_hosted and Ethernet DMA buffers, FATFS file objects of Tor's card files (at most 2, about
+  4.6 KB each), FreeRTOS task control blocks of Tor's threads (about 0.4 KB each), esp_pthread's small records, the
+  `torstat` and `sgtorflash` stacks, and the region's heap record. If the Phone's 67 KB low point at a cold start must
+  rise, those are the places (lowering `ALWAYSINTERNAL` moves the FATFS and pthread records to PSRAM).
+- **Figures:** `simplego_tor_region_stats()` (new, additive): length, in use, peak since the start and since boot,
+  largest free block, blocks and free blocks, refusals, reserve events, escapes, starts and what was in use at the
+  last start. `simplego_tor_arena_stats()` stays and reports the one heap in its first fields.
+- **Integration:** no new file; `sg_tor_arena.c` grows, the archive imports `sgtor_heap_*` and `sgtor_region_*` from
+  it, the platform file's `lab_free` is new. `CONFIG_SIMPLEGO_TOR_ARENA_THRESHOLD_KB` has no effect any more.
+
+### 27.1 The region closed to the device, and the secure wipe (#131)
+
+**Lab only so far** (desk image r131a, no archive). Details: [#131 results](engineering/131-region-closed-results.md).
+
+- **Closed by construction.** The region is registered with Tor's capability alone (`{MALLOC_CAP_PID7, 0, 0}`).
+  ESP-IDF serves a request from a heap only if the heap has all of the request's bits (`heap_caps_base.c`), so no
+  request of the Phone or the SimpleGo core can be served from the region. Tor's thread stacks still come from it:
+  `simplego_tor` links the image with `-Wl,--wrap=heap_caps_malloc`; the wrapper changes exactly one request,
+  Tor's stack request (`MALLOC_CAP_PID7 | SPIRAM | 8BIT`, which esp_pthread and FreeRTOS insist on), into
+  `MALLOC_CAP_PID7`, and passes every other request unchanged (one compare). Nothing to do for the Phone; if the
+  Phone's build itself wraps `heap_caps_malloc` (it does not today), tell us.
+- **The Deactivated lock: call `simplego_tor_region_wipe()` instead of zeroing the region.**
+
+  ```c
+  /* Deactivated lock: after Tor's stop has returned */
+  if (simplego_tor_stop(15000) == 0) {
+      simplego_tor_region_wipe_t w;
+      esp_err_t rc = simplego_tor_region_wipe(&w);
+      /* ESP_OK: every free byte of the region is 0 (checked), the heap is intact.
+       * ESP_ERR_INVALID_STATE: a thread of Tor is still there; nothing wiped: call again later. */
+  }
+  ```
+
+  - Overwrites every free byte of the region with 0 and keeps the heap's own words (the free list and neighbour
+    pointers, 12 B per free block on the P4: `metadata_free`), so the next `simplego_tor_start()` in the same boot
+    works as before. Then checks itself: every free data byte read back as 0 (`not_wiped` = 0) and ESP-IDF's
+    integrity check of the region's heap (`intact` = 1); otherwise `ESP_FAIL`.
+  - Refuses while any thread of Tor is still there (running, or ended and waiting for its stack to be freed):
+    `ESP_ERR_INVALID_STATE`, `threads_alive` > 0, nothing written. Needs `CONFIG_FREERTOS_USE_TRACE_FACILITY` for that
+    check (without it the wipe trusts that `simplego_tor_stop()` returned 0).
+  - Does **not** touch what is still allocated: Tor's boot-time statics (`left_blocks`, `left_bytes`; list in the
+    #131 results, section 3). Some of them hold data until the next start or the restart (the compact store's key,
+    the warm-up target); see there.
+  - Takes the region heap's lock while it writes (about 8 MB of PSRAM; the board run measures `took_ms`). Not from
+    an ISR.
+  - A block of Tor's that ever had to be served outside the region (`escaped`, expected 0) is zeroed when Tor frees
+    it, so the wipe needs nothing outside the region; `escaped_live` > 0 means some of it is still allocated.
+
+### 27.2 The region clean: call order, large requests, the estimate (#133)
+
+**Lab only so far** (desk image r133a, no archive). Details: [#133 results](engineering/133-region-clean-results.md).
+
+- **Call `simplego_tor_set_arena()` before `simplego_tor_init()`.** `simplego_tor_init()` does allocate Tor's
+  first Rust blocks (the service record, its link and counters, the status text, the logger: 10 blocks, about
+  200 B). Made before the region exists they stay in the Phone's heap for the whole boot (#132: `rust_outside` 200 B
+  on every boot). The region can be set at any point before `simplego_tor_init()`; nothing else changes.
+- **Large requests during saves and refreshes no longer need one large free block.** The save's index is written in
+  pieces, the save's list of microdescriptors and the directory's row table are kept in chunks of at most about
+  80 KB, the HSDir ring is made at its exact size. Nothing to do for the Phone.
+- **Estimate (`eta_s`) revised during a phase.** `simplego_tor_status_public_v2()` keeps its fields; its `eta_s` is
+  now revised from the phase's real progress (consensus kilobytes received, microdescriptors fetched against
+  needed) and grows when a phase runs past its measured time, so it never stands still. New additive call
+  `simplego_tor_status_eta(sg_tor_eta_t *)` (PUBLIC): the same `eta_s`, the basis (`SG_TOR_ETA_PROGRESS` when it
+  comes from progress), the phase's progress in per mille and **`uncertain`** (1: past the measured time, or an
+  early rate under 20 %): show "about" or no number then.
+- **Lab switches, off by default** (not in the archive's default path until a board series has proven them):
+  `CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES` (a place at the region's start for requests of 256 KiB or more; 0 = none)
+  and `CONFIG_SIMPLEGO_TOR_STACKS_133` (smaller stacks for three of Tor's threads). The Phone leaves both off.
+
+### 27.3 The save after a refresh, the estimate under load (#135)
+
+**Lab only so far** (desk image r135a, no archive). Details: [#135 results](engineering/135-save-eta-stack-results.md).
+
+- **A save follows a refresh again.** With one region the save thread's memory filter asked for a free block of
+  768 KiB (the single large requests of the save before #133). After a refresh the region is fragmented (#134: largest
+  free block 0.39 to 0.64 MB for 26 min), so the save was put off at every check, without a row. Since #133 the save
+  makes no request of 256 KiB or more; the filter now asks for 256 KiB with one region (the free figure unchanged,
+  without a region nothing changed). A due save that the filter puts off now writes `dir_save_deferred`
+  (`reason` "low memory"). Nothing to do for the Phone.
+- **`eta_s` at a cold start comes from cold starts under load** (#134: about 345 s on the desk board), no longer
+  from #105's quiet cold starts (47 s), and it moves at every reading: a phase that runs late adds half its delay;
+  the consensus phase's byte count (which counts the Phone's own traffic too) can only lengthen the estimate. A cold
+  start without load is then shown too long (up to 4 times in the consensus phase); `uncertain` is set where the
+  estimate is not from the phase's own progress.
+- **`CONFIG_SIMPLEGO_TOR_STACKS_133`**: tor-main is 20 KiB (was 16 KiB; #134's mark x 2.62 was 2 % under 16 KiB).
+  Still off by default.
+- **`foreign` in `mem_tor.region`**: judge it as "0 in every row with `foreign_exact` 1"; rows with `foreign_exact`
+  0 (Tor was allocating in all 64 tries) are counted, not judged. No foreign allocation can reach the region by
+  construction (section 27.1: the region's heap has only Tor's capability).
+
+## 28. Archive 0.142.0: one region for all of Tor, for measurement on the Phone (#144)
+
+Archive **0.142.0** replaces 0.127.0. It is built from the lab state r142b (lab commit 5569934) without lab features:
+zones off, caller tags off, lab rows off. Released **for measurement on the Phone** although the desk board's archive
+gate is not fully met (open points below). Details: [#143 board series](engineering/143-board-r142b-results.md) and
+sections 27.x above.
+
+| | |
+| --- | --- |
+| Archive 0.142.0 | 65,324,002 B, SHA-256 `618c96c2a1123980687806e4bd7276440ebe88d2c308949d422ed348a59f3820`, pinned in `prebuilt/archive.cmake`; no lab symbol (no `sgtor_lab_*`, no lab service rows, no tag or zone rows); Phone link check **PASS** (build only) |
+
+**What the Phone does**
+
+- **One region of 8,000,000 B for all of Tor**: Rust heap, C heap, thread stacks, sync objects (mutexes, condvars) and
+  the SD bounce buffer (DMA). Allocate it in PSRAM (16-byte aligned) and call `simplego_tor_set_arena()` **before**
+  `simplego_tor_init()` (and before anything of Tor allocates). `SIMPLEGO_TOR_ARENA_MIN_BYTES` = 8,000,000.
+- **After a stop call `simplego_tor_region_wipe()`** to clear Tor's data. Do not zero the region with `memset`: it
+  holds the heap's own records. Never free the region.
+- **Link wraps** (added by the component's `CMakeLists.txt`, do not remove): `heap_caps_malloc`, `heap_caps_free`,
+  `pthread_mutex_init/destroy`, `pthread_cond_init/destroy`, and the pthread TLS calls (`pthread_key_create/delete`,
+  `pthread_getspecific/setspecific`). **ESP-IDF heap tracing cannot be combined with these wraps**; leave it off.
+- **On-card formats:** new files are written as **SGTDIR05** (microdescriptor blocks) and **SGTCMP20** (compact
+  store), 32 KiB blocks. Files in the older formats are still read.
+- **`SIMPLEGO_TOR_STACKS_133`** stays at its default, **off**. Leave it off.
+- **New call `simplego_tor_status_eta(sg_tor_eta_t *)`**: estimated seconds to READY revised from the phase's progress,
+  its basis (`SG_TOR_ETA_PROGRESS`), progress in per mille and `uncertain` (show "about" or no number then).
+  `simplego_tor_status_public_v2()` is unchanged.
+
+**Known open points** (the archive gate of the desk board is not fully met; measure these on the Phone):
+
+1. **Refused requests after a refresh under load.** After a refresh under load a few requests can be refused by the
+   region (#143: 5 requests of 36,864 B) and are served outside it. Never an abort; they are counted (`escaped`).
+2. **Small region leak.** About 16 blocks per stop/start cycle stay in the region (internal RAM stays flat). A
+   `simplego_tor_region_wipe()` after the stop clears them.
+3. **Caller tags do not resolve on this chip.** The tags of #141 (a lab feature, off in this archive) could not
+   name their callers on the esp32p4, so the leak's owner is still not named.

@@ -1,0 +1,808 @@
+diff --git a/crates/tor-consdiff/src/lib.rs b/crates/tor-consdiff/src/lib.rs
+index 44153f1..cc5e81b 100644
+--- a/crates/tor-consdiff/src/lib.rs
++++ b/crates/tor-consdiff/src/lib.rs
+@@ -546,7 +546,10 @@ fn lab_apply_core(
+             return Err(Error::CantApply("listed digest does not match document"));
+         }
+     }
+-    let mut commands = Vec::new();
++    // LAB #133: the commands in chunks of 1,024 (one vector grew by doubling: 8,192
++    // commands, 196,608 B on the board, more for a base some hours old).
++    const CMD_CHUNK: usize = 1024;
++    let mut chunks: Vec<Vec<DiffCommand<'_>>> = Vec::new();
+     for command in DiffCommandIter::new(diff_iter) {
+         let command = command?;
+         // `apply_transformation` refuses a removal starting at line 0; the
+@@ -556,11 +559,17 @@ fn lab_apply_core(
+         if command.first_removed_line() == 0 {
+             return Err(Error::CantApply("starting line number didn't correspond to document"));
+         }
+-        commands.push(command);
++        if chunks.last().is_none_or(|c| c.len() == CMD_CHUNK) {
++            chunks.push(Vec::with_capacity(CMD_CHUNK));
++        }
++        if let Some(c) = chunks.last_mut() {
++            c.push(command);
++        }
+     }
+-    commands.reverse();
++    // The commands last to first (stock reverses its vector).
++    let commands = || chunks.iter().rev().flat_map(|c| c.iter().rev());
+ 
+-    let inserted: usize = commands.iter().filter_map(|c| c.lines())
++    let inserted: usize = commands().filter_map(|c| c.lines())
+         .flat_map(|l| l.iter()).map(|l| l.len() + 1).sum();
+     out.begin(inserted)?;
+ 
+@@ -618,7 +627,7 @@ fn lab_apply_core(
+     let _busy = tor_llcrypto::lab_prof::yielding::busy();
+     const END: &str = "ending line number didn't correspond to document";
+     const START: &str = "starting line number didn't correspond to document";
+-    for command in &commands {
++    for command in commands() {
+         match command {
+             DiffCommand::Delete { low, high } | DiffCommand::Replace { low, high, .. } => {
+                 // `apply_transformation` checks the line after the range first.
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 22e51b7..09b1c74 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -543,6 +543,143 @@ pub struct SnapMd {
+     pub text: DocText,
+ }
+ 
++/// LAB #133: elements per chunk of a [`ChunkVec`] (`SnapMd` is 64 B on the board:
++/// 65,536 B a chunk).
++pub const SNAP_CHUNK: usize = 1024;
++
++/// LAB #133: a vector kept in chunks of at most [`SNAP_CHUNK`] elements, so that no
++/// single block is larger than one chunk. The save's list of microdescriptors was one
++/// block of 64 B per microdescriptor (about 0.6 MB), asked for while Tor's region is
++/// fragmented (#132). It offers what the callers used of `Vec`.
++#[derive(Clone, Debug)]
++pub struct ChunkVec<T> {
++    chunks: Vec<Vec<T>>,
++    len: usize,
++}
++
++impl<T> Default for ChunkVec<T> {
++    fn default() -> Self {
++        ChunkVec { chunks: Vec::new(), len: 0 }
++    }
++}
++
++impl<T> ChunkVec<T> {
++    /// Empty.
++    pub fn new() -> Self {
++        Self::default()
++    }
++    /// Room in the chunk list for `n` more elements (each chunk is asked for as it fills).
++    pub fn try_reserve_exact(&mut self, n: usize) -> Result<(), std::collections::TryReserveError> {
++        let want = (self.len + n).div_ceil(SNAP_CHUNK);
++        self.chunks.try_reserve_exact(want.saturating_sub(self.chunks.len()))
++    }
++    /// As [`Self::try_reserve_exact`] (the chunk list only; never large).
++    pub fn reserve_exact(&mut self, n: usize) {
++        let _ = self.try_reserve_exact(n);
++    }
++    /// Elements.
++    pub fn len(&self) -> usize {
++        self.len
++    }
++    /// No element.
++    pub fn is_empty(&self) -> bool {
++        self.len == 0
++    }
++    /// Append `v`.
++    pub fn push(&mut self, v: T) {
++        if self.chunks.last().is_none_or(|c| c.len() == SNAP_CHUNK) {
++            self.chunks.push(Vec::with_capacity(SNAP_CHUNK));
++        }
++        if let Some(c) = self.chunks.last_mut() {
++            c.push(v);
++        }
++        self.len += 1;
++    }
++    /// Element `i`.
++    pub fn get(&self, i: usize) -> Option<&T> {
++        self.chunks.get(i / SNAP_CHUNK)?.get(i % SNAP_CHUNK)
++    }
++    /// Elements there is room for (tests: the slack is at most one chunk).
++    #[cfg(test)]
++    pub(crate) fn capacity(&self) -> usize {
++        self.chunks.iter().map(Vec::capacity).sum()
++    }
++    /// Every element, in order.
++    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + Clone + '_ {
++        self.chunks.iter().flat_map(|c| c.iter())
++    }
++    /// Every element, in order, changeable.
++    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> + '_ {
++        self.chunks.iter_mut().flat_map(|c| c.iter_mut())
++    }
++    /// Swap elements `i` and `j`.
++    fn swap(&mut self, i: usize, j: usize) {
++        let (ci, cj) = (i / SNAP_CHUNK, j / SNAP_CHUNK);
++        if ci == cj {
++            self.chunks[ci].swap(i % SNAP_CHUNK, j % SNAP_CHUNK);
++        } else {
++            let (lo, hi, li, hj) = if ci < cj { (ci, cj, i, j) } else { (cj, ci, j, i) };
++            let (a, b) = self.chunks.split_at_mut(hi);
++            std::mem::swap(&mut a[lo][li % SNAP_CHUNK], &mut b[0][hj % SNAP_CHUNK]);
++        }
++    }
++    /// Sorted by `key` (not stable): an index list of 4 B per element is sorted and the
++    /// elements moved into place along its cycles (no second copy of the elements).
++    pub fn sort_unstable_by_key<K: Ord>(&mut self, key: impl Fn(&T) -> K) {
++        let n = self.len;
++        let mut order: Vec<u32> = (0..n as u32).collect();
++        order.sort_unstable_by(|&a, &b| key(&self[a as usize]).cmp(&key(&self[b as usize])));
++        // new[k] = old[order[k]], along each cycle.
++        let mut done = vec![0u64; n.div_ceil(64)];
++        for s in 0..n {
++            if done[s / 64] & (1 << (s % 64)) != 0 {
++                continue;
++            }
++            let mut cur = s;
++            loop {
++                done[cur / 64] |= 1 << (cur % 64);
++                let next = order[cur] as usize;
++                if next == s {
++                    break;
++                }
++                self.swap(cur, next);
++                cur = next;
++            }
++        }
++    }
++}
++
++impl<T> std::ops::Index<usize> for ChunkVec<T> {
++    type Output = T;
++    fn index(&self, i: usize) -> &T {
++        &self.chunks[i / SNAP_CHUNK][i % SNAP_CHUNK]
++    }
++}
++
++impl<T> Extend<T> for ChunkVec<T> {
++    fn extend<I: IntoIterator<Item = T>>(&mut self, it: I) {
++        for v in it {
++            self.push(v);
++        }
++    }
++}
++
++impl<'a, T> IntoIterator for &'a ChunkVec<T> {
++    type Item = &'a T;
++    type IntoIter = std::iter::Flatten<std::slice::Iter<'a, Vec<T>>>;
++    fn into_iter(self) -> Self::IntoIter {
++        self.chunks.iter().flatten()
++    }
++}
++
++impl<T> IntoIterator for ChunkVec<T> {
++    type Item = T;
++    type IntoIter = std::iter::Flatten<std::vec::IntoIter<Vec<T>>>;
++    fn into_iter(self) -> Self::IntoIter {
++        self.chunks.into_iter().flatten()
++    }
++}
++
+ /// A view of the store's documents, cheap to take (no text is copied).
+ #[derive(Default, Clone)]
+ pub struct Snapshot {
+@@ -550,7 +687,8 @@ pub struct Snapshot {
+     pub certs: Vec<SnapCert>,
+     pub protocols: Option<(u64, String)>,
+     /// Flash-backed entries first in flash order, then RAM entries in arrival order.
+-    pub microdescs: Vec<SnapMd>,
++    /// #133: in chunks (no block of 64 B per microdescriptor).
++    pub microdescs: ChunkVec<SnapMd>,
+ }
+ 
+ /// What a snapshot holds.
+@@ -665,7 +803,7 @@ impl Snapshot {
+         if forced {
+             return Err(NoMemory { bytes, forced: true });
+         }
+-        let mut microdescs: Vec<SnapMd> = Vec::new();
++        let mut microdescs: ChunkVec<SnapMd> = ChunkVec::new();
+         microdescs.try_reserve_exact(n).map_err(|_| NoMemory { bytes, forced: false })?;
+         microdescs.extend(
+             store
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index 5112fa2..cad9665 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -656,7 +656,8 @@ mod test {
+             _ => (1u8, u64::from(*seq)),
+         });
+         assert!(snap.microdescs.iter().zip(&want).all(|(a, b)| a.digest == b.0));
+-        assert!(snap.microdescs.capacity() == 5_000);
++        // #133: in chunks; no doubling slack, at most one chunk's room left.
++        assert!(snap.microdescs.capacity() >= 5_000 && snap.microdescs.capacity() < 5_000 + crate::storage::lab_snapshot::SNAP_CHUNK);
+     }
+ 
+     /// #123: with a card folder the store writes microdescriptor texts to a
+diff --git a/crates/tor-netdir-sbs/tests/large_133.rs b/crates/tor-netdir-sbs/tests/large_133.rs
+new file mode 100644
+index 0000000..519f89d
+--- /dev/null
++++ b/crates/tor-netdir-sbs/tests/large_133.rs
+@@ -0,0 +1,263 @@
++//! LAB #133 (host only): Tor's requests of 256 KiB or more in the compact directory's
++//! paths (the board's tor-netdir), and a warm start from a stored directory some hours
++//! old followed by its refresh.
++//!
++//! Needs the private directory copy (`SG_DIR_117`: `consensus-md.txt`,
++//! `microdescs.txt`; private lab area only, never in the repo). Prints sizes, counts
++//! and code sites only (no relay data).
++//!
++//! The flow, all on the compact directory (`cn`):
++//! 1. warm: the stored consensus is an aged copy of the real one (`aged`: about an
++//!    eighth of the microdescriptor digests changed, a twentieth of the relays gone,
++//!    half of the bandwidths changed, as several hours of a real network do); it is
++//!    streamed from a file (as the card), the directory built with every
++//!    microdescriptor it names that the copy has.
++//! 2. old-save refresh: the diff from the aged consensus to the real one (stock's
++//!    generator), applied to a file (`lab_apply_diff_to`), streamed, the new
++//!    directory built from it with the old one carried over and the missing
++//!    microdescriptors added in batches of 500, while the old directory is still in
++//!    use (as tor-dirmgr: the reader keeps it).
++//! 3. save: the compact export of the new directory.
++//!
++//! Every request of 256 KiB or more is recorded with its phase, size, the large bytes
++//! live at that moment and its first code frames. 64-bit host: pointer-heavy blocks
++//! are larger than on the board (riscv32).
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::cell::Cell;
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++
++const LARGE: usize = 256 * 1024;
++
++struct Census;
++static CUR: AtomicUsize = AtomicUsize::new(0);
++static PEAK: AtomicUsize = AtomicUsize::new(0);
++static LARGE_LIVE: AtomicUsize = AtomicUsize::new(0);
++static LARGE_PEAK: AtomicUsize = AtomicUsize::new(0);
++static PHASE: AtomicUsize = AtomicUsize::new(0);
++static LOG: Mutex<Vec<(usize, usize, usize, String)>> = Mutex::new(Vec::new());
++thread_local! { static INSIDE: Cell<bool> = const { Cell::new(false) }; }
++
++fn site() -> String {
++    let bt = std::backtrace::Backtrace::force_capture().to_string();
++    let lines: Vec<&str> = bt.lines().map(str::trim).collect();
++    let mut frames: Vec<String> = Vec::new();
++    for (i, l) in lines.iter().enumerate() {
++        if frames.len() >= 4 { break; }
++        if (l.contains("tor_") || l.contains("hashbrown") || l.contains("alloc::vec") || l.contains("alloc::raw_vec"))
++            && !l.contains("large_133") && !l.contains("std::backtrace") && !l.contains("__rust")
++        {
++            let mut f: String = l.chars().take(120).collect();
++            if let Some(at) = lines.get(i + 1).filter(|n| n.starts_with("at ")) {
++                f = format!("{f} @{}", at.rsplit(['\\', '/']).next().unwrap_or(at));
++            }
++            frames.push(f);
++        }
++    }
++    frames.join(" | ")
++}
++
++fn note(size: usize) {
++    LARGE_PEAK.fetch_max(LARGE_LIVE.fetch_add(size, Relaxed) + size, Relaxed);
++    if INSIDE.with(|i| i.replace(true)) { return; }
++    let s = site();
++    if let Ok(mut v) = LOG.lock() { v.push((PHASE.load(Relaxed), size, LARGE_LIVE.load(Relaxed), s)); }
++    INSIDE.with(|i| i.set(false));
++}
++
++unsafe impl GlobalAlloc for Census {
++    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
++        let p = unsafe { System.alloc(l) };
++        if !p.is_null() {
++            PEAK.fetch_max(CUR.fetch_add(l.size(), Relaxed) + l.size(), Relaxed);
++            if l.size() >= LARGE { note(l.size()); }
++        }
++        p
++    }
++    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
++        unsafe { System.dealloc(p, l) };
++        CUR.fetch_sub(l.size(), Relaxed);
++        if l.size() >= LARGE { LARGE_LIVE.fetch_sub(l.size(), Relaxed); }
++    }
++    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
++        let q = unsafe { System.realloc(p, l, new) };
++        if !q.is_null() {
++            if new >= l.size() {
++                PEAK.fetch_max(CUR.fetch_add(new - l.size(), Relaxed) + new - l.size(), Relaxed);
++            } else {
++                CUR.fetch_sub(l.size() - new, Relaxed);
++            }
++            if l.size() >= LARGE { LARGE_LIVE.fetch_sub(l.size(), Relaxed); }
++            if new >= LARGE { note(new); }
++        }
++        q
++    }
++}
++
++#[global_allocator]
++static A: Census = Census;
++
++use tor_netdir as cn;
++use tor_netdoc::doc::microdesc::{MicrodescAndHash, MicrodescReader};
++use tor_netdoc::AllowAnnotations;
++use tor_netdoc::parse2::NetdocParseableUnverified as _;
++
++/// An aged copy of `real`: some relays gone, some microdescriptor digests and many
++/// bandwidths different, valid-after one minute earlier (as `older_base`).
++fn aged(real: &str) -> String {
++    let mut out = String::with_capacity(real.len());
++    let mut i = 0usize;
++    let mut in_routers = false;
++    let mut skip = false;
++    for l in real.split_inclusive('\n') {
++        let line = l.strip_suffix('\n').unwrap_or(l);
++        if line.starts_with("r ") {
++            if in_routers { i += 1; }
++            in_routers = true;
++            skip = i % 20 == 7;
++        }
++        if line.starts_with("directory-footer") { in_routers = false; skip = false; }
++        if skip { continue; }
++        if in_routers && i % 8 == 1 && line.starts_with("m ") {
++            let mut b = line.as_bytes().to_vec();
++            b[2] = if b[2] == b'A' { b'B' } else { b'A' };
++            out.push_str(std::str::from_utf8(&b).unwrap());
++            out.push('\n');
++            continue;
++        }
++        if in_routers && i % 2 == 0 && line.starts_with("w Bandwidth=") {
++            let rest = &line["w Bandwidth=".len()..];
++            let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
++            let bw: u64 = rest[..end].parse().unwrap_or(0);
++            out.push_str(&format!("w Bandwidth={}{}\n", bw + 3, &rest[end..]));
++            continue;
++        }
++        if let Some(t) = line.strip_prefix("valid-after ") {
++            out.push_str(&format!("valid-after {}01\n", &t[..t.len() - 2]));
++            continue;
++        }
++        out.push_str(l);
++    }
++    out
++}
++
++fn stream_file(path: &std::path::Path) -> cn::lab_stream::Streamed {
++    let p2 = path.to_path_buf();
++    let mut open = || -> std::io::Result<Box<dyn std::io::BufRead + Send>> {
++        Ok(Box::new(std::io::BufReader::with_capacity(1000, std::fs::File::open(&p2)?)))
++    };
++    cn::lab_stream::stream_consensus(&mut open, "consensus").expect("streamed")
++}
++
++fn phase(n: usize, name: &str) {
++    PHASE.store(n, Relaxed);
++    println!("LARGE133 {}", serde_json::json!({"phase":n,"name":name,"heap_now":CUR.load(Relaxed),
++        "large_live":LARGE_LIVE.load(Relaxed)}));
++}
++
++#[test]
++fn large_requests_and_old_save_133() {
++    let Ok(dir) = std::env::var("SG_DIR_117") else {
++        eprintln!("SG_DIR_117 not set: skipped (private directory copy needed)");
++        return;
++    };
++    let dir = std::path::PathBuf::from(dir);
++    let real = std::fs::read_to_string(dir.join("consensus-md.txt")).expect("consensus-md.txt");
++    let mtext = std::fs::read_to_string(dir.join("microdescs.txt")).expect("microdescs.txt");
++    let mds: Vec<MicrodescAndHash> = MicrodescReader::new(&mtext, &AllowAnnotations::AnnotationsNotAllowed)
++        .unwrap()
++        .map(|a| a.unwrap().into_microdesc())
++        .collect();
++    drop(mtext);
++    let base = aged(&real);
++    use digest::Digest as _;
++    let signed_of = |t: &str| -> [u8; 32] {
++        let at = t.find("\ndirectory-signature ").unwrap() + 1 + "directory-signature ".len();
++        tor_llcrypto::d::Sha3_256::digest(&t.as_bytes()[..at]).into()
++    };
++    let dtext = tor_consdiff::gen_cons_diff(&base, &real, tor_consdiff::DiffSizeStrictness::Apply).expect("diff");
++    let tmp = std::env::temp_dir();
++    let base_path = tmp.join(format!("sg133-base-{}.txt", std::process::id()));
++    let new_path = tmp.join(format!("sg133-new-{}.txt", std::process::id()));
++    std::fs::write(&base_path, base.as_bytes()).unwrap();
++    let base_len = base.len();
++    let base_signed = signed_of(&base);
++    drop(base);
++    let mark = CUR.load(Relaxed);
++    PEAK.store(mark, Relaxed);
++    LARGE_PEAK.store(LARGE_LIVE.load(Relaxed), Relaxed);
++
++    // 1. Warm start from the aged store.
++    phase(1, "warm_stream");
++    let s = stream_file(&base_path);
++    phase(2, "warm_build");
++    let mut p = cn::PartialNetDir::lab_new_streamed(s.unverified.unwrap_unverified().0, s.rows, None);
++    use cn::MdReceiver as _;
++    for ch in mds.chunks(500) {
++        for md in ch { let _ = p.add_microdesc(md.clone()); }
++    }
++    let old = std::sync::Arc::new(p.unwrap_if_sufficient().ok().expect("aged directory sufficient"));
++    let warm_peak = PEAK.load(Relaxed) - mark;
++    let warm_large_peak = LARGE_PEAK.load(Relaxed);
++    let reader = old.clone();
++
++    // 2. Its refresh: the diff applied to a file, streamed, the new directory built
++    //    with the old one carried over while a reader keeps the old one.
++    phase(3, "refresh_apply");
++    {
++        let f = std::fs::File::create(&new_path).unwrap();
++        let mut w = std::io::BufWriter::with_capacity(16 * 1024, f);
++        let mut rd = std::io::BufReader::with_capacity(1000, std::fs::File::open(&base_path).unwrap());
++        tor_consdiff::lab_apply_diff_to(&mut rd, base_len, &dtext, Some(base_signed),
++                                        tor_consdiff::DiffSizeStrictness::Apply, &mut w).expect("lab apply");
++        std::io::Write::flush(&mut w).unwrap();
++    }
++    phase(4, "refresh_stream");
++    let s2 = stream_file(&new_path);
++    phase(5, "refresh_build");
++    let mut p2 = cn::PartialNetDir::lab_new_streamed(s2.unverified.unwrap_unverified().0, s2.rows, None);
++    p2.fill_from_previous_netdir(old);
++    let missing = p2.n_missing();
++    for ch in mds.chunks(500) {
++        for md in ch { let _ = p2.add_microdesc(md.clone()); }
++    }
++    let new = p2.unwrap_if_sufficient().ok().expect("new directory sufficient");
++    let refresh_peak = PEAK.load(Relaxed) - mark;
++    let refresh_large_peak = LARGE_PEAK.load(Relaxed);
++
++    // 3. The save's compact export of the new directory (the old one dropped first,
++    //    as a reader lets go).
++    drop(reader);
++    phase(6, "save_export");
++    struct Count(usize);
++    impl std::io::Write for Count {
++        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.0 += b.len(); Ok(b.len()) }
++        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
++    }
++    let mut v = Count(0);
++    new.lab_compact_md_export(&mut v).expect("export");
++    let save_peak = PEAK.load(Relaxed) - mark;
++    phase(7, "end");
++    let _ = std::fs::remove_file(&base_path);
++    let _ = std::fs::remove_file(&new_path);
++
++    let log = LOG.lock().unwrap().clone();
++    let mut by_site: std::collections::BTreeMap<(usize, String), (usize, usize, usize)> = Default::default();
++    for (ph, size, live, s) in &log {
++        let e = by_site.entry((*ph, s.clone())).or_insert((0, 0, 0));
++        e.0 += 1;
++        e.1 = e.1.max(*size);
++        e.2 = e.2.max(*live);
++    }
++    for ((ph, s), (n, max, live)) in &by_site {
++        println!("LARGE133 {}", serde_json::json!({"phase":ph,"n":n,"largest":max,"large_live_max":live,"site":s}));
++    }
++    println!("LARGE133 {}", serde_json::json!({"summary":true,"diff_bytes":dtext.len(),"missing_after_carry":missing,
++        "requests_ge_256k":log.len(),"warm_heap_peak":warm_peak,"warm_large_live_peak":warm_large_peak,
++        "refresh_heap_peak":refresh_peak,"refresh_large_live_peak":refresh_large_peak,"save_heap_peak":save_peak,
++        "export_bytes":v.0,"relays":new.relays().count()}));
++    // #133: Tor's own paths (phases 1 to 6) make no request of 256 KiB or more; phase 0
++    // is the test's own reading of the private copy.
++    let in_paths: Vec<_> = log.iter().filter(|e| e.0 >= 1).map(|e| (e.0, e.1)).collect();
++    assert!(in_paths.is_empty(), "requests of 256 KiB or more in Tor's paths: {in_paths:?}");
++}
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 5fe326d..57e939c 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -45,6 +45,72 @@ const NONE: u32 = u32::MAX;
+ /// Microdescriptor rows per chunk (`MdRow` is 76 B on 32-bit targets: 19,456 B a chunk).
+ const MD_CHUNK: usize = 256;
+ 
++/// LAB #133: consensus rows per chunk (`CRow` is 80 B: 81,920 B a chunk). One vector of
++/// every row was the largest single block of a warm start and a refresh on the board
++/// (806,320 B for 10,079 relays, refused in a fragmented region, #132).
++const CROW_CHUNK: usize = 1024;
++
++/// LAB #133: a vector kept in chunks of at most [`CROW_CHUNK`] elements (no single block
++/// larger than one chunk), with the vector's index, `get`, `iter` and `len`.
++#[derive(Debug, Clone)]
++pub(crate) struct Chunked<T> {
++    chunks: Vec<Vec<T>>,
++    len: usize,
++}
++
++impl<T> Default for Chunked<T> {
++    fn default() -> Self {
++        Chunked { chunks: Vec::new(), len: 0 }
++    }
++}
++
++impl<T> Chunked<T> {
++    /// Room for the chunk list of `n` elements (the chunks come as they fill).
++    pub(crate) fn with_capacity(n: usize) -> Self {
++        Chunked { chunks: Vec::with_capacity(n.div_ceil(CROW_CHUNK)), len: 0 }
++    }
++    /// Elements.
++    pub(crate) fn len(&self) -> usize {
++        self.len
++    }
++    /// Append `v`.
++    pub(crate) fn push(&mut self, v: T) {
++        if self.chunks.last().is_none_or(|c| c.len() == CROW_CHUNK) {
++            self.chunks.push(Vec::with_capacity(CROW_CHUNK));
++        }
++        if let Some(c) = self.chunks.last_mut() {
++            c.push(v);
++        }
++        self.len += 1;
++    }
++    /// Element `i`.
++    pub(crate) fn get(&self, i: usize) -> Option<&T> {
++        self.chunks.get(i / CROW_CHUNK)?.get(i % CROW_CHUNK)
++    }
++    /// Every element, in order.
++    pub(crate) fn iter(&self) -> impl Iterator<Item = &T> + Clone + '_ {
++        self.chunks.iter().flat_map(|c| c.iter())
++    }
++    /// The last chunk and the chunk list cut to their length.
++    pub(crate) fn shrink_to_fit(&mut self) {
++        if let Some(c) = self.chunks.last_mut() {
++            c.shrink_to_fit();
++        }
++        self.chunks.shrink_to_fit();
++    }
++    /// Elements there is room for.
++    pub(crate) fn capacity(&self) -> usize {
++        self.chunks.iter().map(Vec::capacity).sum()
++    }
++}
++
++impl<T> std::ops::Index<usize> for Chunked<T> {
++    type Output = T;
++    fn index(&self, i: usize) -> &T {
++        &self.chunks[i / CROW_CHUNK][i % CROW_CHUNK]
++    }
++}
++
+ /// One router status of the consensus.
+ #[derive(Debug, Clone)]
+ pub(crate) struct CRow {
+@@ -123,7 +189,7 @@ impl PAddr {
+ #[derive(Debug)]
+ pub(crate) struct Rows {
+     /// Rows in consensus order.
+-    rows: Vec<CRow>,
++    rows: Chunked<CRow>,
+     /// Distinct protocol sets.
+     protos: Vec<Protocols>,
+     /// Every further address, row after row, in order.
+@@ -160,7 +226,7 @@ fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K) -> Vec<u32> {
+ #[derive(Debug, Default, Clone)]
+ pub(crate) struct RowsBuilder {
+     /// Rows so far, in consensus order.
+-    rows: Vec<CRow>,
++    rows: Chunked<CRow>,
+     /// Distinct protocol sets, and their indexes.
+     protos: Vec<Protocols>,
+     proto_idx: HashMap<Protocols, u32>,
+@@ -172,7 +238,7 @@ pub(crate) struct RowsBuilder {
+ impl RowsBuilder {
+     /// A builder with room for `n` rows.
+     pub(crate) fn with_capacity(n: usize) -> Self {
+-        RowsBuilder { rows: Vec::with_capacity(n), ..RowsBuilder::default() }
++        RowsBuilder { rows: Chunked::with_capacity(n), ..RowsBuilder::default() }
+     }
+ 
+     /// Rows so far.
+diff --git a/crates/tor-netdir/src/hsdir_ring.rs b/crates/tor-netdir/src/hsdir_ring.rs
+index 6a32d05..64c68f5 100644
+--- a/crates/tor-netdir/src/hsdir_ring.rs
++++ b/crates/tor-netdir/src/hsdir_ring.rs
+@@ -184,7 +184,12 @@ impl HsDirRing {
+         })()
+         .unwrap_or_default();
+ 
+-        let mut new_ring: TiVec<_, _> = this_netdir
++        // LAB #133: the ring at its exact size (a `collect` of the filtered
++        // iterator grew by doubling: 8,192 entries, about 295 KB on the board, in
++        // a fragmented region during a refresh).
++        let n_hsdirs = this_netdir.all_hsdirs().count();
++        let mut new_ring: TiVec<_, _> = TiVec::with_capacity(n_hsdirs);
++        new_ring.extend(this_netdir
+             .all_hsdirs()
+             .map(|(rsidx, relay)| {
+                 let ed_id = relay.md.ed25519_id();
+@@ -194,11 +199,12 @@ impl HsDirRing {
+                     .cloned()
+                     .unwrap_or_else(|| relay_hsdir_index(ed_id, &new_params));
+                 (hsdir_index, rsidx)
+-            })
+-            .collect();
++            }));
+ 
+         // rsidx are all different, so no need to think about comparing them
+-        new_ring.sort_by_key(|(hsdir_index, _rsidx)| *hsdir_index);
++        // LAB #133: unstable sort (no scratch copy of the ring) on (index, rsidx):
++        // the ring is built in rsidx order, so this is the stable sort's order.
++        new_ring.sort_unstable_by_key(|(hsdir_index, rsidx)| (*hsdir_index, *rsidx));
+         // LAB #117: no spare capacity (the ring is never extended).
+         new_ring.shrink_to_fit();
+ 
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 0d9f0f1..6c1ad3a 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -701,6 +701,8 @@ pub mod one {
+         fn sgtor_region_short() -> usize;
+         fn sgtor_region_row(out: *mut i64, n: usize) -> usize;
+         fn sgtor_region_stacks(out: *mut i64);
++        fn sgtor_region_foreign(out: *mut i64) -> usize;
++        fn sgtor_region_large_row(out: *mut i64, n: usize) -> usize;
+         fn sgtor_arena_bounds(lo: *mut usize, hi: *mut usize);
+         fn sgtor_arena_begin();
+     }
+@@ -780,9 +782,19 @@ pub mod one {
+             let n = unsafe { sgtor_region_row(h.as_mut_ptr(), h.len()) };
+             let mut st = [0i64; 5];
+             if n != 0 { unsafe { sgtor_region_stacks(st.as_mut_ptr()) }; }
+-            let foreign = if n != 0 { h[19] - h[18] - st[1].max(0) } else { 0 };
++            // #133: `foreign` read at one moment (all block bytes, Tor's heap
++            // blocks and Tor's stack blocks with no operation of Tor's under
++            // way): [foreign, exact, tries, Tor's stack block bytes].
++            let mut fx = [0i64; 4];
++            let fxn = if n != 0 { unsafe { sgtor_region_foreign(fx.as_mut_ptr()) } } else { 0 };
++            let foreign = if fxn != 0 { fx[0] } else if n != 0 { h[19] - h[18] - st[1].max(0) } else { 0 };
++            // #133: the large place and Tor's requests of 256 KiB or more.
++            let mut lg = [0i64; 18];
++            let lgn = if n != 0 { unsafe { sgtor_region_large_row(lg.as_mut_ptr(), lg.len()) } } else { 0 };
+             json!({"on":n != 0,"heap":if n != 0 { json!(h) } else { json!([]) },"stacks":st,
+-                   "rust_outside":outside,"c_heap":crate::alloc::c_heap_now(),"foreign":foreign})
++                   "rust_outside":outside,"c_heap":crate::alloc::c_heap_now(),"foreign":foreign,
++                   "foreign_exact":if fxn != 0 { json!(fx) } else { json!([]) },
++                   "large":if lgn != 0 { json!(lg) } else { json!([]) }})
+         }
+         #[cfg(not(target_os = "espidf"))]
+         { json!({"on":on(),"twin":twin::stats(),"rust_outside":outside}) }
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 33e9dbc..5893012 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -1214,8 +1214,13 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let table_len = w.pos() - table_off;
+ 
+     // 3. index
++    // #133: written in pieces (the same bytes, length check and digest): the head
++    // (consensuses, certificates, protocols) in one small block, then the
++    // microdescriptor entries 1,024 at a time. One buffer of 64 KiB + 48 B per
++    // microdescriptor (539,968 to 551,920 B on the board) did not fit in a
++    // fragmented region during saves (#132).
+     let mut idx: Vec<u8> = Vec::new();
+-    idx.try_reserve_exact(64 * 1024 + snap.microdescs.len() * 48).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++    idx.try_reserve_exact(64 * 1024).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+     put_u32(&mut idx, snap.consensuses.len() as u32);
+     for (c, &(off, len, raw)) in snap.consensuses.iter().zip(&at.consensuses) {
+         idx.extend_from_slice(&[c.flavor, u8::from(c.pending)]);
+@@ -1243,21 +1248,42 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         }
+         None => idx.push(0),
+     }
+-    put_u32(&mut idx, snap.microdescs.len() as u32 - left_out);
++    let kept = snap.microdescs.len() as u32 - left_out;
++    put_u32(&mut idx, kept);
++    // The whole index's length, known before a byte of it is written: the head,
++    // 48 B per kept microdescriptor, the end mark.
++    let total = idx.len() as u64 + 48 * u64::from(kept) + 4;
++    if total > u64::from(MAX_INDEX) {
++        return Err(io::Error::new(io::ErrorKind::StorageFull, "directory index too large"));
++    }
++    let index_off = w.pos();
++    let mut isha = Context::new(&SHA256);
++    w.write_all(&idx)?;
++    isha.update(&idx);
++    idx.clear();
++    const IDX_PIECE: usize = 1024;
++    let mut in_piece = 0usize;
+     for (m, &(_, len)) in snap.microdescs.iter().zip(&at.microdescs).filter(|&(_, &(o, _))| o != SKIPPED) {
+         idx.extend_from_slice(&m.digest);
+         put_u64(&mut idx, m.listed);
+         put_u32(&mut idx, m.seq);
+         put_u32(&mut idx, len);
++        in_piece += 1;
++        if in_piece == IDX_PIECE {
++            w.write_all(&idx)?;
++            isha.update(&idx);
++            idx.clear();
++            in_piece = 0;
++        }
+     }
+     put_u32(&mut idx, END_MARK);
+-    if idx.len() as u32 > MAX_INDEX {
+-        return Err(io::Error::new(io::ErrorKind::StorageFull, "directory index too large"));
+-    }
+-    let index_off = w.pos();
+     w.write_all(&idx)?;
+-    let index_len = idx.len() as u32;
+-    let index_sha: [u8; 32] = ring::digest::digest(&SHA256, &idx).as_ref().try_into().map_err(|_| bad("digest"))?;
++    isha.update(&idx);
++    let index_len = (w.pos() - index_off) as u32;
++    if u64::from(index_len) != total {
++        return Err(bad("directory index length"));
++    }
++    let index_sha: [u8; 32] = isha.finish().as_ref().try_into().map_err(|_| bad("digest"))?;
+     drop(idx);
+     w.emit()?;
+     let end = w.off;
+diff --git a/p4-tor/tests/large_save_133.rs b/p4-tor/tests/large_save_133.rs
+new file mode 100644
+index 0000000..477cac5
+--- /dev/null
++++ b/p4-tor/tests/large_save_133.rs
+@@ -0,0 +1,64 @@
++//! #133: no request of 256 KiB or more during a directory save (host, `alloc::sites`).
++//! #132 saw single requests of 539,968 to 551,920 B refused in a fragmented region
++//! during saves: the save's index (64 KiB + 48 B per microdescriptor) as one buffer.
++//! Since #133 the index is written in pieces and the snapshot's list of
++//! microdescriptors is kept in chunks; this test makes a slot save of 10,133
++//! microdescriptors (#132's largest count) and lists every request of 256 KiB or
++//! more made inside it, then reads the slot back (the same index: digest, length).
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::alloc::{self, Counting};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::alloc::System;
++use std::sync::Arc;
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++
++const N: u32 = 10_133;
++
++fn snapshot(n: u32) -> Snapshot {
++    let mut s = Snapshot::default();
++    let mut cons = String::from("network-status-version 3 microdesc\n");
++    while cons.len() < 600_000 {
++        cons.push_str("r relay AAAAAAAAAAAAAAAAAAAAAAAAAAA 2026-12-16 00:00:00 192.0.2.1 9001 0\nm sha\ns Fast Running\n");
++    }
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(cons)), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..n {
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        let text = format!("onion-key\nntor-onion-key {i:043}\nfamily-ids ed25519:{i:043}\np accept 80,443\nid ed25519 {i:043}\n");
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(text.as_str())) });
++    }
++    s
++}
++
++#[test]
++fn save_makes_no_request_of_256k_133() {
++    dirflash::set_mac_key(Some(dirflash::MacKey::from_bytes([0x5a; 32])));
++    let folder = std::env::temp_dir().join(format!("p4tor-large133-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&folder);
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let dir = dirflash::open_dir(flash.clone());
++    let snap = snapshot(N);
++    alloc::start_mark();
++    alloc::sites::set_min(256 * 1024);
++    alloc::sites::on();
++    let _ = alloc::sites::take();
++    let saved = dirflash::save_for_test(&dir, &snap).expect("slot save");
++    let big = alloc::sites::take();
++    for (size, site) in &big {
++        println!("P4TOR {}", serde_json::json!({"event":"large_133","size":size,"site":site}));
++    }
++    println!("P4TOR {}", serde_json::json!({"event":"save_133","mds":N,"index_bytes":saved.index_bytes,
++        "requests_ge_256k":big.len(),"largest":big.iter().map(|b| b.0).max().unwrap_or(0)}));
++    // The index: 4 + the consensus entry + the certificate + protocols + count + 48 B per microdescriptor + end mark.
++    assert!(saved.index_bytes as u64 >= 48 * u64::from(N), "index {}", saved.index_bytes);
++    assert!(big.is_empty(), "requests of 256 KiB or more during the save: {:?}", big.iter().map(|b| b.0).collect::<Vec<_>>());
++    // The slot reads back with every microdescriptor (the index's digest checked by the load).
++    let (_, _, back, _) = dirflash::inspect(flash.clone()).expect("a valid slot");
++    assert_eq!(back.microdescs.len(), N as usize);
++    assert!(back.microdescs.iter().enumerate().all(|(i, m)| m.seq == i as u32 && m.digest[..4] == (i as u32).to_le_bytes()));
++    let _ = std::fs::remove_dir_all(&folder);
++}
