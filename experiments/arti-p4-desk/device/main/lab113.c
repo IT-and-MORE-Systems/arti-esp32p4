@@ -45,12 +45,14 @@ int lab_arena_reserve(size_t len)
 void lab_region_row(const char *tag);
 void lab_region131_rows(const char *tag);
 void lab_region141_rows(const char *tag);
+void lab_label_rows(const char *tag);
 void lab_arena_row(const char *tag)
 {
     if (!region_set) return;
     lab_region_row(tag);
     lab_region131_rows(tag);
     lab_region141_rows(tag);
+    lab_label_rows(tag);   /* #145 */
     simplego_tor_arena_stats_t s = {0};
     (void)simplego_tor_arena_stats(&s);
     printf("SG113 {\"event\":\"arena\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"len\":%u,\"used\":%u,\"peak\":%u,"
@@ -184,6 +186,35 @@ void lab_region141_rows(const char *tag)
                (unsigned)t.max_life_ms, (unsigned)t.last_life_ms, t.a[0], t.a[1], t.a[2], t.a[3], t.a[4], t.a[5]);
     }
 }
+/* #145: activity labels. One row per activity with requests since the start:
+ * requests, KiB, live blocks and bytes, peak, what it held at the region's
+ * peak, refusals and the largest refused size; and the last refused requests
+ * with their activity. Sizes and counts only. */
+typedef struct { uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max; } lab_label_row_t;
+extern int sgtor_label_row(unsigned a, lab_label_row_t *out);
+extern size_t sgtor_label_refusals(uint32_t *out, size_t max, uint32_t misc[3]);
+static const char *const lab_act[16] = { "none", "download", "decode", "parse", "netdir_build", "refresh_apply", "netdir_swap",
+                                         "save", "compact", "store", "circuit", "start", "idle", "act13", "act14", "act15" };
+void lab_label_rows(const char *tag)
+{
+    if (!region_set) return;
+    lab_label_row_t r;
+    for (unsigned a = 0; a < 16; a++) {
+        if (!sgtor_label_row(a, &r)) return;   /* labels off */
+        if (!r.req && !r.live_n && !r.refused) continue;
+        printf("SG145 {\"event\":\"act\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"act\":\"%s\",\"req\":%u,\"kib\":%u,\"live_n\":%u,"
+               "\"live_b\":%u,\"peak_b\":%u,\"at_peak_b\":%u,\"refused\":%u,\"refused_max\":%u}\n", tag, esp_timer_get_time() / 1000,
+               lab_act[a], (unsigned)r.req, (unsigned)r.kib, (unsigned)r.live_n, (unsigned)r.live_b, (unsigned)r.peak_b,
+               (unsigned)r.at_peak_b, (unsigned)r.refused, (unsigned)r.refused_max);
+    }
+    uint32_t log[16], misc[3];
+    size_t n = sgtor_label_refusals(log, 16, misc);
+    printf("SG145 {\"event\":\"act_misc\",\"tag\":\"%s\",\"lost\":%u,\"unknown_free\":%u,\"refusals\":%u,\"last\":[", tag,
+           (unsigned)misc[0], (unsigned)misc[1], (unsigned)misc[2]);
+    for (size_t i = 0; i < n; i++) printf("%s[%u,\"%s\"]", i ? "," : "", (unsigned)(log[i] >> 4), lab_act[log[i] & 15u]);
+    printf("]}\n");
+}
+
 /* After a stop: what the start left, by caller (one row per group, at most 24). */
 static void lab_leak_rows(const char *tag)
 {
@@ -219,6 +250,7 @@ int lab_region_wipe(const char *tag)
     for (size_t i = 0; i < n && i < 64; i++) printf("%s%u", i ? "," : "", (unsigned)sz[i]);
     printf("]}\n");
     lab_leak_rows(tag);   /* #141 */
+    lab_label_rows(tag);  /* #145: after the stop, live = what the start left, by activity */
     return (int)rc;
 }
 
