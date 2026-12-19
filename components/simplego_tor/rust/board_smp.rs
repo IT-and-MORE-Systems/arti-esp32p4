@@ -649,7 +649,11 @@ fn start(provision: bool) -> i32 {
         // the transport's isolation groups. Freed, the wipe reaches them.
         dirflash::set_mac_key(None);
         t::forget_session();
-        sink.emit(json!({"event":"tor_thread_end","rc":rc,"res":sink.resources()}));
+        // #150: the channel log's records of this session (relay identities and
+        // a Weak per channel, which keeps the channel's allocation) were kept
+        // across the stop: about 19 region blocks a cycle in #147's L series.
+        let chan_log = arti_client::lab_observe::chan::end_session();
+        sink.emit(json!({"event":"tor_thread_end","rc":rc,"chan_log":chan_log,"res":sink.resources()}));
     });
     match thread {
         Ok(thread) => { *r = Some(Running { stop, thread }); 0 }

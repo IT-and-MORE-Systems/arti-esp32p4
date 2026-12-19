@@ -6,11 +6,12 @@ param([string]$Lab = 'D:/t82', [string]$Out = 'D:/t92/desk', [string]$SimpleGo =
       [string]$Core = '5232f3f', [string]$Private = 'C:/Projects/SimpleGo-private/092', [switch]$SkipRust,
       [string]$Relay = 'relay-dns.defaults', [switch]$ExitOff, [switch]$NoXip, [int]$PhoneHeapKB = 0,
       [int]$ArenaKB = 0, [int]$TorPriority = 0, [int]$ArenaBytes = 0, [int]$RegionLargeBytes = 0,
-      [switch]$Stacks133, [int]$ZoneLargeBytes = 0, [int]$ZoneMinBytes = 0, [switch]$Tags141, [switch]$Labels145)
+      [switch]$Stacks133, [int]$ZoneLargeBytes = 0, [int]$ZoneMinBytes = 0, [switch]$Tags141, [switch]$Labels145, [switch]$Gens150)
 # #141 (LAB ONLY): -ZoneLargeBytes B: two zones in the region, the large one B bytes
 # (CONFIG_SIMPLEGO_TOR_ZONES_141, CONFIG_SIMPLEGO_TOR_ZONE_LARGE_BYTES; -ZoneMinBytes: the
 # threshold, CONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES); -Tags141: caller tags and leftover tags
-# (CONFIG_SIMPLEGO_TOR_TAGS_141); -Labels145: activity labels (CONFIG_SIMPLEGO_TOR_LABELS_145).
+# (CONFIG_SIMPLEGO_TOR_TAGS_141); -Labels145: activity labels (CONFIG_SIMPLEGO_TOR_LABELS_145);
+# #150: -Gens150 (with -Labels145): generation tags (CONFIG_SIMPLEGO_TOR_GENS_150).
 # Off by default, as in the archive.
 # #133: -RegionLargeBytes B (LAB ONLY): the large place at the region's start
 # (CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES); -Stacks133: Tor's thread stacks at #133's
@@ -67,7 +68,7 @@ if ($TorPriority -gt 0) {
     Set-Content "$dev/sdkconfig.prio" "CONFIG_SIMPLEGO_TOR_TASK_PRIORITY=$TorPriority"
     $defaults += ";$dev/sdkconfig.prio"
 }
-if ($RegionLargeBytes -gt 0 -or $Stacks133 -or $ZoneLargeBytes -gt 0 -or $Tags141 -or $Labels145) {
+if ($RegionLargeBytes -gt 0 -or $Stacks133 -or $ZoneLargeBytes -gt 0 -or $Tags141 -or $Labels145 -or $Gens150) {
     $r133 = @()
     if ($RegionLargeBytes -gt 0) { $r133 += "CONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES=$RegionLargeBytes" }
     if ($Stacks133) { $r133 += "CONFIG_SIMPLEGO_TOR_STACKS_133=y" }
@@ -75,6 +76,7 @@ if ($RegionLargeBytes -gt 0 -or $Stacks133 -or $ZoneLargeBytes -gt 0 -or $Tags14
     if ($ZoneMinBytes -gt 0) { $r133 += "CONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES=$ZoneMinBytes" }
     if ($Tags141) { $r133 += "CONFIG_SIMPLEGO_TOR_TAGS_141=y" }
     if ($Labels145) { $r133 += "CONFIG_SIMPLEGO_TOR_LABELS_145=y" }
+    if ($Gens150) { if (-not $Labels145) { throw '-Gens150 needs -Labels145' }; $r133 += "CONFIG_SIMPLEGO_TOR_GENS_150=y" }
     Set-Content "$dev/sdkconfig.r133" ($r133 -join "`n")
     $defaults += ";$dev/sdkconfig.r133"
 }
