@@ -60,6 +60,21 @@ extern size_t sgtor_tag_site(unsigned i, sgtor_tag_site_t *out, bool mark);
 extern size_t sgtor_tag_owner(int64_t *out, size_t n);
 typedef struct { uint32_t a[4]; uint32_t n, bytes, min, max; } sgtor_leak_group_t;
 extern size_t sgtor_leak_groups(sgtor_leak_group_t *out, size_t max, uint32_t *total, uint32_t *bytes);
+/* #145: activity labels */
+typedef struct { uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max; } sgtor_label_row_t;
+extern uint8_t sgtor_label_set(uint8_t a);
+extern int sgtor_label_row(unsigned a, sgtor_label_row_t *out);
+extern size_t sgtor_label_refusals(uint32_t *out, size_t max, uint32_t misc[3]);
+#ifndef CONFIG_SIMPLEGO_TOR_LABELS_145
+#define CONFIG_SIMPLEGO_TOR_LABELS_145 0
+#endif
+#ifndef CONFIG_SIMPLEGO_TOR_TAGS_141
+#define CONFIG_SIMPLEGO_TOR_TAGS_141 0
+#endif
+enum { L_NONE, L_DOWNLOAD, L_DECODE, L_PARSE, L_NETDIR_BUILD, L_REFRESH_APPLY, L_NETDIR_SWAP, L_SAVE, L_COMPACT, L_STORE, L_CIRCUIT,
+       L_START, L_IDLE };
+static const char *const act_name[16] = { "none", "download", "decode", "parse", "netdir_build", "refresh_apply", "netdir_swap",
+                                          "save", "compact", "store", "circuit", "start", "idle", "13", "14", "15" };
 
 #define INTERNAL_LEN (512u * 1024u)
 #define PSRAM_LEN (24u * 1024u * 1024u)
@@ -143,6 +158,21 @@ static size_t save_chunk = 65536;
  * arg "piece=N" replays a smaller one; arg "r142" asserts no refusal at all (B and C). */
 static size_t piece = 65536;
 static bool r142;
+/* #145: r145 = #143's C (r142b: save chunk 16 KiB, pieces 32 KiB) with labels
+ * and the requests #143 refused (36,864 B, two live per save round); gate = the
+ * save starts only after the old directory is released and the region has
+ * room (p4-tor warm::save_gate_145: free >= 256 KiB + 768 KiB, largest >= 128 KiB). */
+static bool r145, gate145, fix145;
+static size_t page145 = 36864;
+/* #145's code changes (fix145): consensus rows in chunks of 30,720 B (81,920 B
+ * before); the per-relay indexes (two sorted indexes and their sort vectors,
+ * the microdescriptor map: 36,864 B each for 9,216 relays; the ed25519 index
+ * 65,536 B) and the compact export's 110,592 B table in pieces of 16 KiB or less. */
+static size_t rowchunk = 81920;
+
+static bool in_c;
+static size_t c_live, c_peak, c_refused_page;
+static sgtor_label_row_t c_at_peak[16];
 static int netdir_chunks = NETDIR_CHUNKS, netdir_mids = NETDIR_MIDS, md_mids = MD_MIDS;
 static uint32_t rnd(void) { rng = rng * 1103515245u + 12345u; return rng >> 8; }
 static size_t pick(size_t lo, size_t hi) { return lo + rnd() % (hi - lo + 1); }
@@ -162,6 +192,14 @@ static void *A(size_t n)
 {
     void *p = sgtor_heap_alloc(n, 0);
     host_time_us += 50;
+    if (in_c && in_region(p)) {
+        c_live += heap_caps_get_allocated_size(p);
+        if (c_live > c_peak) {
+            c_peak = c_live;
+            for (unsigned a = 0; a < 16; a++) sgtor_label_row(a, &c_at_peak[a]);
+        }
+    }
+    if (in_c && n == page145 && !in_region(p)) c_refused_page++;
     if (!in_region(p)) {
         for (int i = 0; i < 4; i++) {
             if (miss_size[i] == n || !miss_size[i]) { miss_size[i] = n; miss_n[i]++; break; }
@@ -183,7 +221,18 @@ static void *A(size_t n)
     return p;
 }
 static void put(pool_t *q, void *p, size_t n) { if (p && q->n < POOL) { q->b[q->n].p = p; q->b[q->n].n = n; q->n++; } }
-static void drop_at(pool_t *q, int i) { sgtor_heap_free(q->b[i].p); q->b[i] = q->b[--q->n]; host_time_us += 20; }
+static pool_t newidx;
+/* one per-relay table of `n` bytes: whole, or in 16 KiB pieces with fix145 */
+static void table(pool_t *q, size_t n)
+{
+    if (!fix145) { put(q, A(n), n); return; }
+    while (n) { size_t k = n < 16384 ? n : 16384; put(q, A(k), k); n -= k; }
+}
+static void drop_at(pool_t *q, int i)
+{
+    if (in_c && in_region(q->b[i].p)) { size_t z = heap_caps_get_allocated_size(q->b[i].p); c_live = c_live > z ? c_live - z : 0; }
+    sgtor_heap_free(q->b[i].p); q->b[i] = q->b[--q->n]; host_time_us += 20;
+}
 static void drop_random(pool_t *q, int k) { while (k-- > 0 && q->n) drop_at(q, (int)(rnd() % (unsigned)q->n)); }
 static void drop_all(pool_t *q) { while (q->n) drop_at(q, q->n - 1); }
 static size_t pool_bytes(const pool_t *q) { size_t t = 0; for (int i = 0; i < q->n; i++) t += q->b[i].n; return t; }
@@ -205,6 +254,7 @@ static void *stack(size_t n) { void *p = heap_caps_malloc(n, STACK_CAPS); put(&s
 
 static void phase_base(void)
 {
+    sgtor_label_set(L_START);
     /* Tor's threads (#133 sizes; the runtime's 200 KiB) and the start's objects */
     stack(20480); stack(36864); stack(36864); stack(204800); stack(49152); stack(49152); stack(49152); stack(32768);
     smalls(3000, 300);
@@ -215,13 +265,16 @@ static void phase_base(void)
 static void phase_cold_body(int slots_n, int parse_n)
 {
     pool_t pages = {0};
+    sgtor_label_set(L_DECODE);
     for (int i = 0; i < 3; i++) put(&pages, A(piece), piece);
     static const size_t mid[] = { 38880, 38880, 38880, 25600, 22393, 20992 };
     for (int i = 0; i < 6; i++) put(&mids, A(mid[i]), mid[i]);
     for (int i = 0; i < slots_n; i++) {
         put(&slots, A(4096), 4096);
         smalls(4, KEEP_COLD);
+        sgtor_label_set(L_PARSE);
         for (int k = 0; k < parse_n / slots_n; k++) { size_t sz = pick(60, 360); put(&parse, A(sz), sz); }
+        sgtor_label_set(L_DECODE);
     }
     drop_all(&slots);
     drop_all(&pages);
@@ -238,14 +291,18 @@ static void phase_dir(int batches)
     pool_t later = {0};
     for (int b = 0; b < batches; b++) {
         pool_t tmp = {0};
+        sgtor_label_set(L_DECODE);
         if (b % 3 == 0) put(&tmp, A(262144), 262144);
         else for (size_t i = 0; i < 4 * 65536 / piece; i++) put(&tmp, A(piece), piece);
         smalls(150, 60);
         size_t text = pick(452624, 459400);
+        sgtor_label_set(L_PARSE);
         put(&tmp, A(text), text);
         smalls(400, KEEP_MD);
+        sgtor_label_set(L_NETDIR_BUILD);
         for (int i = 0; i < netdir_chunks / batches + (b < netdir_chunks % batches); i++) {
-            put(&chunks, A(81920), 81920);
+            for (size_t k = 0; k < 81920 / rowchunk; k++) put(&chunks, A(rowchunk), rowchunk);
+            if (81920 % rowchunk) put(&chunks, A(81920 % rowchunk), 81920 % rowchunk);
             smalls(60, KEEP_NETDIR);
         }
         for (int i = 0; i < netdir_mids / batches + md_mids; i++) {
@@ -254,6 +311,7 @@ static void phase_dir(int batches)
             smalls(20, KEEP_NETDIR);
         }
         for (int i = 0; i < 2; i++) { size_t sz = pick(16384, 64000); put(&later, A(sz), sz); }
+        sgtor_label_set(L_CIRCUIT);
         if (b == 7) put(&tmp, A(671744), 671744);
         drop_all(&tmp);
         smalls(100, 30);
@@ -264,16 +322,19 @@ static void phase_dir(int batches)
  * 412,948 B / 11 blocks), placements and rows among them. */
 static void phase_save(int rounds)
 {
+    uint8_t was = sgtor_label_set(L_SAVE);
     for (int r = 0; r < rounds; r++) {
         pool_t idx = {0};
         for (int i = 0; i < 7; i++) {
             for (size_t k = 0; k < 65536 / save_chunk; k++) put(&idx, A(save_chunk), save_chunk);
+            if (r145 && page145 && (i == 1 || i == 5)) put(&idx, A(page145), page145);
             smalls(60, 20);
-            if (i == 3) put(&idx, A(110592), 110592);
+            if (i == 3) table(&idx, 110592);
         }
         drop_all(&idx);
         smalls(80, 10);
     }
+    sgtor_label_set(was);
 }
 typedef struct { size_t small_n, small_b, big_n, big_b, free_n, free_b, free_big; } zwalk_t;
 static bool zwalker(walker_heap_into_t heap, walker_block_info_t b, void *user)
@@ -321,16 +382,53 @@ static void test_replay(void)
     size_t b_refused = s.refused;
     /* C: the refresh diff through the same window, new row chunks while the
      * old ones live, then the save. */
+    simplego_tor_region_stats(&s);
+    c_live = s.used;
+    c_peak = 0;
+    in_c = true;
+    sgtor_label_set(L_REFRESH_APPLY);
     phase_cold_body(C_SLOTS, C_PARSE);
     drop_all(&parse);
-    int old = chunks.n;
-    for (int i = 0; i < C_CHUNKS; i++) { put(&chunks, A(81920), 81920); smalls(40, 60); }
+    /* the old directory's rows that the new one replaces (as #141's model: C_CHUNKS of 81,920 B) */
+    int old_n = C_CHUNKS * (int)((81920 + rowchunk - 1) / rowchunk);
+    sgtor_label_set(L_NETDIR_BUILD);
+    pool_t newrows = {0};
+    for (int i = 0; i < C_CHUNKS; i++) {
+        for (size_t k = 0; k < 81920 / rowchunk; k++) put(&newrows, A(rowchunk), rowchunk);
+        if (81920 % rowchunk) put(&newrows, A(81920 % rowchunk), 81920 % rowchunk);
+        smalls(40, 60);
+    }
+    if (r145) {
+        /* the new directory's per-relay indexes (#143's 36,864 B): each sorted
+         * index with its sort vector, the md map, the ed25519 index */
+        for (int i = 0; i < 2; i++) { pool_t sortv = {0}; table(&sortv, 36864); table(&newidx, 36864); smalls(20, 0); drop_all(&sortv); }
+        table(&newidx, 36864);
+        table(&newidx, 65536);
+    }
+    sgtor_label_set(L_CIRCUIT);
     show("C before save");
+    int deferred = 0, dirs_live = 2;
+    if (gate145) {
+        /* #145: the swap: the new directory in use, the old one's rows go (its
+         * last holder lets it go); then the save's gate. */
+        sgtor_label_set(L_NETDIR_SWAP);
+        for (int i = 0; i < old_n && chunks.n; i++) drop_at(&chunks, 0);
+        dirs_live = 1;
+        simplego_tor_region_stats_t g;
+        simplego_tor_region_stats(&g);
+        size_t gfree = g.len - g.used;
+        if (!(dirs_live == 1 && gfree >= 256u * 1024u + 768u * 1024u && g.largest_free >= 128u * 1024u)) deferred++;
+        printf("  C gate: dirs %d free %zu largest %zu -> %s\n", dirs_live, gfree, g.largest_free, deferred ? "deferred" : "save");
+        sgtor_label_set(L_CIRCUIT);
+    }
     in_c_save = true;
-    phase_save(4);
+    if (!deferred) phase_save(4);
     in_c_save = false;
     show("C after save");
-    for (int i = 0; i < C_CHUNKS && old; i++, old--) drop_at(&chunks, 0);
+    if (!gate145) for (int i = 0; i < old_n && chunks.n; i++) drop_at(&chunks, 0);
+    for (int i = 0; i < newrows.n; i++) put(&chunks, newrows.b[i].p, newrows.b[i].n);
+    newrows.n = 0;
+    in_c = false;
     simplego_tor_region_stats(&s);
     int64_t z[12] = {0};
     sgtor_region_zones(z, 12);
@@ -342,6 +440,21 @@ static void test_replay(void)
     printf("REPLAY chunk=%zu piece=%zu seed=%u %s zones=%d large=%d min=%d refused64k=%zu b_refused=%zu refused_all=%zu "
            "peak=%zu\n", save_chunk, piece, rng_seed, heavy ? "heavy" : "base", ZONES, ZONES ? CONFIG_SIMPLEGO_TOR_ZONE_LARGE_BYTES : 0,
            CONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES, refused_64k, b_refused, (size_t)(s.refused - s0.refused), s.peak_since_boot);
+    if (r145) {
+        uint32_t log[16], misc[3];
+        size_t nl = sgtor_label_refusals(log, 16, misc);
+        printf("R145 %s%s seed=%u %s c_peak=%zu refused_all=%zu refused_%zu=%zu deferred=%d labels_lost=%u last_refused=[",
+               gate145 ? "gate" : "before", fix145 ? "+fix" : "", rng_seed, heavy ? "heavy" : "base", c_peak, (size_t)(s.refused - s0.refused), page145,
+               c_refused_page, deferred, misc[0]);
+        for (size_t i = 0; i < nl; i++) printf("%s%u:%s", i ? " " : "", log[i] >> 4, act_name[log[i] & 15u]);
+        printf("] at_c_peak=[");
+        for (unsigned a = 0, k = 0; a < 16; a++) if (c_at_peak[a].live_b) printf("%s%s:%u", k++ ? " " : "", act_name[a], c_at_peak[a].live_b);
+        printf("]\n");
+        if (CONFIG_SIMPLEGO_TOR_LABELS_145 && gate145 && fix145) {
+            CHECK(deferred == 0, "#145: the save's gate after the swap put it off");
+            CHECK(s.refused == s0.refused, "#145: %zu refusals with the gate", (size_t)(s.refused - s0.refused));
+        }
+    }
     printf("REPLAY misses (size x count):");
     for (int i = 0; i < 4 && miss_size[i]; i++) printf(" %zu x %zu", miss_size[i], miss_n[i]);
     printf("\n");
@@ -448,6 +561,56 @@ static void test_tags(void)
            t.last_life_ms, (long long)o[5]);
 }
 
+/* 4. #145 labels: per activity requests, live, refusals and their activity,
+ * leftovers after a "stop" by activity, the table restarts with a start. */
+static void test_labels(void)
+{
+#if CONFIG_SIMPLEGO_TOR_LABELS_145
+    sgtor_arena_begin();
+    sgtor_label_row_t r;
+    CHECK(sgtor_label_row(L_SAVE, &r) == 1 && r.req == 0, "labels on, empty after a start");
+    uint8_t was = sgtor_label_set(L_SAVE);
+    void *a = sgtor_heap_alloc(1000, 0), *b = sgtor_heap_alloc(70000, 0);
+    sgtor_label_set(L_PARSE);
+    void *c = sgtor_heap_alloc(48, 0);
+    void *d = sgtor_heap_realloc(c, 4000);   /* moved or grown: now the parse's 4000 B */
+    sgtor_label_row(L_SAVE, &r);
+    CHECK(r.req == 2 && r.live_n == 2 && r.live_b >= 71000 && r.peak_b >= 71000, "save: req %u live %u/%u", r.req, r.live_n, r.live_b);
+    sgtor_label_row(L_PARSE, &r);
+    CHECK(r.live_n == 1 && r.live_b >= 4000, "parse after realloc: live %u/%u", r.live_n, r.live_b);
+    sgtor_label_set(L_COMPACT);
+    sgtor_heap_free(b);   /* freed under another activity: counted to its maker */
+    sgtor_label_row(L_SAVE, &r);
+    CHECK(r.live_n == 1 && r.live_b < 2000 && r.peak_b >= 71000, "save after free: live %u/%u peak %u", r.live_n, r.live_b, r.peak_b);
+    /* a refusal names the asking activity */
+    sgtor_label_set(L_DECODE);
+    void *e = sgtor_heap_alloc(20u * 1000u * 1000u, 0);
+    CHECK(!in_region(e), "a request larger than the region is refused");
+    if (e) sgtor_heap_free(e);
+    uint32_t log[16], misc[3];
+    size_t n = sgtor_label_refusals(log, 16, misc);
+    sgtor_label_row(L_DECODE, &r);
+    CHECK(n >= 1 && (log[n - 1] & 15u) == L_DECODE && (log[n - 1] >> 4) == 20u * 1000u * 1000u && r.refused == 1 &&
+          r.refused_max == 20u * 1000u * 1000u, "refusal: n %zu act %u size %u", n, n ? log[n - 1] & 15u : 99, n ? log[n - 1] >> 4 : 0);
+    /* "stop": a and d left: by activity */
+    sgtor_label_set(was);
+    sgtor_label_row(L_SAVE, &r);
+    uint32_t left_save = r.live_n;
+    sgtor_label_row(L_PARSE, &r);
+    CHECK(left_save == 1 && r.live_n == 1, "left by activity: save %u parse %u", left_save, r.live_n);
+    sgtor_arena_begin();
+    sgtor_label_row(L_SAVE, &r);
+    CHECK(r.live_n == 0 && r.req == 0, "a start restarts the labels");
+    sgtor_heap_free(a); sgtor_heap_free(d);   /* made before this start: not followed */
+    sgtor_label_refusals(log, 16, misc);
+    CHECK(misc[1] == 2 && misc[0] == 0, "frees of earlier blocks %u, lost %u", misc[1], misc[0]);
+    printf("  labels: save/parse/compact/decode followed, refusal by activity, leftovers by activity, restart\n");
+#else
+    sgtor_label_row_t r;
+    CHECK(sgtor_label_row(L_SAVE, &r) == 0 && sgtor_label_set(3) == 0, "labels off: no rows");
+#endif
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) rng = rng_seed = (uint32_t)strtoul(argv[1], NULL, 10);
@@ -456,12 +619,17 @@ int main(int argc, char **argv)
         if (strncmp(argv[i], "chunk=", 6) == 0) save_chunk = (size_t)strtoul(argv[i] + 6, NULL, 10);
         else if (strncmp(argv[i], "piece=", 6) == 0) piece = (size_t)strtoul(argv[i] + 6, NULL, 10);
         else if (strcmp(argv[i], "r142") == 0) r142 = true;
+        else if (strcmp(argv[i], "r145") == 0) r145 = true;
+        else if (strcmp(argv[i], "gate") == 0) gate145 = true;
+        else if (strcmp(argv[i], "fix") == 0) { fix145 = true; rowchunk = 30720; page145 = 0; }
+        else if (strcmp(argv[i], "page=0") == 0) page145 = 0;
     }
     boot();
     sgtor_arena_begin();
     printf("test_zones_141: %s\n", ZONES ? "two zones" : "one zone");
     test_zones();
-    test_tags();
+    if (CONFIG_SIMPLEGO_TOR_TAGS_141) test_tags();
+    test_labels();
     rng = rng_seed;
     test_replay();
     printf("test_zones_141 %s: %d failure(s)\n", ZONES ? "two zones" : "one zone", failures);

@@ -108,6 +108,20 @@ menu "SimpleGo Tor"
             blocks a start leaves after its stop are listed by caller. Rows
             only (desk lab); costs a stack scan per region request while on.
 
+    config SIMPLEGO_TOR_LABELS_145
+        bool "Activity labels of region blocks (lab)"
+        default n
+        help
+            #145: Tor's code names its current activity per thread at its phase
+            boundaries (download, decode, parse, netdir build, refresh apply,
+            netdir swap, save, compact, store, circuit, start); every region
+            block carries the activity that made it. Per activity: requests,
+            bytes, live blocks and bytes, peak, what it held at the region's
+            peak, refusals and their sizes; after a stop the live figures are
+            what the start left. Rows only (desk lab); a hash table of 512 KiB
+            in the device's PSRAM outside the region, one probe per request.
+            Replaces SIMPLEGO_TOR_TAGS_141 in the lab image.
+
     config SIMPLEGO_TOR_STACKS_133
         bool "Tor's thread stacks at the sizes of #133 (lab)"
         default n

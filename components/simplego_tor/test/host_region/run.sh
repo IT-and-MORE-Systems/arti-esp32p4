@@ -109,4 +109,27 @@ for cal in base heavy; do for seed in 141 7 99 1 2 3 4 5 6 8; do
     "$out/test_zones_141_0" $seed $cal chunk=32768 piece=32768 | grep "REPLAY chunk"
 done; done
 echo "#142 replay: $r142_bad of 20 runs with a refusal of the save chunk or a piece"
-[ "$r142_bad" -eq 0 ]
+# #145: r145a's settings (one zone, caller tags off, activity labels on): the
+# label table's unit test, and #143's C (save chunk 16 KiB, pieces 32 KiB, the
+# 36,864 B requests #143 refused) replayed as it ran ("before": the save during
+# the refresh while the old and the new directory are live) and with the save's
+# gate ("gate": the save after the old directory is released and the region has
+# room), each without and with #145's code changes ("fix": row chunks of 30,720 B, the
+# per-relay indexes and the export table in pieces of 16 KiB or less). "gate fix"
+# must give 0 refusals in every run (asserted); the others are printed.
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
+    -DCONFIG_SIMPLEGO_TOR_ZONES_141=0 -DCONFIG_SIMPLEGO_TOR_TAGS_141=0 -DCONFIG_SIMPLEGO_TOR_LABELS_145=1 \
+    "$here/test_zones_141.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_labels_145"
+r145_bad=0
+for cal in base heavy; do for seed in 141 7 99 1 2 3 4 5 6 8; do
+    "$out/test_labels_145" $seed $cal chunk=16384 piece=32768 r145 page=0 | grep -E "R145|FAIL" || true
+    "$out/test_labels_145" $seed $cal chunk=16384 piece=32768 r145 page=0 gate | grep -E "R145|FAIL" || true
+    "$out/test_labels_145" $seed $cal chunk=16384 piece=32768 r145 fix | grep -E "R145|FAIL" || true
+    if ! "$out/test_labels_145" $seed $cal chunk=16384 piece=32768 r145 gate fix > "$out/r145.txt"; then r145_bad=$((r145_bad + 1)); fi
+    grep -E "R145|C gate|FAIL" "$out/r145.txt"
+done; done
+grep -E "labels:" "$out/r145.txt"
+echo "#145 replay: $r145_bad of 20 runs with the gate failed (refusals or a put-off save)"
+[ "$r142_bad" -eq 0 ] && [ "$r145_bad" -eq 0 ]

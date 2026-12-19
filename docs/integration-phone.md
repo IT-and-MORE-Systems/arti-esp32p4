@@ -954,3 +954,22 @@ sections 27.x above.
    `simplego_tor_region_wipe()` after the stop clears them.
 3. **Caller tags do not resolve on this chip.** The tags of #141 (a lab feature, off in this archive) could not
    name their callers on the esp32p4, so the leak's owner is still not named.
+
+## 29. Archive 0.145.0: save gate and activity tables in pieces (#147)
+
+Archive **0.145.0** replaces 0.142.0. Built from the lab state r145a (lab commit 5e0a492), labels off. Desk series for r145a
+([#147 results](engineering/147-board-r145a-results.md)): L, A, C, B all with refused 0, escapes 0, region peak 7.15 to 7.41 MB of 8,000,000 B,
+every save done (after a refresh under load 9.3 min after READY), no stack overflow; the four host tests pass in release.
+
+| | |
+| --- | --- |
+| Archive 0.145.0 | 65,392,514 B, SHA-256 `070bbbcdc7b12c668613f35509b14a8fbf881c1882378d83145f187764c0ef26`, pinned in `prebuilt/archive.cmake`; no `SG145` rows; Phone link check **PASS** (build only) |
+
+- **No change for the Phone's calls** (same region, wipe, wraps and formats as section 28).
+- Directory tables (rows, per-relay indexes, export table) are allocated in pieces of at most 30,720 B; a save starts only when one directory
+  is alive and the region has at least 1,048,576 B free with a 131,072 B block (row `dir_save_deferred` with the reason otherwise).
+- The archive calls `sgtor_label_set` (provided by `sg_tor_arena.c`, a no-op with labels off).
+- **Open points of section 28:** point 1 (refused after a refresh under load) did not occur (0 of 1 under load, 0 of 1 cold under load);
+  point 2 (small leak) remains: about 19 blocks and 1.4 KB per stop/start cycle, internal RAM flat, cleared by the wipe; its owner is still
+  not named. Debug host builds of `pack_109` and `cons_round_trip` still overflow the `dirpack` stack (release passes).
+

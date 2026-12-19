@@ -148,6 +148,8 @@ const STACK_DIRPRE_133: usize = 36 * 1024;
 const STACK_DIRSNAP_133: usize = 36 * 1024;
 unsafe extern "C" {
     fn sgtor_stacks_133() -> i32;
+    /// #145: the calling thread's activity for the region's labels (sg_tor_arena.c; a no-op without labels).
+    fn sgtor_label_set(a: u8) -> u8;
 }
 fn stacks_133() -> bool { unsafe { sgtor_stacks_133() != 0 } }
 
@@ -626,7 +628,10 @@ fn start(provision: bool) -> i32 {
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
     board::thread_next(c"tor-main", stack_main());
+    // #145 LAB: the region's allocator learns each thread's activity.
+    arti_client::lab_observe::prof::activity::set_hook(|a| unsafe { sgtor_label_set(a) });
     let thread = std::thread::Builder::new().name("tor".into()).stack_size(stack_main()).spawn(move || {
+        arti_client::lab_observe::prof::activity::set(arti_client::lab_observe::prof::activity::START);
         let sink = svc().sink.clone();
         let rc = match session(stop2, provision) {
             Ok(()) => { st::set_svc(st::SVC_OFF); t::set_status(t::STATE_OFF, 0, "Tor off"); 0 }
@@ -937,7 +942,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     board::thread_next(c"tor-rt", RUNTIME_STACK);
     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2).max_blocking_threads(2).thread_stack_size(RUNTIME_STACK)
-        .on_thread_start(|| set_priority(0))
+        .on_thread_start(|| {
+            set_priority(0);
+            // #145 LAB: the runtime's threads: channels, circuits and the
+            // downloads' network work, unless a directory part sets its own.
+            arti_client::lab_observe::prof::activity::set(arti_client::lab_observe::prof::activity::CIRCUIT);
+        })
         .enable_time().build()?;
     let run_sink = sink.clone();
     let counters = s.wire.clone();
@@ -1216,6 +1226,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 let mut next = Instant::now() + Duration::from_secs(20);
                 let mut deferred = 0u32;
                 let mut waited = 0u32;
+                let mut gate_deferred = 0u32;
                 let mut seen_complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
                 while !snap_stop.load(Relaxed) {
                     std::thread::sleep(Duration::from_millis(500));
@@ -1230,6 +1241,25 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         // place; it waits only while a start or refresh holds that
                         // place, and runs right after (checked every 0.5 s).
                         // #121: only when a save is due (decided without the place).
+                        // #145: and only when the directory before the one in use is
+                        // gone and the region has room (a refresh's old and new
+                        // directories are never both live during a save); else put
+                        // off with a row naming the reason (the first and every
+                        // tenth), checked again in 5 s.
+                        if warm::save_due(&policy, false) != warm::Due::Nothing {
+                            let dirs_live = tor_netdir::compact::lab_live_dirs();
+                            if let Some(reason) = warm::save_gate_145(dirs_live, free, largest) {
+                                gate_deferred += 1;
+                                next = Instant::now() + Duration::from_secs(5);
+                                if gate_deferred % 10 == 1 {
+                                    sink.emit(json!({"event":"dir_save_deferred","reason":reason,"dirs_live":dirs_live,
+                                                     "psram":[free, largest],
+                                                     "need":[warm::SAVE_GATE_FREE_145, warm::SAVE_GATE_LARGEST_145],
+                                                     "deferred_145":gate_deferred}));
+                                }
+                                continue;
+                            }
+                        }
                         if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
                             waited += 1; next = Instant::now(); continue;
                         }
@@ -1251,6 +1281,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         // Taken between the check and the save: check again shortly.
                         if row["event"] == "dir_save_waiting" { next = Instant::now(); waited += 1; continue; }
                         row["waited_text_place"] = json!(waited);
+                        row["deferred_145"] = json!(gate_deferred);
+                        row["dirs_live"] = json!(tor_netdir::compact::lab_live_dirs());
                         row["deferred_low_memory"] = json!(deferred);
                         row["psram_before"] = json!([free, largest]);
                         row["need"] = { let n = warm::save_need(crate::alloc::one::on()); json!([n.0, n.1]) };

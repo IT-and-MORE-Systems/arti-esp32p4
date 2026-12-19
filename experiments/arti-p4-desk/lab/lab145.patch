@@ -1,0 +1,782 @@
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 6b259c4..6caec28 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -1179,7 +1179,11 @@ async fn lab_stream_round<R: Runtime>(
+         match r {
+             Ok((request, response)) if response.status_code() == 200 => {
+                 lab_apply_response(dirmgr, state, attempt_id, request, response, n_errors, true).await?;
+-                propagate_fatal_errors!(apply_state(dirmgr, state, attempt_id));
++                {
++                    // LAB #145: the directory change applied (the new directory put in use).
++                    let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::NETDIR_SWAP);
++                    propagate_fatal_errors!(apply_state(dirmgr, state, attempt_id));
++                }
+                 if state.is_ready(Readiness::Usable) {
+                     if let Some(tx) = tx_usable.take() {
+                         tor_llcrypto::lab_prof::event("usable_in_round", round_kind, got as u64);
+@@ -1258,7 +1262,11 @@ pub(crate) async fn download<R: Runtime>(
+         // state must never grow, then we'll need to move it inside.
+         let mut now = update_state(&upgrade_weak_ref(&dirmgr)?, attempt_id, state)?;
+ 
+-        apply_state(&upgrade_weak_ref(&dirmgr)?, state, attempt_id)?;
++        {
++            // LAB #145: the directory change applied (the new directory put in use).
++            let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::NETDIR_SWAP);
++            apply_state(&upgrade_weak_ref(&dirmgr)?, state, attempt_id)?;
++        }
+ 
+         // Skip the downloads if we can...
+ 
+@@ -1306,7 +1314,11 @@ pub(crate) async fn download<R: Runtime>(
+                 DownloadOutcome::Applied => {}
+             }
+ 
+-            propagate_fatal_errors!(apply_state(&upgrade_weak_ref(&dirmgr)?, state, attempt_id));
++            {
++                // LAB #145: the directory change applied (the new directory put in use).
++                let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::NETDIR_SWAP);
++                propagate_fatal_errors!(apply_state(&upgrade_weak_ref(&dirmgr)?, state, attempt_id));
++            }
+ 
+             // Exit if the download is complete. Report usable-ness if appropriate.
+             match advance_state(state, attempt_id) {
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index 0c83c29..74a0d3b 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -76,20 +76,25 @@ pub struct Span {
+     part: usize,
+     t0: Instant,
+     bytes: u64,
++    /// #145: the thread's activity before this span set its own (None: unchanged).
++    act_was: Option<u8>,
+ }
+ 
+ /// Start timing `part`.
+ pub fn span(part: usize) -> Span {
+-    Span { part, t0: Instant::now(), bytes: 0 }
++    Span { part, t0: Instant::now(), bytes: 0, act_was: activity::of_part(part).map(activity::set) }
+ }
+ 
+ /// Start timing `part` over `bytes` of input.
+ pub fn span_bytes(part: usize, bytes: usize) -> Span {
+-    Span { part, t0: Instant::now(), bytes: bytes as u64 }
++    Span { part, t0: Instant::now(), bytes: bytes as u64, act_was: activity::of_part(part).map(activity::set) }
+ }
+ 
+ impl Drop for Span {
+     fn drop(&mut self) {
++        if let Some(a) = self.act_was {
++            activity::set(a);
++        }
+         let ns = self.t0.elapsed().as_nanos() as u64;
+         if let Ok(mut a) = ACC.lock() {
+             if self.part < N {
+@@ -345,3 +350,96 @@ pub mod text_place {
+         }
+     }
+ }
++
++/// #145 LAB: the current activity of a thread, for the region's labels (each
++/// region block carries the activity that made it; counts per activity). Set
++/// at phase boundaries: every [`Span`] of a directory part sets the activity of
++/// its part for its lifetime (nested spans restore the outer one); threads and
++/// callers outside the directory code set theirs with [`enter`]. The hook (set
++/// once by the board) tells the region's allocator; without it only this
++/// thread-local holds it (host tests). Numbers only.
++pub mod activity {
++    use std::cell::Cell;
++    use std::sync::OnceLock;
++
++    /// Nothing set.
++    pub const NONE: u8 = 0;
++    /// Network work of a directory download (the runtime's threads by default).
++    pub const DOWNLOAD: u8 = 1;
++    /// A response body decompressed.
++    pub const DECODE: u8 = 2;
++    /// Documents parsed and checked (consensus, certificates, microdescriptors).
++    pub const PARSE: u8 = 3;
++    /// A new directory built (rows, microdescriptors added).
++    pub const NETDIR_BUILD: u8 = 4;
++    /// A consensus diff applied.
++    pub const REFRESH_APPLY: u8 = 5;
++    /// A directory change applied (the new directory put in use).
++    pub const NETDIR_SWAP: u8 = 6;
++    /// The directory saved (slot).
++    pub const SAVE: u8 = 7;
++    /// The compact file written or read.
++    pub const COMPACT: u8 = 8;
++    /// Documents to or from the store (card, flash).
++    pub const STORE: u8 = 9;
++    /// Channels and circuits (the runtime's threads outside a directory part).
++    pub const CIRCUIT: u8 = 10;
++    /// The start (bootstrap from the store, client set up).
++    pub const START: u8 = 11;
++    /// Nothing scheduled (the service loop after READY).
++    pub const IDLE: u8 = 12;
++    /// Names, as the desk's rows print them.
++    pub const NAMES: [&str; 13] = ["none", "download", "decode", "parse", "netdir_build", "refresh_apply", "netdir_swap",
++                                   "save", "compact", "store", "circuit", "start", "idle"];
++
++    static HOOK: OnceLock<fn(u8) -> u8> = OnceLock::new();
++    thread_local! {
++        static CUR: Cell<u8> = const { Cell::new(NONE) };
++    }
++    /// The board's allocator hook (set once).
++    pub fn set_hook(f: fn(u8) -> u8) {
++        let _ = HOOK.set(f);
++    }
++    /// Set this thread's activity; returns the one before. With the hook, the hook's
++    /// side (the region's per-thread label) holds it and no thread-local of ours is made.
++    pub fn set(a: u8) -> u8 {
++        if let Some(f) = HOOK.get() {
++            return f(a);
++        }
++        CUR.try_with(|c| c.replace(a)).unwrap_or(NONE)
++    }
++    /// This thread's activity.
++    pub fn current() -> u8 {
++        if let Some(f) = HOOK.get() {
++            let a = f(NONE);
++            f(a);
++            return a;
++        }
++        CUR.try_with(|c| c.get()).unwrap_or(NONE)
++    }
++    /// The activity of a timed part (None: the part does not change it).
++    pub fn of_part(part: usize) -> Option<u8> {
++        Some(match part {
++            0 | 1 | 10 | 11 | 12 | 28 => STORE,
++            2..=9 | 13 | 14 | 24 | 32 => PARSE,
++            15 | 18 | 25 | 26 | 27 => NETDIR_BUILD,
++            16 | 17 | 20 => START,
++            19 => NETDIR_SWAP,
++            29 => REFRESH_APPLY,
++            30 | 31 => DECODE,
++            _ => return None,
++        })
++    }
++    /// An activity for a scope: set now, the one before restored on drop.
++    #[must_use]
++    pub struct Guard(u8);
++    impl Drop for Guard {
++        fn drop(&mut self) {
++            set(self.0);
++        }
++    }
++    /// Enter activity `a` until the guard drops.
++    pub fn enter(a: u8) -> Guard {
++        Guard(set(a))
++    }
++}
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 744bae6..33a1cf1 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -45,10 +45,66 @@ const NONE: u32 = u32::MAX;
+ /// Microdescriptor rows per chunk (`MdRow` is 76 B on 32-bit targets: 19,456 B a chunk).
+ const MD_CHUNK: usize = 256;
+ 
+-/// LAB #133: consensus rows per chunk (`CRow` is 80 B: 81,920 B a chunk). One vector of
+-/// every row was the largest single block of a warm start and a refresh on the board
+-/// (806,320 B for 10,079 relays, refused in a fragmented region, #132).
+-const CROW_CHUNK: usize = 1024;
++/// LAB #133: consensus rows per chunk. One vector of every row was the largest single
++/// block of a warm start and a refresh on the board (806,320 B for 10,079 relays, refused
++/// in a fragmented region, #132). LAB #145: 384 (`CRow` is 80 B: 30,720 B a chunk; 1,024
++/// before, 81,920 B, refused in #142's replay while a refresh builds its rows).
++const CROW_CHUNK: usize = 384;
++
++/// LAB #145: u32 entries per chunk of the per-relay indexes (16 KiB a chunk). Each of them
++/// was one vector of 4 B per relay (36,864 B for 9,216 relays: the size #143's refresh
++/// had refused 5 times), the ed25519 index one of 65,536 B, and a directory clone that
++/// gained a microdescriptor copied the whole vector (`Arc::make_mut`); now one chunk.
++const U32_CHUNK: usize = 4096;
++
++/// LAB #145: a vector in shared chunks of [`U32_CHUNK`] elements: a clone shares every
++/// chunk, a write copies only the chunk it changes. No block larger than one chunk.
++#[derive(Debug, Clone)]
++pub(crate) struct CowChunks<T: Clone> {
++    chunks: Vec<Arc<Vec<T>>>,
++    len: usize,
++}
++
++impl<T: Clone> CowChunks<T> {
++    /// `n` copies of `v`.
++    pub(crate) fn filled(n: usize, v: T) -> Self {
++        let mut chunks = Vec::with_capacity(n.div_ceil(U32_CHUNK));
++        let mut left = n;
++        while left > 0 {
++            let k = left.min(U32_CHUNK);
++            chunks.push(Arc::new(vec![v.clone(); k]));
++            left -= k;
++        }
++        CowChunks { chunks, len: n }
++    }
++    /// Elements.
++    pub(crate) fn len(&self) -> usize {
++        self.len
++    }
++    /// Element `i`.
++    pub(crate) fn get(&self, i: usize) -> Option<&T> {
++        self.chunks.get(i / U32_CHUNK)?.get(i % U32_CHUNK)
++    }
++    /// Set element `i` (copies its chunk if shared).
++    pub(crate) fn set(&mut self, i: usize, v: T) {
++        Arc::make_mut(&mut self.chunks[i / U32_CHUNK])[i % U32_CHUNK] = v;
++    }
++    /// Every element, in order.
++    pub(crate) fn iter(&self) -> impl Iterator<Item = &T> + '_ {
++        self.chunks.iter().flat_map(|c| c.iter())
++    }
++    /// Elements there is room for.
++    pub(crate) fn capacity(&self) -> usize {
++        self.chunks.iter().map(|c| c.capacity()).sum()
++    }
++}
++
++impl<T: Clone> std::ops::Index<usize> for CowChunks<T> {
++    type Output = T;
++    fn index(&self, i: usize) -> &T {
++        &self.chunks[i / U32_CHUNK][i % U32_CHUNK]
++    }
++}
+ 
+ /// LAB #133: a vector kept in chunks of at most [`CROW_CHUNK`] elements (no single block
+ /// larger than one chunk), with the vector's index, `get`, `iter` and `len`.
+@@ -111,6 +167,29 @@ impl<T> std::ops::Index<usize> for Chunked<T> {
+     }
+ }
+ 
++impl<T> std::ops::IndexMut<usize> for Chunked<T> {
++    fn index_mut(&mut self, i: usize) -> &mut T {
++        &mut self.chunks[i / CROW_CHUNK][i % CROW_CHUNK]
++    }
++}
++
++impl<T> Chunked<T> {
++    /// LAB #145: the index of the first element for which `f` is not `Less` (the
++    /// elements ordered by `f`), as `binary_search_by` (`Ok` when `f` is `Equal` there).
++    pub(crate) fn binary_search_by(&self, mut f: impl FnMut(&T) -> std::cmp::Ordering) -> Result<usize, usize> {
++        let (mut lo, mut hi) = (0usize, self.len);
++        while lo < hi {
++            let mid = lo + (hi - lo) / 2;
++            match f(&self[mid]) {
++                std::cmp::Ordering::Less => lo = mid + 1,
++                std::cmp::Ordering::Greater => hi = mid,
++                std::cmp::Ordering::Equal => return Ok(mid),
++            }
++        }
++        Err(lo)
++    }
++}
++
+ /// One router status of the consensus.
+ #[derive(Debug, Clone)]
+ pub(crate) struct CRow {
+@@ -198,24 +277,80 @@ pub(crate) struct Rows {
+     /// Addresses that do not pack (IPv6 with flow info or scope id).
+     rare: Vec<SocketAddr>,
+     /// Row indexes sorted by RSA id; for a duplicate id only the last row (as stock).
+-    by_rsa: Vec<u32>,
++    by_rsa: Chunked<u32>,
+     /// Row indexes sorted by microdescriptor digest; for a duplicate digest only the
+     /// last row (as stock): the rows whose microdescriptor is wanted.
+-    wanted: Vec<u32>,
++    wanted: Chunked<u32>,
++    /// LAB #145: counts this directory's rows while they live ([`lab_live_dirs`]).
++    _live: LiveDir,
++}
++
++/// LAB #145: directories (consensus rows) alive now: the one in use, and while a
++/// refresh builds or swaps a new one, also that one (or the old one, until its
++/// last holder lets it go). Counting only.
++static LIVE_DIRS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++/// LAB #145: one per [`Rows`] (not `Clone`: each instance is one directory's rows).
++#[derive(Debug)]
++struct LiveDir;
++impl LiveDir {
++    fn new() -> Self {
++        LIVE_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        LiveDir
++    }
++}
++impl Drop for LiveDir {
++    fn drop(&mut self) {
++        LIVE_DIRS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
++    }
++}
++/// LAB #145: the number of directories (consensus rows) alive now.
++pub fn lab_live_dirs() -> usize {
++    LIVE_DIRS.load(std::sync::atomic::Ordering::Relaxed)
+ }
+ 
+ /// Sort `0..n` by `key`, keep only the last index of each key (stock's
+ /// `collect::<HashMap>()` keeps the last insert).
+-fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K) -> Vec<u32> {
+-    let mut v: Vec<u32> = (0..n as u32).collect();
+-    // Stable: equal keys stay in row order.
+-    v.sort_by(|a, b| key(*a as usize).cmp(&key(*b as usize)));
+-    let mut out: Vec<u32> = Vec::with_capacity(v.len());
+-    for (i, &x) in v.iter().enumerate() {
+-        let last = v.get(i + 1).is_none_or(|&y| key(y as usize) != key(x as usize));
+-        if last {
+-            out.push(x);
++/// LAB #145: without a vector of `n` entries: runs of [`U32_CHUNK`] indexes in row order,
++/// each sorted stably, merged with ties to the earlier run (the order of one stable
++/// sort of `0..n`), the last of each key kept as it streams by.
++fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K) -> Chunked<u32> {
++    let mut runs: Vec<Vec<u32>> = (0..n)
++        .step_by(U32_CHUNK)
++        .map(|s| {
++            let mut v: Vec<u32> = (s as u32..(s + U32_CHUNK).min(n) as u32).collect();
++            // Stable: equal keys stay in row order.
++            v.sort_by(|a, b| key(*a as usize).cmp(&key(*b as usize)));
++            v
++        })
++        .collect();
++    let mut pos = vec![0usize; runs.len()];
++    let mut out: Chunked<u32> = Chunked::with_capacity(n);
++    let mut prev: Option<u32> = None;
++    loop {
++        // the run whose next index has the smallest key; ties: the earlier run
++        let mut best: Option<usize> = None;
++        for (r, run) in runs.iter().enumerate() {
++            let Some(&x) = run.get(pos[r]) else { continue };
++            if best.is_none_or(|b| key(x as usize) < key(runs[b][pos[b]] as usize)) {
++                best = Some(r);
++            }
++        }
++        let Some(b) = best else { break };
++        let x = runs[b][pos[b]];
++        pos[b] += 1;
++        if pos[b] == runs[b].len() {
++            runs[b] = Vec::new();
++            pos[b] = 0;
++        }
++        if let Some(p) = prev {
++            if key(p as usize) != key(x as usize) {
++                out.push(p);
++            }
+         }
++        prev = Some(x);
++    }
++    if let Some(p) = prev {
++        out.push(p);
+     }
+     out.shrink_to_fit();
+     out
+@@ -284,7 +419,7 @@ impl RowsBuilder {
+         protos.shrink_to_fit();
+         let by_rsa = sorted_last_wins(rows.len(), |i| rows[i].rsa);
+         let wanted = sorted_last_wins(rows.len(), |i| rows[i].digest);
+-        Rows { rows, protos, addrs, rare, by_rsa, wanted }
++        Rows { rows, protos, addrs, rare, by_rsa, wanted, _live: LiveDir::new() }
+     }
+ }
+ 
+@@ -556,8 +691,9 @@ impl<'a> MdView<'a> {
+ /// id is read from the row's microdescriptor.
+ #[derive(Debug, Clone)]
+ struct EdIndex {
+-    /// Row index or [`NONE`].
+-    slots: Vec<u32>,
++    /// Row index or [`NONE`]. LAB #145: in shared chunks (was one vector of 65,536 B
++    /// for 9,216 relays, copied whole by a clone that gained a microdescriptor).
++    slots: CowChunks<u32>,
+     /// Hasher.
+     hasher: std::collections::hash_map::RandomState,
+ }
+@@ -566,7 +702,7 @@ impl EdIndex {
+     /// An index for up to `n` entries (load factor at most 2/3).
+     fn new(n: usize) -> Self {
+         let cap = (n + n / 2 + 1).next_power_of_two().max(16);
+-        EdIndex { slots: vec![NONE; cap], hasher: Default::default() }
++        EdIndex { slots: CowChunks::filled(cap, NONE), hasher: Default::default() }
+     }
+     /// First slot for `ed`.
+     fn start(&self, ed: &Ed25519Identity) -> usize {
+@@ -590,7 +726,7 @@ impl EdIndex {
+ #[derive(Debug, Clone)]
+ pub(crate) struct Mds {
+     /// Per consensus row: index of its microdescriptor row, or [`NONE`].
+-    md_of: Arc<Vec<u32>>,
++    md_of: CowChunks<u32>,
+     /// Microdescriptor rows in arrival order, in chunks of [`MD_CHUNK`].
+     chunks: Vec<Arc<Vec<MdRow>>>,
+     /// Number of microdescriptor rows.
+@@ -604,7 +740,7 @@ pub(crate) struct Mds {
+ }
+ 
+ /// Look up the ed25519 id of consensus row `rs` (which has a microdescriptor).
+-fn ed_of<'a>(md_of: &'a [u32], chunks: &'a [Arc<Vec<MdRow>>], rs: u32) -> &'a Ed25519Identity {
++fn ed_of<'a>(md_of: &'a CowChunks<u32>, chunks: &'a [Arc<Vec<MdRow>>], rs: u32) -> &'a Ed25519Identity {
+     let m = md_of[rs as usize] as usize;
+     &chunks[m / MD_CHUNK][m % MD_CHUNK].ed
+ }
+@@ -613,7 +749,7 @@ impl Mds {
+     /// Empty, for `rows`.
+     pub(crate) fn new(rows: &Rows) -> Self {
+         Mds {
+-            md_of: Arc::new(vec![NONE; rows.len()]),
++            md_of: CowChunks::filled(rows.len(), NONE),
+             chunks: Vec::new(),
+             n_rows: 0,
+             t: Arc::new(MdTables::default()),
+@@ -661,10 +797,10 @@ impl Mds {
+         }
+         Arc::make_mut(self.chunks.last_mut().expect("chunk")).push(row);
+         self.n_rows += 1;
+-        Arc::make_mut(&mut self.md_of)[rs] = m as u32;
++        self.md_of.set(rs, m as u32);
+         self.n_missing -= 1;
+         let k = self.by_ed.find(&ed, |s| ed_of(&self.md_of, &self.chunks, s));
+-        Arc::make_mut(&mut self.by_ed).slots[k] = rs as u32;
++        Arc::make_mut(&mut self.by_ed).slots.set(k, rs as u32);
+     }
+ 
+     /// Intern the side values of a microdescriptor; copy the tables only for a new value.
+@@ -800,7 +936,11 @@ impl Mds {
+     pub(crate) fn export(&self, rows: &Rows, w: &mut dyn std::io::Write) -> std::io::Result<usize> {
+         use std::str::FromStr;
+         // Consensus row of each microdescriptor row.
+-        let mut rs_of = vec![NONE; self.n_rows];
++        // LAB #145: in chunks (one vector of 4 B per row before).
++        let mut rs_of: Chunked<u32> = Chunked::with_capacity(self.n_rows);
++        for _ in 0..self.n_rows {
++            rs_of.push(NONE);
++        }
+         for (rs, &m) in self.md_of.iter().enumerate() {
+             if m != NONE {
+                 rs_of[m as usize] = rs as u32;
+@@ -833,7 +973,9 @@ impl Mds {
+             }
+             Ok(*slot)
+         }
+-        let mut remapped = Vec::with_capacity(self.n_rows);
++        // LAB #145: in chunks (one vector of 12 B per row before: 110,592 B for 9,216 rows,
++        // the save's largest request in #142's replay and its tags).
++        let mut remapped: Chunked<(u32, u32, u32)> = Chunked::with_capacity(self.n_rows);
+         for m in 0..self.n_rows {
+             let row = &self.chunks[m / MD_CHUNK][m % MD_CHUNK];
+             let f = take(row.family, &mut fam_new, &mut fam_order, &fam_text, &mut fam_seen)?;
+@@ -995,3 +1137,54 @@ impl Mds {
+         self.push(rs, row);
+     }
+ }
++
++#[cfg(test)]
++mod lab145_tests {
++    #![allow(clippy::unwrap_used)]
++    use super::*;
++
++    /// The one-vector version of `sorted_last_wins` (before #145).
++    fn reference<K: Ord>(n: usize, key: impl Fn(usize) -> K) -> Vec<u32> {
++        let mut v: Vec<u32> = (0..n as u32).collect();
++        v.sort_by(|a, b| key(*a as usize).cmp(&key(*b as usize)));
++        let mut out = Vec::new();
++        for (i, &x) in v.iter().enumerate() {
++            if v.get(i + 1).is_none_or(|&y| key(y as usize) != key(x as usize)) {
++                out.push(x);
++            }
++        }
++        out
++    }
++
++    #[test]
++    fn sorted_last_wins_as_one_vector_145() {
++        for &n in &[0usize, 1, 7, U32_CHUNK - 1, U32_CHUNK, U32_CHUNK + 1, 3 * U32_CHUNK + 17, 9216] {
++            for m in [1u64, 3, 97, 5000, u64::MAX] {
++                // keys with many duplicates across runs (pseudo-random, fixed)
++                let keys: Vec<u64> = (0..n as u64).map(|i| (i.wrapping_mul(2654435761) ^ (i >> 3)) % m).collect();
++                let got: Vec<u32> = sorted_last_wins(n, |i| keys[i]).iter().copied().collect();
++                assert_eq!(got, reference(n, |i| keys[i]), "n {n} m {m}");
++            }
++        }
++    }
++
++    #[test]
++    fn chunked_search_and_cow_145() {
++        let mut c: Chunked<u32> = Chunked::with_capacity(1000);
++        for i in 0..1000u32 {
++            c.push(i * 2);
++        }
++        let v: Vec<u32> = c.iter().copied().collect();
++        for x in [0u32, 1, 2, 999, 1998, 1999, 5000] {
++            assert_eq!(c.binary_search_by(|e| e.cmp(&x)), v.binary_search(&x), "{x}");
++        }
++        let a = CowChunks::filled(3 * U32_CHUNK + 5, NONE);
++        let mut b = a.clone();
++        b.set(U32_CHUNK + 1, 7);
++        assert_eq!(a[U32_CHUNK + 1], NONE);
++        assert_eq!(b[U32_CHUNK + 1], 7);
++        assert!(Arc::ptr_eq(&a.chunks[0], &b.chunks[0]) && !Arc::ptr_eq(&a.chunks[1], &b.chunks[1]));
++        assert_eq!(b.len(), 3 * U32_CHUNK + 5);
++        assert_eq!(b.iter().filter(|&&x| x == 7).count(), 1);
++    }
++}
+diff --git a/crates/tor-netdir/tests/lab_live_145.rs b/crates/tor-netdir/tests/lab_live_145.rs
+new file mode 100644
+index 0000000..1a2e884
+--- /dev/null
++++ b/crates/tor-netdir/tests/lab_live_145.rs
+@@ -0,0 +1,24 @@
++//! LAB #145: `compact::lab_live_dirs` counts each directory's rows while they
++//! live: a clone of a directory shares them, a second directory adds one, and
++//! the count falls when the last holder of a directory lets it go. (Its own
++//! test binary: the count is process-wide.)
++#![cfg(feature = "testing")]
++use tor_netdir::compact::lab_live_dirs;
++use tor_netdir::testnet;
++
++#[test]
++fn live_dirs_145() {
++    assert_eq!(lab_live_dirs(), 0);
++    let a = testnet::construct_netdir().unwrap_if_sufficient().unwrap();
++    assert_eq!(lab_live_dirs(), 1);
++    let a2 = std::sync::Arc::new(a.clone());
++    assert_eq!(lab_live_dirs(), 1, "a clone shares its directory's rows");
++    let b = testnet::construct_netdir().unwrap_if_sufficient().unwrap();
++    assert_eq!(lab_live_dirs(), 2, "old and new directory both live");
++    drop(a);
++    assert_eq!(lab_live_dirs(), 2, "still held");
++    drop(a2);
++    assert_eq!(lab_live_dirs(), 1, "the old directory released");
++    drop(b);
++    assert_eq!(lab_live_dirs(), 0);
++}
+diff --git a/p4-tor/src/sgtor/board_smp.rs b/p4-tor/src/sgtor/board_smp.rs
+index c70e4ab..5980d72 100644
+--- a/p4-tor/src/sgtor/board_smp.rs
++++ b/p4-tor/src/sgtor/board_smp.rs
+@@ -148,6 +148,8 @@ const STACK_DIRPRE_133: usize = 36 * 1024;
+ const STACK_DIRSNAP_133: usize = 36 * 1024;
+ unsafe extern "C" {
+     fn sgtor_stacks_133() -> i32;
++    /// #145: the calling thread's activity for the region's labels (sg_tor_arena.c; a no-op without labels).
++    fn sgtor_label_set(a: u8) -> u8;
+ }
+ fn stacks_133() -> bool { unsafe { sgtor_stacks_133() != 0 } }
+ 
+@@ -626,7 +628,10 @@ fn start(provision: bool) -> i32 {
+     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
+     // #112: its own name, the Kconfig priority and core (FreeRTOS).
+     board::thread_next(c"tor-main", stack_main());
++    // #145 LAB: the region's allocator learns each thread's activity.
++    arti_client::lab_observe::prof::activity::set_hook(|a| unsafe { sgtor_label_set(a) });
+     let thread = std::thread::Builder::new().name("tor".into()).stack_size(stack_main()).spawn(move || {
++        arti_client::lab_observe::prof::activity::set(arti_client::lab_observe::prof::activity::START);
+         let sink = svc().sink.clone();
+         let rc = match session(stop2, provision) {
+             Ok(()) => { st::set_svc(st::SVC_OFF); t::set_status(t::STATE_OFF, 0, "Tor off"); 0 }
+@@ -937,7 +942,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+     board::thread_next(c"tor-rt", RUNTIME_STACK);
+     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
+         .worker_threads(2).max_blocking_threads(2).thread_stack_size(RUNTIME_STACK)
+-        .on_thread_start(|| set_priority(0))
++        .on_thread_start(|| {
++            set_priority(0);
++            // #145 LAB: the runtime's threads: channels, circuits and the
++            // downloads' network work, unless a directory part sets its own.
++            arti_client::lab_observe::prof::activity::set(arti_client::lab_observe::prof::activity::CIRCUIT);
++        })
+         .enable_time().build()?;
+     let run_sink = sink.clone();
+     let counters = s.wire.clone();
+@@ -1216,6 +1226,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                 let mut next = Instant::now() + Duration::from_secs(20);
+                 let mut deferred = 0u32;
+                 let mut waited = 0u32;
++                let mut gate_deferred = 0u32;
+                 let mut seen_complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
+                 while !snap_stop.load(Relaxed) {
+                     std::thread::sleep(Duration::from_millis(500));
+@@ -1230,6 +1241,25 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                         // place; it waits only while a start or refresh holds that
+                         // place, and runs right after (checked every 0.5 s).
+                         // #121: only when a save is due (decided without the place).
++                        // #145: and only when the directory before the one in use is
++                        // gone and the region has room (a refresh's old and new
++                        // directories are never both live during a save); else put
++                        // off with a row naming the reason (the first and every
++                        // tenth), checked again in 5 s.
++                        if warm::save_due(&policy, false) != warm::Due::Nothing {
++                            let dirs_live = tor_netdir::compact::lab_live_dirs();
++                            if let Some(reason) = warm::save_gate_145(dirs_live, free, largest) {
++                                gate_deferred += 1;
++                                next = Instant::now() + Duration::from_secs(5);
++                                if gate_deferred % 10 == 1 {
++                                    sink.emit(json!({"event":"dir_save_deferred","reason":reason,"dirs_live":dirs_live,
++                                                     "psram":[free, largest],
++                                                     "need":[warm::SAVE_GATE_FREE_145, warm::SAVE_GATE_LARGEST_145],
++                                                     "deferred_145":gate_deferred}));
++                                }
++                                continue;
++                            }
++                        }
+                         if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
+                             waited += 1; next = Instant::now(); continue;
+                         }
+@@ -1251,6 +1281,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                         // Taken between the check and the save: check again shortly.
+                         if row["event"] == "dir_save_waiting" { next = Instant::now(); waited += 1; continue; }
+                         row["waited_text_place"] = json!(waited);
++                        row["deferred_145"] = json!(gate_deferred);
++                        row["dirs_live"] = json!(tor_netdir::compact::lab_live_dirs());
+                         row["deferred_low_memory"] = json!(deferred);
+                         row["psram_before"] = json!([free, largest]);
+                         row["need"] = { let n = warm::save_need(crate::alloc::one::on()); json!([n.0, n.1]) };
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index 25f874a..b78cf93 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -220,6 +220,31 @@ pub fn save_room(free: i64, largest: i64, one_region: bool) -> bool {
+     free >= need_free && largest >= need_largest
+ }
+ 
++/// #145: with one region, a save starts only when the directory before the one
++/// in use is gone (one directory alive: a refresh's old and new directories are
++/// never both live during a save) and the region has room. #143's C: the save
++/// ran during the refresh with both directories live and the largest free block
++/// at 35,840 B; 5 requests of 36,864 B were refused.
++/// Free: the region's reserve plus 768 KiB (the save's working set with 16 KiB
++/// chunks, #142b, stays below it in every replay); largest: 128 KiB (the save's
++/// largest request is the 110,592 B block, #142).
++pub const SAVE_GATE_FREE_145: i64 = crate::alloc::one::RESERVE as i64 + 768 * 1024;
++pub const SAVE_GATE_LARGEST_145: i64 = 128 * 1024;
++/// #145: why a due save waits (None: it may start). `dirs_live`: directories
++/// alive now (`tor_netdir::compact::lab_live_dirs`); `free`, `largest`: the
++/// region's.
++pub fn save_gate_145(dirs_live: usize, free: i64, largest: i64) -> Option<&'static str> {
++    if dirs_live > 1 {
++        Some("old directory live")
++    } else if free < SAVE_GATE_FREE_145 {
++        Some("region free below threshold")
++    } else if largest < SAVE_GATE_LARGEST_145 {
++        Some("region largest block below threshold")
++    } else {
++        None
++    }
++}
++
+ /// #135: [free, largest] the filter asks for.
+ pub fn save_need(one_region: bool) -> (i64, i64) {
+     if one_region { (SAVE_NEED_FREE_REGION, SAVE_NEED_LARGEST_REGION) } else { (SAVE_NEED_FREE, SAVE_NEED_LARGEST) }
+@@ -303,6 +328,8 @@ pub fn save_due(policy: &Mutex<DirPolicy>, force: bool) -> Due {
+ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &DurableStateMgr,
+                   force: bool, pause: &dyn Fn()) -> Option<Value> {
+     use std::sync::atomic::Ordering::Relaxed;
++    // #145 LAB: the region's blocks of this scope are the save's.
++    let _act = arti_client::lab_observe::prof::activity::enter(arti_client::lab_observe::prof::activity::SAVE);
+     // #121: decide first; the place is taken only for a save (or the
+     // once-per-session compact check), never for a check that does nothing.
+     CHECKS[0].fetch_add(1, Relaxed);
+@@ -444,6 +471,7 @@ fn maybe_save_inner(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Dura
+ 
+ /// #118: write the compact file of the newest slot from the directory in use.
+ fn write_compact(dir: &dirflash::Dir, state: &DurableStateMgr, pause: &dyn Fn()) -> Value {
++    let _act = arti_client::lab_observe::prof::activity::enter(arti_client::lab_observe::prof::activity::COMPACT);
+     let Some(nd) = arti_client::lab_observe::dir_pre::current_netdir() else {
+         return json!({"error":"no directory in use"});
+     };
+diff --git a/p4-tor/tests/gate_145.rs b/p4-tor/tests/gate_145.rs
+new file mode 100644
+index 0000000..484f690
+--- /dev/null
++++ b/p4-tor/tests/gate_145.rs
+@@ -0,0 +1,94 @@
++//! #145: the save gate and the activity labels (host).
++//!
++//! 1. `warm::save_gate_145`: a due save waits while more than one directory is
++//!    alive (a refresh's old and new directories) or the region is below the
++//!    stated thresholds, and names the reason; it may start only with one
++//!    directory and room. #143 C's figures (largest free 35,840 B during the
++//!    refresh) are put off.
++//! 2. Activity labels: a directory part's span sets its activity for its
++//!    lifetime and restores the one before (nested); `enter` the same; the
++//!    board's hook sees every change.
++use arti_client::lab_observe::prof::{self, activity as act};
++use p4_tor::warm;
++use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++
++#[test]
++fn save_gate_145() {
++    let room = (warm::SAVE_GATE_FREE_145, warm::SAVE_GATE_LARGEST_145);
++    assert_eq!(warm::save_gate_145(1, room.0, room.1), None);
++    assert_eq!(warm::save_gate_145(2, i64::MAX, i64::MAX), Some("old directory live"));
++    assert_eq!(warm::save_gate_145(3, room.0, room.1), Some("old directory live"));
++    assert_eq!(warm::save_gate_145(1, room.0 - 1, room.1), Some("region free below threshold"));
++    assert_eq!(warm::save_gate_145(1, room.0, room.1 - 1), Some("region largest block below threshold"));
++    // #143 C during the refresh: 699,004 B free at the peak, largest free 35,840 B, two directories.
++    assert!(warm::save_gate_145(2, 699_004, 35_840).is_some());
++    assert!(warm::save_gate_145(1, 699_004, 35_840).is_some());
++    // After the old directory went (A's lowest largest block 655,360 B, B's free 1,078,012 B at its peak).
++    assert_eq!(warm::save_gate_145(1, 1_078_012, 655_360), None);
++    // The save's largest request (110,592 B) and its 16 KiB chunks fit under the thresholds.
++    assert!(warm::SAVE_GATE_LARGEST_145 >= 110_592 + 16);
++}
++
++static HOOK_CALLS: AtomicU32 = AtomicU32::new(0);
++static HOOK_LAST: AtomicU32 = AtomicU32::new(0);
++thread_local! {
++    /// The board's per-thread label (sg_tor_arena.c's `__thread`), emulated.
++    static LABEL: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
++}
++fn hook(a: u8) -> u8 {
++    HOOK_CALLS.fetch_add(1, Relaxed);
++    HOOK_LAST.store(a as u32, Relaxed);
++    LABEL.with(|l| l.replace(a))
++}
++
++#[test]
++fn labels_145() {
++    act::set_hook(hook);
++    std::thread::spawn(|| {
++        assert_eq!(act::current(), act::NONE);
++        {
++            let _s = act::enter(act::SAVE);
++            assert_eq!(act::current(), act::SAVE);
++            assert_eq!(HOOK_LAST.load(Relaxed), act::SAVE as u32);
++            {
++                let _c = act::enter(act::COMPACT);
++                assert_eq!(act::current(), act::COMPACT);
++            }
++            assert_eq!(act::current(), act::SAVE);
++        }
++        assert_eq!(act::current(), act::NONE);
++        // spans: consensus parse (3) inside a diff applied (29) inside the swap (19)
++        {
++            let _a = prof::span(19);
++            assert_eq!(act::current(), act::NETDIR_SWAP);
++            {
++                let _b = prof::span_bytes(29, 10);
++                assert_eq!(act::current(), act::REFRESH_APPLY);
++                {
++                    let _c = prof::span_bytes(3, 10);
++                    assert_eq!(act::current(), act::PARSE);
++                    // a part without an activity (rsa_hw) leaves it
++                    let _d = prof::span(23);
++                    assert_eq!(act::current(), act::PARSE);
++                }
++                assert_eq!(act::current(), act::REFRESH_APPLY);
++            }
++            assert_eq!(act::current(), act::NETDIR_SWAP);
++        }
++        assert_eq!(act::current(), act::NONE);
++        assert_eq!(HOOK_LAST.load(Relaxed), act::NONE as u32);
++        // another thread's label is its own
++        let _s = act::enter(act::DECODE);
++        std::thread::spawn(|| assert_eq!(act::current(), act::NONE)).join().unwrap();
++        assert_eq!(act::current(), act::DECODE);
++    })
++    .join()
++    .unwrap();
++    assert!(HOOK_CALLS.load(Relaxed) >= 12);
++    // every part's activity is a named one
++    for p in 0..prof::N {
++        if let Some(a) = act::of_part(p) {
++            assert!((a as usize) < act::NAMES.len() && a != act::NONE, "part {p}");
++        }
++    }
++}

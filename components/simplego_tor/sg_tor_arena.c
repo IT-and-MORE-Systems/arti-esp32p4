@@ -136,6 +136,21 @@ static const uint32_t s_large_caps[3] = { SGTOR_CAP_LARGE, 0, 0 };
 #define SGTOR_TAG_MIN ((size_t)64u * 1024u)
 static void tag_made(void *p, size_t bytes);
 static void tag_gone(void *p);
+/* #145: activity labels (lab, Kconfig SIMPLEGO_TOR_LABELS_145): Tor's code
+ * names its current activity per thread (sgtor_label_set, at its phase
+ * boundaries); every region block carries the activity that made it, and the
+ * region counts per activity: requests, bytes, live blocks and bytes, peak,
+ * refusals with their sizes, and what each activity held at the region's peak.
+ * Replaces #141's return-address tags, which do not resolve on the chip. */
+#ifndef CONFIG_SIMPLEGO_TOR_LABELS_145
+#define CONFIG_SIMPLEGO_TOR_LABELS_145 0
+#endif
+static void label_made(void *p);
+static void label_gone(void *p);
+static void label_refused(size_t bytes);
+static void label_peak(void);
+static void labels_init(void);
+static void labels_begin(void);
 
 /* Every heap_caps_malloc() of the image passes here (-Wl,--wrap, CMakeLists).
  * Only Tor's stack request (SGTOR_CAPS_STACK, made by FreeRTOS for a thread
@@ -271,6 +286,7 @@ esp_err_t simplego_tor_set_arena(void *base, size_t len)
     size_t a = 0;
     if (esp_cache_get_alignment(MALLOC_CAP_SPIRAM, &a) == ESP_OK && a >= 4 && (a & (a - 1)) == 0) R.dma_align = a;
     tags_init();
+    labels_init();
     atomic_store(&R.on, true);
     return ESP_OK;
 }
@@ -428,8 +444,10 @@ static void atomic_max(atomic_size_t *a, size_t v)
 static void after_region_alloc(void)
 {
     size_t f = free_now();
-    atomic_max(&R.peak, R.len > f ? R.len - f : 0);
-    atomic_max(&R.peak_boot, R.len > f ? R.len - f : 0);
+    size_t used = R.len > f ? R.len - f : 0;
+    if (CONFIG_SIMPLEGO_TOR_LABELS_145 && used > atomic_load_explicit(&R.peak, memory_order_relaxed)) label_peak();
+    atomic_max(&R.peak, used);
+    atomic_max(&R.peak_boot, used);
     if (f < SGTOR_REGION_RESERVE) {
         if (!atomic_exchange(&R.below, true)) atomic_fetch_add(&R.low, 1);
     } else if (f >= SGTOR_REGION_RESERVE + SGTOR_REGION_REARM) {
@@ -462,6 +480,7 @@ static size_t region_largest_raw(void)
 }
 static bool refuse(size_t bytes)
 {
+    label_refused(bytes);
     atomic_fetch_add(&R.refused, 1);
     atomic_store(&R.refused_size, bytes);
     size_t largest = atomic_load(&R.on) ? region_largest_raw() : 0;
@@ -584,6 +603,7 @@ void *sgtor_heap_alloc(size_t bytes, size_t align)
     if (p) {
         atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(p));
         tag_made(p, bytes);
+        label_made(p);
         op_end();
         after_region_alloc();
         return p;
@@ -607,6 +627,7 @@ void sgtor_heap_free(void *p)
     if (in_region(p)) {
         op_begin();
         tag_gone(p);
+        label_gone(p);
         large_freed(p);
         atomic_fetch_sub(&R.tor_bytes, heap_caps_get_allocated_size(p));
         heap_caps_free(p);
@@ -630,6 +651,7 @@ static void *region_realloc(void *p, size_t bytes, size_t before)
     bool was_large = p && heap_caps_get_allocated_size(p) >= SGTOR_LARGE_MIN;
     if (was_large) large_freed(p);
     tag_gone(p);   /* #141: made again below (moved or resized) */
+    if (p) label_gone(p);
     void *q;
     if (!large_on()) {
         q = heap_caps_realloc(p, bytes, SGTOR_CAPS_REGION);
@@ -647,8 +669,10 @@ static void *region_realloc(void *p, size_t bytes, size_t before)
         atomic_fetch_sub(&R.tor_bytes, before);
         large_made(q, bytes);
         tag_made(q, bytes);
+        label_made(q);
     } else if (p) {
         tag_made(p, heap_caps_get_allocated_size(p));   /* the old block stays */
+        label_made(p);
     }
     if (!q && was_large) {
         /* the old block stays: still live */
@@ -676,7 +700,7 @@ void *sgtor_heap_realloc(void *p, size_t bytes)
          * zeroed before it goes back to the device's heap. */
         op_begin();
         q = region_alloc(bytes, 0);
-        if (q) { atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(q)); tag_made(q, bytes); }
+        if (q) { atomic_fetch_add(&R.tor_bytes, heap_caps_get_allocated_size(q)); tag_made(q, bytes); label_made(q); }
         op_end();
         if (q) {
             size_t old = heap_caps_get_allocated_size(p);
@@ -1050,6 +1074,7 @@ void sgtor_arena_begin(void)
     if (atomic_load(&R.starts) > 1 && used > 0) atomic_fetch_add(&R.not_empty_at_start, 1);
     if (free_now() >= SGTOR_REGION_RESERVE + SGTOR_REGION_REARM) atomic_store(&R.below, false);
     tags_begin();   /* #141 (lab): the leftover table restarts */
+    labels_begin(); /* #145 (lab): the label table and the per-activity figures restart */
 }
 
 /* ---- #113/#114's place interface: unused since #130 ---------------------- */
@@ -1488,4 +1513,151 @@ size_t sgtor_leak_groups(sgtor_leak_group_t *out, size_t max, uint32_t *total, u
     (void)out; (void)max;
 #endif
     return k;
+}
+
+/* ---- #145: activity labels ------------------------------------------------ */
+#define SGTOR_LABELS 16
+#define SGTOR_LABEL_SLOTS 131072u   /* 512 KiB of the device's PSRAM, outside the region (lab) */
+#define SGTOR_LABEL_PROBE 64u
+#define SGTOR_LABEL_RLOG 16
+/* The lab's view of one activity (mirrored in the desk's lab113.c). */
+typedef struct {
+    uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max;
+} sgtor_label_row_t;
+#if CONFIG_SIMPLEGO_TOR_LABELS_145
+static __thread uint8_t label_cur;   /* the calling thread's activity (0: none set) */
+static struct sgtor_labels {
+    atomic_uint req[SGTOR_LABELS], kib[SGTOR_LABELS], live_n[SGTOR_LABELS], live_b[SGTOR_LABELS], peak_b[SGTOR_LABELS];
+    atomic_uint at_peak_b[SGTOR_LABELS], refused[SGTOR_LABELS], refused_max[SGTOR_LABELS];
+    atomic_uint lost, unknown_free, rlog_n;
+    atomic_uint rlog[SGTOR_LABEL_RLOG];   /* refused request: size << 4 | activity */
+    atomic_uint tab[SGTOR_LABEL_SLOTS];   /* 0 empty, 1 gone, else key << 8 | activity */
+} *LB;
+
+uint8_t sgtor_label_set(uint8_t a)
+{
+    uint8_t was = label_cur;
+    label_cur = a < SGTOR_LABELS ? a : 0;
+    return was;
+}
+uint8_t sgtor_label_now(void) { return label_cur; }
+static void labels_init(void)
+{
+    LB = __real_heap_caps_malloc(sizeof *LB, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (LB) memset(LB, 0, sizeof *LB);
+}
+static inline uint32_t label_key(const void *p) { return (uint32_t)(((uintptr_t)p - R.lo) >> 2) + 2u; }
+static inline uint32_t label_hash(uint32_t k) { return k * 2654435761u; }
+static void label_made(void *p)
+{
+    if (!LB || !p || !in_region(p)) return;
+    unsigned a = label_cur;
+    uint32_t sz = (uint32_t)heap_caps_get_allocated_size(p);
+    atomic_fetch_add_explicit(&LB->req[a], 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&LB->kib[a], (sz + 512u) >> 10, memory_order_relaxed);
+    uint32_t k = label_key(p), h = label_hash(k);
+    for (uint32_t i = 0; i < SGTOR_LABEL_PROBE; i++) {
+        atomic_uint *e = &LB->tab[(h + i) & (SGTOR_LABEL_SLOTS - 1u)];
+        unsigned v = atomic_load_explicit(e, memory_order_relaxed);
+        if ((v == 0 || v == 1) && atomic_compare_exchange_strong(e, &v, (k << 8) | a)) {
+            atomic_fetch_add_explicit(&LB->live_n[a], 1, memory_order_relaxed);
+            unsigned live = atomic_fetch_add_explicit(&LB->live_b[a], sz, memory_order_relaxed) + sz;
+            unsigned m = atomic_load_explicit(&LB->peak_b[a], memory_order_relaxed);
+            while (live > m && !atomic_compare_exchange_weak(&LB->peak_b[a], &m, live)) {}
+            return;
+        }
+    }
+    atomic_fetch_add(&LB->lost, 1);
+}
+static void label_gone(void *p)
+{
+    if (!LB || !p || !in_region(p)) return;
+    uint32_t k = label_key(p), h = label_hash(k);
+    for (uint32_t i = 0; i < SGTOR_LABEL_PROBE; i++) {
+        atomic_uint *e = &LB->tab[(h + i) & (SGTOR_LABEL_SLOTS - 1u)];
+        unsigned v = atomic_load_explicit(e, memory_order_relaxed);
+        if (v == 0) break;
+        if (v != 1 && (v >> 8) == k && atomic_compare_exchange_strong(e, &v, 1u)) {
+            unsigned a = v & 0xffu;
+            uint32_t sz = (uint32_t)heap_caps_get_allocated_size(p);
+            atomic_fetch_sub_explicit(&LB->live_n[a], 1, memory_order_relaxed);
+            unsigned b = atomic_load_explicit(&LB->live_b[a], memory_order_relaxed);
+            while (!atomic_compare_exchange_weak(&LB->live_b[a], &b, b > sz ? b - sz : 0)) {}
+            return;
+        }
+    }
+    atomic_fetch_add(&LB->unknown_free, 1);   /* made before this start (or not followed) */
+}
+static void label_refused(size_t bytes)
+{
+    if (!LB) return;
+    unsigned a = label_cur;
+    atomic_fetch_add(&LB->refused[a], 1);
+    unsigned m = atomic_load(&LB->refused_max[a]);
+    while (bytes > m && !atomic_compare_exchange_weak(&LB->refused_max[a], &m, (unsigned)bytes)) {}
+    unsigned i = atomic_fetch_add(&LB->rlog_n, 1);
+    atomic_store(&LB->rlog[i % SGTOR_LABEL_RLOG], (unsigned)(bytes << 4) | a);
+}
+/* A new peak of this start: what each activity holds now. */
+static void label_peak(void)
+{
+    if (!LB) return;
+    for (int a = 0; a < SGTOR_LABELS; a++) atomic_store_explicit(&LB->at_peak_b[a], atomic_load_explicit(&LB->live_b[a], memory_order_relaxed), memory_order_relaxed);
+}
+static void labels_begin(void)
+{
+    if (!LB) return;
+    memset(LB, 0, sizeof *LB);
+}
+#else
+uint8_t sgtor_label_set(uint8_t a) { (void)a; return 0; }
+uint8_t sgtor_label_now(void) { return 0; }
+static void labels_init(void) {}
+static void label_made(void *p) { (void)p; }
+static void label_gone(void *p) { (void)p; }
+static void label_refused(size_t bytes) { (void)bytes; }
+static void label_peak(void) {}
+static void labels_begin(void) {}
+#endif
+/* Activity a (0 .. 15): its figures since the start. Returns 1 with labels on
+ * (0: off). After a stop, live_n / live_b are what the start left. */
+int sgtor_label_row(unsigned a, sgtor_label_row_t *out)
+{
+#if CONFIG_SIMPLEGO_TOR_LABELS_145
+    if (!LB || a >= SGTOR_LABELS || !out) return 0;
+    out->req = atomic_load(&LB->req[a]);
+    out->kib = atomic_load(&LB->kib[a]);
+    out->live_n = atomic_load(&LB->live_n[a]);
+    out->live_b = atomic_load(&LB->live_b[a]);
+    out->peak_b = atomic_load(&LB->peak_b[a]);
+    out->at_peak_b = atomic_load(&LB->at_peak_b[a]);
+    out->refused = atomic_load(&LB->refused[a]);
+    out->refused_max = atomic_load(&LB->refused_max[a]);
+    return 1;
+#else
+    (void)a; (void)out;
+    return 0;
+#endif
+}
+/* [blocks not followed (table full), frees of blocks made before this start,
+ * refusals in all]; up to `max` of the last refused requests as size << 4 |
+ * activity, newest last. Returns how many were written. */
+size_t sgtor_label_refusals(uint32_t *out, size_t max, uint32_t misc[3])
+{
+#if CONFIG_SIMPLEGO_TOR_LABELS_145
+    misc[0] = misc[1] = misc[2] = 0;
+    if (!LB) return 0;
+    misc[0] = atomic_load(&LB->lost);
+    misc[1] = atomic_load(&LB->unknown_free);
+    unsigned n = atomic_load(&LB->rlog_n);
+    misc[2] = n;
+    unsigned first = n > SGTOR_LABEL_RLOG ? n - SGTOR_LABEL_RLOG : 0;
+    size_t k = 0;
+    for (unsigned i = first; i < n && k < max; i++) out[k++] = atomic_load(&LB->rlog[i % SGTOR_LABEL_RLOG]);
+    return k;
+#else
+    (void)out; (void)max;
+    misc[0] = misc[1] = misc[2] = 0;
+    return 0;
+#endif
 }
