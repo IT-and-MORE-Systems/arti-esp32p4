@@ -88,6 +88,8 @@ extern void sgtor_status_history_print(void);
 extern void sgtor_service_prof_row(void);
 extern void sgtor_service_mem_row(const char *tag);
 extern void sgtor_service_dir_update(bool full);
+/* #158 lab: save the directory in use as a new generation (forced). */
+extern void sgtor_lab_save_now(void);
 extern int sgtor_lab_preload(void);
 /* #105: new circuits (simplego_tor_start.h). */
 extern int sgtor_new_circuits(void);
@@ -871,6 +873,7 @@ static void console_line(char *line)
     else if (strcmp(line, "stacks") == 0) stacks_row("asked");
     else if (strcmp(line, "torupdate") == 0) sgtor_service_dir_update(false);
     else if (strcmp(line, "torupdatefull") == 0) sgtor_service_dir_update(true);
+    else if (strcmp(line, "torsavenow") == 0) sgtor_lab_save_now();
     else if (strcmp(line, "contacts") == 0) contacts_row();
     else if (strcmp(line, "net") == 0) netcount_row("asked");
     else if (strncmp(line, "linkloss ", 9) == 0) printf("SG92 {\"event\":\"linkloss_asked\",\"rc\":%d}\n", linkloss((unsigned)atoi(line + 9)));

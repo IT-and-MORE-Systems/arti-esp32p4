@@ -1,0 +1,630 @@
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index 08929a3..70c7a9b 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -541,6 +541,21 @@ pub fn set_body_dir(dir: Option<PathBuf>, block: usize, cache: usize) {
+     }
+ }
+ 
++/// #158: the read-back cache of the bodies decoded from now on (the folder and
++/// block stay; 0 leaves it). The board takes a smaller one once a directory is
++/// live (a refresh), so that the decoder's window and the live directory fit
++/// the region together (#157: a full refresh at 7.75 MB, 11 refused).
++pub fn set_cache(cache: usize) {
++    if cache > 0 {
++        CACHE.store(cache, Relaxed);
++    }
++}
++
++/// #158: the read-back cache now (bytes).
++pub fn cache() -> usize {
++    CACHE.load(Relaxed)
++}
++
+ /// #122: whether consensus bodies go to the card.
+ pub fn body_dir_set() -> bool {
+     BODY_DIR.read().is_ok_and(|g| g.is_some())
+@@ -651,6 +666,20 @@ impl FileSink {
+         Some(f.map(|(f, _permit)| FileSink { path, f, _permit, sha: tor_llcrypto::d::Sha3_256::new(), len: 0, done: false }))
+     }
+ 
++    /// #158: append the next bytes of a body decoded as a stream (identity,
++    /// deflate): digested and written as the pages of the LZMA decoder are.
++    pub(crate) fn append(&mut self, data: &[u8]) -> io::Result<()> {
++        tor_llcrypto::lab_prof::yielding::tick_now();
++        self.sha.update(data);
++        timed_write(&mut self.f, data)?;
++        self.len += data.len() as u64;
++        Ok(())
++    }
++    /// #158: bytes written so far.
++    pub(crate) fn len(&self) -> u64 {
++        self.len
++    }
++
+     /// Sync and close: the body file (removed again if this fails).
+     pub(crate) fn finish(mut self, stats: BodyStats) -> io::Result<BodyFile> {
+         timed_sync(&self.f)?;
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 5bb9ac1..6628b92 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -357,7 +357,7 @@ where
+                 get_decoder(futures::io::Cursor::new(&[][..]), encoding, anonymized).map_err(wrap_err)?;
+             }
+             let mut none = Vec::new();
+-            let read = read_body_inner(runtime, &mut buffered, maxlen, &mut none, false, Some(&mut sp)).await;
++            let read = read_body_inner(runtime, &mut buffered, maxlen, &mut none, false, Some(&mut sp), None).await;
+             let wire = sp.len();
+             let _one_at_a_time = crate::lab_card::DECODE.lock().await;
+             let permit = spool_permit(runtime).await.map_err(wrap_err)?;
+@@ -473,7 +473,45 @@ where
+             let decoder =
+                 get_decoder(wire, header.encoding.as_deref(), anonymized).map_err(wrap_err)?;
+             let mut decoder = lab::Meter::new(decoder, Arc::clone(&meter), true);
+-            let r = read_and_decompress(runtime, &mut decoder, maxlen, &mut result).await;
++            // #158 lab: a consensus that Arti decodes as a stream (identity,
++            // deflate) goes to a body file on the card piece by piece, as the
++            // x-tor-lzma body does (#122): never one block of its size (C1 of
++            // #157: an identity consensus of 3,606,883 B joined into one block
++            // at the end, refused in the region). Read, counted, timed and
++            // limited exactly as before; the same file, the same streamed parse
++            // and checks in tor-dirmgr. Without a body folder: RAM, as before.
++            #[cfg(feature = "xz")]
++            let sink = if consensus && !partial_ok { crate::lab_card::FileSink::create() } else { None };
++            #[cfg(not(feature = "xz"))]
++            let sink: Option<std::io::Result<BodySinkW>> = None;
++            let r = match sink {
++                #[cfg(feature = "xz")]
++                Some(Ok(mut sk)) => {
++                    let t = std::time::Instant::now();
++                    let c0 = crate::lab_card::Counters::now();
++                    let mut none = Vec::new();
++                    match read_body_inner(runtime, &mut decoder, maxlen, &mut none, false, None, Some(&mut sk)).await {
++                        Ok(()) => {
++                            let stats = crate::lab_card::BodyStats {
++                                card: crate::lab_card::Counters::now().since(&c0),
++                                ms: t.elapsed().as_millis().min(u32::MAX as u128) as u32,
++                                ..Default::default()
++                            };
++                            STREAM_BODIES_TO_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                            match sk.finish(stats) {
++                                Ok(f) => { body_file = Some(std::sync::Arc::new(f)); Ok(()) }
++                                Err(e) => Err(RequestError::IoError(Arc::new(e))),
++                            }
++                        }
++                        // The sink's Drop removes the file.
++                        Err(e) => Err(e),
++                    }
++                }
++                Some(Err(e)) => Err(RequestError::IoError(Arc::new(e))),
++                #[cfg(not(feature = "xz"))]
++                Some(Ok(_)) => unreachable!(),
++                None => read_and_decompress(runtime, &mut decoder, maxlen, &mut result).await,
++            };
+             decode_time = Duration::from_micros(u64::from(meter.busy_us.load(std::sync::atomic::Ordering::Relaxed)));
+             r
+         }
+@@ -652,7 +690,7 @@ where
+     S: AsyncRead + Unpin,
+     SP: SleepProvider,
+ {
+-    read_body_inner(runtime, stream, maxlen, result, keep, None).await
++    read_body_inner(runtime, stream, maxlen, result, keep, None, None).await
+ }
+ 
+ /// #125: a permit for one card file, waited for in 10 ms steps (at most 60 s).
+@@ -681,6 +719,15 @@ type SpoolW = crate::lab_card::SpoolWriter;
+ #[cfg(not(feature = "xz"))]
+ type SpoolW = ();
+ 
++/// #158: the body file of a streamed-decoded consensus (a placeholder without the lab's card files).
++#[cfg(feature = "xz")]
++type BodySinkW = crate::lab_card::FileSink;
++#[cfg(not(feature = "xz"))]
++type BodySinkW = ();
++
++/// #158: consensus bodies of a stream decoder (identity, deflate) put in a file on the card.
++pub static STREAM_BODIES_TO_FILE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
+ /// [`read_and_decompress_keep`]; #125: with `spool`, the bytes go to that
+ /// file on the card piece by piece (read, counted, timed and limited exactly
+ /// as before; `result` stays empty).
+@@ -691,12 +738,13 @@ async fn read_body_inner<S, SP>(
+     result: &mut Vec<u8>,
+     keep: bool,
+     #[allow(unused_mut)] mut spool: Option<&mut SpoolW>,
++    #[allow(unused_mut)] mut sink: Option<&mut BodySinkW>,
+ ) -> RequestResult<()>
+ where
+     S: AsyncRead + Unpin,
+     SP: SleepProvider,
+ {
+-    let keep = keep && spool.is_none();
++    let keep = keep && spool.is_none() && sink.is_none();
+     // #084: the body is collected in 64 KiB pieces and joined into one block of
+     // exactly its final size at the end. A growing Vec would double its block
+     // (a 4 MiB block for a 3.6 MiB consensus, and a copy of the old one); the
+@@ -735,6 +783,13 @@ where
+                     break Err(e);
+                 }
+             }
++            // #158: a full piece of a consensus body goes to its file.
++            #[cfg(feature = "xz")]
++            if let Some(sk) = sink.as_deref_mut() {
++                if let Err(e) = sk.append(&pieces[0]) {
++                    break Err(RequestError::IoError(Arc::new(e)));
++                }
++            }
+             fill = 0;
+         }
+         if fill == PIECE {
+@@ -806,6 +861,21 @@ where
+     }
+     #[cfg(not(feature = "xz"))]
+     let _ = spool;
++    // #158: the last piece of a consensus body (a cut body is not kept: the
++    // caller drops the file on the error).
++    #[cfg(feature = "xz")]
++    if let Some(sk) = sink.as_deref_mut() {
++        let room = maxlen.saturating_sub(sk.len() as usize);
++        let n = if pieces.is_empty() { 0 } else { fill.min(PIECE).min(room) };
++        if n > 0 {
++            if let Err(e) = sk.append(&pieces[0][..n]) {
++                result.clear();
++                return status.and(Err(RequestError::IoError(Arc::new(e))));
++            }
++        }
++    }
++    #[cfg(not(feature = "xz"))]
++    let _ = sink;
+     if !keep {
+         result.clear();
+         return status;
+@@ -2160,6 +2230,64 @@ mod test {
+     #[cfg(feature = "xz")]
+     static SPOOL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+ 
++    /// #158: a consensus whose body Arti decodes as a stream (identity, deflate)
++    /// goes to a body file on the card with a body folder, byte for byte the
++    /// text it has in RAM without one; a cut body leaves no file.
++    #[cfg(feature = "xz")]
++    #[test]
++    fn stream_consensus_to_file_158() {
++        let _l = SPOOL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
++        let req = || request::ConsensusRequest::new(tor_netdoc::doc::netstatus::ConsensusFlavor::Microdesc);
++        // About 6.5 pieces of 32 KiB, with a short last piece.
++        let mut big = Vec::new();
++        let mut i = 0u32;
++        while big.len() < 6 * 32 * 1024 + 5000 {
++            big.extend(format!("r relay{i:06} AAAA{i:040} 2038-01-01 00:00:00 10.0.0.1 9001 0\n").as_bytes());
++            i += 1;
++        }
++        let fish = hex::decode("789cf3cf4b5548cb2cce500829cf8730825253200ca79c52881c00e5970c88").unwrap();
++        let cases: Vec<(&str, Vec<u8>, Vec<u8>)> = vec![
++            ("identity-none", http(None, &big), big.clone()),
++            ("identity", http(Some("identity"), &big), big.clone()),
++            ("deflate", http(Some("deflate"), &fish), b"One fish Two fish Red fish Blue fish".to_vec()),
++        ];
++        for (name, resp, text) in cases {
++            let d = spool_dir(&format!("158-{name}"));
++            crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++            let (ram, _) = run_download_test(req(), &resp);
++            let ram = ram.unwrap();
++            assert!(!ram.lab_has_file(), "{name}: file without a body folder");
++            assert_eq!(ram.output_unchecked(), &text[..], "{name}: RAM text");
++            crate::lab_card::set_body_dir(Some(d.clone()), 4096, 512 * 1024);
++            let before = STREAM_BODIES_TO_FILE.load(std::sync::atomic::Ordering::Relaxed);
++            let (card, _) = run_download_test(req(), &resp);
++            crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++            let mut card = card.unwrap();
++            assert!(card.output_unchecked().is_empty(), "{name}: text also in RAM");
++            let f = card.lab_take_file().expect("a body file");
++            assert_eq!(f.len, text.len() as u64, "{name}: length");
++            assert_eq!(f.read_checked().unwrap().as_bytes(), &text[..], "{name}: file text");
++            assert_eq!(STREAM_BODIES_TO_FILE.load(std::sync::atomic::Ordering::Relaxed), before + 1);
++            drop(f);
++            drop(card);
++            assert_eq!(left_files(&d), 0, "{name}: files left");
++            assert_eq!(crate::lab_card::gate::counts()[0], 0, "{name}: permits out");
++            let _ = std::fs::remove_dir_all(&d);
++        }
++        // A cut deflate body: the same error as in RAM, no file stays.
++        let d = spool_dir("158-cut");
++        let cut = hex::decode("789cf3cf4b5548cb2cce500829cf8730825253200ca79c52881c00e5").unwrap();
++        crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++        let ram_err = run_download_test(req(), &http(Some("deflate"), &cut)).0.is_err();
++        crate::lab_card::set_body_dir(Some(d.clone()), 4096, 512 * 1024);
++        let card_err = run_download_test(req(), &http(Some("deflate"), &cut)).0.is_err();
++        crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++        assert_eq!(ram_err, card_err);
++        assert!(card_err, "a cut consensus is an error");
++        assert_eq!(left_files(&d), 0, "cut: files left");
++        let _ = std::fs::remove_dir_all(&d);
++    }
++
+     #[cfg(feature = "xz")]
+     #[test]
+     fn md_spool_125_against_ram() {
+diff --git a/crates/tor-netdir/src/lib.rs b/crates/tor-netdir/src/lib.rs
+index c05afbf..f0c4991 100644
+--- a/crates/tor-netdir/src/lib.rs
++++ b/crates/tor-netdir/src/lib.rs
+@@ -1758,7 +1758,13 @@ impl NetDir {
+         R: rand::Rng,
+         P: FnMut(&Relay<'a>) -> bool,
+     {
+-        let relays: Vec<_> = self.relays().filter(usable).collect();
++        // LAB #158: the usable relays by their row index (4 B each, one block
++        // of exactly the row count) instead of a `Vec<Relay>` collected from a
++        // filter, which doubles (16 B each on the board: 262,144 B for 9,000
++        // relays, the block a fragmented region refused in #157). The same
++        // relays in the same order with the same weights: `choose_weighted`
++        // draws the same numbers and picks the same relay.
++        let relays = self.usable_rs_idx(usable);
+ 
+         tracing::trace!(?role, "picking from {} relays", relays.len());
+ 
+@@ -1792,17 +1798,18 @@ impl NetDir {
+         // This code will give the wrong result if the total of all weights
+         // can exceed u64::MAX.  We make sure that can't happen when we
+         // set up `self.weights`.
+-        match relays[..].choose_weighted(rng, |r| {
+-            let weight = self.weights.weight_rs_for_role(&r.rs, role);
+-            tracing::trace!("relay:{id:?} role:{role:?} weight:{weight}", id = r.id());
++        match relays[..].choose_weighted(rng, |&i| {
++            let rs = self.rows.view(i as usize).expect("row in range");
++            let weight = self.weights.weight_rs_for_role(&rs, role);
++            tracing::trace!("relay row:{i} role:{role:?} weight:{weight}");
+             weight
+         }) {
+-            Ok(relay) => Some(relay.clone()),
++            Ok(&i) => self.relay_by_rs_idx(RouterStatusIdx(i as usize)),
+             Err(WeightError::InsufficientNonZero) => {
+                 warn!(?self.weights, ?role,
+                         "After filtering, all {} relays had zero weight. Choosing one at random. See bug #1907.",
+                         relays.len());
+-                relays.choose(rng).cloned()
++                relays.choose(rng).and_then(|&i| self.relay_by_rs_idx(RouterStatusIdx(i as usize)))
+             }
+             Err(e) => {
+                 warn_report!(
+@@ -1816,6 +1823,25 @@ impl NetDir {
+         }
+     }
+ 
++    /// LAB #158: the row indices of the [usable](NetDir#usable) relays that
++    /// `usable` accepts, in row order (the order of [`NetDir::relays`]), in one
++    /// block of exactly the row count.
++    fn usable_rs_idx<'a, P>(&'a self, mut usable: P) -> Vec<u32>
++    where
++        P: FnMut(&Relay<'a>) -> bool,
++    {
++        let n = self.rows.len();
++        let mut v: Vec<u32> = Vec::with_capacity(n);
++        for i in 0..n {
++            if let Some(r) = self.relay_by_rs_idx(RouterStatusIdx(i)) {
++                if usable(&r) {
++                    v.push(i as u32);
++                }
++            }
++        }
++        v
++    }
++
+     /// Choose `n` items (relays) at random, using the provided weights.
+     ///
+     /// This is intended as an internal, easier-to-test, implementation of
+@@ -1903,12 +1929,18 @@ impl NetDir {
+         R: rand::Rng,
+         P: FnMut(&Relay<'a>) -> bool,
+     {
+-        let filtered_weighted_relays: Vec<(Relay<'a>, u64)> = self
+-            .relays()
+-            .filter(usable)
+-            .map(|r| (r.clone(), self.weights.weight_rs_for_role(&r.rs, role)))
++        // LAB #158: by row index, as `pick_relay` (16 B per relay, one block of
++        // the row count, instead of 24 B per relay doubling): the same items in
++        // the same order with the same weights, so the same picks.
++        let mut filtered_weighted_relays: Vec<(u32, u64)> = Vec::with_capacity(self.rows.len());
++        for i in self.usable_rs_idx(usable) {
++            let rs = self.rows.view(i as usize).expect("row in range");
++            filtered_weighted_relays.push((i, self.weights.weight_rs_for_role(&rs, role)));
++        }
++        let res: Vec<Relay<'a>> = NetDir::pick_n_weighted(rng, n, filtered_weighted_relays.as_slice())
++            .into_iter()
++            .filter_map(|i| self.relay_by_rs_idx(RouterStatusIdx(i as usize)))
+             .collect();
+-        let res = NetDir::pick_n_weighted(rng, n, filtered_weighted_relays.as_slice());
+         let n_found = res.len();
+         if n_found < n {
+             warn!(?self.weights, ?role,
+@@ -2646,6 +2678,49 @@ mod test {
+         assert_float_eq!(picked_f[39], (10.0 / 110.0), abs <= tolerance);
+     }
+ 
++    /// LAB #158: picking by row index gives exactly stock Arti's picks: the
++    /// same relay for the same RNG state, every draw, for each role and for a
++    /// filter that drops some relays (stock's code copied here as reference).
++    #[test]
++    fn pick_by_index_same_as_stock_158() {
++        use rand::SeedableRng as _;
++        let dir = construct_netdir().unwrap_if_sufficient().unwrap();
++        fn stock_pick<'a, R: rand::Rng>(d: &'a NetDir, rng: &mut R, role: WeightRole,
++                                         usable: impl FnMut(&Relay<'a>) -> bool) -> Option<Relay<'a>> {
++            let relays: Vec<_> = d.relays().filter(usable).collect();
++            if relays.is_empty() { return None; }
++            match relays[..].choose_weighted(rng, |r| d.weights.weight_rs_for_role(&r.rs, role)) {
++                Ok(r) => Some(r.clone()),
++                Err(WeightError::InsufficientNonZero) => relays.choose(rng).cloned(),
++                Err(_) => None,
++            }
++        }
++        fn stock_pick_n<'a, R: rand::Rng>(d: &'a NetDir, rng: &mut R, n: usize, role: WeightRole,
++                                           usable: impl FnMut(&Relay<'a>) -> bool) -> Vec<Relay<'a>> {
++            let w: Vec<(Relay<'a>, u64)> = d.relays().filter(usable)
++                .map(|r| (r.clone(), d.weights.weight_rs_for_role(&r.rs, role))).collect();
++            NetDir::pick_n_weighted(rng, n, w.as_slice())
++        }
++        let id = |r: &Relay<'_>| r.identity(RelayIdType::Rsa).unwrap().as_bytes().to_vec();
++        for role in [WeightRole::Guard, WeightRole::Middle, WeightRole::Exit, WeightRole::BeginDir, WeightRole::Unweighted] {
++            for seed in 0..20u64 {
++                let mut a = rand::rngs::StdRng::seed_from_u64(seed);
++                let mut b = rand::rngs::StdRng::seed_from_u64(seed);
++                for k in 0..50 {
++                    let f = |r: &Relay<'_>| r.low_level_details().supports_exit_port_ipv4(80) || k % 3 == 0;
++                    let x = stock_pick(&dir, &mut a, role, f).map(|r| id(&r));
++                    let y = dir.pick_relay(&mut b, role, f).map(|r| id(&r));
++                    assert_eq!(x, y, "pick_relay {role:?} seed {seed} draw {k}");
++                    let xs: Vec<_> = stock_pick_n(&dir, &mut a, 3, role, f).iter().map(id).collect();
++                    let ys: Vec<_> = dir.pick_n_relays(&mut b, 3, role, f).iter().map(id).collect();
++                    assert_eq!(xs, ys, "pick_n_relays {role:?} seed {seed} draw {k}");
++                }
++                // Nothing usable: both None.
++                assert!(dir.pick_relay(&mut b, role, |_| false).is_none());
++            }
++        }
++    }
++
+     #[test]
+     fn test_pick_multiple_from_insufficient() {
+         // This is intended to test `NetDir::pick_n_relays`, but targets the internal,
+diff --git a/p4-tor/src/sgtor/board_smp.rs b/p4-tor/src/sgtor/board_smp.rs
+index 0296a16..b1145bd 100644
+--- a/p4-tor/src/sgtor/board_smp.rs
++++ b/p4-tor/src/sgtor/board_smp.rs
+@@ -208,6 +208,66 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+ }
+ 
+ /// #092 lab: re-estimate at the next tick instead of after 3 h (console "reest").
++// #158: threads lowered to the idle priority (the snapshot/save thread, the
++// store's load at a start) register their FreeRTOS task while they run. A stop
++// raises them to Tor's priority, so that a save reaches its next chunk and ends
++// although a load holds the CPU (#157: under the #115 load the save at priority
++// 0 saw the stop 1.8 s late, the stop took 4.8 s).
++unsafe extern "C" {
++    fn sgtor_task_current() -> *mut core::ffi::c_void;
++    fn sgtor_task_raise(task: *mut core::ffi::c_void);
++}
++static LOWERED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
++/// Set at a stop until the next start: a thread that lowers itself meanwhile stays up.
++static STOPPING: AtomicBool = AtomicBool::new(false);
++struct Lowered(usize);
++/// Lower this thread to the idle priority (as `tor_lower_priority`), registered
++/// until the guard drops (the thread's last act before it ends).
++fn lower_here() -> Lowered {
++    let h = unsafe { sgtor_task_current() } as usize;
++    let mut l = lock(&LOWERED);
++    if !STOPPING.load(Relaxed) { unsafe { board::tor_lower_priority() }; }
++    l.push(h);
++    Lowered(h)
++}
++impl Drop for Lowered {
++    fn drop(&mut self) {
++        let mut l = lock(&LOWERED);
++        if let Some(i) = l.iter().position(|&x| x == self.0) { l.swap_remove(i); }
++    }
++}
++/// Raise every registered thread to Tor's priority (under the lock: a task in
++/// the list has not passed its guard's drop, so it still exists).
++fn raise_lowered() -> usize {
++    let l = lock(&LOWERED);
++    for &h in l.iter() { unsafe { sgtor_task_raise(h as *mut core::ffi::c_void) }; }
++    l.len()
++}
++/// #158 LAB: when each step of a stop ended, in ms from the stop's call
++/// (loop left, save told and raised, state flushed, save thread joined,
++/// stopping row, owner dropped, client dropped, task done, runtime shut down,
++/// thread end). u32::MAX: not reached.
++static STOP_AT: Mutex<Option<Instant>> = Mutex::new(None);
++static STOP_STEPS: [std::sync::atomic::AtomicU32; 10] = [const { std::sync::atomic::AtomicU32::new(u32::MAX) }; 10];
++fn stop_step(i: usize) {
++    if let Some(t0) = *lock(&STOP_AT) { STOP_STEPS[i].store(t0.elapsed().as_millis().min(u32::MAX as u128 - 1) as u32, Relaxed); }
++}
++fn stop_steps() -> Value { json!(STOP_STEPS.iter().map(|a| { let v = a.load(Relaxed); if v == u32::MAX { -1 } else { i64::from(v) } }).collect::<Vec<_>>()) }
++
++/// #158: the body decoder's read-back cache once a directory is live (a
++/// refresh's full consensus next to the directory in use; 2 MiB at a start).
++const REFRESH_BODY_CACHE: usize = 512 * 1024;
++
++/// #158 LAB: the next check of the snapshot thread saves the directory in use
++/// as a new generation (forced: also when it is not newer than the stored one).
++static LAB_SAVE_NOW: AtomicBool = AtomicBool::new(false);
++#[cfg(feature = "lab")]
++#[unsafe(no_mangle)]
++pub extern "C" fn sgtor_lab_save_now() {
++    LAB_SAVE_NOW.store(true, Relaxed);
++    svc().sink.emit(json!({"event":"dir_save_asked","forced":true,"ms":boot_ms()}));
++}
++
+ static REEST_NOW: AtomicBool = AtomicBool::new(false);
+ /// #092: connects of Tor (relays only) at the moments of a start.
+ static CONNECTS_AT_SET: AtomicUsize = AtomicUsize::new(0);
+@@ -649,6 +709,7 @@ fn start(provision: bool) -> i32 {
+     // #153: a stop's cancellation ends with it; the start's own work begins
+     // (a refresh waits for it, see the snapshot thread).
+     arti_client::lab_observe::prof::cancel::set(false);
++    STOPPING.store(false, Relaxed);
+     arti_client::lab_observe::dir::START_WORK.store(true, Relaxed);
+     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
+     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
+@@ -682,6 +743,7 @@ fn start(provision: bool) -> i32 {
+         // a Weak per channel, which keeps the channel's allocation) were kept
+         // across the stop: about 19 region blocks a cycle in #147's L series.
+         let chan_log = arti_client::lab_observe::chan::end_session();
++        stop_step(9);
+         sink.emit(json!({"event":"tor_thread_end","rc":rc,"chan_log":chan_log,"res":sink.resources()}));
+         crate::stopped::set_session(false);
+     });
+@@ -708,7 +770,13 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
+     let run = lock(&s.running).take();
+     let Some(run) = run else { return 0 };
+     let t0 = Instant::now();
++    *lock(&STOP_AT) = Some(t0);
++    for a in &STOP_STEPS { a.store(u32::MAX, Relaxed); }
++    STOPPING.store(true, Relaxed);
+     run.stop.store(true, Relaxed);
++    // #158: a save (or a load) lowered to the idle priority is raised now, so
++    // that it reaches its next chunk although a load holds the CPU.
++    let raised = raise_lowered();
+     // #153: the directory work (a refresh's diff, a streamed parse, card files,
+     // a save) ends at its next batch boundary instead of running to its end.
+     let cancel = || arti_client::lab_observe::prof::cancel::active();
+@@ -726,7 +794,8 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
+         while cancel() != 0 && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
+         let left = cancel();
+         s.sink.emit(json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
+-            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count()}));
++            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count(),
++            "raised":raised,"steps":stop_steps()}));
+         st::set_svc(st::SVC_OFF);
+         t::set_status(t::STATE_OFF, 0, "Tor off");
+         if left != 0 { t::TIMEOUT } else { 0 }
+@@ -966,7 +1035,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+         None => {
+             board::thread_next(c"tor-dirload", 48 * 1024);
+             let r: DirLoad = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
+-                .spawn(|| { let _live = crate::stopped::live(); unsafe { board::tor_lower_priority() }; dirflash::load(slots()) })?
++                .spawn(|| { let _live = crate::stopped::live(); let _low = lower_here(); dirflash::load(slots()) })?
+                 .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
+             // #096 lab: the stored directory stays in flash, Arti starts without it.
+             if ignore_dir { PRELOAD_DISCARDED.store(arti_client::lab_observe::dir_snapshot::discard_preload(), Relaxed); }
+@@ -1289,8 +1358,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+             board::thread_next(c"tor-dirsnap", stack_dirsnap());
+             std::thread::Builder::new().name("dirsnap".into()).stack_size(stack_dirsnap()).spawn(move || {
+                 let _live = crate::stopped::live();
+-                unsafe { board::tor_lower_priority() };
++                let _low = lower_here();
+                 let pause = || std::thread::sleep(Duration::from_millis(20));
++                // #158 LAB: a forced save asked from the console (kept until it ran).
++                let mut force = false;
+                 let mut next = Instant::now() + Duration::from_secs(20);
+                 let mut deferred = 0u32;
+                 let mut waited = 0u32;
+@@ -1308,18 +1379,24 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                         if md_left == 0 && warm::save_due(&policy, false) == warm::Due::Nothing {
+                             arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
+                             sgtor_release_start_memory();
++                            // #158: from now on a directory is live: a refresh's
++                            // downloaded consensus decodes with a 512 KiB read-back
++                            // cache (2 MiB at a start, set again by the next start's load).
++                            arti_client::lab_observe::dir::dirclient_card::set_cache(REFRESH_BODY_CACHE);
+                             let h = &arti_client::lab_observe::dir::START_HELD;
+                             // #156: `refresh_waiting`: a refresh was held until now (it
+                             // goes on within 0.5 s); `refresh_held[0]` counts it already.
+                             sink.emit(json!({"event":"start_work_released","ms":held_from.elapsed().as_millis() as u64,
+                                 "refresh_held":[h[0].load(Relaxed), h[1].load(Relaxed), h[2].load(Relaxed)],
+-                                "refresh_waiting":arti_client::lab_observe::dir::START_WAITING.load(Relaxed)}));
++                                "refresh_waiting":arti_client::lab_observe::dir::START_WAITING.load(Relaxed),
++                                "body_cache":arti_client::lab_observe::dir::dirclient_card::cache()}));
+                         }
+                     }
+                     let complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
+                     let after_update = complete != seen_complete;
+                     seen_complete = complete;
+-                    if !after_update && Instant::now() < next { continue; }
++                    if LAB_SAVE_NOW.swap(false, Relaxed) { force = true; }
++                    if !after_update && !force && Instant::now() < next { continue; }
+                     // (free, lowest free since boot, largest free block, failures)
+                     let (free, _, largest, _) = board::psram();
+                     if crate::alloc::save_place::region_present() {
+@@ -1332,7 +1409,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                         // directories are never both live during a save); else put
+                         // off with a row naming the reason (the first and every
+                         // tenth), checked again in 5 s.
+-                        if warm::save_due(&policy, false) != warm::Due::Nothing {
++                        if warm::save_due(&policy, force) != warm::Due::Nothing {
+                             let dirs_live = tor_netdir::compact::lab_live_dirs();
+                             if let Some(reason) = warm::save_gate_145(dirs_live, free, largest) {
+                                 gate_deferred += 1;
+@@ -1346,7 +1423,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                                 continue;
+                             }
+                         }
+-                        if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
++                        if warm::save_due(&policy, force) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
+                             waited += 1; next = Instant::now(); continue;
+                         }
+                     } else if !warm::save_room(free, largest, crate::alloc::one::on()) {
+@@ -1363,9 +1440,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                         continue;
+                     }
+                     next = Instant::now() + Duration::from_secs(60);
+-                    if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, false, &pause) {
++                    let forced = force;
++                    if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, forced, &pause) {
+                         // Taken between the check and the save: check again shortly.
+                         if row["event"] == "dir_save_waiting" { next = Instant::now(); waited += 1; continue; }
++                        force = false;
++                        row["forced"] = json!(forced);
+                         row["waited_text_place"] = json!(waited);
+                         row["deferred_145"] = json!(gate_deferred);
+                         row["dirs_live"] = json!(tor_netdir::compact::lab_live_dirs());
+@@ -1387,7 +1467,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+         let mut gate_ok = true;
+         let mut tag = 0u32;
+         while !stop_task.load(Relaxed) {
+-            tokio::time::sleep(Duration::from_millis(200)).await;
++            // #158: 50 ms (was 200): the stop is seen sooner.
++            tokio::time::sleep(Duration::from_millis(50)).await;
+             let now = Instant::now();
+             if now >= next_res {
+                 next_res += RES_INTERVAL;
+@@ -1431,23 +1512,36 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+             }
+         }
+         // Stop: streams end, nothing new is saved, the Guard state is flushed.
++        stop_step(0);
+         progress.abort();
+         t::uninstall();
+         *lock(&svc().client) = None;
+         snap_stop.store(true, Relaxed);
+-        let _ = tokio::task::spawn_blocking(move || snap.join()).await;
++        // #158: a save never holds the stop: it ends at its next chunk (raised
++        // to Tor's priority by the stop) while the Guard state is flushed here;
++        // the snapshot thread is joined after the flush (was before it).
++        raise_lowered();
++        stop_step(1);
+         let flush = owner.flush().map_err(|e| e.to_string());
++        stop_step(2);
++        let _ = tokio::task::spawn_blocking(move || snap.join()).await;
++        stop_step(3);
+         let policy_row = policy.lock().map(|p| json!({"saves":p.saves,"failures":p.failures,"last_va":p.last_va})).unwrap_or(Value::Null);
+         sink.emit(json!({"event":"tor_stopping","flush_ok":flush.is_ok(),"dir":policy_row,"transport":t::counters_json(),
+             "observe":warm::observe(),"res":sink.resources()}));
++        stop_step(4);
+         drop(owner);
++        stop_step(5);
+         drop(client);
++        stop_step(6);
+         Ok::<_, anyhow::Error>(())
+     });
+     let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("Tor task: {e}")));
++    stop_step(7);
+     // #106: on a stop, blocking work still running (a parse) is not waited for
+     // long; it ends on its own.
+     tokio_rt.shutdown_timeout(if stop.load(Relaxed) { Duration::from_millis(200) } else { Duration::from_secs(3) });
++    stop_step(8);
+     *lock(&s.clock) = None;
+     drop(state);
+     board::stacks(13);

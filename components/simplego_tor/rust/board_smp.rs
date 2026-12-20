@@ -208,6 +208,66 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// #092 lab: re-estimate at the next tick instead of after 3 h (console "reest").
+// #158: threads lowered to the idle priority (the snapshot/save thread, the
+// store's load at a start) register their FreeRTOS task while they run. A stop
+// raises them to Tor's priority, so that a save reaches its next chunk and ends
+// although a load holds the CPU (#157: under the #115 load the save at priority
+// 0 saw the stop 1.8 s late, the stop took 4.8 s).
+unsafe extern "C" {
+    fn sgtor_task_current() -> *mut core::ffi::c_void;
+    fn sgtor_task_raise(task: *mut core::ffi::c_void);
+}
+static LOWERED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+/// Set at a stop until the next start: a thread that lowers itself meanwhile stays up.
+static STOPPING: AtomicBool = AtomicBool::new(false);
+struct Lowered(usize);
+/// Lower this thread to the idle priority (as `tor_lower_priority`), registered
+/// until the guard drops (the thread's last act before it ends).
+fn lower_here() -> Lowered {
+    let h = unsafe { sgtor_task_current() } as usize;
+    let mut l = lock(&LOWERED);
+    if !STOPPING.load(Relaxed) { unsafe { board::tor_lower_priority() }; }
+    l.push(h);
+    Lowered(h)
+}
+impl Drop for Lowered {
+    fn drop(&mut self) {
+        let mut l = lock(&LOWERED);
+        if let Some(i) = l.iter().position(|&x| x == self.0) { l.swap_remove(i); }
+    }
+}
+/// Raise every registered thread to Tor's priority (under the lock: a task in
+/// the list has not passed its guard's drop, so it still exists).
+fn raise_lowered() -> usize {
+    let l = lock(&LOWERED);
+    for &h in l.iter() { unsafe { sgtor_task_raise(h as *mut core::ffi::c_void) }; }
+    l.len()
+}
+/// #158 LAB: when each step of a stop ended, in ms from the stop's call
+/// (loop left, save told and raised, state flushed, save thread joined,
+/// stopping row, owner dropped, client dropped, task done, runtime shut down,
+/// thread end). u32::MAX: not reached.
+static STOP_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static STOP_STEPS: [std::sync::atomic::AtomicU32; 10] = [const { std::sync::atomic::AtomicU32::new(u32::MAX) }; 10];
+fn stop_step(i: usize) {
+    if let Some(t0) = *lock(&STOP_AT) { STOP_STEPS[i].store(t0.elapsed().as_millis().min(u32::MAX as u128 - 1) as u32, Relaxed); }
+}
+fn stop_steps() -> Value { json!(STOP_STEPS.iter().map(|a| { let v = a.load(Relaxed); if v == u32::MAX { -1 } else { i64::from(v) } }).collect::<Vec<_>>()) }
+
+/// #158: the body decoder's read-back cache once a directory is live (a
+/// refresh's full consensus next to the directory in use; 2 MiB at a start).
+const REFRESH_BODY_CACHE: usize = 512 * 1024;
+
+/// #158 LAB: the next check of the snapshot thread saves the directory in use
+/// as a new generation (forced: also when it is not newer than the stored one).
+static LAB_SAVE_NOW: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_save_now() {
+    LAB_SAVE_NOW.store(true, Relaxed);
+    svc().sink.emit(json!({"event":"dir_save_asked","forced":true,"ms":boot_ms()}));
+}
+
 static REEST_NOW: AtomicBool = AtomicBool::new(false);
 /// #092: connects of Tor (relays only) at the moments of a start.
 static CONNECTS_AT_SET: AtomicUsize = AtomicUsize::new(0);
@@ -649,6 +709,7 @@ fn start(provision: bool) -> i32 {
     // #153: a stop's cancellation ends with it; the start's own work begins
     // (a refresh waits for it, see the snapshot thread).
     arti_client::lab_observe::prof::cancel::set(false);
+    STOPPING.store(false, Relaxed);
     arti_client::lab_observe::dir::START_WORK.store(true, Relaxed);
     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
@@ -682,6 +743,7 @@ fn start(provision: bool) -> i32 {
         // a Weak per channel, which keeps the channel's allocation) were kept
         // across the stop: about 19 region blocks a cycle in #147's L series.
         let chan_log = arti_client::lab_observe::chan::end_session();
+        stop_step(9);
         sink.emit(json!({"event":"tor_thread_end","rc":rc,"chan_log":chan_log,"res":sink.resources()}));
         crate::stopped::set_session(false);
     });
@@ -708,7 +770,13 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
     let run = lock(&s.running).take();
     let Some(run) = run else { return 0 };
     let t0 = Instant::now();
+    *lock(&STOP_AT) = Some(t0);
+    for a in &STOP_STEPS { a.store(u32::MAX, Relaxed); }
+    STOPPING.store(true, Relaxed);
     run.stop.store(true, Relaxed);
+    // #158: a save (or a load) lowered to the idle priority is raised now, so
+    // that it reaches its next chunk although a load holds the CPU.
+    let raised = raise_lowered();
     // #153: the directory work (a refresh's diff, a streamed parse, card files,
     // a save) ends at its next batch boundary instead of running to its end.
     let cancel = || arti_client::lab_observe::prof::cancel::active();
@@ -726,7 +794,8 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
         while cancel() != 0 && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
         let left = cancel();
         s.sink.emit(json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
-            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count()}));
+            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count(),
+            "raised":raised,"steps":stop_steps()}));
         st::set_svc(st::SVC_OFF);
         t::set_status(t::STATE_OFF, 0, "Tor off");
         if left != 0 { t::TIMEOUT } else { 0 }
@@ -966,7 +1035,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         None => {
             board::thread_next(c"tor-dirload", 48 * 1024);
             let r: DirLoad = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
-                .spawn(|| { let _live = crate::stopped::live(); unsafe { board::tor_lower_priority() }; dirflash::load(slots()) })?
+                .spawn(|| { let _live = crate::stopped::live(); let _low = lower_here(); dirflash::load(slots()) })?
                 .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
             // #096 lab: the stored directory stays in flash, Arti starts without it.
             if ignore_dir { PRELOAD_DISCARDED.store(arti_client::lab_observe::dir_snapshot::discard_preload(), Relaxed); }
@@ -1289,8 +1358,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             board::thread_next(c"tor-dirsnap", stack_dirsnap());
             std::thread::Builder::new().name("dirsnap".into()).stack_size(stack_dirsnap()).spawn(move || {
                 let _live = crate::stopped::live();
-                unsafe { board::tor_lower_priority() };
+                let _low = lower_here();
                 let pause = || std::thread::sleep(Duration::from_millis(20));
+                // #158 LAB: a forced save asked from the console (kept until it ran).
+                let mut force = false;
                 let mut next = Instant::now() + Duration::from_secs(20);
                 let mut deferred = 0u32;
                 let mut waited = 0u32;
@@ -1308,18 +1379,24 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         if md_left == 0 && warm::save_due(&policy, false) == warm::Due::Nothing {
                             arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
                             sgtor_release_start_memory();
+                            // #158: from now on a directory is live: a refresh's
+                            // downloaded consensus decodes with a 512 KiB read-back
+                            // cache (2 MiB at a start, set again by the next start's load).
+                            arti_client::lab_observe::dir::dirclient_card::set_cache(REFRESH_BODY_CACHE);
                             let h = &arti_client::lab_observe::dir::START_HELD;
                             // #156: `refresh_waiting`: a refresh was held until now (it
                             // goes on within 0.5 s); `refresh_held[0]` counts it already.
                             sink.emit(json!({"event":"start_work_released","ms":held_from.elapsed().as_millis() as u64,
                                 "refresh_held":[h[0].load(Relaxed), h[1].load(Relaxed), h[2].load(Relaxed)],
-                                "refresh_waiting":arti_client::lab_observe::dir::START_WAITING.load(Relaxed)}));
+                                "refresh_waiting":arti_client::lab_observe::dir::START_WAITING.load(Relaxed),
+                                "body_cache":arti_client::lab_observe::dir::dirclient_card::cache()}));
                         }
                     }
                     let complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
                     let after_update = complete != seen_complete;
                     seen_complete = complete;
-                    if !after_update && Instant::now() < next { continue; }
+                    if LAB_SAVE_NOW.swap(false, Relaxed) { force = true; }
+                    if !after_update && !force && Instant::now() < next { continue; }
                     // (free, lowest free since boot, largest free block, failures)
                     let (free, _, largest, _) = board::psram();
                     if crate::alloc::save_place::region_present() {
@@ -1332,7 +1409,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         // directories are never both live during a save); else put
                         // off with a row naming the reason (the first and every
                         // tenth), checked again in 5 s.
-                        if warm::save_due(&policy, false) != warm::Due::Nothing {
+                        if warm::save_due(&policy, force) != warm::Due::Nothing {
                             let dirs_live = tor_netdir::compact::lab_live_dirs();
                             if let Some(reason) = warm::save_gate_145(dirs_live, free, largest) {
                                 gate_deferred += 1;
@@ -1346,7 +1423,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                                 continue;
                             }
                         }
-                        if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
+                        if warm::save_due(&policy, force) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
                             waited += 1; next = Instant::now(); continue;
                         }
                     } else if !warm::save_room(free, largest, crate::alloc::one::on()) {
@@ -1363,9 +1440,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         continue;
                     }
                     next = Instant::now() + Duration::from_secs(60);
-                    if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, false, &pause) {
+                    let forced = force;
+                    if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, forced, &pause) {
                         // Taken between the check and the save: check again shortly.
                         if row["event"] == "dir_save_waiting" { next = Instant::now(); waited += 1; continue; }
+                        force = false;
+                        row["forced"] = json!(forced);
                         row["waited_text_place"] = json!(waited);
                         row["deferred_145"] = json!(gate_deferred);
                         row["dirs_live"] = json!(tor_netdir::compact::lab_live_dirs());
@@ -1387,7 +1467,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let mut gate_ok = true;
         let mut tag = 0u32;
         while !stop_task.load(Relaxed) {
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            // #158: 50 ms (was 200): the stop is seen sooner.
+            tokio::time::sleep(Duration::from_millis(50)).await;
             let now = Instant::now();
             if now >= next_res {
                 next_res += RES_INTERVAL;
@@ -1431,23 +1512,36 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             }
         }
         // Stop: streams end, nothing new is saved, the Guard state is flushed.
+        stop_step(0);
         progress.abort();
         t::uninstall();
         *lock(&svc().client) = None;
         snap_stop.store(true, Relaxed);
-        let _ = tokio::task::spawn_blocking(move || snap.join()).await;
+        // #158: a save never holds the stop: it ends at its next chunk (raised
+        // to Tor's priority by the stop) while the Guard state is flushed here;
+        // the snapshot thread is joined after the flush (was before it).
+        raise_lowered();
+        stop_step(1);
         let flush = owner.flush().map_err(|e| e.to_string());
+        stop_step(2);
+        let _ = tokio::task::spawn_blocking(move || snap.join()).await;
+        stop_step(3);
         let policy_row = policy.lock().map(|p| json!({"saves":p.saves,"failures":p.failures,"last_va":p.last_va})).unwrap_or(Value::Null);
         sink.emit(json!({"event":"tor_stopping","flush_ok":flush.is_ok(),"dir":policy_row,"transport":t::counters_json(),
             "observe":warm::observe(),"res":sink.resources()}));
+        stop_step(4);
         drop(owner);
+        stop_step(5);
         drop(client);
+        stop_step(6);
         Ok::<_, anyhow::Error>(())
     });
     let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("Tor task: {e}")));
+    stop_step(7);
     // #106: on a stop, blocking work still running (a parse) is not waited for
     // long; it ends on its own.
     tokio_rt.shutdown_timeout(if stop.load(Relaxed) { Duration::from_millis(200) } else { Duration::from_secs(3) });
+    stop_step(8);
     *lock(&s.clock) = None;
     drop(state);
     board::stacks(13);
