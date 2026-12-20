@@ -66,6 +66,9 @@ ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here
 # #137: #134's and #136's cold starts with the consensus body's own bytes (rows from gen_rows_137.py).
 ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here/../host_eta" "$here/../host_eta/test_eta_137.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_137"
 "$out/test_eta_137"
+# #153: the starting estimate (profiles, the device's own phase times).
+${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" "$here/../host_eta/test_eta_153.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_153"
+"$out/test_eta_153"
 # #139: a Rust thread's handle on ESP-IDF 6.1.1's thread-specific data (its own
 # pthread_local_storage.c, renamed __real_* as --wrap sees it), without and
 # with sg_tor_tls.c. "idf" must reproduce the leak (one handle per thread).
@@ -144,4 +147,15 @@ ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variabl
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_gens_150_$gens"
 "$out/test_gens_150_$gens"
 done
-[ "$r142_bad" -eq 0 ] && [ "$r145_bad" -eq 0 ]
+# #153: a refresh right after a cold start's READY (r150a's settings: labels on,
+# gate and fix on). "early": the start's last three microdescriptor batches in
+# flight and no save yet when the refresh begins (printed); "hold": the refresh
+# waits until the start's work is released (asserted: 0 refusals in all 20 runs).
+r153_bad=0
+for cal in base heavy; do for seed in 141 7 99 1 2 3 4 5 6 8; do
+    "$out/test_labels_145" $seed $cal chunk=16384 piece=32768 r145 gate fix r153 | grep -E "R153|FAIL" || true
+    if ! "$out/test_labels_145" $seed $cal chunk=16384 piece=32768 r145 gate fix r153 hold > "$out/r153.txt"; then r153_bad=$((r153_bad + 1)); fi
+    grep -E "R153|FAIL" "$out/r153.txt"
+done; done
+echo "#153 replay: $r153_bad of 20 runs with the hold refused"
+[ "$r142_bad" -eq 0 ] && [ "$r145_bad" -eq 0 ] && [ "$r153_bad" -eq 0 ]

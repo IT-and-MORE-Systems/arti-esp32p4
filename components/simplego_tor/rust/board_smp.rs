@@ -232,14 +232,25 @@ pub extern "C" fn sgtor_lab_dir_store(kind: u8) { DIR_STORE.store(kind.min(2), R
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_set_dir_store(kind: u8) { DIR_STORE.store(kind.min(2), Relaxed); }
 
+/// #153: starts whose card folder could not be opened (each such start ran
+/// with the directory in memory only).
+static CARD_OPEN_FAILED: AtomicUsize = AtomicUsize::new(0);
+/// #153: whether this start's store is the card (its folder opened).
+static CARD_THIS_START: AtomicBool = AtomicBool::new(false);
+
 /// #103: the slot device for the chosen store; files that cannot be opened mean
-/// memory only.
+/// memory only. #153: for this start only: the next start tries the card again
+/// (before, one failed open made every later start of the boot memory only, so
+/// a cold consensus was decoded in RAM, one block of about 3.6 MB, instead of
+/// to the card (#122); on the Phone's fragmented region that block was refused
+/// and the start ended with BLOCKED 6).
 fn slots() -> Arc<dyn dirflash::Flash> {
+    CARD_THIS_START.store(false, Relaxed);
     match DIR_STORE.load(Relaxed) {
         0 => Arc::new(dirflash::Board),
         1 => match dirflash::FileSlots::open(std::path::Path::new(SD_FOLDER)) {
-            Ok(f) => Arc::new(f),
-            Err(_) => { DIR_STORE.store(2, Relaxed); Arc::new(dirflash::NoSlots) }
+            Ok(f) => { CARD_THIS_START.store(true, Relaxed); Arc::new(f) }
+            Err(_) => { CARD_OPEN_FAILED.fetch_add(1, Relaxed); Arc::new(dirflash::NoSlots) }
         },
         _ => Arc::new(dirflash::NoSlots),
     }
@@ -297,7 +308,12 @@ fn ceiling_stop(sink: &Arc<dyn client::Sink>, at: &str) -> anyhow::Error {
     let (n, size, largest, step) = crate::alloc::short();
     sink.emit(json!({"event":"start_ceiling_exceeded","at":at,"ceiling":ceil,"heap_seen":hit,"heap_now":crate::alloc::heap().current,
         "refused":n,"refused_size":size,"refused_largest_free":largest,"refused_step":step,"biggest_request":crate::alloc::biggest(),
-        "arena_refused":crate::alloc::normal().3}));
+        "arena_refused":crate::alloc::normal().3,
+        // #153: refusals while the region had room in total (each one a failed, retried request);
+        // whether a cold consensus went to the card (#122) or was decoded in RAM.
+        "transient":crate::alloc::transient_since_start(),"card":CARD_THIS_START.load(Relaxed),
+        "card_open_failed":CARD_OPEN_FAILED.load(Relaxed),
+        "body_to_card":arti_client::lab_observe::dir::dirclient_card::body_dir_set()}));
     let why = if hit != 0 { "the start exceeded its memory ceiling" } else { "the start needs a larger free memory block" };
     t::set_status(t::STATE_FAILED, 0, why);
     sgtor_release_start_memory();
@@ -321,6 +337,8 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     use arti_client::lab_observe::dir_snapshot;
     let mut slot = lock(&PRELOAD);
     if slot.is_some() { return 0; }
+    // #153: a stop's cancellation ends with it.
+    arti_client::lab_observe::prof::cancel::set(false);
     board::register_cpu_clock();
     // #112: the start begins with this load (refusals before it do not count).
     crate::alloc::start_mark();
@@ -624,6 +642,10 @@ fn start(provision: bool) -> i32 {
     }
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
+    // #153: a stop's cancellation ends with it; the start's own work begins
+    // (a refresh waits for it, see the snapshot thread).
+    arti_client::lab_observe::prof::cancel::set(false);
+    arti_client::lab_observe::dir::START_WORK.store(true, Relaxed);
     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
@@ -677,16 +699,29 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
     let s = svc();
     let run = lock(&s.running).take();
     let Some(run) = run else { return 0 };
+    let t0 = Instant::now();
     run.stop.store(true, Relaxed);
+    // #153: the directory work (a refresh's diff, a streamed parse, card files,
+    // a save) ends at its next batch boundary instead of running to its end.
+    let cancel = || arti_client::lab_observe::prof::cancel::active();
+    arti_client::lab_observe::prof::cancel::set(true);
+    arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
+    let active_at_stop = cancel();
     // Streams end now, not when the thread gets to it.
     t::uninstall();
     let end = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
     while !run.thread.is_finished() && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
     if run.thread.is_finished() {
         let _ = run.thread.join();
+        // #153: and the long loops still running on other threads (blocking work
+        // the runtime's shutdown did not wait for) have ended.
+        while cancel() != 0 && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
+        let left = cancel();
+        s.sink.emit(json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
+            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count()}));
         st::set_svc(st::SVC_OFF);
         t::set_status(t::STATE_OFF, 0, "Tor off");
-        0
+        if left != 0 { t::TIMEOUT } else { 0 }
     } else {
         // Keep the handle: a later start waits for this one to finish.
         *lock(&s.running) = Some(run);
@@ -1075,7 +1110,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         };
         step("dir_joined");
         sink.emit(json!({"event":"dir_loaded","ms":tl.elapsed().as_millis() as u64,"loaded":loaded,"ignored":ignore_dir,
-                         "discarded":PRELOAD_DISCARDED.load(Relaxed),"preloaded":preloaded,"store":DIR_STORE.load(Relaxed),
+                         "discarded":PRELOAD_DISCARDED.load(Relaxed),"preloaded":preloaded,"store":DIR_STORE.load(Relaxed),"card":CARD_THIS_START.load(Relaxed),
                          "res":sink.resources()}));
         // #103: the preload may already have crossed the start ceiling.
         if crate::alloc::memory_stop() { return Err(ceiling_stop(&sink, "preload")); }
@@ -1232,8 +1267,23 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 let mut waited = 0u32;
                 let mut gate_deferred = 0u32;
                 let mut seen_complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
+                let held_from = Instant::now();
                 while !snap_stop.load(Relaxed) {
                     std::thread::sleep(Duration::from_millis(500));
+                    // #153: the start's own work is done once its microdescriptors
+                    // are in and its save ran (or is not due): a refresh due
+                    // meanwhile was held (tor-dirmgr lab::START_WORK) until now.
+                    if arti_client::lab_observe::dir::START_WORK.load(Relaxed) {
+                        use tor_netdir::MdReceiver as _;
+                        let md_left = arti_client::lab_observe::dir_pre::current_netdir().map_or(usize::MAX, |nd| nd.n_missing());
+                        if md_left == 0 && warm::save_due(&policy, false) == warm::Due::Nothing {
+                            arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
+                            sgtor_release_start_memory();
+                            let h = &arti_client::lab_observe::dir::START_HELD;
+                            sink.emit(json!({"event":"start_work_released","ms":held_from.elapsed().as_millis() as u64,
+                                "refresh_held":[h[0].load(Relaxed), h[1].load(Relaxed), h[2].load(Relaxed)]}));
+                        }
+                    }
                     let complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
                     let after_update = complete != seen_complete;
                     seen_complete = complete;

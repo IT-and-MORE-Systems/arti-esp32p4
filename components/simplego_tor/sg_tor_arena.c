@@ -219,6 +219,7 @@ static struct {
     atomic_size_t refused, refused_size, biggest;
     atomic_size_t refused_largest, refused_fit;  /* #137: largest free block at the last refusal; refusals a free block could hold */
     atomic_size_t short_fit;   /* #137: refusals and escapes of TLSF's class miss with room: not a shortage */
+    atomic_size_t transient;   /* #153: large refusals while the region still held the bytes (the request fails and is retried) */
     atomic_size_t low;         /* times the free part fell below the reserve */
     atomic_bool below;         /* below the reserve now (re-armed above reserve + REARM) */
     atomic_size_t escaped, escaped_bytes, escaped_live, escaped_live_peak, escaped_lost;
@@ -495,6 +496,25 @@ static bool refuse(size_t bytes)
     return fit && bytes < SGTOR_ESCAPE_MAX && free_now() >= SGTOR_REGION_RESERVE;
 }
 
+/* #153: a large request (no escape) refused while the region still holds
+ * its bytes and the reserve in total: the region is fragmented now, not short.
+ * The request fails (its caller returns an error, a directory request is
+ * retried as stock Arti retries it) and the start goes on; counted apart and
+ * cancelled out of the short events (the start's watcher stops a start only
+ * after several of these, alloc.rs). */
+static void large_refused_transient(size_t bytes)
+{
+    if (free_now() >= bytes + SGTOR_REGION_RESERVE) {
+        atomic_fetch_add(&R.transient, 1);
+        atomic_fetch_add(&R.short_fit, 1);
+    }
+}
+
+/* #153: large refusals with room in the region since boot (see above). */
+size_t sgtor_region_transient(void) { return atomic_load(&R.transient); }
+/* #153: the region's free bytes in total (0 without a region). */
+size_t sgtor_region_free(void) { return atomic_load(&R.on) ? free_now() : 0; }
+
 /* #137: [last refused request, the region's largest free block at that
  * moment (its own size, not TLSF's fit size), refusals while a free block was at least as large as the request,
  * class-miss events (refusal + escape) not counted as a shortage]. */
@@ -612,7 +632,7 @@ void *sgtor_heap_alloc(size_t bytes, size_t align)
     op_end();
     bool miss = refuse(bytes);
     if (bytes >= SGTOR_LARGE_MIN) atomic_fetch_add(&R.large_refused, 1);
-    if (bytes >= SGTOR_ESCAPE_MAX) return NULL;
+    if (bytes >= SGTOR_ESCAPE_MAX) { large_refused_transient(bytes); return NULL; }
     /* The reserve is gone too: never an abort. Outside, counted; the start stops.
      * #137: a class miss with room is counted apart and does not stop it. */
     if (miss) atomic_fetch_add(&R.short_fit, 1);
@@ -716,7 +736,7 @@ void *sgtor_heap_realloc(void *p, size_t bytes)
         return q;
     }
     bool miss = refuse(bytes);
-    if (bytes >= SGTOR_ESCAPE_MAX) return NULL;
+    if (bytes >= SGTOR_ESCAPE_MAX) { large_refused_transient(bytes); return NULL; }
     if (miss) atomic_fetch_add(&R.short_fit, 1);
     else if (!atomic_exchange(&R.below, true)) atomic_fetch_add(&R.low, 1);
     q = heap_caps_aligned_alloc(4, bytes, SGTOR_CAPS_PSRAM);

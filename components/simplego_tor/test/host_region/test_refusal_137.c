@@ -11,6 +11,10 @@
  *     only for a real shortage);
  *  C: a real shortage (no block holds it): refused, outside, the start stops
  *     (sgtor_region_short counts it) as before.
+ *  #153 (Phone 19z5's false BLOCKED 6): a large request (1 MiB or more: never
+ *  served outside) refused while the region holds its bytes and the reserve
+ *  in total is a failed request (the caller returns an error, Arti retries),
+ *  not a stop (D); refused with no room in total it stops as before (E).
  * SPDX-License-Identifier: AGPL-3.0
  */
 #include <stdbool.h>
@@ -27,6 +31,8 @@ extern void *sgtor_heap_alloc(size_t bytes, size_t align);
 extern void sgtor_heap_free(void *p);
 extern size_t sgtor_region_short(void);
 extern size_t sgtor_region_refusal(int64_t out[4]);
+extern size_t sgtor_region_transient(void);
+extern size_t sgtor_region_free(void);
 
 #define INTERNAL_LEN (512u * 1024u)
 #define PSRAM_LEN (16u * 1024u * 1024u)
@@ -110,6 +116,23 @@ static void run_case(const char *name, size_t hole, size_t req, bool want_region
     sgtor_heap_free(p);
 }
 
+/* #153: a large request: null either way; a stop only without room in total. */
+static void run_large(const char *name, size_t hole, size_t spare, size_t req, bool want_stop)
+{
+    layout(hole, spare);
+    size_t lg = largest(), fr = sgtor_region_free(), short0 = sgtor_region_short(), tr0 = sgtor_region_transient();
+    void *p = sgtor_heap_alloc(req, 0);
+    bool stop = sgtor_region_short() > short0;
+    size_t tr = sgtor_region_transient() - tr0;
+    printf("REFUSAL153 {\"case\":\"%s\",\"request\":%zu,\"largest\":%zu,\"free\":%zu,\"served\":%d,\"stop\":%d,\"transient\":%zu}\n",
+           name, req, lg, fr, p != NULL, stop, tr);
+    CHECK(lg < req, "%s: the layout leaves no block for the request (%zu)", name, lg);
+    CHECK(p == NULL, "%s: a large request is never served outside", name);
+    CHECK(stop == want_stop, "%s: stop %d, expected %d", name, stop, want_stop);
+    CHECK(tr == (want_stop ? 0u : 1u), "%s: transient %zu", name, tr);
+    if (p) sgtor_heap_free(p);
+}
+
 int main(void)
 {
     boot();
@@ -133,6 +156,10 @@ int main(void)
     else printf("REFUSAL137 {\"case\":\"B_class_miss\",\"producible\":false}\n");
     /* C: no block holds it. */
     run_case("C_shortage", 200000, 244116, false, true);
+    /* #153 D: 1.5 MiB asked, largest block about 1.2 MiB, about 3.7 MB free in total. */
+    run_large("D_153_fragmented", 1200 * 1024, 2560 * 1024, 1536 * 1024, false);
+    /* #153 E: 1.5 MiB asked, about 0.8 MB free in total: a real shortage. */
+    run_large("E_153_shortage", 200000, 600 * 1024, 1536 * 1024, true);
     printf("%s test_refusal_137 (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;
 }

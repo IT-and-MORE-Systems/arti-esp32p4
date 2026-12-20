@@ -1,0 +1,634 @@
+diff --git a/crates/tor-consdiff/src/lib.rs b/crates/tor-consdiff/src/lib.rs
+index cc5e81b..2f0dc5c 100644
+--- a/crates/tor-consdiff/src/lib.rs
++++ b/crates/tor-consdiff/src/lib.rs
+@@ -585,6 +585,11 @@ fn lab_apply_core(
+         fn next(&mut self) -> Result<Option<&str>> {
+             // #112: a yield point (a diff's base has about 60,000 lines).
+             tor_llcrypto::lab_prof::yielding::tick();
++            // #153: a stop ends the diff's application here.
++            if tor_llcrypto::lab_prof::cancel::is_set() {
++                tor_llcrypto::lab_prof::cancel::seen();
++                return Err(Error::CantApply("stopped"));
++            }
+             if self.eof {
+                 return Ok(None);
+             }
+@@ -1666,6 +1671,24 @@ mod lab088 {
+         hex::encode_upper(d.as_ref())
+     }
+ 
++    /// #153: a stop (lab_prof::cancel) ends a streamed apply at its next line
++    /// with an error (never a partial result); after the stop is cleared the
++    /// same apply gives Arti's own result.
++    #[test]
++    fn stop_ends_the_apply() {
++        let c1 = include_str!("../testdata/consensus1.txt");
++        let d1 = include_str!("../testdata/diff1.txt");
++        tor_llcrypto::lab_prof::cancel::set(true);
++        let mut out = Vec::new();
++        let mut r = std::io::BufReader::with_capacity(7, c1.as_bytes());
++        let e = lab_apply_diff_to(&mut r, c1.len(), d1, None, DiffSizeStrictness::Apply, &mut out);
++        assert!(matches!(e, Err(Error::CantApply("stopped"))), "{e:?}");
++        let mut r = std::io::BufReader::with_capacity(7, c1.as_bytes());
++        assert!(matches!(lab_apply_diff_stream(&mut r, c1.len(), d1, None, DiffSizeStrictness::Apply), Err(Error::CantApply("stopped"))));
++        tor_llcrypto::lab_prof::cancel::set(false);
++        assert!(same(c1, d1, None));
++    }
++
+     /// #114: with the text place on (Tor's region), the result is reserved at
+     /// the base's size plus one step and grows in steps: the same text and the
+     /// same refusals as Arti's own path, also when more than a step is inserted.
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index 3357c66..08929a3 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -449,6 +449,8 @@ impl Write for CardWriter {
+         self.fill += n;
+         self.len += n as u64;
+         if self.fill == PAGE {
++            // #153: a stop ends the file here (an error: the file is not used).
++            tor_llcrypto::lab_prof::cancel::check()?;
+             timed_write(&mut self.f, &self.buf[..])?;
+             self.fill = 0;
+         }
+@@ -497,6 +499,8 @@ impl io::BufRead for CardReader {
+         if self.pos == self.end {
+             // #123: a batch boundary (the idle gate, see yielding::set_idle_gate).
+             tor_llcrypto::lab_prof::yielding::tick_now();
++            // #153: a stop ends the reading here.
++            tor_llcrypto::lab_prof::cancel::check()?;
+             // Fill the whole buffer (a short read only at the end of the file).
+             let mut got = 0;
+             while got < PAGE {
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index daa33f7..5f1183d 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -841,6 +841,22 @@ impl<R: Runtime> DirMgr<R> {
+             while lab::HOLD.load(std::sync::atomic::Ordering::Relaxed) {
+                 schedule.sleep(std::time::Duration::from_millis(200)).await?;
+             }
++            // #153 lab: a refresh right after a start waits until the start's own
++            // work is released (else both directories' work is live at once).
++            {
++                use std::sync::atomic::Ordering::Relaxed;
++                let t0 = std::time::Instant::now();
++                let mut held = false;
++                while lab::start_hold(t0.elapsed()) {
++                    held = true;
++                    schedule.sleep(std::time::Duration::from_millis(500)).await?;
++                }
++                if held {
++                    lab::START_HELD[0].fetch_add(1, Relaxed);
++                    lab::START_HELD[1].store(t0.elapsed().as_millis().min(u128::from(u32::MAX)) as u32, Relaxed);
++                    if t0.elapsed() >= lab::START_HOLD_MAX { lab::START_HELD[2].fetch_add(1, Relaxed); }
++                }
++            }
+             attempt_id = bootstrap::AttemptId::next();
+             trace!(attempt=%attempt_id, "Beginning new attempt to bootstrap directory");
+             state = state.reset();
+@@ -1920,6 +1936,22 @@ pub mod lab {
+     /// attempt (the host twin uses it to separate a warm start from the update).
+     pub static HOLD: AtomicBool = AtomicBool::new(false);
+ 
++    /// #153 lab: the start's own work is still live (the microdescriptors it
++    /// still fetches, its parse batches, its first save). Set by the board at
++    /// the start, cleared once that work is done. A refresh that falls due
++    /// meanwhile (on the Phone 37 s after READY: region peak 7.40 MB, one
++    /// refusal) waits for it, at most [`START_HOLD_MAX`] (the consensus in use
++    /// stays valid far longer). The download itself is stock Arti's.
++    pub static START_WORK: AtomicBool = AtomicBool::new(false);
++    /// #153 lab: the longest a refresh waits for the start's work.
++    pub const START_HOLD_MAX: std::time::Duration = std::time::Duration::from_secs(300);
++    /// #153 lab: [refreshes that waited, the last wait (ms), waits that reached the cap].
++    pub static START_HELD: [std::sync::atomic::AtomicU32; 3] = [const { std::sync::atomic::AtomicU32::new(0) }; 3];
++    /// #153 lab: whether a refresh due after waiting `waited` still waits.
++    pub fn start_hold(waited: std::time::Duration) -> bool {
++        START_WORK.load(Relaxed) && waited < START_HOLD_MAX
++    }
++
+     /// #088: heap probes registered by the lab binary: the current Tor heap, and
+     /// the peak since the previous call (the call restarts it).
+     static PROBE: std::sync::OnceLock<(fn() -> usize, fn() -> usize)> = std::sync::OnceLock::new();
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index c854b9d..627ee12 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -252,6 +252,8 @@ impl MdFile {
+             g.buf.clear();
+             // #123: a batch boundary (the idle gate).
+             tor_llcrypto::lab_prof::yielding::tick_now();
++            // #153: a stop ends the spool here.
++            tor_llcrypto::lab_prof::cancel::check()?;
+         }
+         md_count(0, 1);
+         Ok(off32)
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index 74a0d3b..db785cb 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -193,6 +193,50 @@ pub fn marks() -> Vec<(&'static str, std::time::Duration)> {
+ /// tick of the scheduler (the idle task and lower priorities run; on the board
+ /// a `yield_now` would not let a lower priority run). The longest stretch
+ /// between two yields of any thread is kept (`longest_stretch_ms`).
++/// #153 LAB: a stop of the service cancels the directory work at its batch
++/// boundaries (a diff's lines, a streamed parse's batches, card pages, the
++/// save's chunks): the work returns an error (kind `Other`, "stopped"; not
++/// `Interrupted`, which `write_all` and `read_exact` retry), as for a failed
++/// card or download; files it was writing are never used (a save's header is
++/// written last; a body file is removed on error). Long loops (`yielding::busy`
++/// scopes) are counted, so the stop can wait for them to end.
++pub mod cancel {
++    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
++    static FLAG: AtomicBool = AtomicBool::new(false);
++    static ACTIVE: AtomicUsize = AtomicUsize::new(0);
++    static SEEN: AtomicUsize = AtomicUsize::new(0);
++    /// Set at a stop, cleared at the next start.
++    pub fn set(on: bool) { FLAG.store(on, Relaxed) }
++    /// The work shall end.
++    #[inline]
++    pub fn is_set() -> bool { FLAG.load(Relaxed) }
++    /// The error of a stopped piece of work.
++    pub fn error() -> std::io::Error { std::io::Error::other(STOPPED) }
++    /// Its text.
++    pub const STOPPED: &str = "stopped";
++    /// Whether `e` is the error of a stopped piece of work.
++    pub fn is_stop(e: &std::io::Error) -> bool {
++        e.kind() == std::io::ErrorKind::Other && e.get_ref().is_some_and(|x| x.to_string() == STOPPED)
++    }
++    /// `Err(error())` once the work shall end (counted).
++    #[inline]
++    pub fn check() -> std::io::Result<()> {
++        if FLAG.load(Relaxed) {
++            SEEN.fetch_add(1, Relaxed);
++            return Err(error());
++        }
++        Ok(())
++    }
++    /// Note a cancellation found by a caller that returns its own error type.
++    pub fn seen() { SEEN.fetch_add(1, Relaxed); }
++    /// Cancellations found since boot.
++    pub fn seen_count() -> usize { SEEN.load(Relaxed) }
++    /// Long loops (`yielding::busy` scopes) running now.
++    pub fn active() -> usize { ACTIVE.load(Relaxed) }
++    pub(super) fn enter() { ACTIVE.fetch_add(1, Relaxed); }
++    pub(super) fn leave() { let _ = ACTIVE.fetch_update(Relaxed, Relaxed, |v| Some(v.saturating_sub(1))); }
++}
++
+ pub mod yielding {
+     use std::cell::Cell;
+     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+@@ -226,6 +270,7 @@ pub mod yielding {
+     /// measured from here (time the thread spent blocked before is not).
+     pub struct Busy(());
+     pub fn busy() -> Busy {
++        super::cancel::enter();
+         BUSY.with(|b| b.set(b.get() + 1));
+         LAST.with(|l| l.set(Some(Instant::now())));
+         CPU_LAST.with(|c| c.set(cpu_now()));
+@@ -235,6 +280,7 @@ pub mod yielding {
+         fn drop(&mut self) {
+             tick_now();
+             BUSY.with(|b| b.set(b.get().saturating_sub(1)));
++            super::cancel::leave();
+         }
+     }
+ 
+diff --git a/crates/tor-netdir/src/lab_stream.rs b/crates/tor-netdir/src/lab_stream.rs
+index c09884b..d2912a1 100644
+--- a/crates/tor-netdir/src/lab_stream.rs
++++ b/crates/tor-netdir/src/lab_stream.rs
+@@ -298,6 +298,8 @@ pub fn stream_consensus(
+         text.truncate(base);
+         *in_batch = 0;
+         tor_llcrypto::lab_prof::yielding::tick_now();
++        // #153: a stop ends the parse at its batch boundary.
++        tor_llcrypto::lab_prof::cancel::check()?;
+         Ok(())
+     };
+     loop {
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 020039a..382ae4e 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -172,6 +172,16 @@ static SHORT_COUNT: AtomicUsize = AtomicUsize::new(0);
+ static SHORT_SIZE: AtomicUsize = AtomicUsize::new(0);
+ static SHORT_LARGEST: AtomicUsize = AtomicUsize::new(0);
+ static SHORT_STEP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++/// #153: refusals of `fits` while the one region still held the bytes and its
++/// reserve in total (fragmented now, not short): the request fails, its
++/// caller returns an error (a directory request is retried as in stock Arti),
++/// and the start goes on. Since boot.
++static TRANSIENT: AtomicUsize = AtomicUsize::new(0);
++/// #153: a start stops (BLOCKED, memory) after this many transient refusals
++/// (Rust's and the region's) since its `start_mark`: a shortage that a retry
++/// does not cure is a real one.
++pub const TRANSIENT_MAX: usize = 4;
++static START_TRANSIENT: AtomicUsize = AtomicUsize::new(0);
+ /// #112: the largest single request seen, and whether it was granted.
+ static BIGGEST: AtomicUsize = AtomicUsize::new(0);
+ /// #112 (host twin): a pretended largest free block (0: none).
+@@ -702,6 +712,9 @@ pub mod one {
+     unsafe extern "C" {
+         fn sgtor_region_on() -> i32;
+         fn sgtor_region_short() -> usize;
++        // #153
++        fn sgtor_region_transient() -> usize;
++        fn sgtor_region_free() -> usize;
+         fn sgtor_region_row(out: *mut i64, n: usize) -> usize;
+         fn sgtor_region_stacks(out: *mut i64);
+         fn sgtor_region_foreign(out: *mut i64) -> usize;
+@@ -758,6 +771,21 @@ pub mod one {
+         #[cfg(not(target_os = "espidf"))]
+         { let _ = (p, size); }
+     }
++    /// #153: the region's free bytes in total (host: the twin's free part).
++    pub fn free_total() -> usize {
++        #[cfg(target_os = "espidf")]
++        { unsafe { sgtor_region_free() } }
++        #[cfg(not(target_os = "espidf"))]
++        { free() }
++    }
++    /// #153: large requests the region refused while it held their bytes in
++    /// total (not a shortage; since boot). Host: none (the twin counts totals).
++    pub fn transient() -> usize {
++        #[cfg(target_os = "espidf")]
++        { unsafe { sgtor_region_transient() } }
++        #[cfg(not(target_os = "espidf"))]
++        { 0 }
++    }
+     /// Events since boot that stop a start (BLOCKED, memory).
+     pub fn short() -> usize {
+         #[cfg(target_os = "espidf")]
+@@ -945,10 +973,24 @@ fn fits(size: usize) -> bool {
+     SHORT_SIZE.store(size, Relaxed);
+     SHORT_LARGEST.store(largest, Relaxed);
+     SHORT_STEP.store(STEP.load(Relaxed), Relaxed);
+-    SHORT_COUNT.fetch_add(1, Relaxed);
++    // #153: the one region still holds the bytes and its reserve in total: no
++    // shortage of the region, the request fails and is retried.
++    if room_in_total(size) { TRANSIENT.fetch_add(1, Relaxed); } else { SHORT_COUNT.fetch_add(1, Relaxed); }
+     false
+ }
+ 
++/// #153: the one region is on and its free bytes in total hold `size` plus its
++/// reserve (#130's `one::RESERVE`).
++fn room_in_total(size: usize) -> bool {
++    one::on() && one::free_total() >= size.saturating_add(one::RESERVE)
++}
++
++/// #153: transient refusals since boot: Rust's (`fits`) and the region's
++/// (a large request refused while the region held its bytes in total).
++pub fn transient() -> usize { TRANSIENT.load(Relaxed) + one::transient() }
++/// #153: transient refusals since the last `start_mark`.
++pub fn transient_since_start() -> usize { transient().saturating_sub(START_TRANSIENT.load(Relaxed)) }
++
+ /// #112: refusals so far: (count, size of the last, largest free block then, session step then).
+ pub fn short() -> (usize, usize, usize, u8) {
+     (short_total(), SHORT_SIZE.load(Relaxed), SHORT_LARGEST.load(Relaxed), SHORT_STEP.load(Relaxed))
+@@ -963,7 +1005,9 @@ pub fn biggest() -> usize { BIGGEST.load(Relaxed) }
+ /// #112: a start stops with BLOCKED (memory) when its ceiling was crossed or
+ /// a large block was refused since `since` (a `short().0` taken at its start).
+ pub fn memory_stop_since(since: usize) -> bool {
+-    CEILING_HIT.load(Relaxed) != 0 || short_total() > since
++    // #153: refusals while the region had room in total do not stop a start
++    // until TRANSIENT_MAX of them (a shortage a retry does not cure).
++    CEILING_HIT.load(Relaxed) != 0 || short_total() > since || transient_since_start() >= TRANSIENT_MAX
+ }
+ static START_SHORT: AtomicUsize = AtomicUsize::new(0);
+ /// #112: a start begins: refusals before it do not stop it. #113: and the
+@@ -971,6 +1015,7 @@ static START_SHORT: AtomicUsize = AtomicUsize::new(0);
+ pub fn start_mark() {
+     region_begin();
+     START_SHORT.store(short_total(), Relaxed);
++    START_TRANSIENT.store(transient(), Relaxed);
+     normal_peak_reset();
+ }
+ /// #112: `memory_stop_since` the last `start_mark`.
+@@ -1205,6 +1250,20 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
+             unsafe { self.dealloc(p, l) };
+             return q;
+         }
++        // #153: a block that grows past the largest free block may still grow in
++        // place (the next block is free): in the one region the heap's realloc
++        // is tried first; it counts its own refusal (sg_tor_arena.c).
++        #[cfg(target_os = "espidf")]
++        if new > l.size() && new >= CONTIG && l.align() <= 4 && one::on() && largest_free() < new.saturating_add(64) {
++            BIGGEST.fetch_max(new, Relaxed);
++            let q = unsafe { lab_realloc(p, new) };
++            if !q.is_null() {
++                live_remove(p as usize, l.size()); live_add(q as usize, new); note(new, new, l.size());
++                one::gone(p, l.size());
++                one::made(q, new);
++            }
++            return q;
++        }
+         if new > l.size() && !fits(new) { return std::ptr::null_mut(); }
+         #[cfg(not(target_os = "espidf"))]
+         if new > l.size() {
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 74e8160..24f0b9f 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -496,6 +496,8 @@ fn inflate_exact(flash: &dyn Flash, off: u32, len: u32, raw: u32) -> io::Result<
+     for piece in v.chunks_mut(64 * 1024) {
+         d.read_exact(piece)?;
+         arti_client::lab_observe::prof::yielding::tick_now();
++        // #153: a stop ends the load here.
++        arti_client::lab_observe::prof::cancel::check()?;
+     }
+     let mut extra = [0u8; 1];
+     if d.read(&mut extra)? != 0 {
+@@ -970,6 +972,9 @@ impl SlotWriter<'_> {
+         if self.off + self.buf.len() as u32 > SLOT {
+             return Err(io::Error::new(io::ErrorKind::StorageFull, "directory snapshot exceeds its slot"));
+         }
++        // #153: a stop ends the save here, before the header (written last):
++        // the slot stays without a valid header, the other slot is used.
++        arti_client::lab_observe::prof::cancel::check()?;
+         // One chunk (#142b: 16 KiB) at a time: erase, then program.
+         self.flash.erase(self.base + self.off, CHUNK as u32)?;
+         self.flash.write(self.base + self.off, &self.buf)?;
+@@ -1945,6 +1950,8 @@ impl CompactWriter<'_> {
+         if self.blocks.len() == CMAX_BLOCKS {
+             return Err(io::Error::new(io::ErrorKind::StorageFull, "compact: too large"));
+         }
++        // #153: a stop ends the compact file here (its blocks and MAC do not check).
++        arti_client::lab_observe::prof::cancel::check()?;
+         self.file.seek(SeekFrom::Start((CHEAD + self.off) as u64))?;
+         self.file.write_all(&self.buf)?;
+         self.blocks.push(ring::digest::digest(&SHA256, &self.buf).as_ref().try_into().map_err(|_| bad("digest"))?);
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index b78cf93..a673915 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -465,6 +465,10 @@ fn maybe_save_inner(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Dura
+             json!({"event":"dir_saved","saved":saved,"save_heap":save_heap,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err(),
+                    "compact":compact,"md_dropped":dropped})
+         }
++        // #153: a save a stop cancelled is no failure of the store (the slot it
++        // wrote has no header; the other slot stays in use).
++        Err(e) if arti_client::lab_observe::prof::cancel::is_stop(&e) =>
++            json!({"event":"dir_save_cancelled","save_heap":save_heap,"md_dropped":dropped}),
+         Err(e) => { p.failures += 1; json!({"event":"dir_save_error","error":e.to_string(),"save_heap":save_heap,"md_dropped":dropped}) }
+     })
+ }
+diff --git a/p4-tor/tests/blocked_153.rs b/p4-tor/tests/blocked_153.rs
+new file mode 100644
+index 0000000..9843e98
+--- /dev/null
++++ b/p4-tor/tests/blocked_153.rs
+@@ -0,0 +1,81 @@
++//! #153: the false BLOCKED 6 of Phone 19z5 (cold start 5 of 6: "IO error, IO
++//! error, out of memory" in dir_consensus, then "the start needs a larger free
++//! memory block"; region peak 4.85 MB, largest free block 3.2 MB, no heap
++//! failure): a request of 1 MiB or more that the largest free block did not
++//! hold was refused by `fits` (no heap call) and counted as a short event,
++//! and the consensus watcher stopped the start, whether or not the region had
++//! the bytes in total.
++//! - `refusal_with_room_is_a_failed_request`: a request the largest block does
++//!   not hold while the region has its bytes and the reserve in total fails
++//!   (the caller's error; Arti retries the request) and does not stop the
++//!   start; `TRANSIENT_MAX` of them do.
++//! - `real_shortage_still_stops`: no room in total: the start stops (BLOCKED 6);
++//!   the Phone's figures (3.15 MB free in total, a consensus of about 3.6 MB
++//!   decoded in RAM) are such a shortage: that start needs the card (#122).
++//! Run with `--test-threads=1` (the allocator's state is global).
++use p4_tor::alloc::{self, one, Counting};
++use std::alloc::System;
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++
++const REGION: usize = 8_000_000;
++
++fn reset() {
++    alloc::set_sim_largest(0);
++    one::sim(0, 8);
++}
++
++#[test]
++fn refusal_with_room_is_a_failed_request() {
++    reset();
++    one::sim(REGION, 8);
++    alloc::start_mark();
++    // The Phone's figures: 4.85 MB used at the peak, largest free block 3.2 MB.
++    alloc::set_sim_largest(3_200_000);
++    let mut v: Vec<u8> = Vec::new();
++    assert!(v.try_reserve_exact(4 << 20).is_err(), "4 MiB does not fit the largest block");
++    assert_eq!(alloc::transient_since_start(), 1);
++    assert!(!alloc::memory_stop(), "a refusal with room in total is no stop");
++    // A retry that fits: served.
++    assert!(v.try_reserve_exact(3 << 20).is_ok());
++    drop(v);
++    for _ in 1..alloc::TRANSIENT_MAX - 1 {
++        let mut w: Vec<u8> = Vec::new();
++        assert!(w.try_reserve_exact(4 << 20).is_err());
++    }
++    assert!(!alloc::memory_stop(), "{} transient refusals", alloc::transient_since_start());
++    let mut w: Vec<u8> = Vec::new();
++    assert!(w.try_reserve_exact(4 << 20).is_err());
++    assert!(alloc::memory_stop(), "{} transient refusals stop the start", alloc::TRANSIENT_MAX);
++    // A new start begins without them.
++    alloc::start_mark();
++    assert!(!alloc::memory_stop());
++    reset();
++}
++
++#[test]
++fn real_shortage_still_stops() {
++    reset();
++    one::sim(REGION, 8);
++    alloc::start_mark();
++    // The Phone's start: 4.85 MB in use, a consensus decoded in RAM (first guess 4 MiB): no room in total.
++    let held: Vec<Vec<u8>> = (0..48).map(|_| vec![0u8; 100_000]).collect();
++    alloc::set_sim_largest(3_200_000);
++    let mut v: Vec<u8> = Vec::new();
++    assert!(v.try_reserve_exact(4 << 20).is_err());
++    assert_eq!(alloc::transient_since_start(), 0);
++    assert!(alloc::memory_stop(), "3.15 MB free for a 4 MiB text: a real shortage");
++    drop(held);
++    alloc::set_sim_largest(0);
++    alloc::start_mark();
++    // 7.2 MB in use: 0.8 MB free in total.
++    let held: Vec<Vec<u8>> = (0..72).map(|_| vec![0u8; 100_000]).collect();
++    alloc::set_sim_largest(700_000);
++    let mut v: Vec<u8> = Vec::new();
++    assert!(v.try_reserve_exact(1536 * 1024).is_err());
++    assert_eq!(alloc::transient_since_start(), 0);
++    assert!(alloc::memory_stop(), "a real shortage stops the start (BLOCKED 6)");
++    drop(held);
++    reset();
++}
+diff --git a/p4-tor/tests/stop_153.rs b/p4-tor/tests/stop_153.rs
+new file mode 100644
+index 0000000..3059a2c
+--- /dev/null
++++ b/p4-tor/tests/stop_153.rs
+@@ -0,0 +1,165 @@
++//! #153: a stop during a refresh, a diff apply, a streamed parse or a save
++//! (Phone 19z5: 26 s and 53 to 70 s, rc -1) ends the work at its next batch
++//! boundary (`lab_prof::cancel`, set by `sgtor_service_stop`):
++//! - `stop_ends_a_save_and_keeps_the_stored_directory`: the save stops at its
++//!   next chunk (at most one more write), with the stop's error; the store reopens
++//!   on the previous generation, intact; with the stop cleared the next save
++//!   runs. Over several points of the save.
++//! - `stop_ends_card_files`: a card file being written (a body, a refresh's
++//!   result) and one being read stop at their next page.
++//! - `stop_waits_for_long_loops`: the stop's wait (`cancel::active`): a long
++//!   loop in a `yielding::busy` scope with a batch every 50 ms ends within
++//!   2 s of the stop, and the count of running loops falls to 0.
++//! (The diff apply: tor-consdiff `lab088::stop_ends_the_apply`.)
++//! Run with `--test-threads=1` (the flag is global).
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use arti_client::lab_observe::prof::{cancel, yielding};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::io::{self, Read, Write};
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++use std::sync::Arc;
++use std::time::{Duration, Instant};
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let p = std::env::temp_dir().join(format!("p4tor-stop153-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    p
++}
++
++fn snapshot() -> Snapshot {
++    let mut s = Snapshot::default();
++    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
++    let mut rnd = || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x };
++    let mut cons = String::from("network-status-version 3 microdesc\n");
++    for i in 0..2000 { cons += &format!("r relay{i} AAAA{} 2026-12-12 00:00:00 192.0.2.{} 9001 0\nm sha{}\ns Fast Running\n", rnd() % 997, i % 250, rnd()); }
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(cons)), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..3000u32 {
++        let n = 200 + (rnd() % 700) as usize;
++        let mut t = format!("onion-key\nntor-onion-key {:x}{:x}\nfamily", rnd(), rnd());
++        while t.len() < n { t += &format!(" ${:016x}", rnd()); }
++        t.push('\n');
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(t.as_str())) });
++    }
++    s
++}
++
++/// A slot device that sets the stop at its `at`-th write and counts the writes after it.
++struct StopAt { inner: Arc<dyn Flash>, at: usize, writes: AtomicUsize, after: AtomicUsize }
++impl Flash for StopAt {
++    fn size(&self) -> u32 { self.inner.size() }
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> { self.inner.read(off, buf) }
++    fn erase(&self, off: u32, len: u32) -> io::Result<()> { self.inner.erase(off, len) }
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()> {
++        let n = self.writes.fetch_add(1, Relaxed);
++        if n > self.at { self.after.fetch_add(1, Relaxed); }
++        if n == self.at { cancel::set(true); }
++        self.inner.write(off, data)
++    }
++}
++
++#[test]
++fn stop_ends_a_save_and_keeps_the_stored_directory() {
++    cancel::set(false);
++    let orig = snapshot();
++    let folder = tmp("save");
++    let base: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    dirflash::save_for_test(&dirflash::open_dir(base.clone()), &orig).expect("generation 1");
++    let (_, g1, _, _) = dirflash::inspect(base.clone()).unwrap();
++    // The writes of a whole save.
++    let count = Arc::new(StopAt { inner: base.clone(), at: usize::MAX, writes: AtomicUsize::new(0), after: AtomicUsize::new(0) });
++    let total = {
++        let copy = tmp("save-count");
++        std::fs::create_dir_all(&copy).unwrap();
++        for e in std::fs::read_dir(&folder).unwrap() { let e = e.unwrap(); std::fs::copy(e.path(), copy.join(e.file_name())).unwrap(); }
++        let c: Arc<dyn Flash> = Arc::new(FileSlots::open(&copy).unwrap());
++        let probe = Arc::new(StopAt { inner: c, at: usize::MAX, writes: AtomicUsize::new(0), after: AtomicUsize::new(0) });
++        let d: Arc<dyn Flash> = probe.clone();
++        dirflash::save_for_test(&dirflash::open_dir(d), &orig).expect("counted save");
++        let _ = std::fs::remove_dir_all(&copy);
++        probe.writes.load(Relaxed)
++    };
++    drop(count);
++    assert!(total > 10, "{total} writes");
++    let mut worst_ms = 0u128;
++    for at in [0, 1, total / 4, total / 2, total - 3] {
++        let probe = Arc::new(StopAt { inner: base.clone(), at, writes: AtomicUsize::new(0), after: AtomicUsize::new(0) });
++        let d: Arc<dyn Flash> = probe.clone();
++        let t = Instant::now();
++        let r = dirflash::save_for_test(&dirflash::open_dir(d), &orig);
++        worst_ms = worst_ms.max(t.elapsed().as_millis());
++        let e = r.expect_err("the stop ends the save");
++        assert!(cancel::is_stop(&e), "stop at write {at}: {e}");
++        assert!(probe.after.load(Relaxed) <= 1, "stop at write {at}: {} writes after the stop", probe.after.load(Relaxed));
++        cancel::set(false);
++        // The store: the previous generation, intact (the stopped slot has no header).
++        let (_, g, snap, _) = dirflash::inspect(base.clone()).expect("a valid slot after the stop");
++        assert_eq!(g, g1, "stop at write {at}");
++        assert_eq!(snap.microdescs.len(), orig.microdescs.len());
++    }
++    let s = dirflash::save_for_test(&dirflash::open_dir(base.clone()), &orig).expect("a save after the stop");
++    let (_, g2, _, _) = dirflash::inspect(base.clone()).unwrap();
++    assert!(g2 > g1, "the next save {s:?}");
++    println!("STOP153 save: {total} writes per save, stopped at 5 points, at most 1 write after the stop, {worst_ms} ms per stopped save");
++    let _ = std::fs::remove_dir_all(&folder);
++}
++
++#[test]
++fn stop_ends_card_files() {
++    use arti_client::lab_observe::dir::dirclient_card::{CardReader, CardWriter};
++    cancel::set(false);
++    let folder = tmp("card");
++    std::fs::create_dir_all(&folder).unwrap();
++    let path = folder.join("body.txt");
++    let page = vec![b'x'; 32 * 1024];
++    // Writing: the first page goes, the stop ends the file at the next one.
++    let mut w = CardWriter::new(std::fs::File::create(&path).unwrap(), true).unwrap();
++    w.write_all(&page).unwrap();
++    cancel::set(true);
++    let e = w.write_all(&page).expect_err("the stop ends the file");
++    assert!(cancel::is_stop(&e), "{e}");
++    drop(w);
++    cancel::set(false);
++    // Reading: a whole file, then the stop at its next page.
++    let mut w = CardWriter::new(std::fs::File::create(&path).unwrap(), false).unwrap();
++    for _ in 0..4 { w.write_all(&page).unwrap(); }
++    w.finish().unwrap();
++    let mut r = CardReader::open(&path).unwrap();
++    let mut buf = vec![0u8; 32 * 1024];
++    r.read_exact(&mut buf).unwrap();
++    cancel::set(true);
++    let e = r.read_exact(&mut buf).expect_err("the stop ends the reading");
++    assert!(cancel::is_stop(&e), "{e}");
++    cancel::set(false);
++    drop(r);
++    let _ = std::fs::remove_dir_all(&folder);
++}
++
++#[test]
++fn stop_waits_for_long_loops() {
++    cancel::set(false);
++    let base = cancel::active();
++    let h = std::thread::spawn(|| {
++        let _busy = yielding::busy();
++        let mut batches = 0u32;
++        loop {
++            std::thread::sleep(Duration::from_millis(50));
++            batches += 1;
++            if cancel::check().is_err() { return batches; }
++        }
++    });
++    std::thread::sleep(Duration::from_millis(300));
++    assert_eq!(cancel::active(), base + 1, "the loop counts as running");
++    let t = Instant::now();
++    cancel::set(true);
++    while cancel::active() > base && t.elapsed() < Duration::from_secs(2) { std::thread::sleep(Duration::from_millis(10)); }
++    let ms = t.elapsed().as_millis();
++    assert_eq!(cancel::active(), base, "the loop ended");
++    assert!(ms < 2000, "{ms} ms");
++    assert!(h.join().unwrap() >= 5);
++    cancel::set(false);
++    println!("STOP153 loop: ended {ms} ms after the stop");
++}
