@@ -211,4 +211,4 @@ Not flashed. What the board should show: a stop during a refresh, a diff apply, 
 
 ## Time
 
-09:12 to about 10:45 by the PC clock: about 1 h 33 min of 1 h 45 min.
+09:12 to 10:43 by the PC clock: 1 h 31 min of 1 h 45 min.
