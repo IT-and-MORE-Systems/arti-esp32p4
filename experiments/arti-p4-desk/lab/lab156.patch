@@ -1,0 +1,729 @@
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 5f1183d..2887caa 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -844,18 +844,14 @@ impl<R: Runtime> DirMgr<R> {
+             // #153 lab: a refresh right after a start waits until the start's own
+             // work is released (else both directories' work is live at once).
+             {
+-                use std::sync::atomic::Ordering::Relaxed;
+                 let t0 = std::time::Instant::now();
+                 let mut held = false;
+                 while lab::start_hold(t0.elapsed()) {
++                    if !held { lab::hold_began(); }
+                     held = true;
+                     schedule.sleep(std::time::Duration::from_millis(500)).await?;
+                 }
+-                if held {
+-                    lab::START_HELD[0].fetch_add(1, Relaxed);
+-                    lab::START_HELD[1].store(t0.elapsed().as_millis().min(u128::from(u32::MAX)) as u32, Relaxed);
+-                    if t0.elapsed() >= lab::START_HOLD_MAX { lab::START_HELD[2].fetch_add(1, Relaxed); }
+-                }
++                if held { lab::hold_ended(t0.elapsed()); }
+             }
+             attempt_id = bootstrap::AttemptId::next();
+             trace!(attempt=%attempt_id, "Beginning new attempt to bootstrap directory");
+@@ -1947,10 +1943,52 @@ pub mod lab {
+     pub const START_HOLD_MAX: std::time::Duration = std::time::Duration::from_secs(300);
+     /// #153 lab: [refreshes that waited, the last wait (ms), waits that reached the cap].
+     pub static START_HELD: [std::sync::atomic::AtomicU32; 3] = [const { std::sync::atomic::AtomicU32::new(0) }; 3];
++    /// #156 lab: a refresh is waiting for the start's work now (set when its
++    /// hold begins, cleared when it goes on).
++    pub static START_WAITING: AtomicBool = AtomicBool::new(false);
+     /// #153 lab: whether a refresh due after waiting `waited` still waits.
+     pub fn start_hold(waited: std::time::Duration) -> bool {
+         START_WORK.load(Relaxed) && waited < START_HOLD_MAX
+     }
++    /// #156 lab: a refresh begins to wait: counted now (the board's release
++    /// row is written the moment the start's work ends, before the waiting
++    /// loop wakes: C1 of #155 read [0, 0, 0] for a refresh that was held).
++    pub fn hold_began() {
++        START_HELD[0].fetch_add(1, Relaxed);
++        START_WAITING.store(true, Relaxed);
++    }
++    /// #156 lab: the refresh goes on after waiting `waited`.
++    pub fn hold_ended(waited: std::time::Duration) {
++        START_WAITING.store(false, Relaxed);
++        START_HELD[1].store(waited.as_millis().min(u128::from(u32::MAX)) as u32, Relaxed);
++        if waited >= START_HOLD_MAX { START_HELD[2].fetch_add(1, Relaxed); }
++    }
++    #[cfg(test)]
++    mod hold_156 {
++        use super::*;
++        /// The release row (read the moment the start's work ends) sees the held refresh.
++        #[test]
++        fn a_held_refresh_is_counted_before_the_release() {
++            let n = START_HELD[0].load(Relaxed);
++            START_WORK.store(true, Relaxed);
++            let mut held = false;
++            for _ in 0..3 {
++                if !start_hold(std::time::Duration::from_millis(1)) { break; }
++                if !held { hold_began(); }
++                held = true;
++            }
++            assert!(held);
++            // the board: the start's work ends and the row is written at once
++            START_WORK.store(false, Relaxed);
++            assert_eq!(START_HELD[0].load(Relaxed), n + 1, "counted at the release row");
++            assert!(START_WAITING.load(Relaxed), "the row says a refresh is waiting");
++            // the loop wakes and goes on
++            assert!(!start_hold(std::time::Duration::from_millis(1500)));
++            hold_ended(std::time::Duration::from_millis(1500));
++            assert!(!START_WAITING.load(Relaxed));
++            assert_eq!(START_HELD[1].load(Relaxed), 1500);
++        }
++    }
+ 
+     /// #088: heap probes registered by the lab binary: the current Tor heap, and
+     /// the peak since the previous call (the call restarts it).
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 81900cc..d56dc0c 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -474,6 +474,14 @@ static AHEAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+ /// #107: end the start's load: the load stops at its next check, the thread
+ /// parsing ahead at its next batch, and that thread is waited for, so nothing
+ /// allocates for the start afterwards (before the caller frees what it holds).
++/// #156 (tests): wait for the parse ahead to end on its own (not stopped).
++pub fn wait_load_ahead() {
++    let h = AHEAD.lock().unwrap_or_else(|p| p.into_inner()).take();
++    if let Some(h) = h {
++        let _ = h.join();
++    }
++}
++
+ pub fn stop_load_and_wait() {
+     STOP_LOAD.store(true, std::sync::atomic::Ordering::Relaxed);
+     let h = AHEAD.lock().unwrap_or_else(|p| p.into_inner()).take();
+@@ -684,6 +692,24 @@ fn load_inner(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
+             out.rejected.push((s, "no valid header"));
+         }
+     }
++    // #156: under the one region a stored directory is used only together with
++    // its compact file. Without it the start parses every microdescriptor text
++    // (S of #155: heap peak 8.2 MB in an 8 MB region, 16 blocks outside it,
++    // BLOCKED 6 after Arti's "ready"). A stop during the save's compact part
++    // leaves the new slot without one: the older slot, whose compact file is
++    // intact, is loaded first. With no slot holding one the start is cold (its
++    // peak fits the region).
++    if compact_required(&*flash) {
++        let has: Vec<(u32, bool)> = slots.iter().map(|(s, h)| (*s, slot_compact_ok(&*flash, *s, h))).collect();
++        let any = has.iter().any(|&(_, ok)| ok);
++        for &(s, ok) in &has {
++            if !ok {
++                out.rejected.push((s, if any { "no compact file (older slot with one first)" } else { "no compact file (one region)" }));
++            }
++        }
++        slots.retain(|(s, _)| has.iter().any(|&(x, ok)| x == *s && ok));
++        COMPACT_PASSED_OVER.fetch_add(has.iter().filter(|&&(_, ok)| !ok).count(), std::sync::atomic::Ordering::Relaxed);
++    }
+     for (slot, h) in slots {
+         // #107: a stopped start reads no further slot (the older one would be
+         // loaded in place of the one whose load was cancelled).
+@@ -731,6 +757,27 @@ fn load_inner(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
+     (out, dir)
+ }
+ 
++/// #156: a slot needs its compact file to be loaded: the compact form is on,
++/// this store keeps compact files and Tor lives in the one region (or a test
++/// asks for the rule).
++pub static COMPACT_FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++/// #156: slots passed over at load for a missing compact file (since boot).
++pub static COMPACT_PASSED_OVER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++fn compact_required(flash: &dyn Flash) -> bool {
++    use std::sync::atomic::Ordering::Relaxed;
++    COMPACT.load(Relaxed) && flash.compact_path(0).is_some() && (COMPACT_FIRST.load(Relaxed) || crate::alloc::one::on())
++}
++/// #156: the slot's compact file has a header for this slot's generation and
++/// index and the length it names (the blocks are checked as they are read).
++fn slot_compact_ok(flash: &dyn Flash, slot: u32, h: &Header) -> bool {
++    let (gn, sha) = match h {
++        Header::V4(h4) => (h4.generation, h4.index_sha),
++        Header::V3(h3) => (h3.generation, h3.index_sha),
++        Header::V2(_) => return false,
++    };
++    compact_open(flash, slot, gn, &sha).is_ok()
++}
++
+ fn load_v2(flash: &dyn Flash, base: u32, h: &Header2, out: &mut Loaded, t: Instant) -> Result<Summary, &'static str> {
+     let sha = sha_of_range(flash, base + HEAD, h.stored).map_err(|_| "read error")?;
+     if sha != h.sha256 {
+@@ -882,6 +929,7 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+         crate::board::thread_next(c"tor-mdahead", 64 * 1024);
+         let spawned = std::thread::Builder::new().name("mdahead".into()).stack_size(64 * 1024)
+             .spawn(move || {
++                let _live = crate::stopped::live();
+                 // #097: below the device's own start-up work (as the loader).
+                 #[cfg(feature = "board")]
+                 unsafe { crate::board::tor_lower_priority() };
+@@ -1072,10 +1120,11 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     // or skipped a slot) the new generation is still above every header that
+     // decodes, so a slot refused once (or whose load was stopped) can never
+     // win over this save at a later load.
+-    let generation = match newest {
+-        Some((_, g)) => g.saturating_add(1),
+-        None => (0..2).filter_map(|s| header(flash, s)).map(|h| h.generation()).max().map_or(1, |g| g.saturating_add(1)),
+-    };
++    // #156: also with a slot in use: a newer slot passed over at load (no
++    // compact file under the one region) keeps its higher generation; the save
++    // goes above it (else both had the same generation).
++    let decoding = (0..2).filter_map(|s| header(flash, s)).map(|h| h.generation()).max();
++    let generation = newest.map(|(_, g)| g).max(decoding).map_or(1, |g| g.saturating_add(1));
+     let base = slot * SLOT;
+     // The target slot is no longer valid from here on (nothing in the store points into it).
+     dir.set(slot, None);
+diff --git a/p4-tor/src/lib.rs b/p4-tor/src/lib.rs
+index 30a4231..16b3d48 100644
+--- a/p4-tor/src/lib.rs
++++ b/p4-tor/src/lib.rs
+@@ -11,6 +11,7 @@ pub mod dirflash;
+ pub mod live;
+ pub mod warm;
+ pub mod wire;
++pub mod stopped;
+ pub mod sgtor;
+ #[cfg(feature = "board")]
+ pub mod board;
+diff --git a/p4-tor/src/sgtor/board_smp.rs b/p4-tor/src/sgtor/board_smp.rs
+index e3c5d17..0296a16 100644
+--- a/p4-tor/src/sgtor/board_smp.rs
++++ b/p4-tor/src/sgtor/board_smp.rs
+@@ -150,6 +150,8 @@ unsafe extern "C" {
+     fn sgtor_stacks_133() -> i32;
+     /// #145: the calling thread's activity for the region's labels (sg_tor_arena.c; a no-op without labels).
+     fn sgtor_label_set(a: u8) -> u8;
++    /// #156: simplego_tor_stopped() and the wipe ask the Rust side (sg_tor_arena.c).
++    fn sgtor_set_stopped_probe(f: extern "C" fn(*mut u32, usize) -> u32);
+ }
+ fn stacks_133() -> bool { unsafe { sgtor_stacks_133() != 0 } }
+ 
+@@ -354,6 +356,7 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
+     // #112: its own name, the Kconfig priority and core (FreeRTOS).
+     board::thread_next(c"tor-dirpre", stack_dirpre());
+     let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(stack_dirpre()).spawn(move || {
++        let _live = crate::stopped::live();
+         /// Ends the preload for every waiter, even after a panic.
+         struct End;
+         impl Drop for End { fn drop(&mut self) { arti_client::lab_observe::dir_snapshot::preload_end(); } }
+@@ -631,6 +634,7 @@ pub extern "C" fn sgtor_service_init() {
+     let sink = s.sink.clone();
+     t::set_logger(Box::new(move |row| sink.emit(row)));
+     t::set_clock(|| boot_ms().max(0) as u64);
++    unsafe { sgtor_set_stopped_probe(sgtor_service_stopped) };
+ }
+ 
+ fn start(provision: bool) -> i32 {
+@@ -652,7 +656,10 @@ fn start(provision: bool) -> i32 {
+     board::thread_next(c"tor-main", stack_main());
+     // #145 LAB: the region's allocator learns each thread's activity.
+     arti_client::lab_observe::prof::activity::set_hook(|a| unsafe { sgtor_label_set(a) });
++    // #156: the session runs from here until its thread's last act.
++    crate::stopped::set_session(true);
+     let thread = std::thread::Builder::new().name("tor".into()).stack_size(stack_main()).spawn(move || {
++        let _live = crate::stopped::live();
+         arti_client::lab_observe::prof::activity::set(arti_client::lab_observe::prof::activity::START);
+         let sink = svc().sink.clone();
+         let rc = match session(stop2, provision) {
+@@ -676,10 +683,11 @@ fn start(provision: bool) -> i32 {
+         // across the stop: about 19 region blocks a cycle in #147's L series.
+         let chan_log = arti_client::lab_observe::chan::end_session();
+         sink.emit(json!({"event":"tor_thread_end","rc":rc,"chan_log":chan_log,"res":sink.resources()}));
++        crate::stopped::set_session(false);
+     });
+     match thread {
+         Ok(thread) => { *r = Some(Running { stop, thread }); 0 }
+-        Err(_) => { st::set_svc(st::SVC_FAILED); t::set_status(t::STATE_FAILED, 0, "cannot start the Tor thread"); -1 }
++        Err(_) => { crate::stopped::set_session(false); st::set_svc(st::SVC_FAILED); t::set_status(t::STATE_FAILED, 0, "cannot start the Tor thread"); -1 }
+     }
+ }
+ 
+@@ -729,6 +737,23 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
+     }
+ }
+ 
++/// #156: what of Tor still runs (Rust's view): bits [`crate::stopped`]
++/// (1 the session's thread, 2 Tor threads, 4 directory work); `out` (room for
++/// `n` values): [Tor threads alive, directory loops running, the session's
++/// handle kept after a stop that timed out (1/0)]. 0: nothing runs.
++#[unsafe(no_mangle)]
++pub extern "C" fn sgtor_service_stopped(out: *mut u32, n: usize) -> u32 {
++    let (mut bits, threads, work) = crate::stopped::state();
++    let kept = lock(&svc().running).as_ref().is_some_and(|r| !r.thread.is_finished());
++    if kept { bits |= crate::stopped::RUN_SESSION; }
++    if !out.is_null() {
++        let v = [threads as u32, work as u32, kept as u32];
++        // SAFETY: the caller gives room for n values.
++        for (i, x) in v.iter().enumerate().take(n) { unsafe { *out.add(i) = *x }; }
++    }
++    bits
++}
++
+ #[unsafe(no_mangle)]
+ pub extern "C" fn sgtor_service_link(up: bool) {
+     let s = svc();
+@@ -941,7 +966,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+         None => {
+             board::thread_next(c"tor-dirload", 48 * 1024);
+             let r: DirLoad = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
+-                .spawn(|| { unsafe { board::tor_lower_priority() }; dirflash::load(slots()) })?
++                .spawn(|| { let _live = crate::stopped::live(); unsafe { board::tor_lower_priority() }; dirflash::load(slots()) })?
+                 .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
+             // #096 lab: the stored directory stays in flash, Arti starts without it.
+             if ignore_dir { PRELOAD_DISCARDED.store(arti_client::lab_observe::dir_snapshot::discard_preload(), Relaxed); }
+@@ -981,7 +1006,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+     board::thread_next(c"tor-rt", RUNTIME_STACK);
+     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
+         .worker_threads(2).max_blocking_threads(2).thread_stack_size(RUNTIME_STACK)
++        .on_thread_stop(crate::stopped::thread_ended)
+         .on_thread_start(|| {
++            // #156: the runtime's workers and blocking threads are Tor threads.
++            crate::stopped::thread_started();
+             set_priority(0);
+             // #145 LAB: the runtime's threads: channels, circuits and the
+             // downloads' network work, unless a directory part sets its own.
+@@ -1260,6 +1288,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+             // #112: its own name, the Kconfig priority and core (FreeRTOS).
+             board::thread_next(c"tor-dirsnap", stack_dirsnap());
+             std::thread::Builder::new().name("dirsnap".into()).stack_size(stack_dirsnap()).spawn(move || {
++                let _live = crate::stopped::live();
+                 unsafe { board::tor_lower_priority() };
+                 let pause = || std::thread::sleep(Duration::from_millis(20));
+                 let mut next = Instant::now() + Duration::from_secs(20);
+@@ -1280,8 +1309,11 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                             arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
+                             sgtor_release_start_memory();
+                             let h = &arti_client::lab_observe::dir::START_HELD;
++                            // #156: `refresh_waiting`: a refresh was held until now (it
++                            // goes on within 0.5 s); `refresh_held[0]` counts it already.
+                             sink.emit(json!({"event":"start_work_released","ms":held_from.elapsed().as_millis() as u64,
+-                                "refresh_held":[h[0].load(Relaxed), h[1].load(Relaxed), h[2].load(Relaxed)]}));
++                                "refresh_held":[h[0].load(Relaxed), h[1].load(Relaxed), h[2].load(Relaxed)],
++                                "refresh_waiting":arti_client::lab_observe::dir::START_WAITING.load(Relaxed)}));
+                         }
+                     }
+                     let complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
+diff --git a/p4-tor/src/stopped.rs b/p4-tor/src/stopped.rs
+new file mode 100644
+index 0000000..0f6d0f0
+--- /dev/null
++++ b/p4-tor/src/stopped.rs
+@@ -0,0 +1,48 @@
++//! #156: "Tor has fully stopped" (Phone comm-057): every Tor thread has ended,
++//! no directory work of Tor runs, the region may be wiped. A stop
++//! (`sgtor_service_stop`) returns once the session's thread has ended; work on
++//! other threads (a save's next chunk, a parse on the runtime's blocking
++//! threads, which the runtime's shutdown does not wait for) ends at its next
++//! batch boundary after it. This module says when all of it has ended:
++//! - the session's thread (set by the service around it),
++//! - Tor's own threads (each holds a [`Live`] while it runs: the session, the
++//!   directory snapshot/save thread, the load at boot and its parse ahead, the
++//!   runtime's workers and blocking threads),
++//! - the directory work's long loops (`lab_observe::prof::cancel::active`).
++//! On the board the C side also counts Tor's FreeRTOS tasks (names `tor-*`, or a
++//! stack in the region), which covers threads made inside Arti's crates too.
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
++
++static SESSION: AtomicBool = AtomicBool::new(false);
++static THREADS: AtomicUsize = AtomicUsize::new(0);
++
++/// A Tor thread runs while this lives.
++pub struct Live(());
++/// Hold it for the whole life of a Tor thread (take it first thing in the thread).
++pub fn live() -> Live { THREADS.fetch_add(1, Relaxed); Live(()) }
++impl Drop for Live {
++    fn drop(&mut self) { let _ = THREADS.fetch_update(Relaxed, Relaxed, |v| Some(v.saturating_sub(1))); }
++}
++/// For thread hooks that cannot hold a value (the runtime's start/stop hooks).
++pub fn thread_started() { THREADS.fetch_add(1, Relaxed); }
++pub fn thread_ended() { let _ = THREADS.fetch_update(Relaxed, Relaxed, |v| Some(v.saturating_sub(1))); }
++
++/// The session's thread runs (set at its start, cleared as its last act).
++pub fn set_session(on: bool) { SESSION.store(on, Relaxed) }
++
++/// What still runs: bit 0 the session, bit 1 Tor threads, bit 2 directory work.
++pub const RUN_SESSION: u32 = 1;
++pub const RUN_THREADS: u32 = 2;
++pub const RUN_WORK: u32 = 4;
++/// (bits as above, Tor threads alive, directory loops running).
++pub fn state() -> (u32, usize, usize) {
++    let threads = THREADS.load(Relaxed);
++    let work = arti_client::lab_observe::prof::cancel::active();
++    let mut bits = 0;
++    if SESSION.load(Relaxed) { bits |= RUN_SESSION; }
++    if threads != 0 { bits |= RUN_THREADS; }
++    if work != 0 { bits |= RUN_WORK; }
++    (bits, threads, work)
++}
++/// Nothing of Tor runs (the Rust side's view).
++pub fn fully_stopped() -> bool { state().0 == 0 }
+diff --git a/p4-tor/tests/census_156.rs b/p4-tor/tests/census_156.rs
+new file mode 100644
+index 0000000..e0e2100
+--- /dev/null
++++ b/p4-tor/tests/census_156.rs
+@@ -0,0 +1,56 @@
++//! #156: census of requests of 64 KiB or more (`SG_LARGE_MIN`, default 65536)
++//! over a warm start's load from an old slot whose microdescriptors have no
++//! compact file: the path the start after #155's interrupted save took (its
++//! compact part stopped), parsing every stored text ahead. Private directory
++//! copy (`SG_DIR_117`, default C:/Projects/SimpleGo-private/116: an old
++//! `SGTDIR04` store, no compact files), under a counting allocator. Prints
++//! the requests by size and site and the heap's peak; nothing of the
++//! directory. Since #156, under the one region, such a slot is passed over
++//! (an older slot with its compact file, else a cold start).
++use arti_client::lab_observe::dir_snapshot;
++use p4_tor::alloc::{self, sites, Counting};
++use p4_tor::dirflash::{self, FileFlash, Flash};
++use std::alloc::System;
++use std::sync::Arc;
++use std::sync::atomic::Ordering::Relaxed;
++
++#[global_allocator]
++static HEAP: Counting<System> = Counting(System);
++
++fn private() -> std::path::PathBuf {
++    std::env::var("SG_DIR_117").map(Into::into).unwrap_or_else(|_| "C:/Projects/SimpleGo-private/116".into())
++}
++fn min() -> usize { std::env::var("SG_LARGE_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(65536) }
++
++#[test]
++fn census_load_without_compact_156() {
++    let src = private().join("dir-copy.bin");
++    if !src.exists() { println!("census_156: no private copy, skipped"); return; }
++    let tmp = std::env::temp_dir().join(format!("p4tor-census156-{}.bin", std::process::id()));
++    std::fs::copy(&src, &tmp).unwrap();
++    let flash: Arc<dyn Flash> = Arc::new(FileFlash::open(&tmp).unwrap());
++    dirflash::PARSE_AHEAD.store(true, Relaxed);
++    sites::set_min(min());
++    sites::on();
++    let _ = sites::take();
++    let before = alloc::heap();
++    alloc::window_start();
++    dir_snapshot::preload_begin();
++    let (loaded, _dir) = dirflash::load(flash);
++    dir_snapshot::preload_end();
++    dirflash::wait_load_ahead();
++    let peak = alloc::window_peak();
++    let big = sites::take();
++    let mut by: std::collections::BTreeMap<(usize, String), usize> = Default::default();
++    for (n, s) in &big { *by.entry((*n, s.clone())).or_default() += 1; }
++    println!("P4TOR {}", serde_json::json!({"event":"census_156","path":"load_texts_ahead","min":min(),"slot":loaded.slot,
++        "microdescs":loaded.summary.as_ref().map(|s| s.microdescs),"requests":big.len(),"distinct":by.len(),
++        "heap_before":before.current,"peak":peak}));
++    let mut rows: Vec<_> = by.into_iter().collect();
++    rows.sort_by(|a, b| b.0.0.cmp(&a.0.0));
++    for ((n, s), k) in rows.iter().take(40) { println!("P4TOR {}", serde_json::json!({"event":"large_156","size":n,"count":k,"site":s})); }
++    let _ = dir_snapshot::take_preload_unused();
++    arti_client::lab_observe::dir_pre::release_all();
++    let _ = std::fs::remove_file(&tmp);
++    assert!(loaded.slot.is_some(), "the old slot loads (no region on the host)");
++}
+diff --git a/p4-tor/tests/interrupted_save_156.rs b/p4-tor/tests/interrupted_save_156.rs
+new file mode 100644
+index 0000000..245f60d
+--- /dev/null
++++ b/p4-tor/tests/interrupted_save_156.rs
+@@ -0,0 +1,114 @@
++//! #156: a stop during a save's compact part (S of #155). The new slot is
++//! complete, its compact file is not (its header was zeroed first). Under the
++//! one region the next start loads the older slot with its compact file (else
++//! it parsed every microdescriptor text: heap peak 8.2 MB in the 8 MB region,
++//! blocks outside it, BLOCKED 6). With no slot holding a compact file the
++//! start is cold. The next save goes above every header and loads again.
++//! Run with `--test-threads=1` (the switches are global).
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::sync::atomic::Ordering::Relaxed;
++use std::sync::Arc;
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let p = std::env::temp_dir().join(format!("p4tor-int156-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    p
++}
++
++fn snapshot(seed: u64) -> Snapshot {
++    let mut s = Snapshot::default();
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3 + seed], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(format!("network-status-version 3 microdesc\n{seed}\n"))), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..50u32 {
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(format!("onion-key\n{i}\n").as_str())) });
++    }
++    s
++}
++
++fn compact_ok(dir: &dirflash::Dir) {
++    let data: Vec<u8> = (0..200_000u32).map(|i| i as u8).collect();
++    let mut f = |w: &mut dyn std::io::Write| -> std::io::Result<usize> { w.write_all(&data)?; Ok(1) };
++    dirflash::save_compact_with(dir, &|| (), &mut f).expect("compact save").expect("a compact store");
++}
++
++/// The compact part stopped half way (as `prof::cancel` ends it: an error from the writer).
++fn compact_stopped(dir: &dirflash::Dir) {
++    let data: Vec<u8> = (0..200_000u32).map(|i| (i * 7) as u8).collect();
++    let mut f = |w: &mut dyn std::io::Write| -> std::io::Result<usize> {
++        w.write_all(&data[..150_000])?;
++        Err(std::io::Error::other("stopped"))
++    };
++    assert!(dirflash::save_compact_with(dir, &|| (), &mut f).is_err());
++}
++
++fn reasons(l: &dirflash::Loaded) -> Vec<String> { l.rejected.iter().map(|(s, r)| format!("{s}:{r}")).collect() }
++
++#[test]
++fn stop_in_the_compact_part_loads_the_older_slot() {
++    dirflash::set_mac_key(Some(dirflash::MacKey::from_bytes([0x5a; 32])));
++    let folder = tmp("a");
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let dir = dirflash::open_dir(flash.clone());
++    dirflash::save_for_test(&dir, &snapshot(1)).unwrap();
++    compact_ok(&dir);
++    let (old_slot, old_gn) = dirflash::newest_slot(&dir).unwrap();
++    // A refresh's save: the slot is written, the stop ends its compact part.
++    dirflash::save_for_test(&dir, &snapshot(2)).unwrap();
++    let (new_slot, new_gn) = dirflash::newest_slot(&dir).unwrap();
++    assert!(new_gn > old_gn && new_slot != old_slot);
++    compact_stopped(&dir);
++    drop(dir);
++
++    // Before #156 (no region): the new slot, without its compact file.
++    dirflash::COMPACT_FIRST.store(false, Relaxed);
++    let (l, d) = dirflash::load(flash.clone());
++    assert_eq!((l.slot, l.generation), (Some(new_slot), new_gn));
++    assert!(!l.compact.as_ref().unwrap().offered);
++    drop(d);
++
++    // #156 (the one region): the older slot with its compact file.
++    dirflash::COMPACT_FIRST.store(true, Relaxed);
++    let before = dirflash::COMPACT_PASSED_OVER.load(Relaxed);
++    let (l, d) = dirflash::load(flash.clone());
++    println!("156 loaded slot {:?} gen {} rejected {:?}", l.slot, l.generation, reasons(&l));
++    assert_eq!((l.slot, l.generation), (Some(old_slot), old_gn));
++    assert!(l.compact.as_ref().unwrap().offered, "the older slot's compact file is offered");
++    assert!(reasons(&l).iter().any(|r| r.starts_with(&format!("{new_slot}:no compact file"))));
++    assert_eq!(dirflash::COMPACT_PASSED_OVER.load(Relaxed), before + 1);
++
++    // The next save (the session's first) goes above every header, into the
++    // slot passed over, with its compact file: loaded next time.
++    dirflash::save_for_test(&d, &snapshot(3)).unwrap();
++    let (s3, g3) = dirflash::newest_slot(&d).unwrap();
++    assert_eq!(s3, new_slot);
++    assert!(g3 > new_gn, "generation {g3} above the passed-over {new_gn}");
++    compact_ok(&d);
++    drop(d);
++    let (l, _d) = dirflash::load(flash.clone());
++    assert_eq!((l.slot, l.generation), (Some(s3), g3));
++    assert!(l.compact.as_ref().unwrap().offered);
++    dirflash::COMPACT_FIRST.store(false, Relaxed);
++    let _ = std::fs::remove_dir_all(&folder);
++}
++
++#[test]
++fn first_save_stopped_in_the_compact_part_starts_cold() {
++    dirflash::set_mac_key(Some(dirflash::MacKey::from_bytes([0x5a; 32])));
++    let folder = tmp("b");
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let dir = dirflash::open_dir(flash.clone());
++    dirflash::save_for_test(&dir, &snapshot(1)).unwrap();
++    compact_stopped(&dir);
++    drop(dir);
++    dirflash::COMPACT_FIRST.store(true, Relaxed);
++    let (l, _d) = dirflash::load(flash.clone());
++    println!("156 first save: slot {:?} rejected {:?}", l.slot, reasons(&l));
++    assert_eq!(l.slot, None, "a cold start (its peak fits the region)");
++    assert!(reasons(&l).iter().any(|r| r.contains("no compact file (one region)")));
++    dirflash::COMPACT_FIRST.store(false, Relaxed);
++    let _ = std::fs::remove_dir_all(&folder);
++}
+diff --git a/p4-tor/tests/stopped_156.rs b/p4-tor/tests/stopped_156.rs
+new file mode 100644
+index 0000000..6199293
+--- /dev/null
++++ b/p4-tor/tests/stopped_156.rs
+@@ -0,0 +1,183 @@
++//! #156: "Tor has fully stopped" (`p4_tor::stopped`, C `simplego_tor_stopped`).
++//! The stop as the board's service does it (`sgtor_service_stop`): the stop
++//! flag and the cancellation (`lab_prof::cancel`) are set; the session's
++//! thread ends (it waits for the snapshot thread, as the board's session
++//! does); work on the runtime's blocking threads is not waited for (the
++//! runtime's shutdown waits 200 ms). Measured: the time from the stop to the
++//! session's end (the stop's return) and to the signal (every Tor thread
++//! ended, no directory loop running). Cases: a save, the first save after a
++//! cold start, a refresh (a card file and a streamed parse on a blocking
++//! thread). The save is never waited for: it ends at its next chunk.
++//! The card is modelled at 8 ms per write. Run with `--test-threads=1`.
++use arti_client::lab_observe::dir::dirclient_card::CardWriter;
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use arti_client::lab_observe::prof::{cancel, yielding};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use p4_tor::stopped;
++use std::io::{self, Write};
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
++use std::sync::Arc;
++use std::time::{Duration, Instant};
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let p = std::env::temp_dir().join(format!("p4tor-stopped156-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    p
++}
++
++fn snapshot() -> Snapshot {
++    let mut s = Snapshot::default();
++    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
++    let mut rnd = || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x };
++    let mut cons = String::from("network-status-version 3 microdesc\n");
++    for i in 0..2000 { cons += &format!("r relay{i} AAAA{} 2026-12-12 00:00:00 192.0.2.{} 9001 0\nm sha{}\ns Fast Running\n", rnd() % 997, i % 250, rnd()); }
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(cons)), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..3000u32 {
++        let n = 200 + (rnd() % 700) as usize;
++        let mut t = format!("onion-key\nntor-onion-key {:x}{:x}\nfamily", rnd(), rnd());
++        while t.len() < n { t += &format!(" ${:016x}", rnd()); }
++        t.push('\n');
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(t.as_str())) });
++    }
++    s
++}
++
++/// A card at 8 ms per write; counts writes.
++struct Slow { inner: Arc<dyn Flash>, writes: AtomicUsize }
++impl Flash for Slow {
++    fn size(&self) -> u32 { self.inner.size() }
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> { self.inner.read(off, buf) }
++    fn erase(&self, off: u32, len: u32) -> io::Result<()> { self.inner.erase(off, len) }
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()> {
++        self.writes.fetch_add(1, Relaxed);
++        std::thread::sleep(Duration::from_millis(8));
++        self.inner.write(off, data)
++    }
++}
++
++/// (stop to the session's end, stop to the signal, the signal was false when the session ended)
++struct Times { stop_ms: u128, signal_ms: u128, false_at_return: bool }
++
++/// A session whose `joined` work runs on the snapshot thread (waited for at
++/// the session's end) and `loose` work on a blocking thread (not waited for).
++fn session(joined: Option<Box<dyn FnOnce() + Send>>, loose: Option<Box<dyn FnOnce() + Send>>, run_ms: u64) -> Times {
++    cancel::set(false);
++    assert!(stopped::fully_stopped(), "nothing runs before the start: {:?}", stopped::state());
++    let stop = Arc::new(AtomicBool::new(false));
++    stopped::set_session(true);
++    let s2 = stop.clone();
++    let tor = std::thread::spawn(move || {
++        let _live = stopped::live();
++        let snap = joined.map(|f| std::thread::spawn(move || { let _l = stopped::live(); f() }));
++        let blocking = loose.map(|f| std::thread::spawn(move || { stopped::thread_started(); f(); stopped::thread_ended() }));
++        while !s2.load(Relaxed) { std::thread::sleep(Duration::from_millis(10)); }
++        if let Some(h) = snap { let _ = h.join(); }
++        std::thread::sleep(Duration::from_millis(200));   // the runtime's shutdown_timeout on a stop
++        drop(blocking);   // not joined
++        stopped::set_session(false);
++    });
++    std::thread::sleep(Duration::from_millis(run_ms));
++    assert!(!stopped::fully_stopped());
++    // The stop.
++    let t = Instant::now();
++    stop.store(true, Relaxed);
++    cancel::set(true);
++    tor.join().unwrap();
++    let stop_ms = t.elapsed().as_millis();
++    let false_at_return = !stopped::fully_stopped();
++    while !stopped::fully_stopped() && t.elapsed() < Duration::from_secs(10) { std::thread::sleep(Duration::from_millis(5)); }
++    let signal_ms = t.elapsed().as_millis();
++    assert!(stopped::fully_stopped(), "still running after 10 s: {:?}", stopped::state());
++    cancel::set(false);
++    Times { stop_ms, signal_ms, false_at_return }
++}
++
++fn save_case(with_previous: bool, name: &str) -> Times {
++    let folder = tmp(name);
++    let base: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let orig = Arc::new(snapshot());
++    if with_previous { dirflash::save_for_test(&dirflash::open_dir(base.clone()), &orig).unwrap(); }
++    let slow = Arc::new(Slow { inner: base.clone(), writes: AtomicUsize::new(0) });
++    let (s2, o2) = (slow.clone(), orig.clone());
++    let result = Arc::new(std::sync::Mutex::new(None));
++    let r2 = result.clone();
++    let times = session(Some(Box::new(move || {
++        let d: Arc<dyn Flash> = s2;
++        let r = dirflash::save_for_test(&dirflash::open_dir(d), &o2);
++        *r2.lock().unwrap() = Some(r.map(|_| ()).map_err(|e| cancel::is_stop(&e)));
++    })), None, 300);
++    let r = result.lock().unwrap().take().expect("the save ended");
++    assert_eq!(r, Err(true), "the save was ended by the stop, not finished");
++    // The store after the stop.
++    let loaded = dirflash::inspect(base.clone());
++    if with_previous { assert!(loaded.is_some(), "the previous slot stays"); } else { assert!(loaded.is_none(), "no slot: the next start is cold"); }
++    println!("STOP156 {name}: {} writes before the stop, stop {} ms, fully stopped {} ms", slow.writes.load(Relaxed), times.stop_ms, times.signal_ms);
++    let _ = std::fs::remove_dir_all(&folder);
++    times
++}
++
++#[test]
++fn stop_during_a_save() {
++    let t = save_case(true, "save");
++    assert!(t.signal_ms < 2000, "{} ms", t.signal_ms);
++}
++
++#[test]
++fn stop_during_the_first_save_after_a_cold_start() {
++    let t = save_case(false, "first-save");
++    assert!(t.signal_ms < 2000, "{} ms", t.signal_ms);
++}
++
++#[test]
++fn stop_during_a_refresh() {
++    let folder = tmp("refresh");
++    std::fs::create_dir_all(&folder).unwrap();
++    let path = folder.join("cns1.txt");
++    let ended = Arc::new(AtomicBool::new(false));
++    let e2 = ended.clone();
++    // The refresh on a blocking thread: its result goes to a card file, page by
++    // page (12 ms each), then a streamed parse in batches of 50 ms.
++    let t = session(None, Some(Box::new(move || {
++        let page = vec![b'x'; 32 * 1024];
++        let mut w = CardWriter::new(std::fs::File::create(&path).unwrap(), true).unwrap();
++        let mut r = Ok(());
++        for _ in 0..200 {
++            std::thread::sleep(Duration::from_millis(12));
++            r = w.write_all(&page);
++            if r.is_err() { break; }
++        }
++        drop(w);
++        if r.is_ok() {
++            let _busy = yielding::busy();
++            loop { std::thread::sleep(Duration::from_millis(50)); if cancel::check().is_err() { break; } }
++        }
++        e2.store(true, Relaxed);
++    })), 400);
++    assert!(ended.load(Relaxed));
++    println!("STOP156 refresh: stop {} ms, fully stopped {} ms (false when the stop returned: {})", t.stop_ms, t.signal_ms, t.false_at_return);
++    assert!(t.signal_ms < 2000, "{} ms", t.signal_ms);
++    let _ = std::fs::remove_dir_all(&folder);
++}
++
++#[test]
++fn the_signal_waits_for_a_thread_the_stop_left() {
++    // A blocking thread still in a long loop after the session ended (the
++    // runtime's shutdown does not wait): the signal is false until it ends.
++    let gate = Arc::new(AtomicBool::new(false));
++    let g2 = gate.clone();
++    let t = session(None, Some(Box::new(move || {
++        let _busy = yielding::busy();
++        // ends 600 ms after the stop, at its next check
++        while !cancel::is_set() { std::thread::sleep(Duration::from_millis(5)); }
++        std::thread::sleep(Duration::from_millis(600));
++        g2.store(true, Relaxed);
++    })), 100);
++    assert!(gate.load(Relaxed));
++    assert!(t.false_at_return, "the stop returned before the thread ended: not yet stopped");
++    assert!(t.signal_ms >= 600, "the signal came only after the thread ended: {} ms", t.signal_ms);
++    println!("STOP156 left thread: stop {} ms, fully stopped {} ms", t.stop_ms, t.signal_ms);
++}

@@ -47,6 +47,7 @@ START_FUNCTIONS = {
     # #113, #130, #131: the region (bytes and counts only).
     "simplego_tor_set_arena", "simplego_tor_arena_stats", "simplego_tor_region_stats", "simplego_tor_region_wipe",
     "simplego_tor_need",  # #154
+    "simplego_tor_stopped",  # #156: what of Tor still runs (bits and counts)
 }
 FUNCTIONS = {
     "simplego_tor_status_init", "simplego_tor_status_public", "simplego_tor_status_unlocked",

@@ -959,6 +959,33 @@ static int tor_threads_alive(void)
 #endif
 }
 
+/* #156: the Rust side's view (board_smp.rs sgtor_service_stopped, set by
+ * sgtor_service_init; none in the C host tests). */
+typedef uint32_t (*sgtor_stopped_probe_t)(uint32_t *out, size_t n);
+static _Atomic(sgtor_stopped_probe_t) s_stopped_probe;
+void sgtor_set_stopped_probe(sgtor_stopped_probe_t f) { atomic_store(&s_stopped_probe, f); }
+static uint32_t rust_running(uint32_t *out, size_t n)
+{
+    sgtor_stopped_probe_t f = atomic_load(&s_stopped_probe);
+    return f ? f(out, n) : 0;
+}
+
+esp_err_t simplego_tor_stopped(simplego_tor_stopped_t *out)
+{
+    if (!out) return ESP_ERR_INVALID_ARG;
+    memset(out, 0, sizeof *out);
+    uint32_t v[3] = { 0, 0, 0 };
+    uint32_t bits = rust_running(v, 3);
+    out->threads = v[0];
+    out->dir_work = v[1];
+    int alive = tor_threads_alive();
+    out->tasks = alive < 0 ? 0 : (size_t)alive;
+    if (alive > 0) bits |= SG_TOR_RUN_TASKS;
+    out->running = bits;
+    out->stopped = bits == 0;
+    return bits == 0 ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
 esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
@@ -967,6 +994,8 @@ esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out)
     int alive = tor_threads_alive();
     out->threads_alive = alive < 0 ? 0 : (size_t)alive;
     if (alive > 0) return ESP_ERR_INVALID_STATE;   /* Tor's stop has not returned yet: nothing wiped */
+    /* #156: and nothing of Tor runs (simplego_tor_stopped()). */
+    if (rust_running(NULL, 0) != 0) return ESP_ERR_INVALID_STATE;
     sgtor_walk_t w = { .wipe = true };
     region_walk(&w);
     sgtor_walk_t c = { .wipe = false };

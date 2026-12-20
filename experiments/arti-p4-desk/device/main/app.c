@@ -674,6 +674,21 @@ static void torarenastop(void)
     int stop = simplego_tor_stop(15000);
     int64_t stopped = esp_timer_get_time();
     printf("SG113 {\"event\":\"arena_stop\",\"stop_rc\":%d,\"stop_ms\":%" PRId64 "}\n", stop, (stopped - t) / 1000);
+    /* #156: wait for "fully stopped" (every Tor thread ended, nothing running),
+     * every 20 ms, at most 10 s; the wipe refuses before it. */
+    simplego_tor_stopped_t q;
+    uint32_t seen = 0;
+    unsigned polls = 0;
+    esp_err_t qrc;
+    while ((qrc = simplego_tor_stopped(&q)) != ESP_OK && esp_timer_get_time() - t < 10000000) {
+        seen |= q.running;
+        polls++;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    printf("SG156 {\"event\":\"tor_stopped\",\"rc\":%d,\"ms\":%" PRId64 ",\"after_stop_return_ms\":%" PRId64 ","
+           "\"seen\":%u,\"polls\":%u,\"running\":%u,\"tasks\":%u,\"threads\":%u,\"dir_work\":%u}\n", (int)qrc,
+           (esp_timer_get_time() - t) / 1000, (esp_timer_get_time() - stopped) / 1000, (unsigned)seen, polls,
+           (unsigned)q.running, (unsigned)q.tasks, (unsigned)q.threads, (unsigned)q.dir_work);
     lab_arena_row("after_stop");
     lab_arena_history("after_stop");
     /* #131: the secure wipe, then the region again (left: Tor's boot-time statics). */
