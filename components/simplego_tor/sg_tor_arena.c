@@ -68,6 +68,7 @@
 #include "esp_timer.h"
 #include "esp_private/esp_cache_private.h"   /* esp_cache_get_alignment, as the SDMMC driver asks it */
 #include "simplego_tor_start.h"
+#include "sg_tor_need.h"
 
 /* Tor's private capability: only Tor's requests carry it. */
 #define SGTOR_CAP_OWN MALLOC_CAP_PID7
@@ -1079,6 +1080,32 @@ esp_err_t simplego_tor_arena_stats(simplego_tor_arena_stats_t *out)
     out->blocks = s.blocks;
     out->refused_size = s.refused_size;
     out->biggest = s.biggest;
+    return ESP_OK;
+}
+
+/* #154: a phase's need, judged inside the region alone (sg_tor_need.c). */
+esp_err_t simplego_tor_need(sg_tor_need_kind_t kind, bool tor_running, simplego_tor_need_t *out)
+{
+    if (!out || (unsigned)kind > SG_TOR_NEED_IDENTITY) return ESP_ERR_INVALID_ARG;
+    memset(out, 0, sizeof *out);
+    out->version = SG_TOR_NEED_VERSION;
+    if (!atomic_load(&R.on)) return ESP_ERR_INVALID_STATE;
+    multi_heap_info_t i;
+    region_info(&i);
+    sgtor_need_region_t r = {
+        .len = R.len, .free = i.total_free_bytes, .largest = i.largest_free_block,
+        .used = R.len > i.total_free_bytes ? R.len - i.total_free_bytes : 0,
+    };
+    sgtor_need_result_t v;
+    sgtor_need_judge((unsigned)kind, tor_running, &r, &v);
+    out->region = 1;
+    out->met = v.met;
+    out->need = v.need;
+    out->have = v.have;
+    out->short_by = v.short_by;
+    out->block_need = v.block_need;
+    out->largest = v.largest;
+    out->len = (uint32_t)R.len;
     return ESP_OK;
 }
 

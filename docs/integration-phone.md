@@ -990,3 +990,18 @@ production profile: activity labels, generation tags and lab rows off. Approved 
   more, once one block of about 10 KB. Internal RAM stays flat. `region_left` still grows by one circuit group per start (#151, 15 cycles in
   case L). `simplego_tor_region_wipe()` after the stop clears them. The owner of the blocks is not named yet.
 - **Not covered:** no board series was run on this exact archive; the desk series is r150a (#151, case A cold ok).
+
+## 31. Admission inside the region, first save after a cold start (#154, next archive)
+
+**Not in an archive yet** (code and host tests, desk image r154a). Details: [#154 results](engineering/154-region-admission-results.md).
+
+- **New, additive:** `simplego_tor_need(kind, tor_running, &out)` in `simplego_tor_start.h`. With a region it answers whether the region
+  holds what a phase needs (`SG_TOR_NEED_COLD` for a cold start and a start's consensus download, `WARM`, `REFRESH`, `IDENTITY`):
+  `met`, `need`, `have`, `short_by`, `largest`, `block_need`. Without a region it returns `ESP_ERR_INVALID_STATE` (`region` 0).
+- **Phone change needed:** `p4_tor.c` `tor_need()` and the 3 s retry compare the free PSRAM *outside* the region with Tor's totals from
+  before #130 (10.5 MiB cold, 8.3 warm, 3.5 refresh, 2.0 identity). With the region reserved Tor uses nothing outside it, so these block
+  a start that has all it needs (comm-054: "needs 10752 KB, free 10706 KB"). With a region set, admit by `simplego_tor_need()` alone;
+  keep the broker rule only for `tor region off`. Code sketch in the results, section 1.3.
+- **Start ceiling:** ignored while the region is on (the devtor defaults' 11,648 KiB has no effect then).
+- **A restart during a save:** the stored directory stays. During the first save after a cold start or after Remove there is none to
+  keep; the half-written one is never used, and the next start is a cold start.
