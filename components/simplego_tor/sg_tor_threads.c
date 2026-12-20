@@ -68,11 +68,13 @@ unsigned sgtor_task_priority_cap(unsigned p)
  * Tor's priority by a stop (the archive keeps the task registered while the
  * thread runs, so it exists here). */
 void *sgtor_task_current(void) { return (void *)xTaskGetCurrentTaskHandle(); }
-void sgtor_task_raise(void *task)
+unsigned sgtor_task_raise(void *task)
 {
-    if (task != NULL) {
-        vTaskPrioritySet((TaskHandle_t)task, sgtor_task_priority_cap(CONFIG_SIMPLEGO_TOR_TASK_PRIORITY));
-    }
+    if (task == NULL) return 0;
+    vTaskPrioritySet((TaskHandle_t)task, sgtor_task_priority_cap(CONFIG_SIMPLEGO_TOR_TASK_PRIORITY));
+    /* #160: the priority the task has now (its base priority as set; a held
+     * mutex may lend it a higher one), shown in the stop's row. */
+    return (unsigned)uxTaskPriorityGet((TaskHandle_t)task);
 }
 
 /* #115: the runtime's workers (network, cells, TLS, the directory reads) and

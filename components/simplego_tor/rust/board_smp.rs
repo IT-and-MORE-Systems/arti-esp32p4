@@ -215,7 +215,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 // 0 saw the stop 1.8 s late, the stop took 4.8 s).
 unsafe extern "C" {
     fn sgtor_task_current() -> *mut core::ffi::c_void;
-    fn sgtor_task_raise(task: *mut core::ffi::c_void);
+    fn sgtor_task_raise(task: *mut core::ffi::c_void) -> u32;
 }
 static LOWERED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// Set at a stop until the next start: a thread that lowers itself meanwhile stays up.
@@ -240,8 +240,23 @@ impl Drop for Lowered {
 /// the list has not passed its guard's drop, so it still exists).
 fn raise_lowered() -> usize {
     let l = lock(&LOWERED);
-    for &h in l.iter() { unsafe { sgtor_task_raise(h as *mut core::ffi::c_void) }; }
+    let prio: Vec<u32> = l.iter().map(|&h| unsafe { sgtor_task_raise(h as *mut core::ffi::c_void) }).collect();
+    // #160: the priority each raised task has right after the stop's raise (tor_stop row).
+    let mut p = lock(&RAISED_PRIO);
+    if p.is_empty() { *p = prio; }
     l.len()
+}
+/// #160: priorities of the tasks the last raise found (in order of registration).
+static RAISED_PRIO: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// #160: the save's longest stretches between two looks at the stop, per part,
+/// the looks, and at the last stop the ms until the save saw it and the part.
+fn save_gaps() -> Value {
+    let (max, looks, stop) = arti_client::lab_observe::prof::savegap::stats();
+    let names = arti_client::lab_observe::prof::savegap::NAMES;
+    let parts: serde_json::Map<String, Value> = names.iter().zip(max).map(|(n, v)| ((*n).to_string(), json!(v))).collect();
+    json!({"max_ms":parts,"looks":looks,
+           "stop_seen_ms":if stop[0] == u32::MAX { json!(null) } else { json!(stop[0]) },
+           "stop_part":names.get(stop[1] as usize).copied()})
 }
 /// #158 LAB: when each step of a stop ended, in ms from the stop's call
 /// (loop left, save told and raised, state flushed, save thread joined,
@@ -772,6 +787,7 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
     let t0 = Instant::now();
     *lock(&STOP_AT) = Some(t0);
     for a in &STOP_STEPS { a.store(u32::MAX, Relaxed); }
+    lock(&RAISED_PRIO).clear();
     STOPPING.store(true, Relaxed);
     run.stop.store(true, Relaxed);
     // #158: a save (or a load) lowered to the idle priority is raised now, so
@@ -795,7 +811,7 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
         let left = cancel();
         s.sink.emit(json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
             "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count(),
-            "raised":raised,"steps":stop_steps()}));
+            "raised":raised,"raised_prio":lock(&RAISED_PRIO).clone(),"save_gaps":save_gaps(),"steps":stop_steps()}));
         st::set_svc(st::SVC_OFF);
         t::set_status(t::STATE_OFF, 0, "Tor off");
         if left != 0 { t::TIMEOUT } else { 0 }
@@ -1454,6 +1470,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         row["need"] = { let n = warm::save_need(crate::alloc::one::on()); json!([n.0, n.1]) };
                         row["res"] = sink.resources();
                         row["flash"] = board::flash_stats();
+                        row["save_gaps"] = save_gaps();
                         sink.emit(row);
                     }
                 }
