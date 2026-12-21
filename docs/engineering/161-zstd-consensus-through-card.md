@@ -1,6 +1,6 @@
 # #161: no consensus is decoded in one block: x-zstd through the card, and three loose ends
 
-Desk board COM8 only, 2026-12-21, 08:04 to about 09:15 by the PC clock (about 1 h 10 min of 3 h). Branch `feat/phone-19z5` (draft PR #45), on
+Desk board COM8 only, 2026-12-21, 08:04 to about 09:06 by the PC clock (about 1 h 2 min of 3 h). Branch `feat/phone-19z5` (draft PR #45), on
 top of #160 (bd504a9). Lab (Arti tree `D:/t82`): `5969080` (zstd-sys 2.1.2 copied as published), `e7987b9` (r161b) and `9aab707`
 (test-only) on top of `5bab3fa` (r160b); diffs in [`lab161.patch`](../../experiments/arti-p4-desk/lab/lab161.patch) (Arti, p4-tor) and
 [`zstd-sys-lab161.patch`](../../experiments/arti-p4-desk/lab/zstd-sys-lab161.patch) (the libzstd change). No merge, no archive. Captures
@@ -199,7 +199,7 @@ Starts: **2 cold** of 3, **1 warm** of 5. COM8 is back on **r113a with `--hold`*
   existing context line (the default path of `SG_DIR_117`, published since `lab117.patch`).
 
 ## Time
-08:04 to about 09:15 by the PC clock: about 1 h 10 min of 3 h. Two board builds (r161a 08:23 to 08:32, not installed; r161b 08:35 to 08:39; pwsh 7 from PowerShell, `build-desk.ps1 -Out D:/t161/desk-r161X -SimpleGo D:/t101/simplego -Core 2b814e1 -Relay relay-onion.defaults -ExitOff -NoXip -PhoneHeapKB 12288 -ArenaBytes 8000000 -TorPriority 3 -Stacks133 -Labels145 -Gens150`, settings as r160b). Board runs 08:41 to 09:01, r113a back at 09:03. No wait for a network event longer than 20 minutes (longest: O161's first READY, 108 s). Temporary target dir `D:/t161/tgt-host` deleted; the image folders `D:/t161/desk-r161a` and `D:/t161/desk-r161b` stay.
+08:04 to about 09:06 by the PC clock: about 1 h 2 min of 3 h. Two board builds (r161a 08:23 to 08:32, not installed; r161b 08:35 to 08:39; pwsh 7 from PowerShell, `build-desk.ps1 -Out D:/t161/desk-r161X -SimpleGo D:/t101/simplego -Core 2b814e1 -Relay relay-onion.defaults -ExitOff -NoXip -PhoneHeapKB 12288 -ArenaBytes 8000000 -TorPriority 3 -Stacks133 -Labels145 -Gens150`, settings as r160b). Board runs 08:41 to 09:01, r113a back at 09:03. No wait for a network event longer than 20 minutes (longest: O161's first READY, 108 s). Temporary target dir `D:/t161/tgt-host` deleted; the image folders `D:/t161/desk-r161a` and `D:/t161/desk-r161b` stay.
 
 ## Follow-ups
 - An x-zstd consensus from a real cache was not seen in this series (none since B160); the path is proven by the host tests and the
