@@ -52,11 +52,48 @@ Built with the r161b settings (`-Out D:/t163/desk-r163a -Core 2b814e1 -Relay rel
 | Phone link check (build only) | PASS: ELF links, 33 `sgtor_ZSTD_*` symbols, no unprefixed `ZSTD_decompress`, no duplicate or missing symbol, no `sgtor_lab_*` or `dir_body` in the ELF |
 | Exports | `simplego_tor_need`, `simplego_tor_stopped`, `simplego_tor_region_wipe` defined (`T`) in the component's `libsimplego_tor.a` of the link-check build |
 
-Not separately named by symbol: "guard flush during the save's end" and "pick by row index" (inlined; evidence is the source, r161b board series).
+Corrected after the first report: pick by row index and the exact md index **are** named in the archive's symbols (section 6); only the guard flush has no symbol of its own (proved by source, section 6).
 
 ## 4. docs/integration-phone.md
 New section 32 (extend only): `simplego_tor_need`, `simplego_tor_stopped`, stop behaviour and times, Sascha's stop rule, the fixes since 0.150.0,
 the known points, licences (zstd-sys 2.1.2 BSD-3-Clause; libzstd 1.5.7 BSD-3-Clause OR GPL-2.0-only, used under BSD-3-Clause).
 
 ## Not covered
-No board series on the production archive; the host tests were not run after the gating; the `tor_stop` row with `steps` not seen on the board.
+No board series on the production archive; the `tor_stop` row with `steps` not seen on the board (sections 5 and 6 below were added after the first report).
+
+## 5. Host tests after the gating
+Lab Arti `D:/t82` at commit 2667e2a, `cargo test --release`, nightly-2026-10-19, separate target dirs `D:/t163/tgt-host-lab` (with `lab-obs`) and
+`D:/t163/tgt-host-prod` (without), `--test-threads=1` where the suite says so. "prod" = the production feature set without `lab`/`lab-obs`.
+
+| Suite | lab (`lab-obs`) | production (no `lab-obs`) |
+| --- | --- | --- |
+| tor-dirclient `--lib` | 33 passed, 1 ignored (twice) | 33 passed, 1 ignored (twice) |
+| tor-dirmgr `--lib` (`lab-compact-cache rusqlite/bundled`) | 68 passed | 68 passed |
+| tor-netdir `--lib` | 37 passed | 37 passed |
+| p4-tor `stop_160` | 2 passed | **skipped: does not compile without `lab-obs`** (`savegap::stats` gated) |
+| p4-tor `stopped_156` / `interrupted_save_156` / `stop_153` / `blocked_153` | 4 / 2 / 3 / 2 passed | 4 / 2 / 3 / 2 passed |
+| p4-tor `save_check_121` / `census_156` / `first_save_154` / `save_wait_124` / `chunks_142` | 1 / 1 / 3 / 1 / 1 passed | 1 / 1 / 3 / 1 / 1 passed |
+| p4-tor `md_123` (`host-compact`) | 4 passed | 4 passed |
+| p4-tor `refresh_121`, `stream_120` (`host-compact`, `SG_DIR_117` = the private #116 copy) | 1 / 1 passed | 1 / 1 passed |
+
+Notes: (1) the first, parallel run of tor-dirclient failed `test_download_truncated` in both profiles (32 passed, 1 failed); it passes alone and
+the full suite passes twice per profile with `--test-threads=1` (a timing race between parallel tests; it was not run on the pre-gating commit, so
+"not caused by the gating" rests on it failing the same way in the profile with no gating effect on that code, not on a baseline run).
+(2) `md_123`, `refresh_121` need `host-compact` (optional dependencies); the first run without it did not compile and is not counted.
+(3) `refresh_121` and `stream_120` need the private directory copy (`SG_DIR_117`, folder with `dir-copy.bin`); never in the repo.
+Total with the pass counts above, lab: 33 + 68 + 37 + 2 + 4 + 2 + 3 + 2 + 1 + 1 + 3 + 1 + 1 + 4 + 1 + 1 = 164; production: 162 (without `stop_160`'s 2).
+
+## 6. Proof that the three fixes are in the production archive
+The production archive build resolved these features (from `cargo build --unit-graph` with the archive's command line, `--features board`):
+`p4-tor` [board, durable, lab-live]; `arti-client` [... lab-durable, lab-live, ... no `lab-obs`]; `tor-dirclient` [hs-client, tor-hscrypto, xz,
+zstd]; `tor-dirmgr` [compression, **lab-compact-cache**, static]; `tor-llcrypto` [... no `lab-obs`]; `tor-netdir` [default, hex, hs-client,
+hs-common, time, tor-hscrypto]. With `--features "board lab"` the only additions are `lab`, `lab-obs` (arti-client, tor-dirclient, tor-dirmgr,
+tor-llcrypto). The sources compiled are `D:/t82/crates/*/src/lib.rs` and the files below, not copies.
+
+| Fix | Source (lab HEAD 2667e2a) | cfg around the change | In the archive |
+| --- | --- | --- | --- |
+| Pick by row index | `crates/tor-netdir/src/lib.rs`: `pick_relay` (line 1751), `usable_rs_idx` (1829), `pick_n_relays` (1921) | none: the nearest `#[cfg]` lines are 1616 and 2023 (`hs-common`, other items); `tor-netdir` has no `lab` feature | symbols `NetDir::usable_rs_idx::<...select_relay...>`, `...select_n_relays...`, `NetDir::relay_by_rs_idx` (T) |
+| Exactly sized md index | `crates/tor-dirmgr/src/storage/ram.rs`: `MdIndex` (59), `MdShard`, `merge` (100, `reserve_exact`), `RamStore.microdescs: MdIndex` (174); module `ram` is `#[cfg(feature = "lab-compact-cache")]` (`storage.rs` line 30) | only `lab-compact-cache`, which the archive build has on (the compact store is the Phone's store); `#[cfg(test)]` on the test helper `capacity` (139) | symbols `<[MdShard; 16] as Default>::default`, `MdShard::iter`, `MdIndex::get` |
+| Guard flush during the save's end | `components/simplego_tor/rust/board_smp.rs` stop path: `raise_lowered(); let flush = owner.flush()...; ... snap.join()` (about 1648 to 1661) | the file's 35 `#[cfg(feature = "lab")]` attributes each guard a single item or statement; none covers lines 1640 to 1670 (the nearest are the `save_gaps` key at 1589 and `sgtor_lab_yield` at 1687); `stop_step(n)` calls inside the path are no-ops without `lab` | no symbol of its own (inline in the session closure); the row `tor_stopping` with `flush_ok` is in the archive's strings (2 hits), and `sgtor_task_raise` is called by `raise_lowered` |
+
+The guard-flush order (flush, then join) is therefore shown by the source and the cfg layout, not by a symbol; the board proof is the r161b series (#162: slot-part stops end at their next chunk, restarts load the older slot).
