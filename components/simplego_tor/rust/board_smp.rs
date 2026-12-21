@@ -283,6 +283,89 @@ pub extern "C" fn sgtor_lab_save_now() {
     svc().sink.emit(json!({"event":"dir_save_asked","forced":true,"ms":boot_ms()}));
 }
 
+/// #161 lab: console `zstdtest`: the synthetic x-zstd frame in the image
+/// (`crate::zst161`, made on the PC from synthetic text) is written to the
+/// card and decoded through the consensus path's card decoder (`dirzst`
+/// thread, body file, bounded read-back cache), fed in 32 KiB pieces at most
+/// 256 KiB ahead of the decoder. Row `zstd_selftest`: the region's peak and
+/// lowest largest free block while it ran (sampled every 10 ms), time, card
+/// figures and whether the decoded text's SHA3-256 and length match.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_zstd_selftest() {
+    svc().sink.emit(json!({"event":"zstd_selftest_asked","ms":boot_ms()}));
+    if std::thread::Builder::new().name("zsttest".into()).stack_size(16 * 1024).spawn(zstd_selftest).is_err() {
+        svc().sink.emit(json!({"event":"zstd_selftest","ok":false,"error":"no thread"}));
+    }
+}
+
+#[cfg(feature = "lab")]
+fn zstd_selftest() {
+    use arti_client::lab_observe::dir::{dirclient, dirclient_card as card, dirclient_zstd as zs};
+    let sink = &svc().sink;
+    let Some((len, sha, frame)) = crate::zst161::parts() else {
+        sink.emit(json!({"event":"zstd_selftest","ok":false,"error":"no frame in the image"}));
+        return;
+    };
+    let path = std::path::Path::new(SD_FOLDER).join("zst161.bin");
+    let t_w = Instant::now();
+    let wrote = (|| -> std::io::Result<()> {
+        let f = std::fs::File::create(&path)?;
+        let mut w = card::CardWriter::new(f, false)?;
+        std::io::Write::write_all(&mut w, frame)?;
+        w.finish()?;
+        Ok(())
+    })();
+    let write_ms = t_w.elapsed().as_millis() as u64;
+    if let Err(e) = wrote {
+        let _ = std::fs::remove_file(&path);
+        sink.emit(json!({"event":"zstd_selftest","ok":false,"error":format!("write: {e}")}));
+        return;
+    }
+    // The region while it runs: highest use, lowest free and largest free block.
+    let (free0, rlen) = alloc::one::free_and_len();
+    let largest0 = alloc::largest_free();
+    let done = Arc::new(AtomicBool::new(false));
+    let mins = Arc::new([AtomicUsize::new(free0), AtomicUsize::new(largest0)]);
+    let sampler = {
+        let (done, mins) = (Arc::clone(&done), Arc::clone(&mins));
+        std::thread::Builder::new().name("zstsamp".into()).stack_size(8 * 1024).spawn(move || {
+            while !done.load(Relaxed) {
+                let (f, _) = alloc::one::free_and_len();
+                mins[0].fetch_min(f, Relaxed);
+                mins[1].fetch_min(alloc::largest_free(), Relaxed);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }).ok()
+    };
+    let cache = card::cache();
+    let c0 = card::Counters::now();
+    let t = Instant::now();
+    let r = dirclient::zstd_file_through_card(&path, (16 << 20) - 1, 256 * 1024);
+    let ms = t.elapsed().as_millis() as u64;
+    let io = card::Counters::now().since(&c0);
+    done.store(true, Relaxed);
+    if let Some(h) = sampler { let _ = h.join(); }
+    let (free_min, largest_min) = (mins[0].load(Relaxed), mins[1].load(Relaxed));
+    let (st, dec_ms, dec_ok) = zs::last()[0];
+    let (ok, digest_match, out, wire, err) = match &r {
+        Ok((f, wire)) => (true, f.whole == sha && f.len == len, f.len, *wire, None),
+        Err(e) => (false, false, 0, 0, Some(e.clone())),
+    };
+    drop(r); // the body file goes
+    let _ = std::fs::remove_file(&path);
+    sink.emit(json!({"event":"zstd_selftest","ok":ok,"digest_match":digest_match,"error":err,
+        "text":len,"out":out,"frame":frame.len(),"wire_fed":wire,"write_ms":write_ms,"ms":ms,"decode_ms":dec_ms,"decode_ok":dec_ok,
+        "region_len":rlen,"used_before":rlen.saturating_sub(free0),"used_peak":rlen.saturating_sub(free_min),
+        "peak_rise":free0.saturating_sub(free_min),"largest_free_before":largest0,"largest_free_min":largest_min,
+        "cache":cache,"window":st.window,"blocks":st.blocks,"rollovers":st.rollovers,"fetches":st.fetches,
+        "fetched":st.fetched,"max_offset":st.max_offset,"read_back":st.read_back,"input":st.input,
+        "card":{"write_ms":io.write_us / 1000,"write_kb":io.write_kb,"writes":io.writes,"read_ms":io.read_us / 1000,
+                "read_kb":io.read_kb,"reads":io.reads,"sync_ms":io.sync_us / 1000},
+        "counts":[zs::COUNTS[0].load(Relaxed),zs::COUNTS[1].load(Relaxed),zs::COUNTS[2].load(Relaxed)],
+        "c_heap":alloc::c_heap_now(),"t_ms":boot_ms()}));
+}
+
 static REEST_NOW: AtomicBool = AtomicBool::new(false);
 /// #092: connects of Tor (relays only) at the moments of a start.
 static CONNECTS_AT_SET: AtomicUsize = AtomicUsize::new(0);
@@ -1275,6 +1358,14 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // arrives (tor-dirclient `lab::set_stream_xz`); #115: at the decode
         // priority (Kconfig; it was the idle priority).
         arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || set_priority(1));
+        // #161 lab: a row for every directory response before its body is read or
+        // decoded (encoding, path, declared length), and once read before a
+        // one-shot decode (wire size).
+        arti_client::lab_observe::dir::dirclient::set_body_row(|r| {
+            let enc = ["identity", "deflate", "x-tor-lzma", "x-zstd", "other"][usize::from(r.enc.min(4))];
+            crate::sgtor::lossy::line(format_args!("SG82 {}", json!({"event":"dir_body","kind":r.kind,"enc":enc,
+                "path":r.path,"wire":r.wire,"clen":r.clen,"ms":boot_ms()})));
+        });
         step("bootstrap_start");
         // #103: the bootstrap stops at once when the start crosses its ceiling.
         let ceiling_watch = async {

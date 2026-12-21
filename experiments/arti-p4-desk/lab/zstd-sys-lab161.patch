@@ -1,0 +1,176 @@
+diff --git a/p4-deps/zstd-sys-2.1.2/zstd/lib/decompress/zstd_decompress_block.c b/p4-deps/zstd-sys-2.1.2/zstd/lib/decompress/zstd_decompress_block.c
+index 862785a..f17b612 100644
+--- a/p4-deps/zstd-sys-2.1.2/zstd/lib/decompress/zstd_decompress_block.c
++++ b/p4-deps/zstd-sys-2.1.2/zstd/lib/decompress/zstd_decompress_block.c
+@@ -27,6 +27,24 @@
+ #include "zstd_decompress_block.h"
+ #include "../common/bits.h"  /* ZSTD_highbit32 */
+ 
++/* #161 LAB (SimpleGo): a frame's history beyond the current output segment
++ * read back through a hook (the caller keeps it on a card or in pieces). Active
++ * only for the one context the hook names (ZSTD_lab_setHook); every other
++ * decode is unchanged. In that context the extDict branch of the sequence
++ * executors calls the hook instead of reading dictEnd's segment; every check
++ * before it (offset within the frame's history: virtualStart) is libzstd's own. */
++#include "../zstd_lab.h"
++static const BYTE ZSTD_labMarkBytes[16] = { 0 };
++#define ZSTD_labMark (ZSTD_labMarkBytes + 8)
++static const ZSTD_labHook* volatile ZSTD_labActive = NULL;
++void ZSTD_lab_setHook(const ZSTD_labHook* hook) { ZSTD_labActive = hook; }
++static int ZSTD_labFetch(size_t back, size_t offset, BYTE* dst, size_t n)
++{
++    const ZSTD_labHook* const h = ZSTD_labActive;
++    if (h == NULL || h->fetch == NULL) return 1;
++    return h->fetch(h->ctx, back, offset, dst, n);
++}
++
+ /*_*******************************************************
+ *  Macros
+ **********************************************************/
+@@ -930,6 +948,15 @@ size_t ZSTD_execSequenceEnd(BYTE* op,
+     if (sequence.offset > (size_t)(oLitEnd - prefixStart)) {
+         /* offset beyond prefix */
+         RETURN_ERROR_IF(sequence.offset > (size_t)(oLitEnd - virtualStart), corruption_detected, "");
++        if (UNLIKELY(dictEnd == ZSTD_labMark)) {   /* #161 LAB: history before the segment through the hook */
++            size_t const labBack = (size_t)(prefixStart - match);
++            size_t const labLen1 = MIN(labBack, sequence.matchLength);
++            RETURN_ERROR_IF(ZSTD_labFetch(labBack, sequence.offset, oLitEnd, labLen1) != 0, corruption_detected, "history not read back");
++            if (labLen1 == sequence.matchLength) return sequenceLength;
++            op = oLitEnd + labLen1;
++            sequence.matchLength -= labLen1;
++            match = prefixStart;
++        } else {
+         match = dictEnd - (prefixStart - match);
+         if (match + sequence.matchLength <= dictEnd) {
+             ZSTD_memmove(oLitEnd, match, sequence.matchLength);
+@@ -942,6 +969,8 @@ size_t ZSTD_execSequenceEnd(BYTE* op,
+         sequence.matchLength -= length1;
+         match = prefixStart;
+         }
++        }
++
+     }
+     ZSTD_safecopy(op, oend_w, match, sequence.matchLength, ZSTD_overlap_src_before_dst);
+     return sequenceLength;
+@@ -979,6 +1008,15 @@ size_t ZSTD_execSequenceEndSplitLitBuffer(BYTE* op,
+     if (sequence.offset > (size_t)(oLitEnd - prefixStart)) {
+         /* offset beyond prefix */
+         RETURN_ERROR_IF(sequence.offset > (size_t)(oLitEnd - virtualStart), corruption_detected, "");
++        if (UNLIKELY(dictEnd == ZSTD_labMark)) {   /* #161 LAB: history before the segment through the hook */
++            size_t const labBack = (size_t)(prefixStart - match);
++            size_t const labLen1 = MIN(labBack, sequence.matchLength);
++            RETURN_ERROR_IF(ZSTD_labFetch(labBack, sequence.offset, oLitEnd, labLen1) != 0, corruption_detected, "history not read back");
++            if (labLen1 == sequence.matchLength) return sequenceLength;
++            op = oLitEnd + labLen1;
++            sequence.matchLength -= labLen1;
++            match = prefixStart;
++        } else {
+         match = dictEnd - (prefixStart - match);
+         if (match + sequence.matchLength <= dictEnd) {
+             ZSTD_memmove(oLitEnd, match, sequence.matchLength);
+@@ -991,6 +1029,8 @@ size_t ZSTD_execSequenceEndSplitLitBuffer(BYTE* op,
+         sequence.matchLength -= length1;
+         match = prefixStart;
+         }
++        }
++
+     }
+     ZSTD_safecopy(op, oend_w, match, sequence.matchLength, ZSTD_overlap_src_before_dst);
+     return sequenceLength;
+@@ -1052,6 +1092,15 @@ size_t ZSTD_execSequence(BYTE* op,
+     if (sequence.offset > (size_t)(oLitEnd - prefixStart)) {
+         /* offset beyond prefix -> go into extDict */
+         RETURN_ERROR_IF(UNLIKELY(sequence.offset > (size_t)(oLitEnd - virtualStart)), corruption_detected, "");
++        if (UNLIKELY(dictEnd == ZSTD_labMark)) {   /* #161 LAB: history before the segment through the hook */
++            size_t const labBack = (size_t)(prefixStart - match);
++            size_t const labLen1 = MIN(labBack, sequence.matchLength);
++            RETURN_ERROR_IF(ZSTD_labFetch(labBack, sequence.offset, oLitEnd, labLen1) != 0, corruption_detected, "history not read back");
++            if (labLen1 == sequence.matchLength) return sequenceLength;
++            op = oLitEnd + labLen1;
++            sequence.matchLength -= labLen1;
++            match = prefixStart;
++        } else {
+         match = dictEnd + (match - prefixStart);
+         if (match + sequence.matchLength <= dictEnd) {
+             ZSTD_memmove(oLitEnd, match, sequence.matchLength);
+@@ -1064,6 +1113,8 @@ size_t ZSTD_execSequence(BYTE* op,
+         sequence.matchLength -= length1;
+         match = prefixStart;
+         }
++        }
++
+     }
+     /* Match within prefix of 1 or more bytes */
+     assert(op <= oMatchEnd);
+@@ -1145,6 +1196,15 @@ size_t ZSTD_execSequenceSplitLitBuffer(BYTE* op,
+     if (sequence.offset > (size_t)(oLitEnd - prefixStart)) {
+         /* offset beyond prefix -> go into extDict */
+         RETURN_ERROR_IF(UNLIKELY(sequence.offset > (size_t)(oLitEnd - virtualStart)), corruption_detected, "");
++        if (UNLIKELY(dictEnd == ZSTD_labMark)) {   /* #161 LAB: history before the segment through the hook */
++            size_t const labBack = (size_t)(prefixStart - match);
++            size_t const labLen1 = MIN(labBack, sequence.matchLength);
++            RETURN_ERROR_IF(ZSTD_labFetch(labBack, sequence.offset, oLitEnd, labLen1) != 0, corruption_detected, "history not read back");
++            if (labLen1 == sequence.matchLength) return sequenceLength;
++            op = oLitEnd + labLen1;
++            sequence.matchLength -= labLen1;
++            match = prefixStart;
++        } else {
+         match = dictEnd + (match - prefixStart);
+         if (match + sequence.matchLength <= dictEnd) {
+             ZSTD_memmove(oLitEnd, match, sequence.matchLength);
+@@ -1156,7 +1216,9 @@ size_t ZSTD_execSequenceSplitLitBuffer(BYTE* op,
+             op = oLitEnd + length1;
+             sequence.matchLength -= length1;
+             match = prefixStart;
+-    }   }
++    }
++        }   }
++
+     /* Match within prefix of 1 or more bytes */
+     assert(op <= oMatchEnd);
+     assert(oMatchEnd <= oend_w);
+@@ -2177,6 +2239,16 @@ ZSTD_decompressBlock_internal(ZSTD_DCtx* dctx,
+ ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
+ void ZSTD_checkContinuity(ZSTD_DCtx* dctx, const void* dst, size_t dstSize)
+ {
++    if (dst != dctx->previousDstEnd && dstSize > 0 && ZSTD_labActive != NULL && ZSTD_labActive->dctx == dctx) {
++        /* #161 LAB: the new segment's history is the whole frame so far (the
++         * segments before it are read back through the hook), never the old
++         * segment's memory, which the caller reuses. */
++        dctx->virtualStart = (const char*)dst - ((const char*)(dctx->previousDstEnd) - (const char*)(dctx->virtualStart));
++        dctx->dictEnd = ZSTD_labMark;
++        dctx->prefixStart = dst;
++        dctx->previousDstEnd = dst;
++        return;
++    }
+     if (dst != dctx->previousDstEnd && dstSize > 0) {   /* not contiguous */
+         dctx->dictEnd = dctx->previousDstEnd;
+         dctx->virtualStart = (const char*)dst - ((const char*)(dctx->previousDstEnd) - (const char*)(dctx->prefixStart));
+diff --git a/p4-deps/zstd-sys-2.1.2/zstd/lib/zstd_lab.h b/p4-deps/zstd-sys-2.1.2/zstd/lib/zstd_lab.h
+new file mode 100644
+index 0000000..8b78f06
+--- /dev/null
++++ b/p4-deps/zstd-sys-2.1.2/zstd/lib/zstd_lab.h
+@@ -0,0 +1,22 @@
++/* #161 LAB (SimpleGo): see ZSTD_lab_setHook in decompress/zstd_decompress_block.c. */
++#ifndef ZSTD_LAB_H
++#define ZSTD_LAB_H
++#include <stddef.h>
++#include "zstd.h"
++#if defined (__cplusplus)
++extern "C" {
++#endif
++/* fetch: copy n bytes of the frame's history into dst, starting `back` bytes
++ * before the current segment's first byte (n <= back); `offset` is the match
++ * offset. 0: done; anything else: the frame is refused (corruption_detected). */
++typedef struct {
++    ZSTD_DCtx* dctx;
++    void* ctx;
++    int (*fetch)(void* ctx, size_t back, size_t offset, void* dst, size_t n);
++} ZSTD_labHook;
++/* The hook in force (NULL: none). One context at a time. */
++void ZSTD_lab_setHook(const ZSTD_labHook* hook);
++#if defined (__cplusplus)
++}
++#endif
++#endif
