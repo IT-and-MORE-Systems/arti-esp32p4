@@ -242,14 +242,21 @@ fn raise_lowered() -> usize {
     let l = lock(&LOWERED);
     let prio: Vec<u32> = l.iter().map(|&h| unsafe { sgtor_task_raise(h as *mut core::ffi::c_void) }).collect();
     // #160: the priority each raised task has right after the stop's raise (tor_stop row).
-    let mut p = lock(&RAISED_PRIO);
-    if p.is_empty() { *p = prio; }
+    #[cfg(feature = "lab")]
+    {
+        let mut p = lock(&RAISED_PRIO);
+        if p.is_empty() { *p = prio; }
+    }
+    #[cfg(not(feature = "lab"))]
+    drop(prio);
     l.len()
 }
 /// #160: priorities of the tasks the last raise found (in order of registration).
+#[cfg(feature = "lab")]
 static RAISED_PRIO: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 /// #160: the save's longest stretches between two looks at the stop, per part,
 /// the looks, and at the last stop the ms until the save saw it and the part.
+#[cfg(feature = "lab")]
 fn save_gaps() -> Value {
     let (max, looks, stop) = arti_client::lab_observe::prof::savegap::stats();
     let names = arti_client::lab_observe::prof::savegap::NAMES;
@@ -262,12 +269,19 @@ fn save_gaps() -> Value {
 /// (loop left, save told and raised, state flushed, save thread joined,
 /// stopping row, owner dropped, client dropped, task done, runtime shut down,
 /// thread end). u32::MAX: not reached.
+#[cfg(feature = "lab")]
 static STOP_AT: Mutex<Option<Instant>> = Mutex::new(None);
+#[cfg(feature = "lab")]
 static STOP_STEPS: [std::sync::atomic::AtomicU32; 10] = [const { std::sync::atomic::AtomicU32::new(u32::MAX) }; 10];
+#[cfg(feature = "lab")]
 fn stop_step(i: usize) {
     if let Some(t0) = *lock(&STOP_AT) { STOP_STEPS[i].store(t0.elapsed().as_millis().min(u32::MAX as u128 - 1) as u32, Relaxed); }
 }
+#[cfg(feature = "lab")]
 fn stop_steps() -> Value { json!(STOP_STEPS.iter().map(|a| { let v = a.load(Relaxed); if v == u32::MAX { -1 } else { i64::from(v) } }).collect::<Vec<_>>()) }
+#[cfg(not(feature = "lab"))]
+#[inline(always)]
+fn stop_step(_i: usize) {}
 
 /// #158: the body decoder's read-back cache once a directory is live (a
 /// refresh's full consensus next to the directory in use; 2 MiB at a start).
@@ -868,9 +882,12 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
     let run = lock(&s.running).take();
     let Some(run) = run else { return 0 };
     let t0 = Instant::now();
-    *lock(&STOP_AT) = Some(t0);
-    for a in &STOP_STEPS { a.store(u32::MAX, Relaxed); }
-    lock(&RAISED_PRIO).clear();
+    #[cfg(feature = "lab")]
+    {
+        *lock(&STOP_AT) = Some(t0);
+        for a in &STOP_STEPS { a.store(u32::MAX, Relaxed); }
+        lock(&RAISED_PRIO).clear();
+    }
     STOPPING.store(true, Relaxed);
     run.stop.store(true, Relaxed);
     // #158: a save (or a load) lowered to the idle priority is raised now, so
@@ -892,9 +909,16 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
         // the runtime's shutdown did not wait for) have ended.
         while cancel() != 0 && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
         let left = cancel();
-        s.sink.emit(json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
-            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count(),
-            "raised":raised,"raised_prio":lock(&RAISED_PRIO).clone(),"save_gaps":save_gaps(),"steps":stop_steps()}));
+        #[cfg_attr(not(feature = "lab"), allow(unused_mut))]
+        let mut row = json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
+            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count(),"raised":raised});
+        #[cfg(feature = "lab")]
+        {
+            row["raised_prio"] = json!(lock(&RAISED_PRIO).clone());
+            row["save_gaps"] = save_gaps();
+            row["steps"] = stop_steps();
+        }
+        s.sink.emit(row);
         st::set_svc(st::SVC_OFF);
         t::set_status(t::STATE_OFF, 0, "Tor off");
         if left != 0 { t::TIMEOUT } else { 0 }
@@ -1361,6 +1385,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // #161 lab: a row for every directory response before its body is read or
         // decoded (encoding, path, declared length), and once read before a
         // one-shot decode (wire size).
+        #[cfg(feature = "lab")]
         arti_client::lab_observe::dir::dirclient::set_body_row(|r| {
             let enc = ["identity", "deflate", "x-tor-lzma", "x-zstd", "other"][usize::from(r.enc.min(4))];
             crate::sgtor::lossy::line(format_args!("SG82 {}", json!({"event":"dir_body","kind":r.kind,"enc":enc,
@@ -1561,7 +1586,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         row["need"] = { let n = warm::save_need(crate::alloc::one::on()); json!([n.0, n.1]) };
                         row["res"] = sink.resources();
                         row["flash"] = board::flash_stats();
-                        row["save_gaps"] = save_gaps();
+                        #[cfg(feature = "lab")]
+                        { row["save_gaps"] = save_gaps(); }
                         sink.emit(row);
                     }
                 }

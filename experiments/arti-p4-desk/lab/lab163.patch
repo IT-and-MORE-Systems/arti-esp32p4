@@ -1,0 +1,289 @@
+diff --git a/crates/arti-client/Cargo.toml b/crates/arti-client/Cargo.toml
+index 4e5f905..5de313e 100644
+--- a/crates/arti-client/Cargo.toml
++++ b/crates/arti-client/Cargo.toml
+@@ -18,6 +18,8 @@ all-features = true
+ # @@ test-all-crates conditional-option minimal --features=tokio,native-tls
+ 
+ [features]
++# #163: lab observation rows (dir_body, save gap meter); the production archive is built without.
++lab-obs = ["tor-dirmgr/lab-obs"]
+ lab-live = ["tor-persist/lab-device-state", "tor-dirmgr/lab-compact-cache"]
+ # #082: the live client with durable Guard and timeout state (NVS, one flash owner)
+ # and Guards committed before use. Directory snapshots stay outside Arti (p4-tor).
+diff --git a/crates/tor-dirclient/Cargo.toml b/crates/tor-dirclient/Cargo.toml
+index 57eac01..cd5154b 100644
+--- a/crates/tor-dirclient/Cargo.toml
++++ b/crates/tor-dirclient/Cargo.toml
+@@ -13,6 +13,8 @@ repository = "https://gitlab.torproject.org/tpo/core/arti.git/"
+ 
+ [features]
+ default = ["xz", "zstd"]
++# #163: the dir_body row hook; not in the production archive.
++lab-obs = []
+ 
+ # Enable support for hidden service descriptor downloads.
+ hs-client = ["tor-hscrypto"]
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 47529b1..c26a5ab 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -1531,14 +1531,20 @@ pub mod lab {
+         /// Content-Length, if the cache sent one.
+         pub clen: Option<u64>,
+     }
++    #[cfg(feature = "lab-obs")]
+     static BODY_ROW: std::sync::OnceLock<fn(&BodyRow)> = std::sync::OnceLock::new();
+     /// #161: the lab binary prints a row for every directory body (see [`BodyRow`]).
++    #[cfg(feature = "lab-obs")]
+     pub fn set_body_row(f: fn(&BodyRow)) {
+         let _ = BODY_ROW.set(f);
+     }
++    #[cfg(feature = "lab-obs")]
+     pub(crate) fn body_row(r: BodyRow) {
+         if let Some(f) = BODY_ROW.get() { f(&r) }
+     }
++    #[cfg(not(feature = "lab-obs"))]
++    #[inline(always)]
++    pub(crate) fn body_row(_r: BodyRow) {}
+     /// #161: the path a body will take (for [`BodyRow`]).
+     pub(crate) fn body_path(kind: u8, encoding: Option<&str>, anonymized: crate::AnonymizedRequest, consensus: bool, partial_ok: bool) -> &'static str {
+         #[cfg(feature = "xz")]
+diff --git a/crates/tor-dirmgr/Cargo.toml b/crates/tor-dirmgr/Cargo.toml
+index 4a042db..2391bb4 100644
+--- a/crates/tor-dirmgr/Cargo.toml
++++ b/crates/tor-dirmgr/Cargo.toml
+@@ -16,6 +16,8 @@ all-features = true
+ 
+ [features]
+ lab-private-cache = []
++# #163: lab observation rows of the directory client and the save gap meter.
++lab-obs = ["tor-dirclient/lab-obs", "tor-llcrypto/lab-obs"]
+ lab-compact-cache = ["dep:miniz_oxide"]
+ default = ["mmap", "compression"]
+ full = [
+diff --git a/crates/tor-llcrypto/Cargo.toml b/crates/tor-llcrypto/Cargo.toml
+index d35783c..d398205 100644
+--- a/crates/tor-llcrypto/Cargo.toml
++++ b/crates/tor-llcrypto/Cargo.toml
+@@ -13,6 +13,8 @@ repository = "https://gitlab.torproject.org/tpo/core/arti.git/"
+ 
+ [features]
+ default = []
++# #163: lab observation rows (save gap meter); not in the production archive.
++lab-obs = []
+ memquota-memcost = ["tor-memquota-cost"]
+ full = [
+     "memquota-memcost",
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index 179369b..b19a7db 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -206,7 +206,8 @@ pub mod cancel {
+     static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+     static SEEN: AtomicUsize = AtomicUsize::new(0);
+     /// Set at a stop, cleared at the next start.
+-    pub fn set(on: bool) { FLAG.store(on, Relaxed); if on { super::savegap::stop_set(); } }
++    pub fn set(on: bool) { FLAG.store(on, Relaxed); #[cfg(feature = "lab-obs")]
++        if on { super::savegap::stop_set(); } }
+     /// The work shall end.
+     #[inline]
+     pub fn is_set() -> bool { FLAG.load(Relaxed) }
+@@ -242,13 +243,17 @@ pub mod cancel {
+ /// that ran in it), and at a stop how long after the flag was set the save saw it
+ /// and in which part. One save runs at a time (the snapshot thread).
+ pub mod savegap {
++    #[cfg(feature = "lab-obs")]
+     use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::Relaxed};
++    #[cfg(feature = "lab-obs")]
+     use std::sync::OnceLock;
++    #[cfg(feature = "lab-obs")]
+     use std::time::Instant;
+     /// Parts: before the slot (snapshot), consensus streams, microdescriptor
+     /// texts (card reads, deflate, chunk writes), block table and index, header
+     /// and read-back of the slot, the store pointed at the slot, the compact
+     /// export, the compact file's syncs and header, its read-back, other.
++    #[cfg(feature = "lab-obs")]
+     pub const NAMES: [&str; 10] = ["snapshot", "consensus", "md_texts", "index", "slot_readback", "commit",
+                                    "compact_export", "compact_sync", "compact_readback", "other"];
+     pub const SNAPSHOT: u8 = 0;
+@@ -261,18 +266,32 @@ pub mod savegap {
+     pub const COMPACT_SYNC: u8 = 7;
+     pub const COMPACT_READBACK: u8 = 8;
+     pub const OTHER: u8 = 9;
++    #[cfg(feature = "lab-obs")]
+     static T0: OnceLock<Instant> = OnceLock::new();
++    #[cfg(feature = "lab-obs")]
+     static LAST: AtomicU32 = AtomicU32::new(0);
++    #[cfg(feature = "lab-obs")]
+     static PHASE: AtomicU8 = AtomicU8::new(OTHER);
++    #[cfg(feature = "lab-obs")]
+     static MAX: [AtomicU32; 10] = [const { AtomicU32::new(0) }; 10];
++    #[cfg(feature = "lab-obs")]
+     static LOOKS: AtomicU32 = AtomicU32::new(0);
++    #[cfg(feature = "lab-obs")]
+     static STOP_AT: AtomicU32 = AtomicU32::new(0);
++    #[cfg(feature = "lab-obs")]
+     static STOP_SEEN: AtomicU32 = AtomicU32::new(u32::MAX);
++    #[cfg(feature = "lab-obs")]
+     static STOP_PHASE: AtomicU8 = AtomicU8::new(u8::MAX);
++    #[cfg(feature = "lab-obs")]
+     fn now() -> u32 { T0.get_or_init(Instant::now).elapsed().as_millis().min(u128::from(u32::MAX - 1)) as u32 + 1 }
++    #[cfg(feature = "lab-obs")]
+     pub(super) fn stop_set() { STOP_AT.store(now(), Relaxed); STOP_SEEN.store(u32::MAX, Relaxed); STOP_PHASE.store(u8::MAX, Relaxed); }
+     /// A save (or its compact part) begins with `part`.
++    #[cfg(feature = "lab-obs")]
+     pub fn begin(part: u8) { LAST.store(now(), Relaxed); PHASE.store(part, Relaxed); }
++    #[cfg(not(feature = "lab-obs"))]
++    pub fn begin(_part: u8) {}
++    #[cfg(feature = "lab-obs")]
+     fn close(t: u32) {
+         let last = LAST.load(Relaxed);
+         if last != 0 {
+@@ -282,6 +301,12 @@ pub mod savegap {
+     }
+     /// A look at the stop flag; the next stretch runs `part`. `Err` (counted as
+     /// [`super::cancel::check`]) once the work shall end.
++    #[cfg(not(feature = "lab-obs"))]
++    pub fn look(_part: u8) -> std::io::Result<()> {
++        if super::cancel::is_set() { return super::cancel::check(); }
++        Ok(())
++    }
++    #[cfg(feature = "lab-obs")]
+     pub fn look(part: u8) -> std::io::Result<()> {
+         let t = now();
+         close(t);
+@@ -298,11 +323,18 @@ pub mod savegap {
+         Ok(())
+     }
+     /// A look that keeps the part.
++    #[cfg(feature = "lab-obs")]
+     pub fn look_same() -> std::io::Result<()> { look(PHASE.load(Relaxed)) }
++    #[cfg(not(feature = "lab-obs"))]
++    pub fn look_same() -> std::io::Result<()> { look(OTHER) }
+     /// The save (or its compact part) ended.
++    #[cfg(feature = "lab-obs")]
+     pub fn end() { close(now()); LAST.store(0, Relaxed); }
++    #[cfg(not(feature = "lab-obs"))]
++    pub fn end() {}
+     /// [longest stretch per part (ms)], looks, [ms from the stop to the look that
+     /// saw it (u32::MAX: none), the part that ran before it (255: none)].
++    #[cfg(feature = "lab-obs")]
+     pub fn stats() -> ([u32; 10], u32, [u32; 2]) {
+         (std::array::from_fn(|i| MAX[i].load(Relaxed)), LOOKS.load(Relaxed),
+          [STOP_SEEN.load(Relaxed), u32::from(STOP_PHASE.load(Relaxed))])
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index e4a75e2..cd70fa9 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -22,7 +22,7 @@ profile = ["host", "durable", "dep:dhat"]
+ board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
+ # #105: the lab hooks of the desk image (console rows, lab switches). The
+ # production archive (the Phone package) is built without it.
+-lab = ["board"]
++lab = ["board", "arti-client/lab-obs"]
+ 
+ [dependencies]
+ anyhow = "1"
+diff --git a/p4-tor/src/sgtor/board_smp.rs b/p4-tor/src/sgtor/board_smp.rs
+index 17fa150..7dfbc4c 100644
+--- a/p4-tor/src/sgtor/board_smp.rs
++++ b/p4-tor/src/sgtor/board_smp.rs
+@@ -242,14 +242,21 @@ fn raise_lowered() -> usize {
+     let l = lock(&LOWERED);
+     let prio: Vec<u32> = l.iter().map(|&h| unsafe { sgtor_task_raise(h as *mut core::ffi::c_void) }).collect();
+     // #160: the priority each raised task has right after the stop's raise (tor_stop row).
+-    let mut p = lock(&RAISED_PRIO);
+-    if p.is_empty() { *p = prio; }
++    #[cfg(feature = "lab")]
++    {
++        let mut p = lock(&RAISED_PRIO);
++        if p.is_empty() { *p = prio; }
++    }
++    #[cfg(not(feature = "lab"))]
++    drop(prio);
+     l.len()
+ }
+ /// #160: priorities of the tasks the last raise found (in order of registration).
++#[cfg(feature = "lab")]
+ static RAISED_PRIO: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+ /// #160: the save's longest stretches between two looks at the stop, per part,
+ /// the looks, and at the last stop the ms until the save saw it and the part.
++#[cfg(feature = "lab")]
+ fn save_gaps() -> Value {
+     let (max, looks, stop) = arti_client::lab_observe::prof::savegap::stats();
+     let names = arti_client::lab_observe::prof::savegap::NAMES;
+@@ -262,12 +269,19 @@ fn save_gaps() -> Value {
+ /// (loop left, save told and raised, state flushed, save thread joined,
+ /// stopping row, owner dropped, client dropped, task done, runtime shut down,
+ /// thread end). u32::MAX: not reached.
++#[cfg(feature = "lab")]
+ static STOP_AT: Mutex<Option<Instant>> = Mutex::new(None);
++#[cfg(feature = "lab")]
+ static STOP_STEPS: [std::sync::atomic::AtomicU32; 10] = [const { std::sync::atomic::AtomicU32::new(u32::MAX) }; 10];
++#[cfg(feature = "lab")]
+ fn stop_step(i: usize) {
+     if let Some(t0) = *lock(&STOP_AT) { STOP_STEPS[i].store(t0.elapsed().as_millis().min(u32::MAX as u128 - 1) as u32, Relaxed); }
+ }
++#[cfg(feature = "lab")]
+ fn stop_steps() -> Value { json!(STOP_STEPS.iter().map(|a| { let v = a.load(Relaxed); if v == u32::MAX { -1 } else { i64::from(v) } }).collect::<Vec<_>>()) }
++#[cfg(not(feature = "lab"))]
++#[inline(always)]
++fn stop_step(_i: usize) {}
+ 
+ /// #158: the body decoder's read-back cache once a directory is live (a
+ /// refresh's full consensus next to the directory in use; 2 MiB at a start).
+@@ -868,9 +882,12 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
+     let run = lock(&s.running).take();
+     let Some(run) = run else { return 0 };
+     let t0 = Instant::now();
+-    *lock(&STOP_AT) = Some(t0);
+-    for a in &STOP_STEPS { a.store(u32::MAX, Relaxed); }
+-    lock(&RAISED_PRIO).clear();
++    #[cfg(feature = "lab")]
++    {
++        *lock(&STOP_AT) = Some(t0);
++        for a in &STOP_STEPS { a.store(u32::MAX, Relaxed); }
++        lock(&RAISED_PRIO).clear();
++    }
+     STOPPING.store(true, Relaxed);
+     run.stop.store(true, Relaxed);
+     // #158: a save (or a load) lowered to the idle priority is raised now, so
+@@ -892,9 +909,16 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
+         // the runtime's shutdown did not wait for) have ended.
+         while cancel() != 0 && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
+         let left = cancel();
+-        s.sink.emit(json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
+-            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count(),
+-            "raised":raised,"raised_prio":lock(&RAISED_PRIO).clone(),"save_gaps":save_gaps(),"steps":stop_steps()}));
++        #[cfg_attr(not(feature = "lab"), allow(unused_mut))]
++        let mut row = json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
++            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count(),"raised":raised});
++        #[cfg(feature = "lab")]
++        {
++            row["raised_prio"] = json!(lock(&RAISED_PRIO).clone());
++            row["save_gaps"] = save_gaps();
++            row["steps"] = stop_steps();
++        }
++        s.sink.emit(row);
+         st::set_svc(st::SVC_OFF);
+         t::set_status(t::STATE_OFF, 0, "Tor off");
+         if left != 0 { t::TIMEOUT } else { 0 }
+@@ -1361,6 +1385,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+         // #161 lab: a row for every directory response before its body is read or
+         // decoded (encoding, path, declared length), and once read before a
+         // one-shot decode (wire size).
++        #[cfg(feature = "lab")]
+         arti_client::lab_observe::dir::dirclient::set_body_row(|r| {
+             let enc = ["identity", "deflate", "x-tor-lzma", "x-zstd", "other"][usize::from(r.enc.min(4))];
+             crate::sgtor::lossy::line(format_args!("SG82 {}", json!({"event":"dir_body","kind":r.kind,"enc":enc,
+@@ -1561,7 +1586,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                         row["need"] = { let n = warm::save_need(crate::alloc::one::on()); json!([n.0, n.1]) };
+                         row["res"] = sink.resources();
+                         row["flash"] = board::flash_stats();
+-                        row["save_gaps"] = save_gaps();
++                        #[cfg(feature = "lab")]
++                        { row["save_gaps"] = save_gaps(); }
+                         sink.emit(row);
+                     }
+                 }

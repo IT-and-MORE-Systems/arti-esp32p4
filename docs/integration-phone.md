@@ -1005,3 +1005,70 @@ production profile: activity labels, generation tags and lab rows off. Approved 
 - **Start ceiling:** ignored while the region is on (the devtor defaults' 11,648 KiB has no effect then).
 - **A restart during a save:** the stored directory stays. During the first save after a cold start or after Remove there is none to
   keep; the half-written one is never used, and the next start is a cold start.
+
+## 32. Archive 0.161.0: stop, save and directory fixes of #156 to #161 (#163)
+
+Archive **0.161.0** replaces 0.150.0. Built from the lab state r163a (the r161b code with the lab rows gated behind `lab`, #163; lab commit in `experiments/arti-p4-desk/lab/lab163.patch`) with
+`build-archive.ps1 -Version 0.161.0`, production profile (feature `board`, no `lab`). Sascha accepted it on 2026-12-21 although one stop
+under full load is slow (known points below).
+
+| | |
+| --- | --- |
+| Archive 0.161.0 | 65,595,450 B, SHA-256 `754ad01d079a607cae286b3170b4186c62f49510c253fa0b26b021bdc94bf36f`, pinned in `prebuilt/archive.cmake`; Phone link check **PASS** (build only): no duplicate and no missing symbol, `sgtor_`-prefixed libzstd included |
+| Exports | `simplego_tor_need` and `simplego_tor_stopped` (and `simplego_tor_region_wipe`) are defined; no `sgtor_lab_*` export |
+| Out of the archive | `torsavenow`, `zstdtest` and its frame, the `dir_body` row, the `tor_stop` keys `steps`, `raised_prio` and `save_gaps`, the gap meter, the priority read-back, activity labels, generation tags, every lab-only row |
+
+### 32.1 What the Phone changes
+
+- **`simplego_tor_need(kind, tor_running, &out)`:** whenever the region is set, call it instead of the fixed need in `p4_tor.c`
+  (`tor_need()` and the 3 s retry). With the region, a cold start or a refresh needs about **7.3 MB** and a warm start or the identity about
+  **6.9 MB**, plus a **1 MiB block** (`block_need`). Without a region the call returns `ESP_ERR_INVALID_STATE`; the broker rule stays only for
+  `tor region off` (section 31).
+- **`simplego_tor_stopped(&out)`:** poll it before showing "stopped" and before `simplego_tor_region_wipe()`. The wipe refuses until
+  `tor_stopped` says nothing of Tor still runs (running, tasks, threads, directory work all 0). `simplego_tor_stop()` returning 0 is not
+  enough: the stop returns before the last threads end (345 to 359 ms later in #162).
+
+### 32.2 Stop behaviour and measured times
+
+- **The rule (Sascha's):** a stop never waits for a save. A save ends at its next chunk and writes nothing it could not finish; the
+  restart then loads the **older complete slot** (with its compact file) or, with none, starts cold. A stop during the first save after a
+  cold start leaves no slot, so the next start is cold (section 31). No start is BLOCKED by an interrupted save.
+- **Measured (desk board, #162):** without load a stop returns in **0.5 to 1.0 s** (`tor_stopped` 0.5 to 1.3 s). Under the #115 load a stop
+  took **1.4 to 1.9 s** in most cases (`tor_stopped` 1.6 to 1.9 s). One stop under full load took longer, see the known points.
+- The save and load threads, lowered to the idle priority, are raised at the stop so that they reach their next chunk; the save looks at the
+  stop in every part (the slot, the index, the read-back, the compact file).
+
+### 32.3 Fixed since 0.150.0, in plain words
+
+- **#156:** the "BLOCKED" after a stop in the middle of a save is gone: a slot counts only with its compact file, otherwise the older
+  slot loads; a refresh is held back until the start's work is done; `simplego_tor_stopped()` tells when everything ended.
+- **#158:** a consensus of any encoding is decoded to a file on the card and read back by row index, not held in RAM (a refresh keeps a
+  512 KiB read-back cache); the stop raises the save and load threads; the guard state is flushed while the save ends.
+- **#160:** the microdescriptor index is sized exactly (no 256 KiB spare vector); the save sees a stop in every part, not only between
+  slot and compact file; a refresh right after a cold start fits the region.
+- **#161:** an `x-zstd` consensus or diff is decoded block by block into the card file, with the history beyond one block kept on the card;
+  `x-zstd` microdescriptor batches are decoded in 64 KiB pieces. The local `zstd-sys` carries a patch of about 60 lines for that.
+
+### 32.4 Known points
+
+- **One stop under full #115 load took 2.3 s, `tor_stopped` 2.7 s** (#162 case B: cold start under load, stop 90 s after READY, save thread
+  joined 1.1 s after the loop was left). Not examined; to be fixed later. The Phone should allow about 3 s before it treats a stop as late.
+- **An `x-zstd` or uncompressed consensus has only been proven by the #161 self test and the host tests (33 of 33).** No real cache has sent
+  one in any board series (#158 to #162: every consensus was `x-tor-lzma`). Certificates and microdescriptor batches arrive as `x-zstd`.
+- **Places that still need one block** (the table of #161 step 1, [#161 results](engineering/161-zstd-consensus-through-card.md)): the
+  certificate decode (about 14 KB on the wire, one-shot `x-zstd`), a consensus when no card is present, the microdescriptor wire block
+  (51.6 to 57.6 KB measured, up to 4 MB in theory) and a batch's text (about 240 KB, read whole by the stock parser), the diff text, and the
+  stock fallbacks that apply a diff (consensus size; not taken on the board). The consensus itself has no block of its size when a body
+  folder is set. `block_need` (1 MiB) covers the measured ones.
+- **After a stop about 450 to 590 small blocks stay** in the region (largest free block after stop and wipe about 2.6 MB, 2,621,440 to
+  2,686,976 B). `simplego_tor_region_wipe()` clears their contents.
+- **Small per-start leak** as in section 30 (about 59.7 to 145.9 KB left at a wipe in #162); internal RAM stays flat (234,272 B over five
+  cycles).
+- **Not covered:** the board series (#162) ran on lab image r161b; this archive was link-checked, and the gated lab image r163a started warm
+  once to READY. No board series ran on the production archive itself.
+
+### 32.5 Licences
+
+- **zstd-sys 2.1.2** (`2.1.2+zstd.1.5.7`): **BSD-3-Clause** (the Rust bindings; local patch with the notices unchanged).
+- **libzstd 1.5.7** (bundled in zstd-sys, Meta Platforms, Inc.): **BSD-3-Clause OR GPL-2.0-only**, at the user's option. SimpleGo uses it
+  under **BSD-3-Clause**.
