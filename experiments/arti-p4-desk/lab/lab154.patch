@@ -1,0 +1,204 @@
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 382ae4e..00b3f54 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -158,7 +158,10 @@ pub fn set_ceiling(bytes: usize) {
+ }
+ 
+ /// #103: (ceiling, the highest heap level seen above it, 0 if none).
++/// #154: with the one region the start ceiling does not apply (the region
++/// bounds all of Tor; #130 made a ceiling on Tor's normal heap obsolete).
+ pub fn ceiling() -> (usize, usize) {
++    if one::on() { return (0, 0); }
+     (CEILING.load(Relaxed), CEILING_HIT.load(Relaxed))
+ }
+ 
+@@ -1007,7 +1010,7 @@ pub fn biggest() -> usize { BIGGEST.load(Relaxed) }
+ pub fn memory_stop_since(since: usize) -> bool {
+     // #153: refusals while the region had room in total do not stop a start
+     // until TRANSIENT_MAX of them (a shortage a retry does not cure).
+-    CEILING_HIT.load(Relaxed) != 0 || short_total() > since || transient_since_start() >= TRANSIENT_MAX
++    ceiling().1 != 0 || short_total() > since || transient_since_start() >= TRANSIENT_MAX
+ }
+ static START_SHORT: AtomicUsize = AtomicUsize::new(0);
+ /// #112: a start begins: refusals before it do not stop it. #113: and the
+@@ -1079,7 +1082,7 @@ fn note(size: usize, delta_in: usize, delta_out: usize) {
+     NORMAL_PEAK.fetch_max(normal, Relaxed);
+     save_place::NORMAL_PEAK.fetch_max(normal, Relaxed);
+     let ceil = CEILING.load(Relaxed);
+-    if ceil != 0 && normal > ceil {
++    if ceil != 0 && normal > ceil && !one::on() {
+         CEILING_HIT.fetch_max(normal, Relaxed);
+     }
+     // #102: a new peak of at least 64 KiB above the last snapshot takes one.
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 24f0b9f..81900cc 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -1068,7 +1068,14 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let summary = snap.summary();
+     let newest = dir.newest();
+     let slot = match newest { Some((s, _)) => 1 - s, None => 0 };
+-    let generation = newest.map_or(1, |(_, g)| g.saturating_add(1));
++    // #154: with no slot in use (a cold start's first save, a load that refused
++    // or skipped a slot) the new generation is still above every header that
++    // decodes, so a slot refused once (or whose load was stopped) can never
++    // win over this save at a later load.
++    let generation = match newest {
++        Some((_, g)) => g.saturating_add(1),
++        None => (0..2).filter_map(|s| header(flash, s)).map(|h| h.generation()).max().map_or(1, |g| g.saturating_add(1)),
++    };
+     let base = slot * SLOT;
+     // The target slot is no longer valid from here on (nothing in the store points into it).
+     dir.set(slot, None);
+diff --git a/p4-tor/tests/first_save_154.rs b/p4-tor/tests/first_save_154.rs
+new file mode 100644
+index 0000000..a865e84
+--- /dev/null
++++ b/p4-tor/tests/first_save_154.rs
+@@ -0,0 +1,145 @@
++//! #154: the first save after a cold start (or after Remove: no slot, no
++//! guard state) and a restart during it.
++//! - `restart_during_the_first_save_leaves_no_slot`: writes end at several
++//!   points of the first save (a restart: nothing after it is written); the
++//!   store then has no valid slot, so the next start is a cold start; a later
++//!   whole save is generation 1 and loads.
++//! - `restart_during_a_later_save_keeps_the_previous_slot`: the same with a
++//!   previous slot: the previous generation stays, intact.
++//! - `a_refused_slot_never_wins_over_the_next_save`: a slot refused at load
++//!   (its body damaged) and then readable again (a passing fault) does not win
++//!   over the save made while it was refused (generation above it).
++//! Run with `--test-threads=1`.
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::dirflash::{self, FileSlots, Flash, SLOT};
++use std::io;
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++use std::sync::Arc;
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let p = std::env::temp_dir().join(format!("p4tor-first154-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    p
++}
++
++fn snapshot() -> Snapshot { snapshot_n(3000) }
++
++fn snapshot_n(n: u32) -> Snapshot {
++    let mut s = Snapshot::default();
++    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
++    let mut rnd = || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x };
++    let mut cons = String::from("network-status-version 3 microdesc\n");
++    for i in 0..2000 { cons += &format!("r relay{i} AAAA{} 2026-12-12 00:00:00 192.0.2.{} 9001 0\nm sha{}\ns Fast Running\n", rnd() % 997, i % 250, rnd()); }
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(cons)), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..n {
++        let n = 200 + (rnd() % 700) as usize;
++        let mut t = format!("onion-key\nntor-onion-key {:x}{:x}\nfamily", rnd(), rnd());
++        while t.len() < n { t += &format!(" ${:016x}", rnd()); }
++        t.push('\n');
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(t.as_str())) });
++    }
++    s
++}
++
++/// A slot device whose writes end at its `at`-th write (a restart).
++struct RestartAt { inner: Arc<dyn Flash>, at: usize, writes: AtomicUsize }
++impl Flash for RestartAt {
++    fn size(&self) -> u32 { self.inner.size() }
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> { self.inner.read(off, buf) }
++    fn erase(&self, off: u32, len: u32) -> io::Result<()> {
++        if self.writes.load(Relaxed) >= self.at { return Err(io::Error::other("restarted")); }
++        self.inner.erase(off, len)
++    }
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()> {
++        if self.writes.fetch_add(1, Relaxed) >= self.at { return Err(io::Error::other("restarted")); }
++        self.inner.write(off, data)
++    }
++}
++
++fn writes_of_a_save(folder: &std::path::Path, snap: &Snapshot) -> usize {
++    let copy = folder.with_extension("count");
++    let _ = std::fs::remove_dir_all(&copy);
++    std::fs::create_dir_all(&copy).unwrap();
++    for e in std::fs::read_dir(folder).unwrap() { let e = e.unwrap(); std::fs::copy(e.path(), copy.join(e.file_name())).unwrap(); }
++    let c: Arc<dyn Flash> = Arc::new(FileSlots::open(&copy).unwrap());
++    let probe = Arc::new(RestartAt { inner: c, at: usize::MAX, writes: AtomicUsize::new(0) });
++    let d: Arc<dyn Flash> = probe.clone();
++    dirflash::save_for_test(&dirflash::open_dir(d), snap).expect("counted save");
++    let _ = std::fs::remove_dir_all(&copy);
++    probe.writes.load(Relaxed)
++}
++
++#[test]
++fn restart_during_the_first_save_leaves_no_slot() {
++    let orig = snapshot();
++    let folder = tmp("first");
++    std::fs::create_dir_all(&folder).unwrap();
++    let base: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    assert!(dirflash::inspect(base.clone()).is_none(), "a wiped store has no slot");
++    let total = writes_of_a_save(&folder, &orig);
++    assert!(total > 10, "{total} writes");
++    let mut points = vec![0, 1, 2, total / 4, total / 2, total - 2, total - 1];
++    points.dedup();
++    for at in points {
++        let probe = Arc::new(RestartAt { inner: base.clone(), at, writes: AtomicUsize::new(0) });
++        let d: Arc<dyn Flash> = probe.clone();
++        assert!(dirflash::save_for_test(&dirflash::open_dir(d), &orig).is_err(), "restart at write {at}");
++        // After the restart: no valid slot, so the next start is cold.
++        assert!(dirflash::inspect(base.clone()).is_none(), "restart at write {at}: a slot would be used");
++        let (loaded, _) = dirflash::load(base.clone());
++        assert!(loaded.slot.is_none(), "restart at write {at}: load picked slot {:?}", loaded.slot);
++    }
++    dirflash::save_for_test(&dirflash::open_dir(base.clone()), &orig).expect("the next whole save");
++    let (_, g, snap, _) = dirflash::inspect(base.clone()).expect("a slot after the whole save");
++    assert_eq!(g, 1);
++    assert_eq!(snap.microdescs.len(), orig.microdescs.len());
++    println!("FIRST154 first save: {total} writes, restarts at 7 points left no slot (cold start next)");
++    let _ = std::fs::remove_dir_all(&folder);
++}
++
++#[test]
++fn restart_during_a_later_save_keeps_the_previous_slot() {
++    let orig = snapshot();
++    let folder = tmp("later");
++    std::fs::create_dir_all(&folder).unwrap();
++    let base: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    dirflash::save_for_test(&dirflash::open_dir(base.clone()), &orig).expect("generation 1");
++    let total = writes_of_a_save(&folder, &orig);
++    for at in [0, 1, total / 2, total - 1] {
++        let probe = Arc::new(RestartAt { inner: base.clone(), at, writes: AtomicUsize::new(0) });
++        let d: Arc<dyn Flash> = probe.clone();
++        assert!(dirflash::save_for_test(&dirflash::open_dir(d), &orig).is_err());
++        let (_, g, snap, _) = dirflash::inspect(base.clone()).expect("the previous slot");
++        assert_eq!(g, 1, "restart at write {at}");
++        assert_eq!(snap.microdescs.len(), orig.microdescs.len());
++    }
++    let _ = std::fs::remove_dir_all(&folder);
++}
++
++#[test]
++fn a_refused_slot_never_wins_over_the_next_save() {
++    let orig = snapshot();
++    let folder = tmp("refused");
++    std::fs::create_dir_all(&folder).unwrap();
++    let base: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    for _ in 0..6 { dirflash::save_for_test(&dirflash::open_dir(base.clone()), &orig).unwrap(); }
++    // generation 6 in slot 1, 5 in slot 0. Slot 0 gone; slot 1's body damaged.
++    base.erase(0, 4096).unwrap();
++    let len = 4 * 1024 * 1024;
++    let mut keep = vec![0u8; len];
++    base.read(SLOT + 64 * 1024, &mut keep).unwrap();
++    base.write(SLOT + 64 * 1024, &vec![0x5a; len]).unwrap();
++    assert!(dirflash::inspect(base.clone()).is_none(), "the damaged slot must be refused");
++    let fewer = snapshot_n(1000);
++    dirflash::save_for_test(&dirflash::open_dir(base.clone()), &fewer).expect("the save while slot 1 is refused");
++    // The fault passes: slot 1 is readable again.
++    base.write(SLOT + 64 * 1024, &keep).unwrap();
++    let (_, g, snap, _) = dirflash::inspect(base.clone()).expect("a slot");
++    assert!(g > 6, "the new save is generation {g}, below the refused slot's 6");
++    assert_eq!(snap.microdescs.len(), 1000, "the older directory won");
++    let _ = std::fs::remove_dir_all(&folder);
++}

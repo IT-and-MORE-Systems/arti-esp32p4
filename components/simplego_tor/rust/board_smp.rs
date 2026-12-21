@@ -150,6 +150,8 @@ unsafe extern "C" {
     fn sgtor_stacks_133() -> i32;
     /// #145: the calling thread's activity for the region's labels (sg_tor_arena.c; a no-op without labels).
     fn sgtor_label_set(a: u8) -> u8;
+    /// #156: simplego_tor_stopped() and the wipe ask the Rust side (sg_tor_arena.c).
+    fn sgtor_set_stopped_probe(f: extern "C" fn(*mut u32, usize) -> u32);
 }
 fn stacks_133() -> bool { unsafe { sgtor_stacks_133() != 0 } }
 
@@ -206,6 +208,178 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// #092 lab: re-estimate at the next tick instead of after 3 h (console "reest").
+// #158: threads lowered to the idle priority (the snapshot/save thread, the
+// store's load at a start) register their FreeRTOS task while they run. A stop
+// raises them to Tor's priority, so that a save reaches its next chunk and ends
+// although a load holds the CPU (#157: under the #115 load the save at priority
+// 0 saw the stop 1.8 s late, the stop took 4.8 s).
+unsafe extern "C" {
+    fn sgtor_task_current() -> *mut core::ffi::c_void;
+    fn sgtor_task_raise(task: *mut core::ffi::c_void) -> u32;
+}
+static LOWERED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+/// Set at a stop until the next start: a thread that lowers itself meanwhile stays up.
+static STOPPING: AtomicBool = AtomicBool::new(false);
+struct Lowered(usize);
+/// Lower this thread to the idle priority (as `tor_lower_priority`), registered
+/// until the guard drops (the thread's last act before it ends).
+fn lower_here() -> Lowered {
+    let h = unsafe { sgtor_task_current() } as usize;
+    let mut l = lock(&LOWERED);
+    if !STOPPING.load(Relaxed) { unsafe { board::tor_lower_priority() }; }
+    l.push(h);
+    Lowered(h)
+}
+impl Drop for Lowered {
+    fn drop(&mut self) {
+        let mut l = lock(&LOWERED);
+        if let Some(i) = l.iter().position(|&x| x == self.0) { l.swap_remove(i); }
+    }
+}
+/// Raise every registered thread to Tor's priority (under the lock: a task in
+/// the list has not passed its guard's drop, so it still exists).
+fn raise_lowered() -> usize {
+    let l = lock(&LOWERED);
+    let prio: Vec<u32> = l.iter().map(|&h| unsafe { sgtor_task_raise(h as *mut core::ffi::c_void) }).collect();
+    // #160: the priority each raised task has right after the stop's raise (tor_stop row).
+    #[cfg(feature = "lab")]
+    {
+        let mut p = lock(&RAISED_PRIO);
+        if p.is_empty() { *p = prio; }
+    }
+    #[cfg(not(feature = "lab"))]
+    drop(prio);
+    l.len()
+}
+/// #160: priorities of the tasks the last raise found (in order of registration).
+#[cfg(feature = "lab")]
+static RAISED_PRIO: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// #160: the save's longest stretches between two looks at the stop, per part,
+/// the looks, and at the last stop the ms until the save saw it and the part.
+#[cfg(feature = "lab")]
+fn save_gaps() -> Value {
+    let (max, looks, stop) = arti_client::lab_observe::prof::savegap::stats();
+    let names = arti_client::lab_observe::prof::savegap::NAMES;
+    let parts: serde_json::Map<String, Value> = names.iter().zip(max).map(|(n, v)| ((*n).to_string(), json!(v))).collect();
+    json!({"max_ms":parts,"looks":looks,
+           "stop_seen_ms":if stop[0] == u32::MAX { json!(null) } else { json!(stop[0]) },
+           "stop_part":names.get(stop[1] as usize).copied()})
+}
+/// #158 LAB: when each step of a stop ended, in ms from the stop's call
+/// (loop left, save told and raised, state flushed, save thread joined,
+/// stopping row, owner dropped, client dropped, task done, runtime shut down,
+/// thread end). u32::MAX: not reached.
+#[cfg(feature = "lab")]
+static STOP_AT: Mutex<Option<Instant>> = Mutex::new(None);
+#[cfg(feature = "lab")]
+static STOP_STEPS: [std::sync::atomic::AtomicU32; 10] = [const { std::sync::atomic::AtomicU32::new(u32::MAX) }; 10];
+#[cfg(feature = "lab")]
+fn stop_step(i: usize) {
+    if let Some(t0) = *lock(&STOP_AT) { STOP_STEPS[i].store(t0.elapsed().as_millis().min(u32::MAX as u128 - 1) as u32, Relaxed); }
+}
+#[cfg(feature = "lab")]
+fn stop_steps() -> Value { json!(STOP_STEPS.iter().map(|a| { let v = a.load(Relaxed); if v == u32::MAX { -1 } else { i64::from(v) } }).collect::<Vec<_>>()) }
+#[cfg(not(feature = "lab"))]
+#[inline(always)]
+fn stop_step(_i: usize) {}
+
+/// #158: the body decoder's read-back cache once a directory is live (a
+/// refresh's full consensus next to the directory in use; 2 MiB at a start).
+const REFRESH_BODY_CACHE: usize = 512 * 1024;
+
+/// #158 LAB: the next check of the snapshot thread saves the directory in use
+/// as a new generation (forced: also when it is not newer than the stored one).
+static LAB_SAVE_NOW: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_save_now() {
+    LAB_SAVE_NOW.store(true, Relaxed);
+    svc().sink.emit(json!({"event":"dir_save_asked","forced":true,"ms":boot_ms()}));
+}
+
+/// #161 lab: console `zstdtest`: the synthetic x-zstd frame in the image
+/// (`crate::zst161`, made on the PC from synthetic text) is written to the
+/// card and decoded through the consensus path's card decoder (`dirzst`
+/// thread, body file, bounded read-back cache), fed in 32 KiB pieces at most
+/// 256 KiB ahead of the decoder. Row `zstd_selftest`: the region's peak and
+/// lowest largest free block while it ran (sampled every 10 ms), time, card
+/// figures and whether the decoded text's SHA3-256 and length match.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_zstd_selftest() {
+    svc().sink.emit(json!({"event":"zstd_selftest_asked","ms":boot_ms()}));
+    if std::thread::Builder::new().name("zsttest".into()).stack_size(16 * 1024).spawn(zstd_selftest).is_err() {
+        svc().sink.emit(json!({"event":"zstd_selftest","ok":false,"error":"no thread"}));
+    }
+}
+
+#[cfg(feature = "lab")]
+fn zstd_selftest() {
+    use arti_client::lab_observe::dir::{dirclient, dirclient_card as card, dirclient_zstd as zs};
+    let sink = &svc().sink;
+    let Some((len, sha, frame)) = crate::zst161::parts() else {
+        sink.emit(json!({"event":"zstd_selftest","ok":false,"error":"no frame in the image"}));
+        return;
+    };
+    let path = std::path::Path::new(SD_FOLDER).join("zst161.bin");
+    let t_w = Instant::now();
+    let wrote = (|| -> std::io::Result<()> {
+        let f = std::fs::File::create(&path)?;
+        let mut w = card::CardWriter::new(f, false)?;
+        std::io::Write::write_all(&mut w, frame)?;
+        w.finish()?;
+        Ok(())
+    })();
+    let write_ms = t_w.elapsed().as_millis() as u64;
+    if let Err(e) = wrote {
+        let _ = std::fs::remove_file(&path);
+        sink.emit(json!({"event":"zstd_selftest","ok":false,"error":format!("write: {e}")}));
+        return;
+    }
+    // The region while it runs: highest use, lowest free and largest free block.
+    let (free0, rlen) = alloc::one::free_and_len();
+    let largest0 = alloc::largest_free();
+    let done = Arc::new(AtomicBool::new(false));
+    let mins = Arc::new([AtomicUsize::new(free0), AtomicUsize::new(largest0)]);
+    let sampler = {
+        let (done, mins) = (Arc::clone(&done), Arc::clone(&mins));
+        std::thread::Builder::new().name("zstsamp".into()).stack_size(8 * 1024).spawn(move || {
+            while !done.load(Relaxed) {
+                let (f, _) = alloc::one::free_and_len();
+                mins[0].fetch_min(f, Relaxed);
+                mins[1].fetch_min(alloc::largest_free(), Relaxed);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }).ok()
+    };
+    let cache = card::cache();
+    let c0 = card::Counters::now();
+    let t = Instant::now();
+    let r = dirclient::zstd_file_through_card(&path, (16 << 20) - 1, 256 * 1024);
+    let ms = t.elapsed().as_millis() as u64;
+    let io = card::Counters::now().since(&c0);
+    done.store(true, Relaxed);
+    if let Some(h) = sampler { let _ = h.join(); }
+    let (free_min, largest_min) = (mins[0].load(Relaxed), mins[1].load(Relaxed));
+    let (st, dec_ms, dec_ok) = zs::last()[0];
+    let (ok, digest_match, out, wire, err) = match &r {
+        Ok((f, wire)) => (true, f.whole == sha && f.len == len, f.len, *wire, None),
+        Err(e) => (false, false, 0, 0, Some(e.clone())),
+    };
+    drop(r); // the body file goes
+    let _ = std::fs::remove_file(&path);
+    sink.emit(json!({"event":"zstd_selftest","ok":ok,"digest_match":digest_match,"error":err,
+        "text":len,"out":out,"frame":frame.len(),"wire_fed":wire,"write_ms":write_ms,"ms":ms,"decode_ms":dec_ms,"decode_ok":dec_ok,
+        "region_len":rlen,"used_before":rlen.saturating_sub(free0),"used_peak":rlen.saturating_sub(free_min),
+        "peak_rise":free0.saturating_sub(free_min),"largest_free_before":largest0,"largest_free_min":largest_min,
+        "cache":cache,"window":st.window,"blocks":st.blocks,"rollovers":st.rollovers,"fetches":st.fetches,
+        "fetched":st.fetched,"max_offset":st.max_offset,"read_back":st.read_back,"input":st.input,
+        "card":{"write_ms":io.write_us / 1000,"write_kb":io.write_kb,"writes":io.writes,"read_ms":io.read_us / 1000,
+                "read_kb":io.read_kb,"reads":io.reads,"sync_ms":io.sync_us / 1000},
+        "counts":[zs::COUNTS[0].load(Relaxed),zs::COUNTS[1].load(Relaxed),zs::COUNTS[2].load(Relaxed)],
+        "c_heap":alloc::c_heap_now(),"t_ms":boot_ms()}));
+}
+
 static REEST_NOW: AtomicBool = AtomicBool::new(false);
 /// #092: connects of Tor (relays only) at the moments of a start.
 static CONNECTS_AT_SET: AtomicUsize = AtomicUsize::new(0);
@@ -232,14 +406,25 @@ pub extern "C" fn sgtor_lab_dir_store(kind: u8) { DIR_STORE.store(kind.min(2), R
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_set_dir_store(kind: u8) { DIR_STORE.store(kind.min(2), Relaxed); }
 
+/// #153: starts whose card folder could not be opened (each such start ran
+/// with the directory in memory only).
+static CARD_OPEN_FAILED: AtomicUsize = AtomicUsize::new(0);
+/// #153: whether this start's store is the card (its folder opened).
+static CARD_THIS_START: AtomicBool = AtomicBool::new(false);
+
 /// #103: the slot device for the chosen store; files that cannot be opened mean
-/// memory only.
+/// memory only. #153: for this start only: the next start tries the card again
+/// (before, one failed open made every later start of the boot memory only, so
+/// a cold consensus was decoded in RAM, one block of about 3.6 MB, instead of
+/// to the card (#122); on the Phone's fragmented region that block was refused
+/// and the start ended with BLOCKED 6).
 fn slots() -> Arc<dyn dirflash::Flash> {
+    CARD_THIS_START.store(false, Relaxed);
     match DIR_STORE.load(Relaxed) {
         0 => Arc::new(dirflash::Board),
         1 => match dirflash::FileSlots::open(std::path::Path::new(SD_FOLDER)) {
-            Ok(f) => Arc::new(f),
-            Err(_) => { DIR_STORE.store(2, Relaxed); Arc::new(dirflash::NoSlots) }
+            Ok(f) => { CARD_THIS_START.store(true, Relaxed); Arc::new(f) }
+            Err(_) => { CARD_OPEN_FAILED.fetch_add(1, Relaxed); Arc::new(dirflash::NoSlots) }
         },
         _ => Arc::new(dirflash::NoSlots),
     }
@@ -297,7 +482,12 @@ fn ceiling_stop(sink: &Arc<dyn client::Sink>, at: &str) -> anyhow::Error {
     let (n, size, largest, step) = crate::alloc::short();
     sink.emit(json!({"event":"start_ceiling_exceeded","at":at,"ceiling":ceil,"heap_seen":hit,"heap_now":crate::alloc::heap().current,
         "refused":n,"refused_size":size,"refused_largest_free":largest,"refused_step":step,"biggest_request":crate::alloc::biggest(),
-        "arena_refused":crate::alloc::normal().3}));
+        "arena_refused":crate::alloc::normal().3,
+        // #153: refusals while the region had room in total (each one a failed, retried request);
+        // whether a cold consensus went to the card (#122) or was decoded in RAM.
+        "transient":crate::alloc::transient_since_start(),"card":CARD_THIS_START.load(Relaxed),
+        "card_open_failed":CARD_OPEN_FAILED.load(Relaxed),
+        "body_to_card":arti_client::lab_observe::dir::dirclient_card::body_dir_set()}));
     let why = if hit != 0 { "the start exceeded its memory ceiling" } else { "the start needs a larger free memory block" };
     t::set_status(t::STATE_FAILED, 0, why);
     sgtor_release_start_memory();
@@ -321,6 +511,8 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     use arti_client::lab_observe::dir_snapshot;
     let mut slot = lock(&PRELOAD);
     if slot.is_some() { return 0; }
+    // #153: a stop's cancellation ends with it.
+    arti_client::lab_observe::prof::cancel::set(false);
     board::register_cpu_clock();
     // #112: the start begins with this load (refusals before it do not count).
     crate::alloc::start_mark();
@@ -336,6 +528,7 @@ pub extern "C" fn sgtor_service_preload() -> i32 {
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
     board::thread_next(c"tor-dirpre", stack_dirpre());
     let spawned = std::thread::Builder::new().name("dirpre".into()).stack_size(stack_dirpre()).spawn(move || {
+        let _live = crate::stopped::live();
         /// Ends the preload for every waiter, even after a panic.
         struct End;
         impl Drop for End { fn drop(&mut self) { arti_client::lab_observe::dir_snapshot::preload_end(); } }
@@ -613,6 +806,7 @@ pub extern "C" fn sgtor_service_init() {
     let sink = s.sink.clone();
     t::set_logger(Box::new(move |row| sink.emit(row)));
     t::set_clock(|| boot_ms().max(0) as u64);
+    unsafe { sgtor_set_stopped_probe(sgtor_service_stopped) };
 }
 
 fn start(provision: bool) -> i32 {
@@ -624,13 +818,21 @@ fn start(provision: bool) -> i32 {
     }
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
+    // #153: a stop's cancellation ends with it; the start's own work begins
+    // (a refresh waits for it, see the snapshot thread).
+    arti_client::lab_observe::prof::cancel::set(false);
+    STOPPING.store(false, Relaxed);
+    arti_client::lab_observe::dir::START_WORK.store(true, Relaxed);
     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
     board::thread_next(c"tor-main", stack_main());
     // #145 LAB: the region's allocator learns each thread's activity.
     arti_client::lab_observe::prof::activity::set_hook(|a| unsafe { sgtor_label_set(a) });
+    // #156: the session runs from here until its thread's last act.
+    crate::stopped::set_session(true);
     let thread = std::thread::Builder::new().name("tor".into()).stack_size(stack_main()).spawn(move || {
+        let _live = crate::stopped::live();
         arti_client::lab_observe::prof::activity::set(arti_client::lab_observe::prof::activity::START);
         let sink = svc().sink.clone();
         let rc = match session(stop2, provision) {
@@ -653,11 +855,13 @@ fn start(provision: bool) -> i32 {
         // a Weak per channel, which keeps the channel's allocation) were kept
         // across the stop: about 19 region blocks a cycle in #147's L series.
         let chan_log = arti_client::lab_observe::chan::end_session();
+        stop_step(9);
         sink.emit(json!({"event":"tor_thread_end","rc":rc,"chan_log":chan_log,"res":sink.resources()}));
+        crate::stopped::set_session(false);
     });
     match thread {
         Ok(thread) => { *r = Some(Running { stop, thread }); 0 }
-        Err(_) => { st::set_svc(st::SVC_FAILED); t::set_status(t::STATE_FAILED, 0, "cannot start the Tor thread"); -1 }
+        Err(_) => { crate::stopped::set_session(false); st::set_svc(st::SVC_FAILED); t::set_status(t::STATE_FAILED, 0, "cannot start the Tor thread"); -1 }
     }
 }
 
@@ -677,21 +881,69 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
     let s = svc();
     let run = lock(&s.running).take();
     let Some(run) = run else { return 0 };
+    let t0 = Instant::now();
+    #[cfg(feature = "lab")]
+    {
+        *lock(&STOP_AT) = Some(t0);
+        for a in &STOP_STEPS { a.store(u32::MAX, Relaxed); }
+        lock(&RAISED_PRIO).clear();
+    }
+    STOPPING.store(true, Relaxed);
     run.stop.store(true, Relaxed);
+    // #158: a save (or a load) lowered to the idle priority is raised now, so
+    // that it reaches its next chunk although a load holds the CPU.
+    let raised = raise_lowered();
+    // #153: the directory work (a refresh's diff, a streamed parse, card files,
+    // a save) ends at its next batch boundary instead of running to its end.
+    let cancel = || arti_client::lab_observe::prof::cancel::active();
+    arti_client::lab_observe::prof::cancel::set(true);
+    arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
+    let active_at_stop = cancel();
     // Streams end now, not when the thread gets to it.
     t::uninstall();
     let end = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
     while !run.thread.is_finished() && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
     if run.thread.is_finished() {
         let _ = run.thread.join();
+        // #153: and the long loops still running on other threads (blocking work
+        // the runtime's shutdown did not wait for) have ended.
+        while cancel() != 0 && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
+        let left = cancel();
+        #[cfg_attr(not(feature = "lab"), allow(unused_mut))]
+        let mut row = json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
+            "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count(),"raised":raised});
+        #[cfg(feature = "lab")]
+        {
+            row["raised_prio"] = json!(lock(&RAISED_PRIO).clone());
+            row["save_gaps"] = save_gaps();
+            row["steps"] = stop_steps();
+        }
+        s.sink.emit(row);
         st::set_svc(st::SVC_OFF);
         t::set_status(t::STATE_OFF, 0, "Tor off");
-        0
+        if left != 0 { t::TIMEOUT } else { 0 }
     } else {
         // Keep the handle: a later start waits for this one to finish.
         *lock(&s.running) = Some(run);
         t::TIMEOUT
     }
+}
+
+/// #156: what of Tor still runs (Rust's view): bits [`crate::stopped`]
+/// (1 the session's thread, 2 Tor threads, 4 directory work); `out` (room for
+/// `n` values): [Tor threads alive, directory loops running, the session's
+/// handle kept after a stop that timed out (1/0)]. 0: nothing runs.
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_service_stopped(out: *mut u32, n: usize) -> u32 {
+    let (mut bits, threads, work) = crate::stopped::state();
+    let kept = lock(&svc().running).as_ref().is_some_and(|r| !r.thread.is_finished());
+    if kept { bits |= crate::stopped::RUN_SESSION; }
+    if !out.is_null() {
+        let v = [threads as u32, work as u32, kept as u32];
+        // SAFETY: the caller gives room for n values.
+        for (i, x) in v.iter().enumerate().take(n) { unsafe { *out.add(i) = *x }; }
+    }
+    bits
 }
 
 #[unsafe(no_mangle)]
@@ -906,7 +1158,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         None => {
             board::thread_next(c"tor-dirload", 48 * 1024);
             let r: DirLoad = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
-                .spawn(|| { unsafe { board::tor_lower_priority() }; dirflash::load(slots()) })?
+                .spawn(|| { let _live = crate::stopped::live(); let _low = lower_here(); dirflash::load(slots()) })?
                 .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
             // #096 lab: the stored directory stays in flash, Arti starts without it.
             if ignore_dir { PRELOAD_DISCARDED.store(arti_client::lab_observe::dir_snapshot::discard_preload(), Relaxed); }
@@ -946,7 +1198,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     board::thread_next(c"tor-rt", RUNTIME_STACK);
     let tokio_rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2).max_blocking_threads(2).thread_stack_size(RUNTIME_STACK)
+        .on_thread_stop(crate::stopped::thread_ended)
         .on_thread_start(|| {
+            // #156: the runtime's workers and blocking threads are Tor threads.
+            crate::stopped::thread_started();
             set_priority(0);
             // #145 LAB: the runtime's threads: channels, circuits and the
             // downloads' network work, unless a directory part sets its own.
@@ -1075,7 +1330,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         };
         step("dir_joined");
         sink.emit(json!({"event":"dir_loaded","ms":tl.elapsed().as_millis() as u64,"loaded":loaded,"ignored":ignore_dir,
-                         "discarded":PRELOAD_DISCARDED.load(Relaxed),"preloaded":preloaded,"store":DIR_STORE.load(Relaxed),
+                         "discarded":PRELOAD_DISCARDED.load(Relaxed),"preloaded":preloaded,"store":DIR_STORE.load(Relaxed),"card":CARD_THIS_START.load(Relaxed),
                          "res":sink.resources()}));
         // #103: the preload may already have crossed the start ceiling.
         if crate::alloc::memory_stop() { return Err(ceiling_stop(&sink, "preload")); }
@@ -1127,6 +1382,15 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // arrives (tor-dirclient `lab::set_stream_xz`); #115: at the decode
         // priority (Kconfig; it was the idle priority).
         arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || set_priority(1));
+        // #161 lab: a row for every directory response before its body is read or
+        // decoded (encoding, path, declared length), and once read before a
+        // one-shot decode (wire size).
+        #[cfg(feature = "lab")]
+        arti_client::lab_observe::dir::dirclient::set_body_row(|r| {
+            let enc = ["identity", "deflate", "x-tor-lzma", "x-zstd", "other"][usize::from(r.enc.min(4))];
+            crate::sgtor::lossy::line(format_args!("SG82 {}", json!({"event":"dir_body","kind":r.kind,"enc":enc,
+                "path":r.path,"wire":r.wire,"clen":r.clen,"ms":boot_ms()})));
+        });
         step("bootstrap_start");
         // #103: the bootstrap stops at once when the start crosses its ceiling.
         let ceiling_watch = async {
@@ -1225,19 +1489,46 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             // #112: its own name, the Kconfig priority and core (FreeRTOS).
             board::thread_next(c"tor-dirsnap", stack_dirsnap());
             std::thread::Builder::new().name("dirsnap".into()).stack_size(stack_dirsnap()).spawn(move || {
-                unsafe { board::tor_lower_priority() };
+                let _live = crate::stopped::live();
+                let _low = lower_here();
                 let pause = || std::thread::sleep(Duration::from_millis(20));
+                // #158 LAB: a forced save asked from the console (kept until it ran).
+                let mut force = false;
                 let mut next = Instant::now() + Duration::from_secs(20);
                 let mut deferred = 0u32;
                 let mut waited = 0u32;
                 let mut gate_deferred = 0u32;
                 let mut seen_complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
+                let held_from = Instant::now();
                 while !snap_stop.load(Relaxed) {
                     std::thread::sleep(Duration::from_millis(500));
+                    // #153: the start's own work is done once its microdescriptors
+                    // are in and its save ran (or is not due): a refresh due
+                    // meanwhile was held (tor-dirmgr lab::START_WORK) until now.
+                    if arti_client::lab_observe::dir::START_WORK.load(Relaxed) {
+                        use tor_netdir::MdReceiver as _;
+                        let md_left = arti_client::lab_observe::dir_pre::current_netdir().map_or(usize::MAX, |nd| nd.n_missing());
+                        if md_left == 0 && warm::save_due(&policy, false) == warm::Due::Nothing {
+                            arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
+                            sgtor_release_start_memory();
+                            // #158: from now on a directory is live: a refresh's
+                            // downloaded consensus decodes with a 512 KiB read-back
+                            // cache (2 MiB at a start, set again by the next start's load).
+                            arti_client::lab_observe::dir::dirclient_card::set_cache(REFRESH_BODY_CACHE);
+                            let h = &arti_client::lab_observe::dir::START_HELD;
+                            // #156: `refresh_waiting`: a refresh was held until now (it
+                            // goes on within 0.5 s); `refresh_held[0]` counts it already.
+                            sink.emit(json!({"event":"start_work_released","ms":held_from.elapsed().as_millis() as u64,
+                                "refresh_held":[h[0].load(Relaxed), h[1].load(Relaxed), h[2].load(Relaxed)],
+                                "refresh_waiting":arti_client::lab_observe::dir::START_WAITING.load(Relaxed),
+                                "body_cache":arti_client::lab_observe::dir::dirclient_card::cache()}));
+                        }
+                    }
                     let complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
                     let after_update = complete != seen_complete;
                     seen_complete = complete;
-                    if !after_update && Instant::now() < next { continue; }
+                    if LAB_SAVE_NOW.swap(false, Relaxed) { force = true; }
+                    if !after_update && !force && Instant::now() < next { continue; }
                     // (free, lowest free since boot, largest free block, failures)
                     let (free, _, largest, _) = board::psram();
                     if crate::alloc::save_place::region_present() {
@@ -1250,7 +1541,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         // directories are never both live during a save); else put
                         // off with a row naming the reason (the first and every
                         // tenth), checked again in 5 s.
-                        if warm::save_due(&policy, false) != warm::Due::Nothing {
+                        if warm::save_due(&policy, force) != warm::Due::Nothing {
                             let dirs_live = tor_netdir::compact::lab_live_dirs();
                             if let Some(reason) = warm::save_gate_145(dirs_live, free, largest) {
                                 gate_deferred += 1;
@@ -1264,7 +1555,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                                 continue;
                             }
                         }
-                        if warm::save_due(&policy, false) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
+                        if warm::save_due(&policy, force) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
                             waited += 1; next = Instant::now(); continue;
                         }
                     } else if !warm::save_room(free, largest, crate::alloc::one::on()) {
@@ -1281,9 +1572,12 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         continue;
                     }
                     next = Instant::now() + Duration::from_secs(60);
-                    if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, false, &pause) {
+                    let forced = force;
+                    if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, forced, &pause) {
                         // Taken between the check and the save: check again shortly.
                         if row["event"] == "dir_save_waiting" { next = Instant::now(); waited += 1; continue; }
+                        force = false;
+                        row["forced"] = json!(forced);
                         row["waited_text_place"] = json!(waited);
                         row["deferred_145"] = json!(gate_deferred);
                         row["dirs_live"] = json!(tor_netdir::compact::lab_live_dirs());
@@ -1292,6 +1586,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         row["need"] = { let n = warm::save_need(crate::alloc::one::on()); json!([n.0, n.1]) };
                         row["res"] = sink.resources();
                         row["flash"] = board::flash_stats();
+                        #[cfg(feature = "lab")]
+                        { row["save_gaps"] = save_gaps(); }
                         sink.emit(row);
                     }
                 }
@@ -1305,7 +1601,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let mut gate_ok = true;
         let mut tag = 0u32;
         while !stop_task.load(Relaxed) {
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            // #158: 50 ms (was 200): the stop is seen sooner.
+            tokio::time::sleep(Duration::from_millis(50)).await;
             let now = Instant::now();
             if now >= next_res {
                 next_res += RES_INTERVAL;
@@ -1349,23 +1646,36 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             }
         }
         // Stop: streams end, nothing new is saved, the Guard state is flushed.
+        stop_step(0);
         progress.abort();
         t::uninstall();
         *lock(&svc().client) = None;
         snap_stop.store(true, Relaxed);
-        let _ = tokio::task::spawn_blocking(move || snap.join()).await;
+        // #158: a save never holds the stop: it ends at its next chunk (raised
+        // to Tor's priority by the stop) while the Guard state is flushed here;
+        // the snapshot thread is joined after the flush (was before it).
+        raise_lowered();
+        stop_step(1);
         let flush = owner.flush().map_err(|e| e.to_string());
+        stop_step(2);
+        let _ = tokio::task::spawn_blocking(move || snap.join()).await;
+        stop_step(3);
         let policy_row = policy.lock().map(|p| json!({"saves":p.saves,"failures":p.failures,"last_va":p.last_va})).unwrap_or(Value::Null);
         sink.emit(json!({"event":"tor_stopping","flush_ok":flush.is_ok(),"dir":policy_row,"transport":t::counters_json(),
             "observe":warm::observe(),"res":sink.resources()}));
+        stop_step(4);
         drop(owner);
+        stop_step(5);
         drop(client);
+        stop_step(6);
         Ok::<_, anyhow::Error>(())
     });
     let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("Tor task: {e}")));
+    stop_step(7);
     // #106: on a stop, blocking work still running (a parse) is not waited for
     // long; it ends on its own.
     tokio_rt.shutdown_timeout(if stop.load(Relaxed) { Duration::from_millis(200) } else { Duration::from_secs(3) });
+    stop_step(8);
     *lock(&s.clock) = None;
     drop(state);
     board::stacks(13);

@@ -1,0 +1,1712 @@
+diff --git a/.gitignore b/.gitignore
+index bea571a..f9a7c27 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -23,3 +23,6 @@
+ /tmp
+ # test nets written from tests/chutney/
+ /chutney-net
++
++# #161: the self test frame (made by lab_zstd::test::make_selftest_frame_161)
++p4-tor/lab161/
+diff --git a/Cargo.lock b/Cargo.lock
+index 40288f8..1c337cb 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -9939,8 +9939,6 @@ dependencies = [
+ [[package]]
+ name = "zstd-sys"
+ version = "2.1.2+zstd.1.5.7"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "481ada9c543b2323cbb7bbdbb5249177fbf0188ed959ed2c15e4b22421c84ed3"
+ dependencies = [
+  "cc",
+  "pkg-config",
+diff --git a/Cargo.toml b/Cargo.toml
+index 14d5e47..e3ffe32 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -253,3 +253,5 @@ libsqlite3-sys = { path = "p4-deps/libsqlite3-sys-0.39.1" }
+ rand08-platform = { package = "rand", path = "p4-deps/rand-0.8.8" }
+ # #088: lzma-rs with a decoder that writes into the caller's vector (src/lab.rs).
+ lzma-rs = { path = "p4-deps/lzma-rs-0.3.0" }
++# #161: zstd-sys (libzstd 1.5.7) with a lab hook: a frame's history beyond the RAM segment read back from the card.
++zstd-sys = { path = "p4-deps/zstd-sys-2.1.2" }
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index 70c7a9b..930a26a 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -723,6 +723,19 @@ impl lzma_rs::lab::PageSink for FileSink {
+     }
+ }
+ 
++/// #161: the x-zstd decoder's history is the body file itself (appended as it
++/// is decoded, older blocks read back through the decoder's cache).
++#[cfg(feature = "zstd")]
++impl crate::lab_zstd::Backing for FileSink {
++    fn append(&mut self, data: &[u8]) -> io::Result<()> {
++        FileSink::append(self, data)
++    }
++    fn read_at(&mut self, at: u64, out: &mut [u8]) -> io::Result<()> {
++        let at = usize::try_from(at).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
++        lzma_rs::lab::PageSink::get_block(self, at, out)
++    }
++}
++
+ /// #122: for tests: decode the LZMA-alone `body` into a body file in `dir`
+ /// with `resident` window pages (cut after `cut` input bytes if given).
+ #[cfg(feature = "xz")]
+diff --git a/crates/tor-dirclient/src/lab_zstd.rs b/crates/tor-dirclient/src/lab_zstd.rs
+new file mode 100644
+index 0000000..7161329
+--- /dev/null
++++ b/crates/tor-dirclient/src/lab_zstd.rs
+@@ -0,0 +1,856 @@
++//! #161 LAB (SimpleGo): x-zstd bodies decoded without one block of their size.
++//!
++//! The decoder is libzstd's own (the same library and version stock Arti uses
++//! through async-compression), driven block by block through its buffer-less
++//! API (`ZSTD_decompressBegin` / `ZSTD_decompressContinue`). Output goes into a
++//! small segment in RAM (one zstd block); each block, once decoded, is handed
++//! to a [`History`] (a body file on the card, or 64 KiB pieces in RAM). When the
++//! segment is full the next block starts at its beginning again, and libzstd's
++//! lab hook (p4-deps/zstd-sys, `ZSTD_lab_setHook`) reads every match that
++//! reaches further back than the segment from the history: a bounded cache of
++//! blocks in RAM, older blocks read back from the card.
++//!
++//! Checks: libzstd's own (frame header, block sizes, Huffman/FSE tables,
++//! offsets within the frame's history, the frame checksum when present), plus
++//! stock's window limit (`ZSTD_WINDOWLOG_LIMIT_DEFAULT`, 128 MiB: stock's DStream
++//! refuses larger frames), a match offset never beyond the frame's window, a
++//! declared content size above the limit refused before decoding, and the
++//! object size limit on the output. Any failure ends the decode with an error;
++//! a body file is then removed by its owner (never partial output kept).
++#![allow(unsafe_code)]
++
++use std::io;
++use std::os::raw::{c_int, c_void};
++
++use zstd::zstd_safe::zstd_sys as zs;
++
++/// Largest zstd block (`ZSTD_BLOCKSIZE_MAX`).
++pub const BLOCK_MAX: usize = 128 * 1024;
++/// The RAM segment: one block and libzstd's wildcopy slack. Every block is
++/// decoded at its start (a block cannot be split: libzstd writes one block's
++/// output in one piece), so all history before the current block comes through
++/// the hook; the blocks just written are in the history's cache.
++pub const SEGMENT: usize = BLOCK_MAX + 512;
++/// Stock's window limit: libzstd's default `windowLogMax` (27) for a DStream.
++pub const WINDOW_MAX: u64 = 1 << 27;
++/// Pieces of the RAM history (microdescriptor batches).
++pub const PIECE: usize = 64 * 1024;
++
++#[repr(C)]
++struct LabHook {
++    dctx: *mut zs::ZSTD_DCtx,
++    ctx: *mut c_void,
++    fetch: Option<unsafe extern "C" fn(*mut c_void, usize, usize, *mut c_void, usize) -> c_int>,
++}
++
++unsafe extern "C" {
++    fn ZSTD_lab_setHook(hook: *const LabHook);
++}
++
++/// Where the decoded bytes go, and where older ones come back from.
++pub trait History {
++    /// Append the next decoded bytes.
++    fn put(&mut self, data: &[u8]) -> io::Result<()>;
++    /// Copy `out.len()` bytes at absolute position `pos` (put before) into `out`.
++    fn get(&mut self, pos: u64, out: &mut [u8]) -> io::Result<()>;
++    /// Bytes read back from slower storage so far (0 for RAM).
++    fn read_backs(&self) -> u32 {
++        0
++    }
++}
++
++/// Why a decode failed.
++#[derive(Debug)]
++pub enum ZErr {
++    /// More output than the object size limit (or a declared size above it).
++    TooLong,
++    /// The frame does not decode (corrupt, truncated, unsupported, window too large).
++    Invalid,
++    /// No memory for the decoder, its segment or its cache.
++    OutOfMemory,
++    /// The history could not be written or read.
++    Io(io::Error),
++}
++
++/// What one decode did.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct ZStats {
++    /// Bytes decoded.
++    pub out: u64,
++    /// Bytes of input taken.
++    pub input: u64,
++    /// Frames.
++    pub frames: u32,
++    /// Blocks (of all kinds).
++    pub blocks: u32,
++    /// Matches that reached before the segment (through the hook).
++    pub fetches: u32,
++    /// Bytes copied through the hook.
++    pub fetched: u64,
++    /// Largest such match offset.
++    pub max_offset: u32,
++    /// Largest window declared by a frame.
++    pub window: u64,
++    /// Times the segment started over.
++    pub rollovers: u32,
++    /// History blocks read back from slower storage.
++    pub read_back: u32,
++}
++
++struct Ctx<'h> {
++    hist: &'h mut dyn History,
++    /// Absolute position of the segment's first byte.
++    seg_start: u64,
++    /// Absolute position where the current frame began.
++    frame_base: u64,
++    window: u64,
++    failure: Option<ZErr>,
++    stats: ZStats,
++}
++
++unsafe extern "C" fn fetch(ctx: *mut c_void, back: usize, offset: usize, dst: *mut c_void, n: usize) -> c_int {
++    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++        // SAFETY: `ctx` is the `Ctx` that `decode` set for this hook; libzstd calls
++        // it only from inside `ZSTD_decompressContinue` on the decoding thread,
++        // while `decode` holds no other reference to it.
++        let c = unsafe { &mut *(ctx as *mut Ctx<'_>) };
++        if n == 0 {
++            return 0;
++        }
++        // A match beyond the frame's window (stock's encoder never makes one).
++        if offset as u64 > c.window {
++            c.failure.get_or_insert(ZErr::Invalid);
++            return 1;
++        }
++        let back = back as u64;
++        if back > c.seg_start.saturating_sub(c.frame_base) || (n as u64) > back {
++            c.failure.get_or_insert(ZErr::Invalid);
++            return 1;
++        }
++        let pos = c.seg_start - back;
++        // SAFETY: libzstd passes `n` bytes of its output buffer at `dst` (within
++        // the segment, before the block's end), which nothing else touches now.
++        let out = unsafe { std::slice::from_raw_parts_mut(dst as *mut u8, n) };
++        if let Err(e) = c.hist.get(pos, out) {
++            c.failure.get_or_insert(if e.kind() == io::ErrorKind::OutOfMemory { ZErr::OutOfMemory } else { ZErr::Io(e) });
++            return 1;
++        }
++        c.stats.fetches += 1;
++        c.stats.fetched += n as u64;
++        c.stats.max_offset = c.stats.max_offset.max(offset.min(u32::MAX as usize) as u32);
++        0
++    }));
++    r.unwrap_or(1)
++}
++
++/// Owner of the hook's context (see `decode`).
++struct CtxBox<'h>(*mut Ctx<'h>);
++impl Drop for CtxBox<'_> {
++    fn drop(&mut self) {
++        // SAFETY: made by `Box::into_raw` in `decode`; dropped once, after the
++        // libzstd context (and with it the hook) is gone.
++        unsafe { drop(Box::from_raw(self.0)) }
++    }
++}
++
++/// One decode at a time (the hook is process-wide).
++static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
++
++struct Dctx(*mut zs::ZSTD_DCtx);
++impl Drop for Dctx {
++    fn drop(&mut self) {
++        // SAFETY: the hook is cleared before the context it names is freed.
++        unsafe {
++            ZSTD_lab_setHook(std::ptr::null());
++            zs::ZSTD_freeDCtx(self.0);
++        }
++    }
++}
++
++fn is_err(r: usize) -> bool {
++    // SAFETY: a pure function of its argument.
++    unsafe { zs::ZSTD_isError(r) != 0 }
++}
++
++/// Input bytes taken by the decoders since boot (the board's self test paces its feed by it).
++pub static TAKEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++
++/// Read exactly `n` bytes into `buf`; `Ok(got)` short only at the end of input.
++fn read_n<R: io::BufRead>(input: &mut R, buf: &mut Vec<u8>, n: usize) -> io::Result<usize> {
++    buf.clear();
++    while buf.len() < n {
++        let b = input.fill_buf()?;
++        if b.is_empty() {
++            break;
++        }
++        let k = b.len().min(n - buf.len());
++        buf.extend_from_slice(&b[..k]);
++        input.consume(k);
++        TAKEN.fetch_add(k, std::sync::atomic::Ordering::Relaxed);
++    }
++    Ok(buf.len())
++}
++
++/// Decode the zstd frames in `input` (one or more, skippable frames as libzstd
++/// handles them) into `hist`, never beyond `limit` bytes.
++pub fn decode<R: io::BufRead>(input: &mut R, hist: &mut dyn History, limit: usize) -> Result<ZStats, ZErr> {
++    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
++    let mut seg: Vec<u8> = Vec::new();
++    seg.try_reserve_exact(SEGMENT).map_err(|_| ZErr::OutOfMemory)?;
++    seg.resize(SEGMENT, 0);
++    let mut inbuf: Vec<u8> = Vec::new();
++    inbuf.try_reserve_exact(BLOCK_MAX + 16).map_err(|_| ZErr::OutOfMemory)?;
++    let mut hdr: Vec<u8> = Vec::new();
++    hdr.try_reserve_exact(32).map_err(|_| ZErr::OutOfMemory)?;
++    // The hook's context lives in its own allocation and is only reached
++    // through this pointer (here in short statements, from libzstd's call to
++    // the hook during `ZSTD_decompressContinue`); freed after the context.
++    let cb = CtxBox(Box::into_raw(Box::new(Ctx {
++        hist, seg_start: 0, frame_base: 0, window: 0, failure: None, stats: ZStats::default(),
++    })));
++    macro_rules! cx {
++        () => {
++            // SAFETY: `cb.0` is a live Box (freed in `CtxBox`'s drop, after `dctx`'s);
++            // no other reference to it is alive outside libzstd's calls.
++            unsafe { &mut *cb.0 }
++        };
++    }
++    // SAFETY: plain constructor; null is checked.
++    let d = unsafe { zs::ZSTD_createDCtx() };
++    if d.is_null() {
++        return Err(ZErr::OutOfMemory);
++    }
++    let dctx = Dctx(d);
++    let hook = LabHook { dctx: dctx.0, ctx: cb.0 as *mut c_void, fetch: Some(fetch) };
++    // SAFETY: `hook` outlives every libzstd call below; `Dctx`'s drop clears it.
++    unsafe { ZSTD_lab_setHook(&hook) };
++    let mut total: u64 = 0;
++    let mut fill: usize = 0;
++    loop {
++        // A frame: begin, then its parts in the sizes libzstd asks for.
++        {
++            let b = input.fill_buf().map_err(ZErr::Io)?;
++            if b.is_empty() {
++                if cx!().stats.frames == 0 {
++                    // No frame at all: what the one-shot decoder says of empty input.
++                    return Err(ZErr::Invalid);
++                }
++                break;
++            }
++        }
++        // SAFETY: a live context.
++        if is_err(unsafe { zs::ZSTD_decompressBegin(dctx.0) }) {
++            return Err(ZErr::Invalid);
++        }
++        cx!().stats.frames += 1;
++        cx!().frame_base = total;
++        cx!().seg_start = total;
++        cx!().window = 0;
++        fill = 0;
++        hdr.clear();
++        let mut header_checked = false;
++        loop {
++            // SAFETY: a live context.
++            let need = unsafe { zs::ZSTD_nextSrcSizeToDecompress(dctx.0) };
++            if need == 0 {
++                break; // the frame is complete (its checksum checked by libzstd)
++            }
++            // SAFETY: a live context.
++            let kind = unsafe { zs::ZSTD_nextInputType(dctx.0) };
++            let skip_content = kind == zs::ZSTD_nextInputType_e::ZSTDnit_skippableFrame && header_checked;
++            if need > BLOCK_MAX + 16 && !skip_content {
++                return Err(ZErr::Invalid); // libzstd limits blocks to 128 KiB itself
++            }
++            if skip_content {
++                // A skippable frame's content: libzstd only counts it (it never
++                // reads it); it is taken from the input in pieces, as stock skips it.
++                let mut left = need;
++                while left > 0 {
++                    let got = read_n(input, &mut inbuf, left.min(BLOCK_MAX)).map_err(ZErr::Io)?;
++                    if got == 0 {
++                        return Err(ZErr::Invalid); // truncated
++                    }
++                    cx!().stats.input += got as u64;
++                    left -= got;
++                }
++            } else {
++                let got = read_n(input, &mut inbuf, need).map_err(ZErr::Io)?;
++                cx!().stats.input += got as u64;
++                if got < need {
++                    return Err(ZErr::Invalid); // truncated
++                }
++                if !header_checked && hdr.len() + got <= 32 {
++                    hdr.extend_from_slice(&inbuf[..got]);
++                }
++            }
++            // Room for one more block in the segment, else start it over.
++            if SEGMENT - fill < BLOCK_MAX + 128 {
++                cx!().seg_start = total;
++                fill = 0;
++                cx!().stats.rollovers += 1;
++            }
++            // SAFETY: `seg[fill..]` is writable for `SEGMENT - fill` bytes;
++            // `inbuf` holds `need` bytes, except for a skippable frame's content,
++            // which libzstd only counts and never reads.
++            let r = unsafe {
++                zs::ZSTD_decompressContinue(
++                    dctx.0,
++                    seg.as_mut_ptr().add(fill) as *mut c_void,
++                    SEGMENT - fill,
++                    inbuf.as_ptr() as *const c_void,
++                    need,
++                )
++            };
++            if is_err(r) {
++                return Err(cx!().failure.take().unwrap_or(ZErr::Invalid));
++            }
++            if let Some(z) = cx!().failure.take() {
++                return Err(z);
++            }
++            // Once the header is in: stock's window limit and a declared size.
++            if !header_checked {
++                // SAFETY: plain struct of integers; libzstd fills it from `hdr`.
++                let mut zfh: zs::ZSTD_FrameHeader = unsafe { std::mem::zeroed() };
++                // SAFETY: `hdr` holds `hdr.len()` bytes.
++                let h = unsafe { zs::ZSTD_getFrameHeader(&mut zfh, hdr.as_ptr() as *const c_void, hdr.len()) };
++                if is_err(h) {
++                    return Err(ZErr::Invalid);
++                }
++                if h == 0 {
++                    header_checked = true;
++                    if zfh.frameType == zs::ZSTD_FrameType_e::ZSTD_frame {
++                        if zfh.windowSize > WINDOW_MAX {
++                            return Err(ZErr::Invalid);
++                        }
++                        cx!().window = zfh.windowSize;
++                        cx!().stats.window = cx!().stats.window.max(zfh.windowSize);
++                        // ZSTD_CONTENTSIZE_UNKNOWN is u64::MAX: not declared.
++                        if zfh.frameContentSize != u64::MAX && zfh.frameContentSize > limit as u64 {
++                            return Err(ZErr::TooLong);
++                        }
++                    }
++                }
++            }
++            if r > 0 {
++                if r > SEGMENT - fill || total + r as u64 > limit as u64 {
++                    return Err(if r > SEGMENT - fill { ZErr::Invalid } else { ZErr::TooLong });
++                }
++                cx!().stats.blocks += 1;
++                cx!().hist.put(&seg[fill..fill + r]).map_err(|e| {
++                    if e.kind() == io::ErrorKind::OutOfMemory { ZErr::OutOfMemory } else { ZErr::Io(e) }
++                })?;
++                fill += r;
++                total += r as u64;
++            }
++        }
++    }
++    drop(dctx);
++    let _ = fill;
++    let c = cx!();
++    c.stats.out = total;
++    c.stats.read_back = c.hist.read_backs();
++    Ok(c.stats)
++}
++
++/// A history in 64 KiB pieces in RAM (a microdescriptor batch's text).
++#[derive(Default)]
++pub struct Pieces {
++    /// The pieces; all full but the last.
++    pub pieces: Vec<Vec<u8>>,
++    len: u64,
++}
++
++impl Pieces {
++    /// Bytes put.
++    pub fn len(&self) -> u64 {
++        self.len
++    }
++}
++
++impl History for Pieces {
++    fn put(&mut self, mut data: &[u8]) -> io::Result<()> {
++        while !data.is_empty() {
++            let need_new = self.pieces.last().map_or(true, |p| p.len() == PIECE);
++            if need_new {
++                let mut p = Vec::new();
++                if p.try_reserve_exact(PIECE).is_err() || self.pieces.try_reserve(1).is_err() {
++                    return Err(io::ErrorKind::OutOfMemory.into());
++                }
++                self.pieces.push(p);
++            }
++            let Some(last) = self.pieces.last_mut() else { return Err(io::ErrorKind::OutOfMemory.into()) };
++            let k = (PIECE - last.len()).min(data.len());
++            last.extend_from_slice(&data[..k]);
++            data = &data[k..];
++            self.len += k as u64;
++        }
++        Ok(())
++    }
++    fn get(&mut self, pos: u64, out: &mut [u8]) -> io::Result<()> {
++        if pos + out.len() as u64 > self.len {
++            return Err(io::ErrorKind::InvalidData.into());
++        }
++        let mut at = pos as usize;
++        let mut done = 0;
++        while done < out.len() {
++            let p = &self.pieces[at / PIECE];
++            let o = at % PIECE;
++            let k = (p.len() - o).min(out.len() - done);
++            out[done..done + k].copy_from_slice(&p[o..o + k]);
++            done += k;
++            at += k;
++        }
++        Ok(())
++    }
++}
++
++/// Storage a [`CardHistory`] appends to and reads back from.
++pub trait Backing {
++    /// Append bytes at the end.
++    fn append(&mut self, data: &[u8]) -> io::Result<()>;
++    /// Read `out.len()` bytes at `at` (appended before).
++    fn read_at(&mut self, at: u64, out: &mut [u8]) -> io::Result<()>;
++}
++
++/// A history kept in a file (the body file on the card) with a cache of
++/// `cache` bytes in blocks of `block` bytes (least recently used goes first).
++/// The blocks of each finished segment go into the cache as it starts over, so
++/// the nearest history is read from RAM; older blocks are read back.
++pub struct CardHistory<'b, B: Backing> {
++    back: &'b mut B,
++    len: u64,
++    blk: usize,
++    nblk: usize,
++    map: std::collections::HashMap<u64, usize>,
++    /// Slots: (block number, bytes, last use).
++    slots: Vec<(u64, Box<[u8]>, u64)>,
++    tick: u64,
++    last: usize,
++    /// The bytes put since the last whole block (to seed the cache).
++    tail: Vec<u8>,
++    read_back: u32,
++    /// Seeding off (every far match beyond the cache is read back).
++    pub no_seed: bool,
++    /// Mutation check only: every block read back has its first byte changed.
++    pub mutate_read_back: bool,
++}
++
++impl<'b, B: Backing> CardHistory<'b, B> {
++    /// A history over `back` (empty), `cache` bytes cached in `block` byte blocks.
++    pub fn new(back: &'b mut B, block: usize, cache: usize) -> io::Result<Self> {
++        let blk = block.clamp(512, 64 * 1024).next_power_of_two();
++        let nblk = (cache / blk).max(1);
++        let mut tail = Vec::new();
++        tail.try_reserve_exact(blk).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
++        Ok(CardHistory {
++            back, len: 0, blk, nblk, map: std::collections::HashMap::new(), slots: Vec::new(), tick: 0,
++            last: usize::MAX, tail, read_back: 0, no_seed: false, mutate_read_back: false,
++        })
++    }
++
++    fn slot_for(&mut self, bn: u64) -> io::Result<usize> {
++        self.tick += 1;
++        if let Some(&s) = self.map.get(&bn) {
++            self.slots[s].2 = self.tick;
++            return Ok(s);
++        }
++        let s = if self.slots.len() < self.nblk {
++            let mut v: Vec<u8> = Vec::new();
++            if v.try_reserve_exact(self.blk).is_err() || self.slots.try_reserve(1).is_err() || self.map.try_reserve(1).is_err() {
++                return Err(io::ErrorKind::OutOfMemory.into());
++            }
++            v.resize(self.blk, 0);
++            self.slots.push((u64::MAX, v.into_boxed_slice(), 0));
++            self.slots.len() - 1
++        } else {
++            let mut at = 0;
++            for (i, e) in self.slots.iter().enumerate() {
++                if e.2 < self.slots[at].2 {
++                    at = i;
++                }
++            }
++            let old = self.slots[at].0;
++            self.map.remove(&old);
++            at
++        };
++        self.slots[s].0 = u64::MAX;
++        self.slots[s].2 = self.tick;
++        Ok(s)
++    }
++}
++
++impl<B: Backing> History for CardHistory<'_, B> {
++    fn put(&mut self, mut data: &[u8]) -> io::Result<()> {
++        self.back.append(data)?;
++        self.len += data.len() as u64;
++        // Seed the cache with each whole block as it completes.
++        while !data.is_empty() {
++            let k = (self.blk - self.tail.len()).min(data.len());
++            self.tail.extend_from_slice(&data[..k]);
++            data = &data[k..];
++            if self.tail.len() == self.blk {
++                if !self.no_seed {
++                    let bn = (self.len - data.len() as u64) / self.blk as u64 - 1;
++                    let s = self.slot_for(bn)?;
++                    self.slots[s].1.copy_from_slice(&self.tail);
++                    self.slots[s].0 = bn;
++                    self.map.insert(bn, s);
++                }
++                self.tail.clear();
++            }
++        }
++        Ok(())
++    }
++    fn get(&mut self, pos: u64, out: &mut [u8]) -> io::Result<()> {
++        if pos + out.len() as u64 > self.len {
++            return Err(io::ErrorKind::InvalidData.into());
++        }
++        let mut done = 0;
++        while done < out.len() {
++            let p = pos + done as u64;
++            let bn = p / self.blk as u64;
++            let off = (p % self.blk as u64) as usize;
++            let whole = (bn + 1) * self.blk as u64 <= self.len;
++            if !whole {
++                // The last, partial block: from the tail.
++                let tail_start = self.len - self.tail.len() as u64;
++                if p < tail_start {
++                    return Err(io::ErrorKind::InvalidData.into());
++                }
++                let o = (p - tail_start) as usize;
++                let k = (self.tail.len() - o).min(out.len() - done);
++                out[done..done + k].copy_from_slice(&self.tail[o..o + k]);
++                done += k;
++                continue;
++            }
++            let s = match self.slots.get(self.last) {
++                Some(e) if e.0 == bn => self.last,
++                _ => match self.map.get(&bn).copied() {
++                    Some(s) => {
++                        self.tick += 1;
++                        self.slots[s].2 = self.tick;
++                        s
++                    }
++                    None => {
++                        let s = self.slot_for(bn)?;
++                        let at = bn * self.blk as u64;
++                        // `slot_for` gives a slot no map entry points to; read into it.
++                        let (_, buf, _) = &mut self.slots[s];
++                        self.back.read_at(at, buf)?;
++                        if self.mutate_read_back {
++                            buf[0] ^= 0x20;
++                        }
++                        self.slots[s].0 = bn;
++                        self.map.insert(bn, s);
++                        self.read_back += 1;
++                        s
++                    }
++                },
++            };
++            self.last = s;
++            let k = (self.blk - off).min(out.len() - done);
++            out[done..done + k].copy_from_slice(&self.slots[s].1[off..off + k]);
++            done += k;
++        }
++        Ok(())
++    }
++    fn read_backs(&self) -> u32 {
++        self.read_back
++    }
++}
++
++/// A [`Backing`] in RAM (tests).
++#[derive(Default)]
++pub struct VecBacking(pub Vec<u8>, pub u32);
++impl Backing for VecBacking {
++    fn append(&mut self, data: &[u8]) -> io::Result<()> {
++        self.0.extend_from_slice(data);
++        Ok(())
++    }
++    fn read_at(&mut self, at: u64, out: &mut [u8]) -> io::Result<()> {
++        let at = at as usize;
++        let src = self.0.get(at..at + out.len()).ok_or(io::ErrorKind::UnexpectedEof)?;
++        out.copy_from_slice(src);
++        self.1 += 1;
++        Ok(())
++    }
++}
++
++/// The last decodes: [consensus or diff to the card, microdescriptor pieces].
++static LAST: std::sync::Mutex<[(ZStats, u32, bool); 2]> = std::sync::Mutex::new([(
++    ZStats { out: 0, input: 0, frames: 0, blocks: 0, fetches: 0, fetched: 0, max_offset: 0, window: 0, rollovers: 0, read_back: 0 },
++    0,
++    false,
++); 2]);
++/// Decodes through this path since boot: [card, pieces, failed].
++pub static COUNTS: [std::sync::atomic::AtomicU32; 3] = [const { std::sync::atomic::AtomicU32::new(0) }; 3];
++
++/// Record one decode (`which`: 0 card, 1 pieces).
++pub fn note(which: usize, st: ZStats, ms: u32, ok: bool) {
++    COUNTS[which.min(1)].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    if !ok {
++        COUNTS[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    }
++    if let Ok(mut l) = LAST.lock() {
++        l[which.min(1)] = (st, ms, ok);
++    }
++}
++
++/// The last decodes: [card, pieces] with (stats, ms, ok).
++pub fn last() -> [(ZStats, u32, bool); 2] {
++    LAST.lock().map(|l| *l).unwrap_or_default()
++}
++
++#[cfg(test)]
++pub(crate) mod test {
++    #![allow(clippy::unwrap_used)]
++    use super::*;
++
++    /// A synthetic text shaped like a microdescriptor consensus (random
++    /// names, digests, numbers and private addresses; no directory data),
++    /// `n` bytes, with a random block at its start that comes again at its end
++    /// (a match reaching back across nearly the whole text).
++    pub fn synthetic(n: usize, seed: u64) -> Vec<u8> {
++        let mut x = seed | 1;
++        let mut r = move || {
++            x ^= x << 13;
++            x ^= x >> 7;
++            x ^= x << 17;
++            x
++        };
++        const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++        let b64 = |r: &mut dyn FnMut() -> u64, k: usize| -> String { (0..k).map(|_| B64[(r() % 64) as usize] as char).collect() };
++        let mut head = Vec::new();
++        while head.len() < 48 * 1024 {
++            head.extend(b64(&mut r, 64).as_bytes());
++            head.push(b'\n');
++        }
++        let mut t = Vec::with_capacity(n + 1024);
++        t.extend_from_slice(b"network-status-version 3 microdesc\nvote-status consensus\n");
++        t.extend_from_slice(&head);
++        let flags = ["Fast Running Valid", "Fast Guard Running Stable V2Dir Valid", "Exit Fast Running Stable Valid", "Running Valid"];
++        while t.len() + head.len() < n {
++            let nick: String = (0..(6 + r() % 12)).map(|_| (b'a' + (r() % 26) as u8) as char).collect();
++            let line = format!(
++                "r {nick} {} 2038-01-{:02} {:02}:{:02}:{:02} 10.{}.{}.{} {} 0\nm {}\ns {}\nv Tor 0.4.{}.{}\npr Conflux=1 Cons=1-2 Desc=1-2 DirCache=2 FlowCtrl=1-2 HSDir=2 HSIntro=4-5 HSRend=1-2 Link=1-5 LinkAuth=1,3 Microdesc=1-2 Padding=2 Relay=1-4\nw Bandwidth={}\n",
++                b64(&mut r, 27), 1 + r() % 28, r() % 24, r() % 60, r() % 60, r() % 256, r() % 256, r() % 256,
++                [443, 9001, 9002, 8080][(r() % 4) as usize], b64(&mut r, 43), flags[(r() % 4) as usize], r() % 10, r() % 20, r() % 100_000,
++            );
++            t.extend_from_slice(line.as_bytes());
++        }
++        t.extend_from_slice(&head);
++        t.truncate(n.max(head.len() * 2 + 64));
++        t
++    }
++
++    /// zstd streaming compression as Tor does it (no pledged size: the frame
++    /// has no content size), `level`, optionally a window log and a checksum.
++    pub fn compress(text: &[u8], level: i32, wlog: Option<u32>, checksum: bool) -> Vec<u8> {
++        use std::io::Write as _;
++        let mut e = zstd::stream::write::Encoder::new(Vec::new(), level).unwrap();
++        if let Some(w) = wlog {
++            e.set_parameter(zstd::zstd_safe::CParameter::WindowLog(w)).unwrap();
++        }
++        e.include_checksum(checksum).unwrap();
++        e.write_all(text).unwrap();
++        e.finish().unwrap()
++    }
++
++    /// Stock's decoder: libzstd's DStream (as async-compression drives it).
++    fn stock(src: &[u8], limit: usize) -> Result<Vec<u8>, String> {
++        use std::io::Read as _;
++        let mut d = zstd::stream::read::Decoder::new(src).map_err(|e| e.to_string())?;
++        let mut out = Vec::new();
++        let mut buf = vec![0u8; 64 * 1024];
++        loop {
++            let n = d.read(&mut buf).map_err(|e| e.to_string())?;
++            if n == 0 {
++                break;
++            }
++            out.extend_from_slice(&buf[..n]);
++            if out.len() > limit {
++                return Err("too long".into());
++            }
++        }
++        Ok(out)
++    }
++
++    fn mutate_env() -> bool {
++        std::env::var("SG_MUTATE_161").is_ok_and(|v| v == "1")
++    }
++
++    /// Ours through the card history (RAM backing), `block`/`cache` as on the board.
++    fn ours_card(src: &[u8], limit: usize, block: usize, cache: usize, mutate: bool) -> (Result<ZStats, String>, Vec<u8>) {
++        let mut back = VecBacking::default();
++        let r = {
++            let mut h = CardHistory::new(&mut back, block, cache).unwrap();
++            h.mutate_read_back = mutate;
++            decode(&mut &src[..], &mut h, limit).map_err(|e| format!("{e:?}"))
++        };
++        (r, back.0)
++    }
++
++    fn ours_pieces(src: &[u8], limit: usize) -> (Result<ZStats, String>, Vec<Vec<u8>>) {
++        let mut h = Pieces::default();
++        let r = decode(&mut &src[..], &mut h, limit).map_err(|e| format!("{e:?}"));
++        (r, h.pieces)
++    }
++
++    /// Byte for byte as stock, on texts of 4 MiB and more, at the levels and
++    /// windows Tor uses (level 9 = Tor's BEST/HIGH for its consensus cache,
++    /// 3 and 1 for on-the-fly responses; windows 22 to 24), with and without
++    /// a checksum; the card history with the board's caches and a small one.
++    #[test]
++    fn same_as_stock_161() {
++        let mutate = mutate_env();
++        let text = synthetic(4 * 1024 * 1024 + 300_000, 0x161);
++        let mut saw_far = false;
++        for (level, wlog, checksum) in [(9, None, false), (9, Some(23), true), (3, None, true), (1, None, false), (19, Some(24), false), (9, Some(22), true)] {
++            let z = compress(&text, level, wlog, checksum);
++            let want = stock(&z, 16 << 20).unwrap();
++            assert_eq!(want, text);
++            for (block, cache) in [(4096, 2 << 20), (4096, 512 << 10), (4096, 64 << 10), (512, 4096)] {
++                let (r, got) = ours_card(&z, 16 << 20, block, cache, mutate);
++                let st = r.unwrap_or_else(|e| panic!("level {level} wlog {wlog:?} cache {cache}: {e}"));
++                assert!(got == want, "level {level} wlog {wlog:?} cache {cache}: output differs");
++                assert_eq!(st.out, want.len() as u64);
++                assert_eq!(st.input, z.len() as u64);
++                if cache <= 64 << 10 {
++                    assert!(st.read_back > 0, "level {level}: a small cache reads back");
++                }
++                if st.max_offset as usize > text.len() - 200_000 {
++                    saw_far = true;
++                }
++            }
++            let (r, pieces) = ours_pieces(&z, 16 << 20);
++            r.unwrap();
++            assert!(pieces.iter().all(|p| p.len() <= PIECE));
++            assert!(pieces.concat() == want, "level {level}: pieces differ");
++        }
++        // A match reaching back across (nearly) the whole text was made and read.
++        assert!(saw_far, "no match reached across the window");
++    }
++
++    /// Not a check: makes the board's self test frame (`zstdtest`) from a
++    /// synthetic text of 3.8 MB, as Tor compresses its consensus (level 9, no
++    /// content size, the encoder's own window): SG_ZST161_OUT names the file.
++    #[test]
++    #[ignore]
++    fn make_selftest_frame_161() {
++        use digest::Digest as _;
++        let out = std::env::var("SG_ZST161_OUT").expect("SG_ZST161_OUT");
++        let text = synthetic(3_800_000, 0x161_5e1f);
++        let z = compress(&text, 9, None, false);
++        let d: [u8; 32] = tor_llcrypto::d::Sha3_256::digest(&text).into();
++        let (r, got) = ours_card(&z, 16 << 20, 4096, 512 << 10, false);
++        let st = r.unwrap();
++        assert!(got == text);
++        let mut f = Vec::new();
++        f.extend_from_slice(b"SGZ161\0\0");
++        f.extend_from_slice(&(text.len() as u64).to_le_bytes());
++        f.extend_from_slice(&d);
++        f.extend_from_slice(&(z.len() as u64).to_le_bytes());
++        f.extend_from_slice(&z);
++        if let Some(p) = std::path::Path::new(&out).parent() {
++            std::fs::create_dir_all(p).unwrap();
++        }
++        std::fs::write(&out, &f).unwrap();
++        println!("text {} frame {} window {} max_offset {} sha3 {}", text.len(), z.len(), st.window, st.max_offset, hex::encode(d));
++    }
++
++    /// The mutation check: with the window read-back broken, the output is
++    /// not the stock output (or the decode fails): `same_as_stock_161` would fail.
++    #[test]
++    fn mutation_read_back_is_seen_161() {
++        let text = synthetic(4 * 1024 * 1024 + 100_000, 7);
++        let z = compress(&text, 9, Some(23), false);
++        let want = stock(&z, 16 << 20).unwrap();
++        let (r, got) = ours_card(&z, 16 << 20, 4096, 64 << 10, true);
++        assert!(r.is_err() || got != want, "a broken read-back went unnoticed");
++        let (r, got) = ours_card(&z, 16 << 20, 4096, 64 << 10, false);
++        assert!(r.is_ok() && got == want);
++    }
++
++    /// Several frames, a skippable frame, an empty frame: as stock.
++    #[test]
++    fn frames_as_stock_161() {
++        let a = synthetic(300_000, 1);
++        let b = synthetic(200_000, 2);
++        let mut z = compress(&a, 3, None, true);
++        // skippable frame: magic 0x184D2A50, size 5
++        z.extend_from_slice(&[0x50, 0x2a, 0x4d, 0x18, 5, 0, 0, 0, 1, 2, 3, 4, 5]);
++        z.extend(compress(&b, 9, None, false));
++        z.extend(compress(b"", 9, None, true));
++        let want = stock(&z, 16 << 20).unwrap();
++        let (r, got) = ours_card(&z, 16 << 20, 4096, 64 << 10, false);
++        r.unwrap();
++        assert!(got == want);
++        let one = zstd::bulk::Decompressor::new().unwrap().decompress(&z, 1 << 20);
++        if let Ok(one) = one {
++            assert!(one == want);
++        }
++    }
++
++    /// Truncated, corrupt, oversized input, a window above stock's limit, empty
++    /// input: an error wherever stock gives one, never a panic; where stock
++    /// accepts a changed byte (no checksum), the same output.
++    #[test]
++    fn errors_as_stock_161() {
++        let text = synthetic(1_500_000, 3);
++        for checksum in [true, false] {
++            let z = compress(&text, 9, Some(22), checksum);
++            // Truncated at many points.
++            for cut in [1usize, 4, 5, 6, 9, 12, 100, 1000, z.len() / 3, z.len() / 2, z.len() - 5, z.len() - 4, z.len() - 1] {
++                let src = &z[..cut];
++                let s = stock(src, 16 << 20);
++                let (o, _) = ours_card(src, 16 << 20, 4096, 64 << 10, false);
++                let (p, _) = ours_pieces(src, 16 << 20);
++                assert!(s.is_err(), "stock accepted a cut at {cut}");
++                assert!(o.is_err() && p.is_err(), "ours accepted a cut at {cut} (checksum {checksum})");
++            }
++            // Changed bytes.
++            for i in 0..200usize {
++                let at = (i * 7919 + 13) % z.len();
++                let mut bad = z.clone();
++                bad[at] ^= 1 << (i % 8);
++                let s = stock(&bad, 16 << 20);
++                let (o, got) = ours_card(&bad, 16 << 20, 4096, 64 << 10, false);
++                let (p, pieces) = ours_pieces(&bad, 16 << 20);
++                match (&s, &o) {
++                    (Err(_), Err(_)) => {}
++                    (Ok(w), Ok(_)) => {
++                        assert!(*w == got, "byte {at}: accepted with other output");
++                        assert!(pieces.concat() == *w);
++                    }
++                    _ => {
++                        panic!("byte {at} (checksum {checksum}): stock {:?} ours {:?}", s.as_ref().map(|v| v.len()), o);
++                    }
++                }
++                assert_eq!(o.is_ok(), p.is_ok());
++            }
++        }
++        // Oversized: the limit one below the text.
++        let z = compress(&text, 9, None, false);
++        let (o, _) = ours_card(&z, text.len() - 1, 4096, 64 << 10, false);
++        assert!(matches!(o, Err(ref e) if e == "TooLong"), "{o:?}");
++        let (o, _) = ours_card(&z, text.len(), 4096, 64 << 10, false);
++        assert!(o.is_ok());
++        // A declared content size above the limit: refused before decoding.
++        let zc = zstd::bulk::compress(&text, 3).unwrap();
++        let (o, got) = ours_card(&zc, 1000, 4096, 64 << 10, false);
++        assert!(matches!(o, Err(ref e) if e == "TooLong") && got.is_empty(), "{o:?}");
++        // A window above stock's limit (2^27): stock refuses, so do we.
++        let mut e = zstd::stream::write::Encoder::new(Vec::new(), 3).unwrap();
++        e.set_parameter(zstd::zstd_safe::CParameter::WindowLog(28)).unwrap();
++        e.set_parameter(zstd::zstd_safe::CParameter::EnableLongDistanceMatching(true)).unwrap();
++        std::io::Write::write_all(&mut e, &text[..100_000]).unwrap();
++        let zw = e.finish().unwrap();
++        assert!(stock(&zw, 16 << 20).is_err(), "stock takes a 2^28 window");
++        let (o, _) = ours_card(&zw, 16 << 20, 4096, 64 << 10, false);
++        assert!(matches!(o, Err(ref e) if e == "Invalid"), "{o:?}");
++        // Empty input and garbage.
++        assert!(ours_card(b"", 16 << 20, 4096, 4096, false).0.is_err());
++        assert!(ours_card(b"not zstd at all", 16 << 20, 4096, 4096, false).0.is_err());
++        assert!(stock(b"not zstd at all", 16 << 20).is_err());
++    }
++}
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index 6628b92..47529b1 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -58,6 +58,9 @@ mod body;
+ /// #122 laboratory: directory text files on the card.
+ #[cfg(feature = "xz")]
+ pub mod lab_card;
++/// #161 laboratory: x-zstd bodies decoded block by block (history on the card or in pieces).
++#[cfg(all(feature = "xz", feature = "zstd"))]
++pub mod lab_zstd;
+ mod err;
+ pub mod request;
+ mod response;
+@@ -341,6 +344,10 @@ where
+         lab::note_consensus_encoding(header.encoding.as_deref());
+         lab::trace::begin();
+     }
++    // #161 lab: a row for every directory response before its body is read or
++    // decoded: kind, encoding, the path it takes, the declared length (if any).
++    let body_path = lab::body_path(req_kind, header.encoding.as_deref(), anonymized, consensus, partial_ok);
++    lab::body_row(lab::BodyRow { kind: req_kind, enc: enc_code, path: body_path, wire: None, clen: header.content_length });
+     // #125 lab: a microdescriptor body read into a file on the card, then
+     // decoded one response at a time by the same decoders and limits as
+     // below (the one-shot decoders for xz and zstd, Arti's stream decoders for
+@@ -359,6 +366,8 @@ where
+             let mut none = Vec::new();
+             let read = read_body_inner(runtime, &mut buffered, maxlen, &mut none, false, Some(&mut sp), None).await;
+             let wire = sp.len();
++            // #161 lab: the body is on the card; its wire size before it is decoded.
++            lab::body_row(lab::BodyRow { kind: req_kind, enc: enc_code, path: "spool_read", wire: Some(wire), clen: header.content_length });
+             let _one_at_a_time = crate::lab_card::DECODE.lock().await;
+             let permit = spool_permit(runtime).await.map_err(wrap_err)?;
+             let decoding = crate::lab_card::Decoding::start();
+@@ -453,10 +462,53 @@ where
+             meter.wire.fetch_add(compressed.len(), std::sync::atomic::Ordering::Relaxed);
+             r
+         }
++        // #161 lab: an x-zstd consensus (or diff) with a body folder: decoded
++        // block by block while it arrives, into a body file on the card, the
++        // history beyond two blocks read back from that file through a bounded
++        // cache (libzstd's own decoder and checks, stock's window limit). Never
++        // one block of the body's or the text's size; the same body file,
++        // streamed parse and checks as the other encodings. Without a body
++        // folder: the one-shot decode below, as before.
++        #[cfg(all(feature = "xz", feature = "zstd"))]
++        Some(lab::OneShot::Zstd) if consensus && !partial_ok && crate::lab_card::body_dir_set() => {
++            match lab::ZstdThread::start(maxlen) {
++                Some(Ok(zt)) => {
++                    let mut none = Vec::new();
++                    let mut wire = lab::Meter::new(&mut buffered, Arc::clone(&meter), false);
++                    let mut tee = lab::Tee::new(&mut wire, zt.sender());
++                    let read = read_and_decompress_keep(runtime, &mut tee, maxlen, &mut none, false).await;
++                    drop(tee);
++                    let done = zt.finish().await;
++                    match (read, done) {
++                        (Err(e), _) => Err(e),
++                        (Ok(()), Some((Ok(f), d))) => {
++                            decode_time = d;
++                            body_file = Some(std::sync::Arc::new(f));
++                            Ok(())
++                        }
++                        (Ok(()), Some((Err(e), _))) => Err(e),
++                        (Ok(()), None) => Err(RequestError::IoError(Arc::new(std::io::Error::other("zstd decoder ended without a result")))),
++                    }
++                }
++                Some(Err(e)) => Err(RequestError::IoError(Arc::new(e))),
++                // The folder went away since the check: the one-shot path.
++                None => {
++                    let mut compressed = Vec::new();
++                    let r = match read_and_decompress(runtime, &mut buffered, maxlen, &mut compressed).await {
++                        Ok(()) => lab::decode(lab::OneShot::Zstd, &compressed, maxlen, &mut result, consensus),
++                        Err(e) => Err(e),
++                    };
++                    meter.wire.fetch_add(compressed.len(), std::sync::atomic::Ordering::Relaxed);
++                    r
++                }
++            }
++        }
+         Some(kind) => {
+             let mut compressed = Vec::new();
+             let r = match read_and_decompress(runtime, &mut buffered, maxlen, &mut compressed).await {
+                 Ok(()) => {
++                    // #161 lab: the wire size before the one-shot decode starts.
++                    lab::body_row(lab::BodyRow { kind: req_kind, enc: enc_code, path: "oneshot_read", wire: Some(compressed.len() as u64), clen: header.content_length });
+                     let _p = tor_llcrypto::lab_prof::span_bytes(31, compressed.len());
+                     let t = std::time::Instant::now();
+                     let r = lab::decode(kind, &compressed, maxlen, &mut result, consensus);
+@@ -613,6 +665,7 @@ where
+                         status: response.code,
+                         status_message: response.reason.map(str::to_owned),
+                         encoding: None,
++                        content_length: None,
+                     });
+                 }
+                 let encoding = if let Some(enc) = response
+@@ -631,10 +684,18 @@ where
+                 }
+                  */
+                 assert!(n_parsed == buf.len());
++                // #161 lab: the declared length, for the body row only (not used otherwise).
++                let content_length = response
++                    .headers
++                    .iter()
++                    .find(|h| h.name.eq_ignore_ascii_case("Content-Length"))
++                    .and_then(|h| std::str::from_utf8(h.value).ok())
++                    .and_then(|v| v.trim().parse::<u64>().ok());
+                 return Ok(HeaderStatus {
+                     status: Some(200),
+                     status_message: None,
+                     encoding,
++                    content_length,
+                 });
+             }
+         }
+@@ -653,6 +714,8 @@ struct HeaderStatus {
+     status_message: Option<String>,
+     /// The Content-Encoding header, if any.
+     encoding: Option<String>,
++    /// #161 lab: the Content-Length header, if any (the body row only).
++    content_length: Option<u64>,
+ }
+ 
+ /// Helper: download directory information from `stream` and
+@@ -1292,6 +1355,222 @@ pub mod lab {
+         crate::err::RequestError::IoError(std::sync::Arc::new(std::io::Error::from(k)))
+     }
+ 
++    /// #161: a libzstd decode error as the one-shot path reports it.
++    #[cfg(all(feature = "xz", feature = "zstd"))]
++    pub(crate) fn zerr(z: crate::lab_zstd::ZErr, maxlen: usize) -> crate::err::RequestError {
++        use crate::lab_zstd::ZErr;
++        match z {
++            ZErr::TooLong => crate::err::RequestError::ResponseTooLong(maxlen.saturating_add(1)),
++            ZErr::Invalid => io_err(std::io::ErrorKind::InvalidData),
++            ZErr::OutOfMemory => io_err(std::io::ErrorKind::OutOfMemory),
++            ZErr::Io(e) => crate::err::RequestError::IoError(std::sync::Arc::new(e)),
++        }
++    }
++
++    /// #161: the decoder thread's result: the body file, and its time.
++    #[cfg(all(feature = "xz", feature = "zstd"))]
++    type ZstdDone = (crate::RequestResult<crate::lab_card::BodyFile>, std::time::Duration);
++
++    /// #161: an x-zstd consensus decoded on its own thread while it arrives,
++    /// into a body file on the card (see `lab_zstd`).
++    #[cfg(all(feature = "xz", feature = "zstd"))]
++    pub(crate) struct ZstdThread {
++        tx: std::sync::mpsc::Sender<Vec<u8>>,
++        done: futures::channel::oneshot::Receiver<ZstdDone>,
++    }
++
++    #[cfg(all(feature = "xz", feature = "zstd"))]
++    impl ZstdThread {
++        /// `None`: no body folder; `Some(Err)`: no file or no thread.
++        pub(crate) fn start(maxlen: usize) -> Option<std::io::Result<Self>> {
++            let sink = match crate::lab_card::FileSink::create()? {
++                Ok(s) => s,
++                Err(e) => return Some(Err(e)),
++            };
++            let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
++            let (dtx, done) = futures::channel::oneshot::channel();
++            let r = std::thread::Builder::new().name("dirzst".into()).stack_size(32 * 1024).spawn(move || {
++                if let Some(h) = THREAD_HOOK.get() { h() }
++                let _p = tor_llcrypto::lab_prof::span(31);
++                let t = std::time::Instant::now();
++                let mut sink = sink;
++                let mut input = ChanReader { rx, cur: Vec::new(), pos: 0 };
++                let (block, cache) = crate::lab_card::window();
++                let c0 = crate::lab_card::Counters::now();
++                let r = match crate::lab_zstd::CardHistory::new(&mut sink, block, cache) {
++                    Ok(mut h) => crate::lab_zstd::decode(&mut input, &mut h, maxlen),
++                    Err(_) => Err(crate::lab_zstd::ZErr::OutOfMemory),
++                };
++                let ms = t.elapsed().as_millis().min(u32::MAX as u128) as u32;
++                let r = match r {
++                    Ok(st) => {
++                        crate::lab_zstd::note(0, st, ms, true);
++                        let stats = crate::lab_card::BodyStats {
++                            pages: st.blocks, read_back: st.read_back, max_dist: st.max_offset,
++                            block: block as u32, cache: cache as u32,
++                            card: crate::lab_card::Counters::now().since(&c0), ms,
++                        };
++                        sink.finish(stats).map_err(|e| crate::err::RequestError::IoError(std::sync::Arc::new(e)))
++                    }
++                    Err(z) => {
++                        crate::lab_zstd::note(0, crate::lab_zstd::ZStats::default(), ms, false);
++                        Err(zerr(z, maxlen))
++                    }
++                };
++                // On an error the sink's Drop removes the file.
++                DECODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++                if r.is_err() { DECODE_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
++                trace::DEC_LIFE_US.store(t.elapsed().as_micros() as u32, std::sync::atomic::Ordering::Relaxed);
++                let _ = dtx.send((r, t.elapsed()));
++            });
++            match r {
++                Ok(_) => Some(Ok(ZstdThread { tx, done })),
++                Err(e) => Some(Err(e)),
++            }
++        }
++
++        pub(crate) fn sender(&self) -> std::sync::mpsc::Sender<Vec<u8>> {
++            self.tx.clone()
++        }
++
++        /// The end of the body: the decoder's result, `None` if it gave none.
++        pub(crate) async fn finish(self) -> Option<ZstdDone> {
++            drop(self.tx);
++            self.done.await.ok()
++        }
++    }
++
++    /// #161: for tests outside this crate: `body` (an x-zstd body) fed to the
++    /// card decoder thread in `chunk`-byte pieces, as a consensus with a body
++    /// folder set. `Ok(file)` or the error's kind as `decode_for_test` names it.
++    #[cfg(all(feature = "xz", feature = "zstd"))]
++    pub fn zstd_body_for_test(body: &[u8], chunk: usize, maxlen: usize) -> Result<crate::lab_card::BodyFile, &'static str> {
++        futures::executor::block_on(async {
++            let zt = match ZstdThread::start(maxlen) {
++                Some(Ok(z)) => z,
++                _ => return Err("no thread"),
++            };
++            let tx = zt.sender();
++            for c in body.chunks(chunk.max(1)) { let _ = tx.send(c.to_vec()); }
++            drop(tx);
++            match zt.finish().await {
++                Some((Ok(f), _)) => Ok(f),
++                Some((Err(crate::RequestError::ResponseTooLong(_)), _)) => Err("too long"),
++                Some((Err(crate::RequestError::IoError(e)), _)) if e.kind() == std::io::ErrorKind::OutOfMemory => Err("out of memory"),
++                Some((Err(crate::RequestError::IoError(_)), _)) => Err("io"),
++                Some((Err(_), _)) => Err("other"),
++                None => Err("no result"),
++            }
++        })
++    }
++
++    /// #161: the board's self test: the x-zstd body in the file `path` (on the
++    /// card) fed to the consensus decoder thread in pieces of at most 32 KiB, as
++    /// a body arrives from a cache, at most `backlog` bytes ahead of the
++    /// decoder; the result is a body file in the body folder (the same path,
++    /// limits and checks as a downloaded x-zstd consensus). Returns the file and
++    /// the wire bytes fed.
++    #[cfg(all(feature = "xz", feature = "zstd"))]
++    pub fn zstd_file_through_card(path: &std::path::Path, maxlen: usize, backlog: usize)
++        -> Result<(crate::lab_card::BodyFile, u64), String> {
++        use std::sync::atomic::Ordering::Relaxed;
++        if !crate::lab_card::body_dir_set() {
++            return Err("no body folder".into());
++        }
++        let zt = match ZstdThread::start(maxlen) {
++            Some(Ok(z)) => z,
++            Some(Err(e)) => return Err(format!("start: {e}")),
++            None => return Err("no body folder".into()),
++        };
++        let tx = zt.sender();
++        let mut wire = 0u64;
++        let taken0 = crate::lab_zstd::TAKEN.load(Relaxed);
++        let feed = (|| -> std::io::Result<()> {
++            let mut r = crate::lab_card::CardReader::open(path)?;
++            loop {
++                let b = std::io::BufRead::fill_buf(&mut r)?;
++                if b.is_empty() {
++                    break;
++                }
++                let n = b.len().min(32 * 1024);
++                if tx.send(b[..n].to_vec()).is_err() {
++                    break; // the decoder stopped (an error)
++                }
++                std::io::BufRead::consume(&mut r, n);
++                wire += n as u64;
++                let mut waits = 0u32;
++                while (wire as usize).saturating_sub(crate::lab_zstd::TAKEN.load(Relaxed).wrapping_sub(taken0)) > backlog && waits < 30_000 {
++                    std::thread::sleep(std::time::Duration::from_millis(2));
++                    waits += 1;
++                }
++            }
++            Ok(())
++        })();
++        drop(tx);
++        let done = futures::executor::block_on(zt.finish());
++        feed.map_err(|e| format!("read: {e}"))?;
++        match done {
++            Some((Ok(f), _)) => Ok((f, wire)),
++            Some((Err(e), _)) => Err(format!("{e:?}")),
++            None => Err("no result".into()),
++        }
++    }
++
++    /// #161: one directory response's body, before it is read or decoded
++    /// (`wire` None) or once read and before a one-shot decode (`wire` set).
++    #[derive(Clone, Copy, Debug)]
++    pub struct BodyRow {
++        /// 0 consensus (or diff), 1 authority certificates, 2 microdescriptors, 3 other.
++        pub kind: u8,
++        /// 0 none, 1 deflate, 2 x-tor-lzma, 3 x-zstd, 4 other.
++        pub enc: u8,
++        /// The path the body takes.
++        pub path: &'static str,
++        /// Body bytes as received (compressed), once known.
++        pub wire: Option<u64>,
++        /// Content-Length, if the cache sent one.
++        pub clen: Option<u64>,
++    }
++    static BODY_ROW: std::sync::OnceLock<fn(&BodyRow)> = std::sync::OnceLock::new();
++    /// #161: the lab binary prints a row for every directory body (see [`BodyRow`]).
++    pub fn set_body_row(f: fn(&BodyRow)) {
++        let _ = BODY_ROW.set(f);
++    }
++    pub(crate) fn body_row(r: BodyRow) {
++        if let Some(f) = BODY_ROW.get() { f(&r) }
++    }
++    /// #161: the path a body will take (for [`BodyRow`]).
++    pub(crate) fn body_path(kind: u8, encoding: Option<&str>, anonymized: crate::AnonymizedRequest, consensus: bool, partial_ok: bool) -> &'static str {
++        #[cfg(feature = "xz")]
++        let card = crate::lab_card::body_dir_set();
++        #[cfg(not(feature = "xz"))]
++        let card = false;
++        #[cfg(feature = "xz")]
++        let spool = kind == 2 && crate::lab_card::md_spool_on();
++        #[cfg(not(feature = "xz"))]
++        let spool = { let _ = kind; false };
++        let file = consensus && !partial_ok && card;
++        match (one_shot(encoding, anonymized), spool) {
++            #[cfg(feature = "zstd")]
++            (Some(OneShot::Zstd), true) => "spool_zstd_pieces",
++            #[cfg(feature = "zstd")]
++            (Some(OneShot::Zstd), false) if file => "card_zstd",
++            #[cfg(feature = "zstd")]
++            (Some(OneShot::Zstd), false) => "oneshot_zstd",
++            #[cfg(feature = "xz")]
++            (Some(OneShot::Lzma), true) => "spool_lzma_pieces",
++            #[cfg(feature = "xz")]
++            (Some(OneShot::Lzma), false) if stream_xz() && file => "card_lzma",
++            #[cfg(feature = "xz")]
++            (Some(OneShot::Lzma), false) if stream_xz() => "stream_lzma_ram",
++            #[cfg(feature = "xz")]
++            (Some(OneShot::Lzma), false) => "oneshot_lzma",
++            (None, true) => "spool_stream",
++            (None, false) if file => "card_stream",
++            (None, false) => "stream_ram",
++        }
++    }
++
+     /// #099: counts of a metered reader (shared, so they survive the move into a decoder).
+     #[derive(Default, Debug)]
+     pub(crate) struct MeterCounts {
+@@ -1537,6 +1816,35 @@ pub mod lab {
+     pub(crate) fn decode_pieces(kind: OneShot, src: &[u8], maxlen: usize, out: &mut Vec<u8>, pieces: &mut Vec<Vec<u8>>)
+         -> crate::RequestResult<()> {
+         pieces.clear();
++        // #161: an x-zstd body (a microdescriptor batch) is decoded block by
++        // block into pieces of 64 KiB, its history read from those pieces
++        // (libzstd's own decoder and checks, stock's window limit): no block of
++        // the text's size or of zstd's bound (#139 left 262,144 B here).
++        #[cfg(all(feature = "xz", feature = "zstd"))]
++        if matches!(kind, OneShot::Zstd) {
++            use crate::err::RequestError;
++            out.clear();
++            let t0 = std::time::Instant::now();
++            let mut h = crate::lab_zstd::Pieces::default();
++            let r = crate::lab_zstd::decode(&mut &src[..], &mut h, maxlen);
++            let ms = t0.elapsed().as_millis().min(u32::MAX as u128) as u32;
++            let r = match r {
++                Ok(st) => { crate::lab_zstd::note(1, st, ms, true); *pieces = std::mem::take(&mut h.pieces); Ok(()) }
++                Err(z) => { crate::lab_zstd::note(1, crate::lab_zstd::ZStats::default(), ms, false); Err(zerr(z, maxlen)) }
++            };
++            if r.is_err() {
++                *pieces = Vec::new();
++                DECODE_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            }
++            DECODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            let d = Decoded {
++                encoding: "x-zstd", input: src.len(), output: pieces.iter().map(Vec::len).sum(),
++                ms, consensus: false, ok: r.is_ok(), ..Decoded::default()
++            };
++            if let Ok(mut l) = LAST_DECODE.lock() { l[1] = d; }
++            let _ = RequestError::DirTimeout;
++            return r;
++        }
+         #[cfg(feature = "xz")]
+         if matches!(kind, OneShot::Lzma) && !src.starts_with(&[0xfd, b'7', b'z', b'X', b'Z', 0]) {
+             use crate::err::RequestError;
+@@ -2234,6 +2542,81 @@ mod test {
+     /// goes to a body file on the card with a body folder, byte for byte the
+     /// text it has in RAM without one; a cut body leaves no file.
+     #[cfg(feature = "xz")]
++    /// #161: an x-zstd consensus with a body folder: decoded block by block into
++    /// a body file, byte for byte the stock text; nothing in RAM; a cut or a
++    /// changed body is the one-shot path's error and leaves no file; without a
++    /// body folder the one-shot RAM path as before.
++    #[test]
++    fn zstd_consensus_to_file_161() {
++        let _l = SPOOL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
++        let req = || request::ConsensusRequest::new(tor_netdoc::doc::netstatus::ConsensusFlavor::Microdesc);
++        let text = crate::lab_zstd::test::synthetic(4 * 1024 * 1024 + 50_000, 0x5eed);
++        let z = crate::lab_zstd::test::compress(&text, 9, Some(23), true);
++        let mut bad = z.clone();
++        let mid = bad.len() / 2;
++        bad[mid] ^= 0x10;
++        let cut = z[..z.len() - 3].to_vec();
++        let d = spool_dir("161-zstd");
++        // Without a body folder: RAM, as before.
++        crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++        let (ram, _) = run_download_test(req(), &http(Some("x-zstd"), &z));
++        let ram = ram.unwrap();
++        assert!(!ram.lab_has_file());
++        assert!(ram.output_unchecked() == &text[..]);
++        let ram_bad = run_download_test(req(), &http(Some("x-zstd"), &bad)).0.is_err();
++        let ram_cut = run_download_test(req(), &http(Some("x-zstd"), &cut)).0.is_err();
++        // With a body folder: a body file.
++        for cache in [512 * 1024, 2 << 20] {
++            crate::lab_card::set_body_dir(Some(d.clone()), 4096, cache);
++            let before = crate::lab_zstd::COUNTS[0].load(std::sync::atomic::Ordering::Relaxed);
++            let (card, _) = run_download_test(req(), &http(Some("x-zstd"), &z));
++            crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++            let mut card = card.unwrap();
++            assert!(card.output_unchecked().is_empty(), "text also in RAM");
++            let f = card.lab_take_file().expect("a body file");
++            assert_eq!(f.len, text.len() as u64);
++            let got = std::fs::read(&f.path).unwrap();
++            assert!(got == text, "file text");
++            let want: [u8; 32] = <tor_llcrypto::d::Sha3_256 as digest::Digest>::digest(&text).into();
++            assert_eq!(f.whole, want, "digest");
++            assert!(crate::lab_zstd::COUNTS[0].load(std::sync::atomic::Ordering::Relaxed) > before);
++            let st = crate::lab_zstd::last()[0];
++            assert!(st.2 && st.0.out == text.len() as u64);
++            drop(f);
++            drop(card);
++            assert_eq!(left_files(&d), 0, "files left");
++            assert_eq!(crate::lab_card::gate::counts()[0], 0, "permits out");
++        }
++        for (name, body, ram_err) in [("bad", &bad, ram_bad), ("cut", &cut, ram_cut)] {
++            crate::lab_card::set_body_dir(Some(d.clone()), 4096, 512 * 1024);
++            let card_err = run_download_test(req(), &http(Some("x-zstd"), body)).0.is_err();
++            crate::lab_card::set_body_dir(None, 4096, 512 * 1024);
++            assert!(card_err, "{name}: accepted");
++            assert_eq!(card_err, ram_err, "{name}: not as the one-shot path");
++            assert_eq!(left_files(&d), 0, "{name}: files left");
++        }
++        let _ = std::fs::remove_dir_all(&d);
++    }
++
++    /// #161: an x-zstd microdescriptor batch decodes into pieces of at most
++    /// 64 KiB (no block of zstd's bound), the same text as the one-shot decoder.
++    #[test]
++    fn zstd_md_pieces_161() {
++        let text = crate::lab_zstd::test::synthetic(900_000, 0x3d);
++        for level in [1, 3, 9] {
++            let z = crate::lab_zstd::test::compress(&text, level, None, false);
++            let pieces = lab::decode_pieces_for_test("x-zstd", &z, 4_096_000).unwrap();
++            assert!(pieces.len() > 1 && pieces.iter().all(|p| p.len() <= 64 * 1024));
++            assert!(pieces.concat() == text);
++            assert!(lab::decode_for_test("x-zstd", &z, 4_096_000).unwrap() == text);
++            assert_eq!(lab::decode_pieces_for_test("x-zstd", &z, text.len() - 1).unwrap_err(), "too long");
++            assert_eq!(lab::decode_for_test("x-zstd", &z, text.len() - 1).unwrap_err(), "too long");
++            let cut = &z[..z.len() - 2];
++            assert_eq!(lab::decode_pieces_for_test("x-zstd", cut, 4_096_000).unwrap_err(), "error");
++            assert_eq!(lab::decode_for_test("x-zstd", cut, 4_096_000).unwrap_err(), "io");
++        }
++    }
++
+     #[test]
+     fn stream_consensus_to_file_158() {
+         let _l = SPOOL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 2887caa..9cfaa2a 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -1810,6 +1810,9 @@ pub mod lab {
+     pub use tor_dirclient::lab as dirclient;
+     /// #122: directory text files on the card (aligned buffers, card timers, body files).
+     pub use tor_dirclient::lab_card as dirclient_card;
++    /// #161: x-zstd bodies decoded block by block (history on the card or in pieces).
++    #[cfg(feature = "compression")]
++    pub use tor_dirclient::lab_zstd as dirclient_zstd;
+     /// Consensus responses that were full documents.
+     pub static FULL: AtomicU32 = AtomicU32::new(0);
+     /// Consensus responses that were diffs.
+diff --git a/p4-tor/src/alloc.rs b/p4-tor/src/alloc.rs
+index 00b3f54..81e8a77 100644
+--- a/p4-tor/src/alloc.rs
++++ b/p4-tor/src/alloc.rs
+@@ -865,6 +865,21 @@ pub mod one {
+         OVH.store(overhead, Relaxed);
+         LEN.store(len, Relaxed);
+     }
++    /// #161: the region's free bytes and length now (0, 0 without a region).
++    #[cfg(target_os = "espidf")]
++    pub fn free_and_len() -> (usize, usize) {
++        let (mut lo, mut hi) = (0usize, 0usize);
++        // SAFETY: plain reads of the region's counters (sg_tor_arena.c).
++        unsafe { sgtor_arena_bounds(&mut lo, &mut hi); }
++        if hi <= lo { return (0, 0); }
++        (unsafe { sgtor_region_free() }, hi - lo)
++    }
++    /// #161 (host): the twin's free part and length.
++    #[cfg(not(target_os = "espidf"))]
++    pub fn free_and_len() -> (usize, usize) {
++        let len = twin::LEN.load(Relaxed);
++        (len.saturating_sub(twin::used()), len)
++    }
+     /// Host: what the twin counts in use now.
+     #[cfg(not(target_os = "espidf"))]
+     pub fn used() -> usize { twin::used() }
+diff --git a/p4-tor/src/lib.rs b/p4-tor/src/lib.rs
+index 16b3d48..dfe906c 100644
+--- a/p4-tor/src/lib.rs
++++ b/p4-tor/src/lib.rs
+@@ -13,5 +13,8 @@ pub mod warm;
+ pub mod wire;
+ pub mod stopped;
+ pub mod sgtor;
++/// #161 lab: the synthetic x-zstd frame of the board's self test (`zstdtest`).
++#[cfg(feature = "lab")]
++pub mod zst161;
+ #[cfg(feature = "board")]
+ pub mod board;
+diff --git a/p4-tor/src/sgtor/board_smp.rs b/p4-tor/src/sgtor/board_smp.rs
+index 306192d..17fa150 100644
+--- a/p4-tor/src/sgtor/board_smp.rs
++++ b/p4-tor/src/sgtor/board_smp.rs
+@@ -283,6 +283,89 @@ pub extern "C" fn sgtor_lab_save_now() {
+     svc().sink.emit(json!({"event":"dir_save_asked","forced":true,"ms":boot_ms()}));
+ }
+ 
++/// #161 lab: console `zstdtest`: the synthetic x-zstd frame in the image
++/// (`crate::zst161`, made on the PC from synthetic text) is written to the
++/// card and decoded through the consensus path's card decoder (`dirzst`
++/// thread, body file, bounded read-back cache), fed in 32 KiB pieces at most
++/// 256 KiB ahead of the decoder. Row `zstd_selftest`: the region's peak and
++/// lowest largest free block while it ran (sampled every 10 ms), time, card
++/// figures and whether the decoded text's SHA3-256 and length match.
++#[cfg(feature = "lab")]
++#[unsafe(no_mangle)]
++pub extern "C" fn sgtor_lab_zstd_selftest() {
++    svc().sink.emit(json!({"event":"zstd_selftest_asked","ms":boot_ms()}));
++    if std::thread::Builder::new().name("zsttest".into()).stack_size(16 * 1024).spawn(zstd_selftest).is_err() {
++        svc().sink.emit(json!({"event":"zstd_selftest","ok":false,"error":"no thread"}));
++    }
++}
++
++#[cfg(feature = "lab")]
++fn zstd_selftest() {
++    use arti_client::lab_observe::dir::{dirclient, dirclient_card as card, dirclient_zstd as zs};
++    let sink = &svc().sink;
++    let Some((len, sha, frame)) = crate::zst161::parts() else {
++        sink.emit(json!({"event":"zstd_selftest","ok":false,"error":"no frame in the image"}));
++        return;
++    };
++    let path = std::path::Path::new(SD_FOLDER).join("zst161.bin");
++    let t_w = Instant::now();
++    let wrote = (|| -> std::io::Result<()> {
++        let f = std::fs::File::create(&path)?;
++        let mut w = card::CardWriter::new(f, false)?;
++        std::io::Write::write_all(&mut w, frame)?;
++        w.finish()?;
++        Ok(())
++    })();
++    let write_ms = t_w.elapsed().as_millis() as u64;
++    if let Err(e) = wrote {
++        let _ = std::fs::remove_file(&path);
++        sink.emit(json!({"event":"zstd_selftest","ok":false,"error":format!("write: {e}")}));
++        return;
++    }
++    // The region while it runs: highest use, lowest free and largest free block.
++    let (free0, rlen) = alloc::one::free_and_len();
++    let largest0 = alloc::largest_free();
++    let done = Arc::new(AtomicBool::new(false));
++    let mins = Arc::new([AtomicUsize::new(free0), AtomicUsize::new(largest0)]);
++    let sampler = {
++        let (done, mins) = (Arc::clone(&done), Arc::clone(&mins));
++        std::thread::Builder::new().name("zstsamp".into()).stack_size(8 * 1024).spawn(move || {
++            while !done.load(Relaxed) {
++                let (f, _) = alloc::one::free_and_len();
++                mins[0].fetch_min(f, Relaxed);
++                mins[1].fetch_min(alloc::largest_free(), Relaxed);
++                std::thread::sleep(Duration::from_millis(10));
++            }
++        }).ok()
++    };
++    let cache = card::cache();
++    let c0 = card::Counters::now();
++    let t = Instant::now();
++    let r = dirclient::zstd_file_through_card(&path, (16 << 20) - 1, 256 * 1024);
++    let ms = t.elapsed().as_millis() as u64;
++    let io = card::Counters::now().since(&c0);
++    done.store(true, Relaxed);
++    if let Some(h) = sampler { let _ = h.join(); }
++    let (free_min, largest_min) = (mins[0].load(Relaxed), mins[1].load(Relaxed));
++    let (st, dec_ms, dec_ok) = zs::last()[0];
++    let (ok, digest_match, out, wire, err) = match &r {
++        Ok((f, wire)) => (true, f.whole == sha && f.len == len, f.len, *wire, None),
++        Err(e) => (false, false, 0, 0, Some(e.clone())),
++    };
++    drop(r); // the body file goes
++    let _ = std::fs::remove_file(&path);
++    sink.emit(json!({"event":"zstd_selftest","ok":ok,"digest_match":digest_match,"error":err,
++        "text":len,"out":out,"frame":frame.len(),"wire_fed":wire,"write_ms":write_ms,"ms":ms,"decode_ms":dec_ms,"decode_ok":dec_ok,
++        "region_len":rlen,"used_before":rlen.saturating_sub(free0),"used_peak":rlen.saturating_sub(free_min),
++        "peak_rise":free0.saturating_sub(free_min),"largest_free_before":largest0,"largest_free_min":largest_min,
++        "cache":cache,"window":st.window,"blocks":st.blocks,"rollovers":st.rollovers,"fetches":st.fetches,
++        "fetched":st.fetched,"max_offset":st.max_offset,"read_back":st.read_back,"input":st.input,
++        "card":{"write_ms":io.write_us / 1000,"write_kb":io.write_kb,"writes":io.writes,"read_ms":io.read_us / 1000,
++                "read_kb":io.read_kb,"reads":io.reads,"sync_ms":io.sync_us / 1000},
++        "counts":[zs::COUNTS[0].load(Relaxed),zs::COUNTS[1].load(Relaxed),zs::COUNTS[2].load(Relaxed)],
++        "c_heap":alloc::c_heap_now(),"t_ms":boot_ms()}));
++}
++
+ static REEST_NOW: AtomicBool = AtomicBool::new(false);
+ /// #092: connects of Tor (relays only) at the moments of a start.
+ static CONNECTS_AT_SET: AtomicUsize = AtomicUsize::new(0);
+@@ -1275,6 +1358,14 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+         // arrives (tor-dirclient `lab::set_stream_xz`); #115: at the decode
+         // priority (Kconfig; it was the idle priority).
+         arti_client::lab_observe::dir::dirclient::set_stream_xz(true, || set_priority(1));
++        // #161 lab: a row for every directory response before its body is read or
++        // decoded (encoding, path, declared length), and once read before a
++        // one-shot decode (wire size).
++        arti_client::lab_observe::dir::dirclient::set_body_row(|r| {
++            let enc = ["identity", "deflate", "x-tor-lzma", "x-zstd", "other"][usize::from(r.enc.min(4))];
++            crate::sgtor::lossy::line(format_args!("SG82 {}", json!({"event":"dir_body","kind":r.kind,"enc":enc,
++                "path":r.path,"wire":r.wire,"clen":r.clen,"ms":boot_ms()})));
++        });
+         step("bootstrap_start");
+         // #103: the bootstrap stops at once when the start crosses its ceiling.
+         let ceiling_watch = async {
+diff --git a/p4-tor/src/zst161.rs b/p4-tor/src/zst161.rs
+new file mode 100644
+index 0000000..f8e0865
+--- /dev/null
++++ b/p4-tor/src/zst161.rs
+@@ -0,0 +1,24 @@
++//! #161 lab: a synthetic x-zstd frame for the board's self test (console
++//! `zstdtest`). Made on the PC by tor-dirclient's ignored test
++//! `lab_zstd::test::make_selftest_frame_161` (synthetic text, no directory
++//! data) into `p4-tor/lab161/zst161.bin` (not in git; make it before a lab build):
++//! magic `SGZ161\0\0`, text length (u64 LE), SHA3-256 of the text, frame
++//! length (u64 LE), the frame. In flash (rodata); with the no-XIP image it is
++//! read through the flash cache, not copied to PSRAM.
++
++/// The file (header and frame).
++pub static FILE: &[u8] = include_bytes!("../lab161/zst161.bin");
++
++/// (text length, SHA3-256 of the text, the frame), or `None` if the file is not one.
++pub fn parts() -> Option<(u64, [u8; 32], &'static [u8])> {
++    let f = FILE;
++    if f.len() < 56 || &f[..8] != b"SGZ161\0\0" {
++        return None;
++    }
++    let len = u64::from_le_bytes(f[8..16].try_into().ok()?);
++    let mut d = [0u8; 32];
++    d.copy_from_slice(&f[16..48]);
++    let flen = usize::try_from(u64::from_le_bytes(f[48..56].try_into().ok()?)).ok()?;
++    let frame = f.get(56..56 + flen)?;
++    Some((len, d, frame))
++}
+diff --git a/p4-tor/tests/md_123.rs b/p4-tor/tests/md_123.rs
+index 91d86fd..87db20d 100644
+--- a/p4-tor/tests/md_123.rs
++++ b/p4-tor/tests/md_123.rs
+@@ -20,6 +20,14 @@ fn private() -> std::path::PathBuf {
+     std::env::var("SG_DIR_117").map(Into::into).unwrap_or_else(|_| "C:/Projects/SimpleGo-private/116".into())
+ }
+ 
++/// #161: the tests of this file share process-wide state (the store's refusal
++/// counter, card file permits); each holds this lock for its whole run, so they
++/// pass with cargo's default parallel test threads.
++static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
++fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
++    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
++}
++
+ fn tmp(name: &str) -> std::path::PathBuf {
+     let d = std::env::temp_dir().join(format!("md123-{name}-{}", std::process::id()));
+     let _ = std::fs::remove_dir_all(&d);
+@@ -33,6 +41,32 @@ fn real_mds() -> Vec<(String, [u8; 32])> {
+     ONCE.get_or_init(real_mds_once).clone()
+ }
+ 
++/// #161: `n` synthetic microdescriptors (random keys and family; no directory
++/// data), about 450 bytes each, each with the SHA-256 of its text, every one a
++/// document stock's parser accepts (checked where used).
++fn synthetic_mds(n: usize) -> Vec<(String, [u8; 32])> {
++    let mut x: u64 = 0x1235_4321_0bad_cafe;
++    let mut r = move || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x };
++    fn b64(b: &[u8]) -> String {
++        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++        let mut o = String::new();
++        for c in b.chunks(3) {
++            let v = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
++            for k in 0..(c.len() + 1) { o.push(A[((v >> (18 - 6 * k)) & 63) as usize] as char); }
++        }
++        o
++    }
++    (0..n).map(|_| {
++        let mut key = [0u8; 32];
++        let mut id = [0u8; 32];
++        for b in key.iter_mut().chain(id.iter_mut()) { *b = r() as u8; }
++        let fam: Vec<String> = (0..7).map(|_| format!("${:016X}{:016X}{:08X}", r(), r(), r() as u32)).collect();
++        let t = format!("onion-key\nntor-onion-key {}\nfamily {}\nid ed25519 {}\n", b64(&key), fam.join(" "), b64(&id));
++        let d: [u8; 32] = tor_llcrypto::d::Sha256::digest(t.as_bytes()).into();
++        (t, d)
++    }).collect()
++}
++
+ fn real_mds_once() -> Vec<(String, [u8; 32])> {
+     let t = std::env::temp_dir().join(format!("md123-copy-{}.bin", std::process::id()));
+     std::fs::copy(private().join("dir-copy.bin"), &t).unwrap();
+@@ -95,6 +129,7 @@ fn slot_texts(folder: &std::path::Path) -> Vec<([u8; 32], Vec<u8>)> {
+ /// the same order; every text read back is stock's document under its digest.
+ #[test]
+ fn real_mds_card_against_ram() {
++    let _one = one_at_a_time();
+     let mds = real_mds();
+     let all: HashSet<[u8; 32]> = mds.iter().map(|(_, d)| *d).collect();
+     let mut checks = 0u64;
+@@ -161,8 +196,14 @@ fn put_back(path: &std::path::Path, at: u64, old: u8) {
+ /// not the digest asked for). The texts around it read back unchanged.
+ #[test]
+ fn changed_byte_refused_as_stock_refuses() {
+-    let mds: Vec<_> = real_mds().into_iter().take(3000).collect();
++    let _one = one_at_a_time();
++    // #161: synthetic input, so the size precondition below never depends on
++    // the private directory copy (its first 3,000 texts were 854,413 B).
++    let mds: Vec<_> = synthetic_mds(3000);
+     let all: HashSet<[u8; 32]> = mds.iter().map(|(_, d)| *d).collect();
++    for (t, d) in mds.iter().step_by(97) {
++        assert_eq!(stock_accept(t, &all), vec![(*d, t.clone())], "stock accepts the synthetic text");
++    }
+     let d = tmp("flip");
+     let f = MdFile::create(&d).unwrap();
+     let texts = to_card(&f, &mds);
+@@ -220,6 +261,7 @@ fn changed_byte_refused_as_stock_refuses() {
+ /// reaches the card file, and nothing readable is filed under its digest.
+ #[test]
+ fn cut_download_leaves_no_usable_entry() {
++    let _one = one_at_a_time();
+     let mds: Vec<_> = real_mds().into_iter().skip(500).take(60).collect();
+     let all: HashSet<[u8; 32]> = mds.iter().map(|(_, d)| *d).collect();
+     let body: String = mds.iter().map(|(t, _)| t.as_str()).collect();
+@@ -258,6 +300,7 @@ fn cut_download_leaves_no_usable_entry() {
+ /// succeeded): refused at the second read, readable again once restored.
+ #[test]
+ fn changed_between_write_and_read_refused() {
++    let _one = one_at_a_time();
+     let mds: Vec<_> = real_mds().into_iter().take(800).collect();
+     let d = tmp("between");
+     let f = MdFile::create(&d).unwrap();
+diff --git a/p4-tor/tests/stop_153.rs b/p4-tor/tests/stop_153.rs
+index 3059a2c..5c37a2c 100644
+--- a/p4-tor/tests/stop_153.rs
++++ b/p4-tor/tests/stop_153.rs
+@@ -20,6 +20,14 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+ use std::sync::Arc;
+ use std::time::{Duration, Instant};
+ 
++/// #161: the tests of this file set and clear the process-wide stop switch;
++/// each holds this lock for its whole run, so they pass with cargo's default
++/// parallel test threads (they no longer meet each other's stop).
++static SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
++fn switch() -> std::sync::MutexGuard<'static, ()> {
++    SWITCH.lock().unwrap_or_else(|e| e.into_inner())
++}
++
+ fn tmp(name: &str) -> std::path::PathBuf {
+     let p = std::env::temp_dir().join(format!("p4tor-stop153-{}-{name}", std::process::id()));
+     let _ = std::fs::remove_dir_all(&p);
+@@ -63,6 +71,7 @@ impl Flash for StopAt {
+ 
+ #[test]
+ fn stop_ends_a_save_and_keeps_the_stored_directory() {
++    let _switch = switch();
+     cancel::set(false);
+     let orig = snapshot();
+     let folder = tmp("save");
+@@ -109,6 +118,7 @@ fn stop_ends_a_save_and_keeps_the_stored_directory() {
+ 
+ #[test]
+ fn stop_ends_card_files() {
++    let _switch = switch();
+     use arti_client::lab_observe::dir::dirclient_card::{CardReader, CardWriter};
+     cancel::set(false);
+     let folder = tmp("card");
+@@ -140,6 +150,7 @@ fn stop_ends_card_files() {
+ 
+ #[test]
+ fn stop_waits_for_long_loops() {
++    let _switch = switch();
+     cancel::set(false);
+     let base = cancel::active();
+     let h = std::thread::spawn(|| {

@@ -31,20 +31,32 @@ cp "$idf/components/openthread/openthread/third_party/tcplp/bsdtcp/sys/queue.h" 
 inc="-I$here/stubs -I$out/inc -I$heap/include -I$heap/private_include -I$heap -I$heap/tlsf -I$heap/tlsf/include -I$here/../../include"
 # The image's link: -Wl,--wrap=heap_caps_malloc and (#133) --wrap=heap_caps_free (components/simplego_tor/CMakeLists.txt).
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
-    "$here/test_region_131.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$here/test_region_131.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_region_131"
 "$out/test_region_131"
+# #154: simplego_tor_need() on the real heap code, the region 8,000,000 B
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
+    "$here/test_need_154_region.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
+    "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_need_154_region"
+"$out/test_need_154_region"
+# #156: simplego_tor_stopped() and the wipe's refusal while anything of Tor runs.
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
+    "$here/test_stopped_156.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
+    "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_stopped_156"
+"$out/test_stopped_156"
 # #137: Tor's mutexes and condition variables in the region (sg_tor_sync.c),
 # with the image's wraps of pthread_mutex_init/_destroy and pthread_cond_init/_destroy.
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" -I"$here/stubs137" $inc \
-    "$here/test_sync_137.c" "$here/../../sg_tor_sync.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$here/test_sync_137.c" "$here/../../sg_tor_sync.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_sync_137"
 "$out/test_sync_137"
 # #137: the refusal rule with #136's figures.
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
-    "$here/test_refusal_137.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$here/test_refusal_137.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_refusal_137"
 "$out/test_refusal_137"
@@ -52,7 +64,7 @@ ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variabl
 for large in 3670016 0; do
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
     -DCONFIG_SIMPLEGO_TOR_REGION_LARGE_BYTES=$large \
-    "$here/test_region_133.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$here/test_region_133.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_region_133_$large"
 "$out/test_region_133_$large"
@@ -66,6 +78,12 @@ ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here
 # #137: #134's and #136's cold starts with the consensus body's own bytes (rows from gen_rows_137.py).
 ${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" -I"$here/../host_eta" "$here/../host_eta/test_eta_137.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_137"
 "$out/test_eta_137"
+# #153: the starting estimate (profiles, the device's own phase times).
+${CC:-gcc} -std=gnu11 -O1 -Wall -I"$here/../.." -I"$here/../../include" "$here/../host_eta/test_eta_153.c" "$here/../../sg_tor_eta.c" -o "$out/test_eta_153"
+"$out/test_eta_153"
+# #154: the admission inside the region (sg_tor_need.c)
+${CC:-gcc} -std=gnu11 -O1 -Wall -Wextra -I"$here/../.." "$here/../host_need/test_need_154.c" "$here/../../sg_tor_need.c" -o "$out/test_need_154"
+"$out/test_need_154"
 # #139: a Rust thread's handle on ESP-IDF 6.1.1's thread-specific data (its own
 # pthread_local_storage.c, renamed __real_* as --wrap sees it), without and
 # with sg_tor_tls.c. "idf" must reproduce the leak (one handle per thread).
@@ -89,7 +107,7 @@ for z in "0 0" "1 5500000"; do
 set -- $z
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
     -DCONFIG_SIMPLEGO_TOR_ZONES_141=$1 -DCONFIG_SIMPLEGO_TOR_ZONE_LARGE_BYTES=$2 -DCONFIG_SIMPLEGO_TOR_ZONE_MIN_BYTES=65536 -DCONFIG_SIMPLEGO_TOR_TAGS_141=1 \
-    "$here/test_zones_141.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$here/test_zones_141.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_zones_141_$1"
 for cal in base heavy; do for seed in 141 7 99; do
@@ -121,7 +139,7 @@ echo "#142 replay: $r142_bad of 20 runs with a refusal of the save chunk or a pi
 # must give 0 refusals in every run (asserted); the others are printed.
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
     -DCONFIG_SIMPLEGO_TOR_ZONES_141=0 -DCONFIG_SIMPLEGO_TOR_TAGS_141=0 -DCONFIG_SIMPLEGO_TOR_LABELS_145=1 \
-    "$here/test_zones_141.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$here/test_zones_141.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_labels_145"
 r145_bad=0
@@ -139,9 +157,20 @@ echo "#145 replay: $r145_bad of 20 runs with the gate failed (refusals or a put-
 for gens in 1 0; do
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
     -DCONFIG_SIMPLEGO_TOR_LABELS_145=1 -DCONFIG_SIMPLEGO_TOR_GENS_150=$gens \
-    "$here/test_gens_150.c" "$here/../../sg_tor_arena.c" "$out/heap_init_part.c" \
+    "$here/test_gens_150.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_gens_150_$gens"
 "$out/test_gens_150_$gens"
 done
-[ "$r142_bad" -eq 0 ] && [ "$r145_bad" -eq 0 ]
+# #153: a refresh right after a cold start's READY (r150a's settings: labels on,
+# gate and fix on). "early": the start's last three microdescriptor batches in
+# flight and no save yet when the refresh begins (printed); "hold": the refresh
+# waits until the start's work is released (asserted: 0 refusals in all 20 runs).
+r153_bad=0
+for cal in base heavy; do for seed in 141 7 99 1 2 3 4 5 6 8; do
+    "$out/test_labels_145" $seed $cal chunk=16384 piece=32768 r145 gate fix r153 | grep -E "R153|FAIL" || true
+    if ! "$out/test_labels_145" $seed $cal chunk=16384 piece=32768 r145 gate fix r153 hold > "$out/r153.txt"; then r153_bad=$((r153_bad + 1)); fi
+    grep -E "R153|FAIL" "$out/r153.txt"
+done; done
+echo "#153 replay: $r153_bad of 20 runs with the hold refused"
+[ "$r142_bad" -eq 0 ] && [ "$r145_bad" -eq 0 ] && [ "$r153_bad" -eq 0 ]

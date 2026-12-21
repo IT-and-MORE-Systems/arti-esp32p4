@@ -1,0 +1,832 @@
+diff --git a/crates/tor-dirmgr/src/storage/ram.rs b/crates/tor-dirmgr/src/storage/ram.rs
+index 23dfe29..e12a6d5 100644
+--- a/crates/tor-dirmgr/src/storage/ram.rs
++++ b/crates/tor-dirmgr/src/storage/ram.rs
+@@ -43,13 +43,103 @@ pub(crate) struct MdSlot {
+     pub(crate) text: DocText,
+ }
+ 
+-/// #110: the microdescriptor locators by digest, in 16 maps chosen by the
+-/// digest's first four bits. One map for about 10,000 entries was one block of
+-/// about 1 MB (16,384 buckets, #109: the allocation that failed when PSRAM had
+-/// no free block that large); 16 maps hold the same entries in blocks of about
+-/// 64 KB. Lookups and contents are unchanged.
++/// #110: the microdescriptor locators by digest, in 16 shards chosen by the
++/// digest's first four bits (one map for about 10,000 entries was one block of
++/// about 1 MB, #109).
++/// #160: each shard is a vector sorted by digest, held at its exact length, plus
++/// a short unsorted tail of the latest inserts (merged into the sorted part
++/// when full). The 16 hash maps took 16 x 1,024 buckets of 65 B (1,065 KB for
++/// about 10,000 entries, 61 % used: a map doubles at 7/8): live in the region at
++/// every refresh's peak, where a refresh right after a cold start had 242 KB
++/// left (#159 C1). Now about 64 B per entry (about 0.66 MB). Lookups, inserts
++/// (an insert of a digest already held replaces it and returns the old slot),
++/// removals, filters and counts are unchanged; only the iteration order differs
++/// (the snapshot sorts its entries itself).
+ #[derive(Default)]
+-pub(crate) struct MdIndex([HashMap<MdDigest, MdSlot>; 16]);
++pub(crate) struct MdIndex([MdShard; 16]);
++
++/// #160: one shard of [`MdIndex`].
++#[derive(Default)]
++pub(crate) struct MdShard {
++    sorted: Vec<(MdDigest, MdSlot)>,
++    tail: Vec<(MdDigest, MdSlot)>,
++}
++
++/// #160: inserts held unsorted before a merge.
++const MD_TAIL: usize = 32;
++
++impl MdShard {
++    fn pos(&self, d: &MdDigest) -> std::result::Result<usize, usize> { self.sorted.binary_search_by(|(k, _)| k.cmp(d)) }
++    fn get(&self, d: &MdDigest) -> Option<&MdSlot> {
++        match self.pos(d) {
++            Ok(i) => Some(&self.sorted[i].1),
++            Err(_) => self.tail.iter().find(|(k, _)| k == d).map(|(_, m)| m),
++        }
++    }
++    fn get_mut(&mut self, d: &MdDigest) -> Option<&mut MdSlot> {
++        match self.pos(d) {
++            Ok(i) => Some(&mut self.sorted[i].1),
++            Err(_) => self.tail.iter_mut().find(|(k, _)| k == d).map(|(_, m)| m),
++        }
++    }
++    fn insert(&mut self, d: MdDigest, m: MdSlot) -> Option<MdSlot> {
++        if let Some(x) = self.get_mut(&d) {
++            return Some(std::mem::replace(x, m));
++        }
++        if self.tail.capacity() == 0 {
++            self.tail.reserve_exact(MD_TAIL);
++        }
++        self.tail.push((d, m));
++        if self.tail.len() >= MD_TAIL {
++            self.merge();
++        }
++        None
++    }
++    /// The tail goes into the sorted part (grown to its exact length, without a
++    /// scratch copy): a merge from the back, as in a merge sort.
++    fn merge(&mut self) {
++        let m = self.tail.len();
++        if m == 0 {
++            return;
++        }
++        self.tail.sort_unstable_by(|a, b| a.0.cmp(&b.0));
++        let n = self.sorted.len();
++        self.sorted.reserve_exact(m);
++        // m places at the end, filled below (each holds a copy of a tail entry
++        // until an entry is moved or written there).
++        let (d0, s0) = &self.tail[0];
++        for _ in 0..m {
++            self.sorted.push((*d0, MdSlot { listed: s0.listed, seq: s0.seq, text: s0.text.clone() }));
++        }
++        // Invariant: k = i + j + 1 (i, j: entries of the sorted part and of the
++        // tail not placed yet); places above k hold their final entries.
++        let (mut i, mut j, mut k) = (n, m, n + m);
++        while j > 0 {
++            k -= 1;
++            if i > 0 && self.sorted[i - 1].0 > self.tail[j - 1].0 {
++                i -= 1;
++                self.sorted.swap(i, k);
++            } else {
++                j -= 1;
++                self.sorted[k] = self.tail.pop().expect("tail entry");
++            }
++        }
++        debug_assert!(self.sorted.windows(2).all(|w| w[0].0 < w[1].0));
++    }
++    fn remove(&mut self, d: &MdDigest) -> Option<MdSlot> {
++        match self.pos(d) {
++            Ok(i) => Some(self.sorted.remove(i).1),
++            Err(_) => self.tail.iter().position(|(k, _)| k == d).map(|i| self.tail.swap_remove(i).1),
++        }
++    }
++    fn len(&self) -> usize { self.sorted.len() + self.tail.len() }
++    fn iter(&self) -> impl Iterator<Item = (&MdDigest, &MdSlot)> {
++        self.sorted.iter().chain(self.tail.iter()).map(|(d, m)| (d, m))
++    }
++    #[cfg(test)]
++    fn capacity(&self) -> usize { self.sorted.capacity() + self.tail.capacity() }
++}
++
+ impl MdIndex {
+     fn shard(d: &MdDigest) -> usize { usize::from(d[0] >> 4) }
+     pub(crate) fn get(&self, d: &MdDigest) -> Option<&MdSlot> { self.0[Self::shard(d)].get(d) }
+@@ -58,16 +148,19 @@ impl MdIndex {
+     /// #127: a microdescriptor whose card text was refused goes (it counts as missing).
+     pub(crate) fn remove(&mut self, d: &MdDigest) -> Option<MdSlot> { self.0[Self::shard(d)].remove(d) }
+     pub(crate) fn retain(&mut self, mut f: impl FnMut(&MdDigest, &mut MdSlot) -> bool) {
+-        for m in &mut self.0 { m.retain(|d, s| f(d, s)); }
++        for m in &mut self.0 {
++            m.sorted.retain_mut(|(d, s)| f(d, s));
++            m.tail.retain_mut(|(d, s)| f(d, s));
++        }
+     }
+-    pub(crate) fn values(&self) -> impl Iterator<Item = &MdSlot> { self.0.iter().flat_map(HashMap::values) }
+-    pub(crate) fn iter(&self) -> impl Iterator<Item = (&MdDigest, &MdSlot)> { self.0.iter().flat_map(HashMap::iter) }
+-    pub(crate) fn len(&self) -> usize { self.0.iter().map(HashMap::len).sum() }
+-    /// Room for these digests, each map reserved once (no growth while filling).
++    pub(crate) fn values(&self) -> impl Iterator<Item = &MdSlot> { self.iter().map(|(_, m)| m) }
++    pub(crate) fn iter(&self) -> impl Iterator<Item = (&MdDigest, &MdSlot)> { self.0.iter().flat_map(MdShard::iter) }
++    pub(crate) fn len(&self) -> usize { self.0.iter().map(MdShard::len).sum() }
++    /// Room for these digests, each shard reserved once (no growth while filling).
+     pub(crate) fn reserve_for<'a>(&mut self, digests: impl Iterator<Item = &'a MdDigest>) {
+         let mut n = [0usize; 16];
+         for d in digests { n[Self::shard(d)] += 1; }
+-        for (m, k) in self.0.iter_mut().zip(n) { m.reserve(k); }
++        for (m, k) in self.0.iter_mut().zip(n) { m.sorted.reserve_exact(k); }
+     }
+ }
+ 
+@@ -627,6 +720,53 @@ mod test {
+         assert!(ix.0.iter().all(|m| m.capacity() < 2_000));
+     }
+ 
++    /// #160: the sorted shards keep, replace, find, remove and filter as one map
++    /// does (against a HashMap, in random order with repeats), and hold their
++    /// entries at their exact number plus the tail.
++    #[test]
++    fn md_index_sorted_same_as_map_160() {
++        let mut ix = MdIndex::default();
++        let mut map: HashMap<MdDigest, u32> = HashMap::new();
++        let digests: Vec<MdDigest> = (0..3_000u32).map(|i| tor_llcrypto::lab_hw::sha256(&[&i.to_le_bytes()])).collect();
++        let mut x: u32 = 12345;
++        let mut next = || { x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345); x >> 8 };
++        for step in 0..20_000u32 {
++            let d = digests[(next() as usize) % digests.len()];
++            match next() % 10 {
++                0 => assert_eq!(ix.remove(&d).map(|m| m.seq), map.remove(&d)),
++                1 => if let (Some(a), Some(b)) = (ix.get_mut(&d), map.get_mut(&d)) { a.seq = step; *b = step; }
++                _ => {
++                    let old = ix.insert(d, MdSlot { listed: u64::from(step), seq: step, text: DocText::Ram(Arc::from("x")) });
++                    assert_eq!(old.map(|m| m.seq), map.insert(d, step));
++                }
++            }
++            if step % 997 == 0 {
++                ix.retain(|_, m| m.seq % 7 != 3);
++                map.retain(|_, v| *v % 7 != 3);
++            }
++        }
++        assert_eq!(ix.len(), map.len());
++        assert_eq!(ix.iter().count(), map.len());
++        for d in &digests {
++            assert_eq!(ix.get(d).map(|m| m.seq), map.get(d).copied());
++        }
++        let mut seen: Vec<MdDigest> = ix.iter().map(|(d, _)| *d).collect();
++        seen.sort();
++        seen.dedup();
++        assert_eq!(seen.len(), map.len());
++        // 10,000 filled from empty: no shard above its entries plus the tail.
++        let mut ix = MdIndex::default();
++        for i in 0..10_000u32 {
++            ix.insert(tor_llcrypto::lab_hw::sha256(&[&i.to_le_bytes(), b"b"]), MdSlot { listed: 1, seq: i, text: DocText::Ram(Arc::from("x")) });
++        }
++        assert!(ix.0.iter().all(|m| m.capacity() <= m.len() + 2 * MD_TAIL), "{:?}",
++                ix.0.iter().map(|m| (m.len(), m.capacity())).collect::<Vec<_>>());
++        // In all: the entries plus at most one tail per shard (a hash map of the same
++        // entries held 16 x 1,024 buckets).
++        let cap: usize = ix.0.iter().map(MdShard::capacity).sum();
++        assert!(cap <= 10_000 + 16 * MD_TAIL, "{cap}");
++    }
++
+     /// #114 follow-up: a snapshot that cannot have its block fails softly (the
+     /// lab switch stands in for out of memory), the next one succeeds, and the
+     /// in-place sort gives the order the stable sort gave.
+@@ -698,7 +838,7 @@ mod test {
+         assert_eq!(back.len(), all.len() - 1);
+         assert!(!back.contains_key(&all[10].1));
+         // All texts re-pointed elsewhere (as after a save): the next store opens a new file.
+-        for (_, m) in s.microdescs.0.iter_mut().flat_map(|m| m.iter_mut()) {
++        for (_, m) in s.microdescs.0.iter_mut().flat_map(|m| m.sorted.iter_mut().chain(m.tail.iter_mut())) {
+             m.text = DocText::Ram(Arc::from("x"));
+         }
+         let extra = "onion-key\nntor-onion-key zz\n".to_string();
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index db785cb..179369b 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -206,7 +206,7 @@ pub mod cancel {
+     static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+     static SEEN: AtomicUsize = AtomicUsize::new(0);
+     /// Set at a stop, cleared at the next start.
+-    pub fn set(on: bool) { FLAG.store(on, Relaxed) }
++    pub fn set(on: bool) { FLAG.store(on, Relaxed); if on { super::savegap::stop_set(); } }
+     /// The work shall end.
+     #[inline]
+     pub fn is_set() -> bool { FLAG.load(Relaxed) }
+@@ -237,6 +237,78 @@ pub mod cancel {
+     pub(super) fn leave() { let _ = ACTIVE.fetch_update(Relaxed, Relaxed, |v| Some(v.saturating_sub(1))); }
+ }
+ 
++/// #160 LAB: the save's looks at the stop flag. Every look ends a stretch of
++/// the save and starts the next; the longest stretch is kept per part (the part
++/// that ran in it), and at a stop how long after the flag was set the save saw it
++/// and in which part. One save runs at a time (the snapshot thread).
++pub mod savegap {
++    use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::Relaxed};
++    use std::sync::OnceLock;
++    use std::time::Instant;
++    /// Parts: before the slot (snapshot), consensus streams, microdescriptor
++    /// texts (card reads, deflate, chunk writes), block table and index, header
++    /// and read-back of the slot, the store pointed at the slot, the compact
++    /// export, the compact file's syncs and header, its read-back, other.
++    pub const NAMES: [&str; 10] = ["snapshot", "consensus", "md_texts", "index", "slot_readback", "commit",
++                                   "compact_export", "compact_sync", "compact_readback", "other"];
++    pub const SNAPSHOT: u8 = 0;
++    pub const CONSENSUS: u8 = 1;
++    pub const MD_TEXTS: u8 = 2;
++    pub const INDEX: u8 = 3;
++    pub const SLOT_READBACK: u8 = 4;
++    pub const COMMIT: u8 = 5;
++    pub const COMPACT_EXPORT: u8 = 6;
++    pub const COMPACT_SYNC: u8 = 7;
++    pub const COMPACT_READBACK: u8 = 8;
++    pub const OTHER: u8 = 9;
++    static T0: OnceLock<Instant> = OnceLock::new();
++    static LAST: AtomicU32 = AtomicU32::new(0);
++    static PHASE: AtomicU8 = AtomicU8::new(OTHER);
++    static MAX: [AtomicU32; 10] = [const { AtomicU32::new(0) }; 10];
++    static LOOKS: AtomicU32 = AtomicU32::new(0);
++    static STOP_AT: AtomicU32 = AtomicU32::new(0);
++    static STOP_SEEN: AtomicU32 = AtomicU32::new(u32::MAX);
++    static STOP_PHASE: AtomicU8 = AtomicU8::new(u8::MAX);
++    fn now() -> u32 { T0.get_or_init(Instant::now).elapsed().as_millis().min(u128::from(u32::MAX - 1)) as u32 + 1 }
++    pub(super) fn stop_set() { STOP_AT.store(now(), Relaxed); STOP_SEEN.store(u32::MAX, Relaxed); STOP_PHASE.store(u8::MAX, Relaxed); }
++    /// A save (or its compact part) begins with `part`.
++    pub fn begin(part: u8) { LAST.store(now(), Relaxed); PHASE.store(part, Relaxed); }
++    fn close(t: u32) {
++        let last = LAST.load(Relaxed);
++        if last != 0 {
++            let p = usize::from(PHASE.load(Relaxed)).min(9);
++            MAX[p].fetch_max(t.saturating_sub(last), Relaxed);
++        }
++    }
++    /// A look at the stop flag; the next stretch runs `part`. `Err` (counted as
++    /// [`super::cancel::check`]) once the work shall end.
++    pub fn look(part: u8) -> std::io::Result<()> {
++        let t = now();
++        close(t);
++        LAST.store(t, Relaxed);
++        LOOKS.fetch_add(1, Relaxed);
++        if super::cancel::is_set() {
++            if STOP_SEEN.load(Relaxed) == u32::MAX {
++                STOP_SEEN.store(t.saturating_sub(STOP_AT.load(Relaxed)), Relaxed);
++                STOP_PHASE.store(PHASE.load(Relaxed), Relaxed);
++            }
++            return super::cancel::check();
++        }
++        PHASE.store(part, Relaxed);
++        Ok(())
++    }
++    /// A look that keeps the part.
++    pub fn look_same() -> std::io::Result<()> { look(PHASE.load(Relaxed)) }
++    /// The save (or its compact part) ended.
++    pub fn end() { close(now()); LAST.store(0, Relaxed); }
++    /// [longest stretch per part (ms)], looks, [ms from the stop to the look that
++    /// saw it (u32::MAX: none), the part that ran before it (255: none)].
++    pub fn stats() -> ([u32; 10], u32, [u32; 2]) {
++        (std::array::from_fn(|i| MAX[i].load(Relaxed)), LOOKS.load(Relaxed),
++         [STOP_SEEN.load(Relaxed), u32::from(STOP_PHASE.load(Relaxed))])
++    }
++}
++
+ pub mod yielding {
+     use std::cell::Cell;
+     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 33a1cf1..36f86e8 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -976,7 +976,11 @@ impl Mds {
+         // LAB #145: in chunks (one vector of 12 B per row before: 110,592 B for 9,216 rows,
+         // the save's largest request in #142's replay and its tags).
+         let mut remapped: Chunked<(u32, u32, u32)> = Chunked::with_capacity(self.n_rows);
++        let look = tor_llcrypto::lab_prof::savegap::look_same;
+         for m in 0..self.n_rows {
++            // LAB #160: the stop is looked at every 256 rows (a save ends within
++            // its next piece of work; the file it was writing is never used).
++            if m % 256 == 0 { look()?; }
+             let row = &self.chunks[m / MD_CHUNK][m % MD_CHUNK];
+             let f = take(row.family, &mut fam_new, &mut fam_order, &fam_text, &mut fam_seen)?;
+             let p4 = take(row.p4, &mut pol_new, &mut pol_order, &pol_text, &mut pol_seen)?;
+@@ -999,7 +1003,8 @@ impl Mds {
+         }
+         w.write_all(CMD_MAGIC)?;
+         w.write_all(&(fam_order.len() as u32).to_le_bytes())?;
+-        for &fi in &fam_order {
++        for (k, &fi) in fam_order.iter().enumerate() {
++            if k % 64 == 0 { look()?; }
+             let f = &self.t.families[fi as usize];
+             w.write_all(&(f.len() as u32).to_le_bytes())?;
+             for id in f.iter() {
+@@ -1011,7 +1016,8 @@ impl Mds {
+             }
+         }
+         w.write_all(&(pol_order.len() as u32).to_le_bytes())?;
+-        for &pi in &pol_order {
++        for (k, &pi) in pol_order.iter().enumerate() {
++            if k % 64 == 0 { look()?; }
+             let p = &self.t.policies[pi as usize];
+             let s = p.to_string();
+             let back = PortPolicy::from_str(&s).map_err(|_| bad_stream("compact: policy does not parse"))?;
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index d56dc0c..2dc2a01 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -494,7 +494,7 @@ pub fn stop_load_and_wait() {
+ 
+ /// Inflate a deflate stream of `len` bytes at flash offset `off` into a string of exactly `raw` bytes.
+ fn inflate_exact(flash: &dyn Flash, off: u32, len: u32, raw: u32) -> io::Result<String> {
+-    let reader = SlotReader { flash, off, left: len, buf: Vec::new(), pos: 0, sha: None };
++    let reader = SlotReader { flash, off, left: len, buf: Vec::new(), pos: 0, sha: None, looked: false };
+     let mut d = flate2::read::DeflateDecoder::new(reader);
+     let mut v: Vec<u8> = Vec::new();
+     v.try_reserve_exact(raw as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+@@ -544,6 +544,8 @@ struct SlotReader<'a> {
+     buf: Vec<u8>,
+     pos: usize,
+     sha: Option<Context>,
++    /// #160: a look at the stop before every chunk (the save's read-back).
++    looked: bool,
+ }
+ impl Read for SlotReader<'_> {
+     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+@@ -551,6 +553,9 @@ impl Read for SlotReader<'_> {
+             if self.left == 0 {
+                 return Ok(0);
+             }
++            if self.looked {
++                arti_client::lab_observe::prof::savegap::look_same()?;
++            }
+             let n = (self.left as usize).min(CHUNK);
+             self.buf.resize(n, 0);
+             self.flash.read(self.off, &mut self.buf)?;
+@@ -569,12 +574,38 @@ impl Read for SlotReader<'_> {
+ }
+ 
+ fn sha_of_range(flash: &dyn Flash, off: u32, len: u32) -> io::Result<[u8; 32]> {
+-    let mut r = SlotReader { flash, off, left: len, buf: Vec::new(), pos: 0, sha: Some(Context::new(&SHA256)) };
++    sha_of_range_with(flash, off, len, false)
++}
++/// #160: as [`sha_of_range`], with a look at the stop before every chunk.
++fn sha_of_range_looked(flash: &dyn Flash, off: u32, len: u32) -> io::Result<[u8; 32]> {
++    sha_of_range_with(flash, off, len, true)
++}
++fn sha_of_range_with(flash: &dyn Flash, off: u32, len: u32, looked: bool) -> io::Result<[u8; 32]> {
++    let mut r = SlotReader { flash, off, left: len, buf: Vec::new(), pos: 0, sha: Some(Context::new(&SHA256)), looked };
+     io::copy(&mut r, &mut io::sink())?;
+     let d = r.sha.take().map(Context::finish).ok_or_else(|| bad("digest"))?;
+     d.as_ref().try_into().map_err(|_| bad("digest"))
+ }
+ 
++/// #160 (r160b): the input of a consensus stream's deflate, at most 8 KiB per
++/// write, with a look at the stop before each: deflating the consensus between
++/// two 16 KiB chunks of the slot took up to 967 ms of a cold start's save with
++/// no load (C1160), a stretch a stop under load would wait for.
++struct Looked<'a, W: Write>(&'a mut W);
++impl<W: Write> Write for Looked<'_, W> {
++    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
++        arti_client::lab_observe::prof::savegap::look_same()?;
++        self.0.write(&buf[..buf.len().min(8 * 1024)])
++    }
++    fn flush(&mut self) -> io::Result<()> { self.0.flush() }
++}
++
++/// #160: the end of a save's (or compact file's) last stretch, however it returns.
++struct GapEnd;
++impl Drop for GapEnd {
++    fn drop(&mut self) { arti_client::lab_observe::prof::savegap::end(); }
++}
++
+ struct Cur<'a>(&'a [u8]);
+ impl<'a> Cur<'a> {
+     fn take(&mut self, n: usize) -> io::Result<&'a [u8]> {
+@@ -785,7 +816,7 @@ fn load_v2(flash: &dyn Flash, base: u32, h: &Header2, out: &mut Loaded, t: Insta
+     }
+     out.read_ms = t.elapsed().as_millis() as u64;
+     let t = Instant::now();
+-    let reader = SlotReader { flash, off: base + HEAD, left: h.stored, buf: Vec::new(), pos: 0, sha: None };
++    let reader = SlotReader { flash, off: base + HEAD, left: h.stored, buf: Vec::new(), pos: 0, sha: None, looked: false };
+     let mut d = flate2::read::DeflateDecoder::new(reader);
+     let snap = dir_snapshot::parse_legacy(&mut d).map_err(|_| "snapshot format")?;
+     let summary = dir_snapshot::preload(snap).map_err(|_| "snapshot format")?;
+@@ -1022,7 +1053,8 @@ impl SlotWriter<'_> {
+         }
+         // #153: a stop ends the save here, before the header (written last):
+         // the slot stays without a valid header, the other slot is used.
+-        arti_client::lab_observe::prof::cancel::check()?;
++        // #160: one of the save's looks at the stop (`savegap`).
++        arti_client::lab_observe::prof::savegap::look_same()?;
+         // One chunk (#142b: 16 KiB) at a time: erase, then program.
+         self.flash.erase(self.base + self.off, CHUNK as u32)?;
+         self.flash.write(self.base + self.off, &self.buf)?;
+@@ -1112,6 +1144,9 @@ fn put_u64(v: &mut Vec<u8>, x: u64) { v.extend_from_slice(&x.to_le_bytes()); }
+ /// Write `snap` as the next generation and point the store at it. `pause` runs after every chunk.
+ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let t = Instant::now();
++    // #160: the stretch since the snapshot ends here; the save's own parts follow.
++    arti_client::lab_observe::prof::savegap::look(arti_client::lab_observe::prof::savegap::CONSENSUS)?;
++    let _gap = GapEnd;
+     let flash = &*dir.flash;
+     let summary = snap.summary();
+     let newest = dir.newest();
+@@ -1144,7 +1179,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         let raw = match &c.text {
+             ConsText::Ram(text) => {
+                 let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
+-                enc.write_all(text.as_bytes())?;
++                Looked(&mut enc).write_all(text.as_bytes())?;
+                 enc.finish()?;
+                 ram += text.len() as u64;
+                 text.len() as u32
+@@ -1162,7 +1197,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+                 }
+                 ConsNow::Raw(text) => {
+                     let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
+-                    enc.write_all(text.as_bytes())?;
++                    Looked(&mut enc).write_all(text.as_bytes())?;
+                     enc.finish()?;
+                     packed += text.len() as u64;
+                     text.len() as u32
+@@ -1176,7 +1211,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+                     return Err(bad("refresh file is not this consensus"));
+                 }
+                 let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
+-                let n = f.copy_checked(&mut enc)?;
++                let n = f.copy_checked(&mut Looked(&mut enc))?;
+                 enc.finish()?;
+                 ram += n;
+                 u32::try_from(n).map_err(|_| bad("refresh file too long"))?
+@@ -1220,13 +1255,18 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         }
+         let start = w.pos();
+         let mut enc = flate2::write::DeflateEncoder::new(&mut *w, flate2::Compression::new(LEVEL));
+-        enc.write_all(blk)?;
++        // #160 (r160b): with a look at the stop every 8 KiB of the block.
++        Looked(&mut enc).write_all(blk)?;
+         enc.finish()?;
+         table.push((start, w.pos() - start));
+         blk.clear();
+         Ok(())
+     }
++    arti_client::lab_observe::prof::savegap::look(arti_client::lab_observe::prof::savegap::MD_TEXTS)?;
+     for m in &snap.microdescs {
++        // #160: a look at the stop for every text (a card read, its digest, its
++        // share of a deflated block); the slot's header is still unwritten.
++        arti_client::lab_observe::prof::savegap::look_same()?;
+         let start = if compress { VBASE + raw_pos } else { w.pos() };
+         let text: &[u8] = match &m.text {
+             DocText::Ram(t) => {
+@@ -1289,6 +1329,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     drop(pk);
+     drop(cardrd);
+     // #103: the block table follows the blocks.
++    arti_client::lab_observe::prof::savegap::look(arti_client::lab_observe::prof::savegap::INDEX)?;
+     let table_off = w.pos();
+     if compress {
+         let mut tb = Vec::with_capacity(4 + 8 * table.len());
+@@ -1402,6 +1443,8 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let payload_sha: [u8; 32] = w.sha.finish().as_ref().try_into().map_err(|_| bad("digest"))?;
+ 
+     // 4. header last, then read everything back
++    // #160: the last look before the header: a stop here leaves the slot without one.
++    arti_client::lab_observe::prof::savegap::look(arti_client::lab_observe::prof::savegap::SLOT_READBACK)?;
+     let newest_va = summary.newest_usable_valid_after;
+     if compress {
+         let h = Header4 { generation, newest_va, cons_off, cons_len, mdz_off: md_off, mdz_len: md_len, md_raw: raw_pos,
+@@ -1414,13 +1457,26 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     let t_rb = Instant::now();
+     let ok = matches!(header(flash, slot), Some(Header::V3(x)) if x.generation == generation && !compress)
+         | matches!(header(flash, slot), Some(Header::V4(x)) if x.generation == generation && compress);
+-    let ok = ok && sha_of_range(flash, base + HEAD, end - HEAD)? == payload_sha;
++    // #160: the read-back looks at the stop for every chunk. A stop (or a read
++    // error) here erases the header just written, as a failed read-back does:
++    // the slot is not used, the other slot stays the one in use.
++    let rb = if ok { sha_of_range_looked(flash, base + HEAD, end - HEAD) } else { Ok([0u8; 32]) };
++    let rb = match rb {
++        Ok(d) => d,
++        Err(e) => {
++            let _ = flash.erase(base, 4096);
++            return Err(e);
++        }
++    };
++    let ok = ok && rb == payload_sha;
+     let readback_ms = t_rb.elapsed().as_millis() as u64;
+     if !ok {
+         // Leave no half-valid slot behind.
+         let _ = flash.erase(base, 4096);
+         return Err(io::Error::new(io::ErrorKind::InvalidData, "directory snapshot readback"));
+     }
++    arti_client::lab_observe::prof::savegap::look_same().ok();
++    arti_client::lab_observe::prof::savegap::begin(arti_client::lab_observe::prof::savegap::COMMIT);
+     // #120: what the store keeps after the save goes to the normal heap (the
+     // save's working blocks may live in the region's text place).
+     let freed = crate::alloc::save_place::outside(|| {
+@@ -2007,7 +2063,8 @@ impl CompactWriter<'_> {
+             return Err(io::Error::new(io::ErrorKind::StorageFull, "compact: too large"));
+         }
+         // #153: a stop ends the compact file here (its blocks and MAC do not check).
+-        arti_client::lab_observe::prof::cancel::check()?;
++        // #160: one of the save's looks at the stop (`savegap`).
++        arti_client::lab_observe::prof::savegap::look_same()?;
+         self.file.seek(SeekFrom::Start((CHEAD + self.off) as u64))?;
+         self.file.write_all(&self.buf)?;
+         self.blocks.push(ring::digest::digest(&SHA256, &self.buf).as_ref().try_into().map_err(|_| bad("digest"))?);
+@@ -2046,6 +2103,10 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+         return Ok(None);
+     }
+     let t = Instant::now();
++    // #160: the compact part's stretches (export, syncs and header, read-back).
++    arti_client::lab_observe::prof::savegap::begin(arti_client::lab_observe::prof::savegap::COMPACT_EXPORT);
++    let _gap = GapEnd;
++    arti_client::lab_observe::prof::savegap::look_same()?;
+     let Some((slot, gn)) = dir.newest() else { return Err(bad("compact: no saved slot")) };
+     let Some(path) = dir.flash.compact_path(slot) else { return Ok(None) };
+     // #119: no file without the device key (`warm::ensure_compact_key` makes it).
+@@ -2064,6 +2125,7 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+     w.buf.try_reserve_exact(CBLOCK20).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+     let rows = export(&mut w)?;
+     w.emit()?;
++    arti_client::lab_observe::prof::savegap::look(arti_client::lab_observe::prof::savegap::COMPACT_SYNC)?;
+     let (payload_len, blocks, whole) = (w.off, std::mem::take(&mut w.blocks), w.whole.clone().finish());
+     drop(w);
+     let whole: [u8; 32] = whole.as_ref().try_into().map_err(|_| bad("digest"))?;
+@@ -2079,10 +2141,25 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+     drop(f);
+     drop(f_permit);
+     // Read back: header and every block as a load would.
++    // #160: with a look at the stop every 4 KiB; a stop here invalidates the file
++    // as a failed read-back does (the slot then loads only as the older one's
++    // successor never: the older slot with its compact file is used).
+     let t_rb = Instant::now();
+-    let ok = match compact_open(&*dir.flash, slot, gn, &index_sha) {
+-        Ok((mut r, _)) => io::copy(&mut r, &mut io::sink()).map(|n| n == payload_len as u64).unwrap_or(false),
+-        Err(_) => false,
++    let mut stopped = None;
++    let ok = match arti_client::lab_observe::prof::savegap::look(arti_client::lab_observe::prof::savegap::COMPACT_READBACK).and_then(|()| compact_open(&*dir.flash, slot, gn, &index_sha).map_err(bad)) {
++        Ok((mut r, _)) => {
++            let mut buf = [0u8; 4096];
++            let mut n = 0u64;
++            loop {
++                if let Err(e) = arti_client::lab_observe::prof::savegap::look_same() { stopped = Some(e); break false; }
++                match r.read(&mut buf) {
++                    Ok(0) => break n == payload_len as u64,
++                    Ok(k) => n += k as u64,
++                    Err(_) => break false,
++                }
++            }
++        }
++        Err(e) => { if arti_client::lab_observe::prof::cancel::is_stop(&e) { stopped = Some(e); } false }
+     };
+     let readback_ms = t_rb.elapsed().as_millis() as u64;
+     if !ok {
+@@ -2090,6 +2167,7 @@ pub fn save_compact_with(dir: &Dir, pause: &dyn Fn(), export: &mut dyn FnMut(&mu
+             let _ = f.write_all(&[0u8; CHEAD]);
+             let _ = f.sync_data();
+         }
++        if let Some(e) = stopped { return Err(e); }
+         return Err(io::Error::new(io::ErrorKind::InvalidData, "compact: readback"));
+     }
+     Ok(Some(CompactSaved { slot, generation: gn, rows: rows as u32, bytes: payload_len as u32,
+@@ -2112,8 +2190,22 @@ pub fn compact_needed(dir: &Dir) -> bool {
+         _ => return false,
+     };
+     // Every block, as a load reads it (once per session: about 1 MB from the card).
++    // #160: with a look at the stop every 4 KiB (a stop: no compact work).
++    arti_client::lab_observe::prof::savegap::begin(arti_client::lab_observe::prof::savegap::COMPACT_READBACK);
++    let _gap = GapEnd;
+     match compact_open(&*dir.flash, slot, gn, &index_sha) {
+-        Ok((mut r, h)) => !io::copy(&mut r, &mut io::sink()).is_ok_and(|n| n == u64::from(h.payload_len)),
++        Ok((mut r, h)) => {
++            let mut buf = [0u8; 4096];
++            let mut n = 0u64;
++            loop {
++                if arti_client::lab_observe::prof::savegap::look_same().is_err() { return false; }
++                match r.read(&mut buf) {
++                    Ok(0) => break n != u64::from(h.payload_len),
++                    Ok(k) => n += k as u64,
++                    Err(_) => break true,
++                }
++            }
++        }
+         Err(_) => true,
+     }
+ }
+diff --git a/p4-tor/src/sgtor/board_smp.rs b/p4-tor/src/sgtor/board_smp.rs
+index b1145bd..306192d 100644
+--- a/p4-tor/src/sgtor/board_smp.rs
++++ b/p4-tor/src/sgtor/board_smp.rs
+@@ -215,7 +215,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+ // 0 saw the stop 1.8 s late, the stop took 4.8 s).
+ unsafe extern "C" {
+     fn sgtor_task_current() -> *mut core::ffi::c_void;
+-    fn sgtor_task_raise(task: *mut core::ffi::c_void);
++    fn sgtor_task_raise(task: *mut core::ffi::c_void) -> u32;
+ }
+ static LOWERED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+ /// Set at a stop until the next start: a thread that lowers itself meanwhile stays up.
+@@ -240,9 +240,24 @@ impl Drop for Lowered {
+ /// the list has not passed its guard's drop, so it still exists).
+ fn raise_lowered() -> usize {
+     let l = lock(&LOWERED);
+-    for &h in l.iter() { unsafe { sgtor_task_raise(h as *mut core::ffi::c_void) }; }
++    let prio: Vec<u32> = l.iter().map(|&h| unsafe { sgtor_task_raise(h as *mut core::ffi::c_void) }).collect();
++    // #160: the priority each raised task has right after the stop's raise (tor_stop row).
++    let mut p = lock(&RAISED_PRIO);
++    if p.is_empty() { *p = prio; }
+     l.len()
+ }
++/// #160: priorities of the tasks the last raise found (in order of registration).
++static RAISED_PRIO: Mutex<Vec<u32>> = Mutex::new(Vec::new());
++/// #160: the save's longest stretches between two looks at the stop, per part,
++/// the looks, and at the last stop the ms until the save saw it and the part.
++fn save_gaps() -> Value {
++    let (max, looks, stop) = arti_client::lab_observe::prof::savegap::stats();
++    let names = arti_client::lab_observe::prof::savegap::NAMES;
++    let parts: serde_json::Map<String, Value> = names.iter().zip(max).map(|(n, v)| ((*n).to_string(), json!(v))).collect();
++    json!({"max_ms":parts,"looks":looks,
++           "stop_seen_ms":if stop[0] == u32::MAX { json!(null) } else { json!(stop[0]) },
++           "stop_part":names.get(stop[1] as usize).copied()})
++}
+ /// #158 LAB: when each step of a stop ended, in ms from the stop's call
+ /// (loop left, save told and raised, state flushed, save thread joined,
+ /// stopping row, owner dropped, client dropped, task done, runtime shut down,
+@@ -772,6 +787,7 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
+     let t0 = Instant::now();
+     *lock(&STOP_AT) = Some(t0);
+     for a in &STOP_STEPS { a.store(u32::MAX, Relaxed); }
++    lock(&RAISED_PRIO).clear();
+     STOPPING.store(true, Relaxed);
+     run.stop.store(true, Relaxed);
+     // #158: a save (or a load) lowered to the idle priority is raised now, so
+@@ -795,7 +811,7 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
+         let left = cancel();
+         s.sink.emit(json!({"event":"tor_stop","ms":t0.elapsed().as_millis() as u64,"active_at_stop":active_at_stop,
+             "active_left":left,"cancelled":arti_client::lab_observe::prof::cancel::seen_count(),
+-            "raised":raised,"steps":stop_steps()}));
++            "raised":raised,"raised_prio":lock(&RAISED_PRIO).clone(),"save_gaps":save_gaps(),"steps":stop_steps()}));
+         st::set_svc(st::SVC_OFF);
+         t::set_status(t::STATE_OFF, 0, "Tor off");
+         if left != 0 { t::TIMEOUT } else { 0 }
+@@ -1454,6 +1470,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
+                         row["need"] = { let n = warm::save_need(crate::alloc::one::on()); json!([n.0, n.1]) };
+                         row["res"] = sink.resources();
+                         row["flash"] = board::flash_stats();
++                        row["save_gaps"] = save_gaps();
+                         sink.emit(row);
+                     }
+                 }
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index a673915..83da860 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -405,6 +405,11 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+ 
+ fn maybe_save_inner(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &DurableStateMgr,
+                     force: bool, pause: &dyn Fn()) -> Option<Value> {
++    // #160: the save's stretches between looks at the stop begin with the snapshot.
++    arti_client::lab_observe::prof::savegap::begin(arti_client::lab_observe::prof::savegap::SNAPSHOT);
++    struct GapEnd;
++    impl Drop for GapEnd { fn drop(&mut self) { arti_client::lab_observe::prof::savegap::end(); } }
++    let _gap = GapEnd;
+     // #114: Tor's heap before the snapshot is taken (its vector is part of the save's need).
+     let heap_pre_snapshot = crate::alloc::heap().current;
+     // #114 follow-up: out of memory for the snapshot defers the save (the policy
+@@ -460,6 +465,9 @@ fn maybe_save_inner(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Dura
+             // Raise the stored time bound (owner handle; coalesced write).
+             let floor = state.load::<u64>(FLOOR_KEY).ok().flatten().unwrap_or(0);
+             let floor_rc = crate::alloc::save_place::outside(|| if saved.newest_va > floor { state.store(FLOOR_KEY, &saved.newest_va).map_err(|e| e.to_string()) } else { Ok(()) });
++            // #160 LAB: the slot part is done (a stop can be aimed at the compact part).
++            #[cfg(feature = "lab")]
++            println!("SG82 {}", json!({"event":"save_slot_done","generation":saved.generation,"ms":saved.ms}));
+             // #118: the compact form of the directory in use, next to the new slot.
+             let compact = write_compact(dir, state, pause);
+             json!({"event":"dir_saved","saved":saved,"save_heap":save_heap,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err(),
+diff --git a/p4-tor/tests/stop_160.rs b/p4-tor/tests/stop_160.rs
+new file mode 100644
+index 0000000..66693da
+--- /dev/null
++++ b/p4-tor/tests/stop_160.rs
+@@ -0,0 +1,122 @@
++//! #160: a stop while the save reads its slot back (after the header was
++//! written; #159's B: 19.5 s of read-back under the #115 load without a look
++//! at the stop). The save ends at its next chunk of the read-back, erases the
++//! header it wrote and returns the stop; the older slot stays the newest valid
++//! one. The save's meter (`savegap`) names the part the stop was seen in.
++//! Run with `--test-threads=1` (the switches are global).
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use arti_client::lab_observe::prof::{cancel, savegap};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::io;
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
++use std::sync::Arc;
++
++fn tmp(name: &str) -> std::path::PathBuf {
++    let p = std::env::temp_dir().join(format!("p4tor-stop160-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    p
++}
++
++fn snapshot(seed: u64) -> Snapshot {
++    let mut s = Snapshot::default();
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3 + seed], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(format!("network-status-version 3 microdesc\n{seed}\n"))), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..3_000u32 {
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        d[4..12].copy_from_slice(&seed.to_le_bytes());
++        // Texts that deflate poorly, so the slot has several chunks to read back.
++        let t: String = (0..120u32).map(|k| char::from(b'a' + ((i.wrapping_mul(2_654_435_761) >> (k % 27)) % 26) as u8)).collect();
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(format!("onion-key\n{t}\n").as_str())) });
++    }
++    s
++}
++
++/// The folder store, with a trip: once a header is written (a write at a
++/// slot's first byte), the stop is set at the `after`-th read that follows.
++struct Trip {
++    inner: Arc<dyn Flash>,
++    armed: AtomicBool,
++    reads: AtomicU32,
++    after: u32,
++}
++impl Flash for Trip {
++    fn size(&self) -> u32 { self.inner.size() }
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> {
++        if self.armed.load(Relaxed) && self.reads.fetch_add(1, Relaxed) + 1 == self.after {
++            cancel::set(true);
++        }
++        self.inner.read(off, buf)
++    }
++    fn erase(&self, off: u32, len: u32) -> io::Result<()> { self.inner.erase(off, len) }
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()> {
++        self.inner.write(off, data)?;
++        if off % dirflash::SLOT == 0 {
++            self.armed.store(true, Relaxed);
++        }
++        Ok(())
++    }
++    fn compact_path(&self, slot: u32) -> Option<std::path::PathBuf> { self.inner.compact_path(slot) }
++    fn folder(&self) -> Option<std::path::PathBuf> { self.inner.folder() }
++}
++
++#[test]
++fn stop_in_the_slot_readback_leaves_the_older_slot() {
++    dirflash::COMPACT_FIRST.store(false, Relaxed);
++    let folder = tmp("a");
++    let files: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let dir = dirflash::open_dir(files.clone());
++    dirflash::save_for_test(&dir, &snapshot(1)).unwrap();
++    let (old_slot, old_gn) = dirflash::newest_slot(&dir).unwrap();
++    drop(dir);
++
++    // A save whose read-back is stopped at its third chunk.
++    let trip = Arc::new(Trip { inner: files.clone(), armed: AtomicBool::new(false), reads: AtomicU32::new(0), after: 3 });
++    let flash: Arc<dyn Flash> = trip.clone();
++    let dir = dirflash::open_dir(flash.clone());
++    // The header is read first after it is written (two reads): the stop comes in the payload's read-back.
++    let r = dirflash::save_for_test(&dir, &snapshot(2));
++    cancel::set(false);
++    let e = r.expect_err("the stop ends the save");
++    assert!(cancel::is_stop(&e), "{e}");
++    assert!(trip.armed.load(Relaxed), "the header had been written");
++    let (_, _, stop) = savegap::stats();
++    println!("160 stop seen after {} ms in part {}", stop[0], stop[1]);
++    assert_eq!(stop[1], u32::from(savegap::SLOT_READBACK), "seen in the slot's read-back");
++    drop(dir);
++
++    // The new slot's header is gone: the older slot is the newest valid one.
++    let (l, d) = dirflash::load(files.clone());
++    assert_eq!((l.slot, l.generation), (Some(old_slot), old_gn));
++    assert!(l.rejected.iter().any(|(s, r)| *s == 1 - old_slot && r.contains("no valid header")), "{:?}", l.rejected);
++    drop(d);
++
++    // The next save goes ahead (above every header) and loads.
++    let dir = dirflash::open_dir(files.clone());
++    let s = dirflash::save_for_test(&dir, &snapshot(3)).unwrap();
++    assert!(s.generation > old_gn);
++    drop(dir);
++    let (l, _d) = dirflash::load(files);
++    assert_eq!(l.generation, s.generation);
++    let _ = std::fs::remove_dir_all(&folder);
++}
++
++#[test]
++fn stop_before_the_header_leaves_the_older_slot() {
++    dirflash::COMPACT_FIRST.store(false, Relaxed);
++    let folder = tmp("b");
++    let files: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let dir = dirflash::open_dir(files.clone());
++    dirflash::save_for_test(&dir, &snapshot(1)).unwrap();
++    let (old_slot, old_gn) = dirflash::newest_slot(&dir).unwrap();
++    // A stop already set: the save's first look ends it (no header written).
++    cancel::set(true);
++    let r = dirflash::save_for_test(&dir, &snapshot(2));
++    cancel::set(false);
++    assert!(cancel::is_stop(&r.expect_err("stopped")));
++    drop(dir);
++    let (l, _d) = dirflash::load(files);
++    assert_eq!((l.slot, l.generation), (Some(old_slot), old_gn));
++    let _ = std::fs::remove_dir_all(&folder);
++}

@@ -185,6 +185,17 @@ static pool_t smalls_long, smalls_tmp, parse, slots, chunks, mids, stacks;
 static size_t refused_64k, asked_64k, escaped_64k;
 static size_t first_free, first_largest;
 static bool in_c_save;
+/* #153: a refresh right after a cold start's READY (Phone 19z5: 37 s after
+ * READY, before the start's save; region peak 7.40 MB, largest free 71 KB, one
+ * refusal). "r153": the start's last `inflight_batches` microdescriptor batches
+ * are still in flight when the refresh begins (their pieces, md text and the
+ * transient blocks of the directory build stay live), the start's save has not
+ * run, the steady state is not reached. "hold": #153's fix, the refresh waits
+ * until the start's work is released (tor-dirmgr lab::START_WORK): the batches
+ * are done and the start's save ran, then the refresh. */
+static bool r153, hold153;
+static int inflight_batches;
+static pool_t inflight;
 
 /* #142: the sizes of every request the region did not hold (any phase), for the REPLAY line */
 static size_t miss_size[4], miss_n[4];
@@ -221,6 +232,8 @@ static void *A(size_t n)
     return p;
 }
 static void put(pool_t *q, void *p, size_t n) { if (p && q->n < POOL) { q->b[q->n].p = p; q->b[q->n].n = n; q->n++; } }
+/* #153: the blocks of `q` stay live (moved to `to`) */
+static void keep_all(pool_t *to, pool_t *q) { for (int i = 0; i < q->n; i++) put(to, q->b[i].p, q->b[i].n); q->n = 0; }
 static pool_t newidx;
 /* one per-relay table of `n` bytes: whole, or in 16 KiB pieces with fix145 */
 static void table(pool_t *q, size_t n)
@@ -313,10 +326,10 @@ static void phase_dir(int batches)
         for (int i = 0; i < 2; i++) { size_t sz = pick(16384, 64000); put(&later, A(sz), sz); }
         sgtor_label_set(L_CIRCUIT);
         if (b == 7) put(&tmp, A(671744), 671744);
-        drop_all(&tmp);
+        if (b >= batches - inflight_batches) keep_all(&inflight, &tmp); else drop_all(&tmp);
         smalls(100, 30);
     }
-    drop_all(&later);
+    if (inflight_batches) keep_all(&inflight, &later); else drop_all(&later);
 }
 /* The save: index chunks of 65,536 B (at most 7 live, #140 C's rust_outside
  * 412,948 B / 11 blocks), placements and rows among them. */
@@ -372,11 +385,15 @@ static void test_replay(void)
     show("B cold body");
     drop_all(&parse);
     show("B body gone");
+    bool early = r153 && !hold153;
+    inflight_batches = early ? 3 : 0;
     phase_dir(12);
     show("B dir");
-    phase_save(2);
-    drop_random(&mids, 6);
-    show("B steady");
+    if (!early) {
+        phase_save(2);
+        drop_random(&mids, 6);
+    }
+    show(early ? "B at READY" : "B steady");
     simplego_tor_region_stats_t s;
     simplego_tor_region_stats(&s);
     size_t b_refused = s.refused;
@@ -429,6 +446,8 @@ static void test_replay(void)
     for (int i = 0; i < newrows.n; i++) put(&chunks, newrows.b[i].p, newrows.b[i].n);
     newrows.n = 0;
     in_c = false;
+    size_t inflight_b = pool_bytes(&inflight);
+    drop_all(&inflight);
     simplego_tor_region_stats(&s);
     int64_t z[12] = {0};
     sgtor_region_zones(z, 12);
@@ -450,10 +469,15 @@ static void test_replay(void)
         printf("] at_c_peak=[");
         for (unsigned a = 0, k = 0; a < 16; a++) if (c_at_peak[a].live_b) printf("%s%s:%u", k++ ? " " : "", act_name[a], c_at_peak[a].live_b);
         printf("]\n");
-        if (CONFIG_SIMPLEGO_TOR_LABELS_145 && gate145 && fix145) {
+        if (CONFIG_SIMPLEGO_TOR_LABELS_145 && gate145 && fix145 && !(r153 && !hold153)) {   /* #153 early: printed, not asserted */
             CHECK(deferred == 0, "#145: the save's gate after the swap put it off");
             CHECK(s.refused == s0.refused, "#145: %zu refusals with the gate", (size_t)(s.refused - s0.refused));
         }
+    }
+    if (r153) {
+        printf("R153 %s seed=%u %s c_peak=%zu refused_all=%zu peak=%zu inflight_at_c=%zu deferred=%d\n", hold153 ? "hold" : "early",
+               rng_seed, heavy ? "heavy" : "base", c_peak, (size_t)(s.refused - s0.refused), s.peak_since_boot, inflight_b, deferred);
+        if (hold153) CHECK(s.refused == s0.refused && deferred == 0, "#153: %zu refusals with the hold", (size_t)(s.refused - s0.refused));
     }
     printf("REPLAY misses (size x count):");
     for (int i = 0; i < 4 && miss_size[i]; i++) printf(" %zu x %zu", miss_size[i], miss_n[i]);
@@ -623,6 +647,8 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "gate") == 0) gate145 = true;
         else if (strcmp(argv[i], "fix") == 0) { fix145 = true; rowchunk = 30720; page145 = 0; }
         else if (strcmp(argv[i], "page=0") == 0) page145 = 0;
+        else if (strcmp(argv[i], "r153") == 0) r153 = true;
+        else if (strcmp(argv[i], "hold") == 0) hold153 = true;
     }
     boot();
     sgtor_arena_begin();

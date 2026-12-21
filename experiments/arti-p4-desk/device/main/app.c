@@ -88,6 +88,10 @@ extern void sgtor_status_history_print(void);
 extern void sgtor_service_prof_row(void);
 extern void sgtor_service_mem_row(const char *tag);
 extern void sgtor_service_dir_update(bool full);
+/* #158 lab: save the directory in use as a new generation (forced). */
+extern void sgtor_lab_save_now(void);
+/* #161 lab: decode a synthetic x-zstd frame (in the image) through the card path. */
+extern void sgtor_lab_zstd_selftest(void);
 extern int sgtor_lab_preload(void);
 /* #105: new circuits (simplego_tor_start.h). */
 extern int sgtor_new_circuits(void);
@@ -666,6 +670,25 @@ static void torrestart(void)
     printf("SG112 {\"event\":\"torrestart\",\"stop_rc\":%d,\"stop_ms\":%" PRId64 ",\"start_rc\":%d}\n", stop,
            (stopped - t) / 1000, start);
 }
+/* #156: wait for "fully stopped" (every Tor thread ended, nothing running),
+ * every 20 ms, at most 10 s after `t` (the stop's call); `stopped`: when the
+ * stop returned. One row `tor_stopped` (#161: also after `torcancelat`). */
+static void tor_stopped_poll(int64_t t, int64_t stopped, const char *after)
+{
+    simplego_tor_stopped_t q = {0};
+    uint32_t seen = 0;
+    unsigned polls = 0;
+    esp_err_t qrc;
+    while ((qrc = simplego_tor_stopped(&q)) != ESP_OK && esp_timer_get_time() - t < 10000000) {
+        seen |= q.running;
+        polls++;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    printf("SG156 {\"event\":\"tor_stopped\",\"after\":\"%s\",\"rc\":%d,\"ms\":%" PRId64 ",\"after_stop_return_ms\":%" PRId64 ","
+           "\"seen\":%u,\"polls\":%u,\"running\":%u,\"tasks\":%u,\"threads\":%u,\"dir_work\":%u}\n", after, (int)qrc,
+           (esp_timer_get_time() - t) / 1000, (esp_timer_get_time() - stopped) / 1000, (unsigned)seen, polls,
+           (unsigned)q.running, (unsigned)q.tasks, (unsigned)q.threads, (unsigned)q.dir_work);
+}
 /* #113 lab: stop Tor, show the region (nothing of Tor may be left in it),
  * start again in the same boot. */
 static void torarenastop(void)
@@ -674,6 +697,7 @@ static void torarenastop(void)
     int stop = simplego_tor_stop(15000);
     int64_t stopped = esp_timer_get_time();
     printf("SG113 {\"event\":\"arena_stop\",\"stop_rc\":%d,\"stop_ms\":%" PRId64 "}\n", stop, (stopped - t) / 1000);
+    tor_stopped_poll(t, stopped, "arena_stop");
     lab_arena_row("after_stop");
     lab_arena_history("after_stop");
     /* #131: the secure wipe, then the region again (left: Tor's boot-time statics). */
@@ -701,7 +725,10 @@ static void torcancel(void)
     heap_row("cancel_asked", 0, 0);
     int64_t t0 = esp_timer_get_time();
     int rc = sgtor_start_cancel(10000);
-    heap_row("cancel_returned", (esp_timer_get_time() - t0) / 1000, rc);
+    int64_t t1 = esp_timer_get_time();
+    heap_row("cancel_returned", (t1 - t0) / 1000, rc);
+    /* #161: the stopped signal, polled as after the other stops. */
+    tor_stopped_poll(t0, t1, "cancel");
     uint64_t h[3] = {0};
     bool back = false;
     for (int i = 0; i < 200; i++) {
@@ -856,6 +883,8 @@ static void console_line(char *line)
     else if (strcmp(line, "stacks") == 0) stacks_row("asked");
     else if (strcmp(line, "torupdate") == 0) sgtor_service_dir_update(false);
     else if (strcmp(line, "torupdatefull") == 0) sgtor_service_dir_update(true);
+    else if (strcmp(line, "torsavenow") == 0) sgtor_lab_save_now();
+    else if (strcmp(line, "zstdtest") == 0) sgtor_lab_zstd_selftest();
     else if (strcmp(line, "contacts") == 0) contacts_row();
     else if (strcmp(line, "net") == 0) netcount_row("asked");
     else if (strncmp(line, "linkloss ", 9) == 0) printf("SG92 {\"event\":\"linkloss_asked\",\"rc\":%d}\n", linkloss((unsigned)atoi(line + 9)));
