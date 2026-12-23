@@ -1194,6 +1194,7 @@ pub extern "C" fn sgtor_service_ignore_dir(on: bool) { IGNORE_DIR.store(on, Rela
 pub extern "C" fn sgtor_service_new_circuits() -> i32 {
     let Some(_call) = crate::stopped::call() else { return -1 }; // #167
     let s = svc();
+    let _held = t::hold_client(); // #171: dropped after `c`
     let Some(c) = lock(&s.client).clone() else { return -1 };
     if !c.lab_new_circuits() { return -1; }
     t::cancel_opens();
@@ -1590,16 +1591,19 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 Some(b) if !stop_task.load(Relaxed) => b,
                 _ => {
                     progress.abort();
-                    let _ = owner.flush();
+                    // #171: the dropped bootstrap gave the state's lock back: taken again
+                    // before the client goes, whose drop stores what only RAM knows (a
+                    // Guard confirmed since the last store); written by the session's end.
+                    let _ = owner.take_back();
                     sink.emit(json!({"event":"start_stopped","at":"bootstrap","ms":boot_ms()}));
                     return Ok(());
                 }
             },
-            () = ceiling_watch => { progress.abort(); return Err(ceiling_stop(&sink, "bootstrap")); }
+            () = ceiling_watch => { progress.abort(); let _ = owner.take_back(); return Err(ceiling_stop(&sink, "bootstrap")); }
         };
         step("bootstrap_end");
         booting.store(false, Relaxed);
-        let boot = match boot { Ok(b) => b, Err(e) => { progress.abort(); return Err(e); } };
+        let boot = match boot { Ok(b) => b, Err(e) => { progress.abort(); let _ = owner.take_back(); return Err(e); } };
         sink.emit(json!({"event":"bootstrapped_tor","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64}));
         // 3. Ready only inside a verified consensus window (no floor is stored here).
         loop {
@@ -1649,6 +1653,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         t::install(tokio::runtime::Handle::current(), ArtiConnector::with_gate(client.clone(), gate));
         st::set_svc(st::SVC_READY);
         step("tor_ready");
+        #[cfg(feature = "lab")]
+        guards_row(&client, &sink, "ready");
         sink.emit(prof_row("ready"));
         if svc().link.is_up() { t::set_status(t::STATE_READY, 100, "ready") }
         else { t::set_status(t::STATE_WAITING_NETWORK, 0, "waiting for the network") }
@@ -1899,25 +1905,21 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     // #106: on a stop, blocking work still running (a parse) is not waited for
     // long; it ends on its own.
     tokio_rt.shutdown_timeout(if stop.load(Relaxed) { Duration::from_millis(200) } else { Duration::from_secs(3) });
+    // #171: a device's open that was about to use the client lets it go first.
+    let _ = t::client_let_go(Duration::from_secs(1));
     // #170: every task of Tor has been dropped, the circuit manager too (its drop
     // stores its state): what changed since the early store goes to flash now, in one
     // write; nothing if nothing did. A thread that outlived the shutdown writes its
     // change at once from here on.
     if let Some(owner) = lock(&last_owner).take() {
-        #[cfg(feature = "lab")]
-        let before = owner.stats().map_or(0, |w| w.writes);
-        // A stop in the start drops Arti's unfinished bootstrap, and that gives the
-        // state's lock back: taken again for this write, or what was staged before
-        // would be refused and lost.
-        use tor_persist::StateMgr as _;
-        let again = !owner.can_store() && owner.try_lock().is_ok_and(|l| l.held());
+        // Also if the state's lock was given back meanwhile (`last_write`).
         // The Phone hears of it only if the write failed.
-        if owner.write_at_once().is_err() { sink.emit(json!({"event":"state_last","ok":false})); }
-        if again { let _ = owner.unlock(); }
-        #[cfg(feature = "lab")]
-        {
-            let wrote = owner.stats().map_or(0, |w| w.writes).saturating_sub(before);
-            if wrote != 0 { sink.emit(json!({"event":"state_last","ok":true,"writes":wrote})); }
+        match owner.last_write() {
+            Err(_) => sink.emit(json!({"event":"state_last","ok":false})),
+            #[cfg(feature = "lab")]
+            Ok(writes) => sink.emit(json!({"event":"state_last","ok":true,"writes":writes})),
+            #[cfg(not(feature = "lab"))]
+            Ok(_) => {}
         }
     }
     stop_step(8);
@@ -1925,6 +1927,16 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     drop(state);
     board::stacks(13);
     result
+}
+
+/// #171 LAB: whether this session uses the Guards of the one before: [read from the
+/// store as left, the Guard in use, the primary Guards], 1 same, 0 not same, -1
+/// nothing to compare. Counts only, never an identity.
+#[cfg(feature = "lab")]
+fn guards_row<R: tor_rtcompat::Runtime>(client: &arti_client::TorClient<R>, sink: &Arc<dyn client::Sink>, at: &str) {
+    if let Some((same, counts)) = client.lab_guards_same() {
+        sink.emit(json!({"event":"guards_same","at":at,"loaded":same[0],"in_use":same[1],"primary":same[2],"counts":counts}));
+    }
 }
 
 /// #169 LAB: the early store of the Guard state (`torstopoff 8` switches it off).
@@ -1962,6 +1974,8 @@ async fn early_store_thread<R: tor_rtcompat::Runtime, T>(
             let _live = crate::stopped::live();
             let Some((c, o)) = lock(&h).take() else { return };
             let r = early_store(&c, &o);
+            #[cfg(feature = "lab")]
+            guards_row(&c, &svc().sink, "stop");
             drop((c, o));
             *lock(&d) = Some(r);
         }) {

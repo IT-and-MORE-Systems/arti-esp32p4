@@ -34,7 +34,7 @@ use futures::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicUsize, Ordering::{Relaxed, SeqCst}};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -174,6 +174,31 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Install the stream engine (the lifecycle calls this once the client exists).
 pub fn install(rt: tokio::runtime::Handle, connector: Arc<dyn Connector>) {
     *lock(&g().engine) = Some(Arc::new(Engine { rt, connector }));
+}
+
+/// #171: device calls that hold the engine, and with it Tor's client.
+static HOLDERS: AtomicUsize = AtomicUsize::new(0);
+/// Counted from before the engine is taken until after it is let go.
+struct Hold(());
+fn hold() -> Hold { HOLDERS.fetch_add(1, SeqCst); Hold(()) }
+impl Drop for Hold {
+    fn drop(&mut self) { HOLDERS.fetch_sub(1, SeqCst); }
+}
+/// #171: a device call that uses Tor's client itself (not through the engine).
+pub fn hold_client() -> impl Drop { hold() }
+
+/// #171: the session's end waits here, after [`uninstall`], until no device call holds
+/// the client any more: its last reference stores the Guard state as it goes, and that
+/// belongs into the session's last write. False: one still does after `most`; what it
+/// stores later is then written at once, and the call itself keeps "stopped" false
+/// (`crate::stopped`).
+pub fn client_let_go(most: Duration) -> bool {
+    let end = Instant::now() + most;
+    while HOLDERS.load(SeqCst) != 0 {
+        if Instant::now() >= end { return false; }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    true
 }
 
 /// Remove the engine and end every live stream with `CLOSED` (Tor stopped).
@@ -475,12 +500,15 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
     let target = classify(host)?;
     let c = counters();
     c.opens.fetch_add(1, Relaxed);
+    // #171: before the engine is taken: a cancel between the two was missed, and the
+    // open then waited its whole time on a runtime that had ended.
+    let epoch = g().cancel_gen.load(SeqCst);
+    let held = hold();
     let engine = lock(&g().engine).clone();
     let Some(engine) = engine.filter(|_| status().state == STATE_READY) else {
         c.not_ready.fetch_add(1, Relaxed);
         return Err(NOT_READY);
     };
-    let epoch = g().cancel_gen.load(Relaxed);
     let group = group_of(iso);
     let onion = matches!(target, Target::Onion(_));
     let start = Instant::now();
@@ -493,6 +521,11 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
         *lock(&s2.m) = Some(r);
         s2.cv.notify_all();
     });
+    // #171: the waits below need the runtime only. An open kept Tor's client alive here
+    // after everything else of a stopped session had let it go.
+    let rt = engine.rt.clone();
+    drop(engine);
+    drop(held);
     let mut guard = lock(&slot.m);
     let outcome = loop {
         if g().cancel_gen.load(Relaxed) != epoch { break Err(CANCELLED); }
@@ -525,8 +558,8 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
             });
             let (r, w) = conn.stream.split();
             let tasks = vec![
-                engine.rt.spawn(reader(shared.clone(), r)).abort_handle(),
-                engine.rt.spawn(writer(shared.clone(), w)).abort_handle(),
+                rt.spawn(reader(shared.clone(), r)).abort_handle(),
+                rt.spawn(writer(shared.clone(), w)).abort_handle(),
             ];
             {
                 let mut live = lock(&g().live);
@@ -640,7 +673,7 @@ pub fn close(s: Box<Stream>) {
 
 /// Every open() in progress returns `CANCELLED`; later opens are normal.
 pub fn cancel_opens() {
-    g().cancel_gen.fetch_add(1, Relaxed);
+    g().cancel_gen.fetch_add(1, SeqCst);
 }
 
 // ---------------------------------------------------------------------------
