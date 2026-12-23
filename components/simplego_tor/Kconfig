@@ -99,6 +99,15 @@ menu "SimpleGo Tor"
         range 4096 1048576
         default 65536
 
+    config SIMPLEGO_TOR_LAB_THREADS_170
+        bool "Laboratory calls for Tor's ended threads (lab)"
+        default n
+        help
+            #170: links #169's laboratory calls: the switch back to ESP-IDF's
+            own way of freeing ended threads (for a comparison), the counter of
+            the threads freed and the list of Tor's threads left. Off in a
+            product: none of them is in the image.
+
     config SIMPLEGO_TOR_TAGS_141
         bool "Caller tags of large requests and leftover tags (lab)"
         default n

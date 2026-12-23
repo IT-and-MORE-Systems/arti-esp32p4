@@ -997,6 +997,7 @@ static int tor_threads_alive(void)
 #endif
 }
 
+#if CONFIG_SIMPLEGO_TOR_LAB_THREADS_170   /* #170: laboratory only */
 /* #169 (lab rows): what of Tor is in the task list: "name state r" per task
  * (state: eTaskState, 4 = deleted, its stack waits for the idle task; r: the
  * stack is in the region); returns the number of them. */
@@ -1019,6 +1020,7 @@ size_t sgtor_threads_left(char *out, size_t max)
 #endif
     return left;
 }
+#endif
 
 /* #156: the Rust side's view (board_smp.rs sgtor_service_stopped, set by
  * sgtor_service_init; none in the C host tests). */

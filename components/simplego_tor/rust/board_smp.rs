@@ -334,6 +334,18 @@ pub extern "C" fn sgtor_lab_stop_trace(out: *mut u8, n: usize) -> usize {
     unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), out, s.len()); *out.add(s.len()) = 0; }
     s.len()
 }
+/// #170 LAB: the longest run of each piece of Tor's work since the last call, in one
+/// row (`torlongest`); the first call also begins the timing of Arti's tasks.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_longest() {
+    let _call = crate::stopped::call_always();
+    use arti_client::lab_observe::prof::stoptrace;
+    let _ = tor_rtcompat::lab_poll::HOOK.set(stoptrace::polled);
+    let mut v = stoptrace::take_longest();
+    v.sort_by(|a, b| b.1.cmp(&a.1));
+    for part in v.chunks(6) { svc().sink.emit(json!({"event":"longest","rows":part})); }
+}
 #[cfg(feature = "lab")]
 use arti_client::lab_observe::prof::stoptrace::scope as stop_scope;
 #[cfg(not(feature = "lab"))]
@@ -1368,6 +1380,9 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let early_client: EarlyStore<_> = Arc::default();
     let early_done: EarlyStore<Result<(), String>> = Arc::default();
     let (early_session, early_result) = (early_client.clone(), early_done.clone());
+    // #170: who writes what changed after that, when the runtime has ended.
+    let last_owner: EarlyStore<tor_persist::DurableStateMgr> = Arc::default();
+    let last_session = last_owner.clone();
     let mut task = tokio_rt.spawn(async move {
         let sink = run_sink;
         let watch_sink = sink.clone();
@@ -1410,6 +1425,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         step("client_built");
         let owner = client.lab_statemgr();
         *lock(&early_session) = Some((client.clone(), owner.clone()));
+        *lock(&last_session) = Some(owner.clone());
         // #096: counts for the status, once a second (relays less often).
         {
             let (client, tc, stop) = (client.clone(), tc.clone(), stop_task.clone());
@@ -1434,7 +1450,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     };
                     let relays = if recount {
                         relays_at = va_now.map(|v| (now, v));
-                        Some(client.lab_netdir().map_or(0, |nd| nd.relays().count() as u32))
+                        // #170: a stop ends the count.
+                        Some(client.lab_netdir().map_or(0, |nd| nd.relays().take_while(|_| !stop.load(Relaxed)).count() as u32))
                     } else { None };
                     st::update(|r| {
                         r.dir_age_s = age;
@@ -1882,6 +1899,21 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     // #106: on a stop, blocking work still running (a parse) is not waited for
     // long; it ends on its own.
     tokio_rt.shutdown_timeout(if stop.load(Relaxed) { Duration::from_millis(200) } else { Duration::from_secs(3) });
+    // #170: every task of Tor has been dropped, the circuit manager too (its drop
+    // stores its state): what changed since the early store goes to flash now, in one
+    // write; nothing if nothing did. A thread that outlived the shutdown writes its
+    // change at once from here on.
+    if let Some(owner) = lock(&last_owner).take() {
+        #[cfg(feature = "lab")]
+        let before = owner.stats().map_or(0, |w| w.writes);
+        // The Phone hears of it only if the write failed.
+        if owner.write_at_once().is_err() { sink.emit(json!({"event":"state_last","ok":false})); }
+        #[cfg(feature = "lab")]
+        {
+            let wrote = owner.stats().map_or(0, |w| w.writes).saturating_sub(before);
+            if wrote != 0 { sink.emit(json!({"event":"state_last","ok":true,"writes":wrote})); }
+        }
+    }
     stop_step(8);
     *lock(&s.clock) = None;
     drop(state);
@@ -1897,12 +1929,12 @@ fn early_store_on() -> bool {
 }
 
 /// #169: stores the client's state as the drop of its circuit manager does and
-/// writes it, both parts together; what changes later is written at once (it has
-/// no flush after it). The drop's own store stays.
+/// writes it, both parts together; what changes later is staged and written once by
+/// the session's end (#170). The drop's own store stays.
 fn early_store<R: tor_rtcompat::Runtime>(client: &arti_client::TorClient<R>, owner: &tor_persist::DurableStateMgr) -> Result<(), String> {
     let stored = owner.hold_writes().map_err(|e| e.to_string()).and_then(|()| client.lab_store_state().map(|_| ()));
     // Also after an error above.
-    owner.write_at_once().map_err(|e| e.to_string()).and(stored)
+    owner.write_held().map_err(|e| e.to_string()).and(stored)
 }
 
 /// #169: the stop is set: `early_store` on a thread of its own at once (the

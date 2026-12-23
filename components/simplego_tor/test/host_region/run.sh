@@ -55,7 +55,7 @@ ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variabl
 "$out/test_tasks_167"
 # #169: Tor's ended threads are freed without the idle task (sg_tor_reap.c). "idf"
 # (the fix switched off) must show the stacks left to the idle task.
-${CC:-gcc} -std=gnu11 -O1 -g -Wall -I"$here/stubs169" "$here/test_reap_169.c" "$here/../../sg_tor_reap.c" -o "$out/test_reap_169"
+${CC:-gcc} -std=gnu11 -O1 -g -Wall -DCONFIG_SIMPLEGO_TOR_LAB_THREADS_170=1 -I"$here/stubs169" "$here/test_reap_169.c" "$here/../../sg_tor_reap.c" -o "$out/test_reap_169"
 "$out/test_reap_169"
 if "$out/test_reap_169" idf; then echo "FAIL: #169's test passes without the fix"; exit 1; fi
 # #137: Tor's mutexes and condition variables in the region (sg_tor_sync.c),

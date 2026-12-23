@@ -97,7 +97,10 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sgtor_hw_sha" "-u sgtor_hw_
     # #137: sync objects in the region.
     "-u sgtor_region_sync" "-u sgtor_region_refusal" "-u sgtor_region_dma"
     # #169: ended threads.
-    "-u sgtor_threads_reap" "-u sgtor_threads_unreaped" "-u sgtor_threads_reaped" "-u sgtor_threads_reap_off" "-u sgtor_threads_left")
+    "-u sgtor_threads_reap" "-u sgtor_threads_unreaped")
+if(CONFIG_SIMPLEGO_TOR_LAB_THREADS_170)   # #170: laboratory only
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sgtor_threads_reaped" "-u sgtor_threads_reap_off" "-u sgtor_threads_left")
+endif()
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
     foreach(sym lab_alloc lab_free lab_realloc lab_largest_free tor_c_malloc tor_c_calloc tor_c_realloc tor_c_free tor_c_heap tor_c_heap_take
                 tor_lower_priority tor_task_priority tor_wdt_events tor_stacks tor_set_libc_time tor_resources

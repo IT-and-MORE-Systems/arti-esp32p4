@@ -7,6 +7,7 @@
  *            or a place: N passes are let through before the stop:
  *            @cons_parse @cert_parse @md_parse @md_store @snap_sort @snap_collect
  *            @slot_cons @slot @slot_index @slot_read @compact @compact_sync @compact_read
+ *            or @start (#170): Tor is started here, the stop comes N ms after that call
  *   SAVE     1: a forced save is asked for first (needs READY)
  *   RESTART  1: simplego_tor_start() after the wipe
  * Row SG169 {"event":"stop_at",...} after the rows of the stop and the wipe.
@@ -14,6 +15,8 @@
  * wakes, 8 the early store of the Guard state of #169 are off (0: all on).
  * Console "torstopprof 0|1": sample where Tor's threads are from the stop to "stopped":
  * rows P169 core ms task pc ra calls... (addresses of this image, addr2line).
+ * Console "torlongest" (#170): the longest run of each measured piece of work and of
+ * each kind of Arti's task polls since the last call (rows "longest"); the first call begins.
  */
 #include <inttypes.h>
 #include <stdbool.h>
@@ -39,6 +42,7 @@ extern size_t sgtor_lab_stop_trace(char *out, size_t n);
 extern void sgtor_threads_reap_off(bool on);
 extern unsigned sgtor_threads_reaped(void);
 extern void sgtor_lab_save_now(void);
+extern void sgtor_lab_longest(void);
 
 static char s_where[24];
 static uint32_t s_n;
@@ -140,11 +144,14 @@ bool lab169_line(const char *line, uint8_t *job)
         return true;
     }
     if (strncmp(line, "torstopprof ", 12) == 0) { s_prof = atoi(line + 12) != 0; printf("SG169 {\"event\":\"stop_prof\",\"on\":%d}\n", s_prof); return true; }
+    if (strcmp(line, "torlongest") == 0) { *job = 39; return true; }
     if (sscanf(line, "torstopat %23s %u %d %d", w, &n, &save, &again) != 4) return false;
     strcpy(s_where, w); s_n = n; s_save = save != 0; s_again = again != 0;
     *job = 38;
     return true;
 }
+
+void lab170_longest(void) { sgtor_lab_longest(); }
 
 void lab169_stop_at(void)
 {
@@ -157,10 +164,14 @@ void lab169_stop_at(void)
     sg_tor_status_public_t s;
     bool hit = false;
     int want = -1, was = -1;
+    bool begin = strcmp(s_where, "@start") == 0;
+    if (begin) { from = esp_timer_get_time(); printf("SG169 {\"event\":\"stop_at_start\",\"rc\":%d}\n", simplego_tor_start()); }
     for (int p = 0; p < 40 && want < 0; p++) if (strcmp(simplego_tor_phase_name((sg_tor_phase_t)p), s_where) == 0) want = p;
     while (!hit && esp_timer_get_time() - t0 < 1200000000) {
         if (place) {
             hit = sgtor_lab_aim_hit();
+        } else if (begin) {
+            hit = esp_timer_get_time() - from >= (int64_t)s_n * 1000;
         } else {
             simplego_tor_status_public(&s);
             bool in = strcmp(simplego_tor_phase_name((sg_tor_phase_t)s.phase), s_where) == 0;

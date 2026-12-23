@@ -64,12 +64,20 @@ typedef struct reap {
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static reap_t *list;
-static atomic_uint live, reaped;
-static atomic_bool off;     /* lab: ESP-IDF's own way, for the comparison */
-
+static atomic_uint live;
+#if CONFIG_SIMPLEGO_TOR_LAB_THREADS_170   /* #170: laboratory only */
+static atomic_uint reaped;
+static atomic_bool off;     /* ESP-IDF's own way, for the comparison */
+#define REAP_OFF() atomic_load(&off)
+#define REAPED() atomic_fetch_add(&reaped, 1)
 void sgtor_threads_reap_off(bool on) { atomic_store(&off, on); }
-unsigned sgtor_threads_unreaped(void) { return atomic_load(&live); }
 unsigned sgtor_threads_reaped(void) { return atomic_load(&reaped); }
+#else
+#define REAP_OFF() false
+#define REAPED() ((void)0)
+#endif
+
+unsigned sgtor_threads_unreaped(void) { return atomic_load(&live); }
 
 static void drop(reap_t *r)
 {
@@ -108,7 +116,7 @@ unsigned sgtor_threads_reap(void)
         if (!r) return n;
         (void)__real_pthread_join(r->thread, NULL);   /* already ended: frees its stack and control block here */
         drop(r);
-        atomic_fetch_add(&reaped, 1);
+        REAPED();
         n++;
     }
 }
@@ -156,7 +164,7 @@ int __wrap_pthread_detach(pthread_t thread)
 {
     reap_t *r = find(thread);
     if (!r) return __real_pthread_detach(thread);
-    if (atomic_load(&off)) {
+    if (REAP_OFF()) {
         if (atomic_fetch_or(&r->idf, 1) & 2) drop(r);
         return __real_pthread_detach(thread);
     }
@@ -172,7 +180,7 @@ int __wrap_pthread_join(pthread_t thread, void **retval)
     reap_t *r = find(thread);
     if (!r) return __real_pthread_join(thread, retval);
     if (r->detached) return EINVAL;
-    if (!atomic_load(&off)) {
+    if (!REAP_OFF()) {
         TickType_t d = 1;
         while (!ended(r)) {
             vTaskDelay(d);
