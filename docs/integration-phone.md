@@ -1072,3 +1072,18 @@ under full load is slow (known points below).
 - **zstd-sys 2.1.2** (`2.1.2+zstd.1.5.7`): **BSD-3-Clause** (the Rust bindings; local patch with the notices unchanged).
 - **libzstd 1.5.7** (bundled in zstd-sys, Meta Platforms, Inc.): **BSD-3-Clause OR GPL-2.0-only**, at the user's option. SimpleGo uses it
   under **BSD-3-Clause**.
+
+## 33. A stop is seen everywhere (#167, next archive)
+
+Not in archive 0.161.0. Report: [#167](engineering/167-stop-everywhere.md). Nothing in the transport API changed.
+
+- **Stop:** `sgtor_start_cancel` and `simplego_tor_stop` also end a start that waits for a newer consensus (stored directory past
+  valid-until, link down) and one that is reading the stored directory. Desk: at most 0.5 s in both.
+- **Start right after a stop:** a start waits up to 2 s for the old run to end and returns -1 if it has not. Call
+  `simplego_tor_stopped()` first, as before, and this does not happen.
+- **After a stop** `simplego_tor_network_changed()` may be called at any time, also during `simplego_tor_region_wipe()`. The link state is
+  kept and applied at the next start.
+- **`sgtor_open` after a stop** returns not ready at once.
+- **`sgtor_close` during a wipe** waits for the wipe (about 0.2 s). Close all streams before the wipe, as before: open streams keep blocks.
+- **New bit** `SG_TOR_RUN_CALL` (0x10) in `simplego_tor_stopped_t.running`: a device call is still inside Tor. Treat it like the others: ask
+  again shortly.
