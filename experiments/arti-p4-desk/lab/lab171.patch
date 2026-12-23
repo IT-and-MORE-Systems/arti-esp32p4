@@ -1,0 +1,839 @@
+diff --git a/crates/arti-client/Cargo.toml b/crates/arti-client/Cargo.toml
+index 5de313ec..0ac6599a 100644
+--- a/crates/arti-client/Cargo.toml
++++ b/crates/arti-client/Cargo.toml
+@@ -19,7 +19,7 @@ all-features = true
+ 
+ [features]
+ # #163: lab observation rows (dir_body, save gap meter); the production archive is built without.
+-lab-obs = ["tor-dirmgr/lab-obs"]
++lab-obs = ["tor-dirmgr/lab-obs", "tor-circmgr/lab-obs"]
+ lab-live = ["tor-persist/lab-device-state", "tor-dirmgr/lab-compact-cache"]
+ # #082: the live client with durable Guard and timeout state (NVS, one flash owner)
+ # and Guards committed before use. Directory snapshots stay outside Arti (p4-tor).
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index ef76eae4..90c7d0af 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -1108,6 +1108,12 @@ impl<R: Runtime> TorClient<R> {
+         self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_primary_usable())
+     }
+ 
++    /// #171 LAB: are the Guards those of the session before (see `tor_guardmgr`)?
++    #[cfg(feature = "lab-obs")]
++    pub fn lab_guards_same(&self) -> Option<([i8; 3], [usize; 3])> {
++        self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_guards_same())
++    }
++
+     /// #105: how many primary Guards Arti keeps (None before `lab_construct`).
+     pub fn lab_primary_guards(&self) -> Option<usize> {
+         self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_primary_total())
+diff --git a/crates/tor-circmgr/Cargo.toml b/crates/tor-circmgr/Cargo.toml
+index bd7c5dbd..2572cea1 100644
+--- a/crates/tor-circmgr/Cargo.toml
++++ b/crates/tor-circmgr/Cargo.toml
+@@ -15,6 +15,7 @@ repository = "https://gitlab.torproject.org/tpo/core/arti.git/"
+ device-session = ["tor-persist/lab-device-state"]
+ # #170: the proof runs of the stop tests (the looks switched off).
+ stop-off-170 = ["tor-llcrypto/lab-obs"]
++lab-obs = ["tor-guardmgr/lab-obs"]
+ 
+ default = []
+ full = [
+diff --git a/crates/tor-circmgr/src/build.rs b/crates/tor-circmgr/src/build.rs
+index 7cc36524..5b46157a 100644
+--- a/crates/tor-circmgr/src/build.rs
++++ b/crates/tor-circmgr/src/build.rs
+@@ -439,6 +439,9 @@ impl<R: Runtime> TunnelBuilder<R> {
+     ///
+     /// Return `Ok(true)` if we saved, and `Ok(false)` if we didn't hold the lock.
+     pub(crate) fn save_state(&self) -> Result<bool> {
++        // #171 LAB: also when it may not be stored: a loss shows at the next start.
++        #[cfg(feature = "lab-obs")]
++        self.guardmgr.lab_note_guards();
+         if !self.storage.can_store() {
+             return Ok(false);
+         }
+diff --git a/crates/tor-guardmgr/Cargo.toml b/crates/tor-guardmgr/Cargo.toml
+index b9f5357e..6746797b 100644
+--- a/crates/tor-guardmgr/Cargo.toml
++++ b/crates/tor-guardmgr/Cargo.toml
+@@ -19,6 +19,8 @@ durable-restart-test = ["guard-checkpoint", "tor-persist/gate-test-medium", "tor
+ commit-before-use = []
+ # #170: the proof runs of the stop tests (the looks switched off).
+ stop-off-170 = ["tor-llcrypto/lab-obs"]
++# #171: "same Guards or not" after a restart (laboratory only).
++lab-obs = ["tor-llcrypto/lab-obs"]
+ default = []
+ full = [
+     "bridge-client",
+diff --git a/crates/tor-guardmgr/src/durable_restart.rs b/crates/tor-guardmgr/src/durable_restart.rs
+index 86493e8b..f240d962 100644
+--- a/crates/tor-guardmgr/src/durable_restart.rs
++++ b/crates/tor-guardmgr/src/durable_restart.rs
+@@ -34,6 +34,11 @@ fn guard_child() {
+         DurableStateMgr::open_existing().unwrap()
+     };
+     state.acquire().unwrap();
++    // #171: the snapshot without any Guard, measured before the Guard manager exists.
++    // Until then it was measured after `select_guard`, which since #082 writes the whole
++    // sample before it returns a Guard: the "115 bytes" found instead of 3,124 were only
++    // what the confirmation added to a record already in the file.
++    let empty_size = std::fs::metadata(dir.join("snapshot.bin")).unwrap().len();
+     if mode == "malformed" {
+         // Valid envelope and JSON, incompatible with the upstream GuardSets schema.
+         let observer = DurableStateMgr::open_existing().unwrap();
+@@ -77,13 +82,22 @@ fn guard_child() {
+         ]
+         .concat();
+         if mode == "write" {
++            // #082: the Guard is in the file before it may be used.
++            #[cfg(feature = "commit-before-use")]
++            {
++                let chosen = std::fs::metadata(dir.join("snapshot.bin")).unwrap().len();
++                let now = state.load::<serde_json::Value>("guards").unwrap().unwrap();
++                assert_eq!(chosen - empty_size - 3 - "guards".len() as u64, serde_json::to_vec(&now).unwrap().len() as u64);
++                assert!(!now["default"]["guards"].as_array().unwrap().is_empty());
++                println!("In the file before use: {} bytes.", chosen - empty_size);
++            }
+             mon.succeeded();
+             rt.block_on(async {
+                 assert!(usable.await.unwrap());
+                 mgr.flush_msg_queue().await;
+             });
+             let snapshot = dir.join("snapshot.bin");
+-            let empty_size = std::fs::metadata(&snapshot).unwrap().len();
++            // A newly confirmed Guard is written at once (no flush here).
+             mgr.store_persistent_state().unwrap();
+             let stored_size = std::fs::metadata(snapshot).unwrap().len();
+             let mut guards = state.load::<serde_json::Value>("guards").unwrap().unwrap();
+@@ -97,6 +111,9 @@ fn guard_child() {
+             guards["default"]["future_sample"] = serde_json::json!("retained");
+             guards["default"]["guards"][0]["future_guard"] = serde_json::json!(true);
+             state.store("guards", &guards).unwrap();
++            // Not urgent (no Guard and no confirmation changed): kept in RAM since #082,
++            // written by the session's last act (#171).
++            assert_eq!(state.last_write().unwrap(), 1);
+             std::fs::write(dir.join("ids"), ids).unwrap();
+             std::fs::write(dir.join("expected"), serde_json::to_vec(&guards).unwrap()).unwrap();
+         } else {
+diff --git a/crates/tor-guardmgr/src/lab_same.rs b/crates/tor-guardmgr/src/lab_same.rs
+new file mode 100644
+index 00000000..229f11eb
+--- /dev/null
++++ b/crates/tor-guardmgr/src/lab_same.rs
+@@ -0,0 +1,67 @@
++//! #171 LAB: does the next start use the same Guards? Numbers salted per boot are
++//! compared inside the image; only "same" or "not same" and counts leave it.
++use std::hash::RandomState;
++use std::sync::{Mutex, OnceLock};
++
++/// One Guard set as numbers (see `GuardSet::lab_print`). No heap block: it outlives
++/// a session and the wipe of Tor's region.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct Print {
++    /// The sampled Guards in their order.
++    pub(crate) sample: u64,
++    /// The confirmed Guards in their order.
++    pub(crate) confirmed: u64,
++    /// The first confirmed Guard: the one in use.
++    pub(crate) first: Option<u64>,
++    /// The primary Guards in their order.
++    pub(crate) primary: [Option<u64>; 8],
++    /// How many of each.
++    pub(crate) counts: [usize; 3],
++}
++
++/// The comparison's state.
++#[derive(Clone, Copy, Default)]
++struct State {
++    /// What the last session's Arti held in RAM at its very end.
++    last: Option<Print>,
++    /// The primary Guards of the session before this one.
++    before: Option<Print>,
++    /// What this session read from the store equals `last` (None: nothing before).
++    loaded: Option<bool>,
++}
++static STATE: Mutex<State> = Mutex::new(State { last: None, before: None, loaded: None });
++
++/// The boot's salt.
++fn salt() -> &'static RandomState {
++    static S: OnceLock<RandomState> = OnceLock::new();
++    S.get_or_init(RandomState::new)
++}
++/// The state, also after a panic elsewhere.
++fn state() -> std::sync::MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
++
++/// A Guard manager read this set from the store.
++pub(crate) fn loaded(set: &crate::sample::GuardSet) {
++    let p = set.lab_print(salt());
++    let mut s = state();
++    s.loaded = s.last.map(|l| (l.sample, l.confirmed) == (p.sample, p.confirmed));
++    s.before = s.last;
++    s.last = Some(p);
++}
++/// The circuit manager is about to store its state (its drop does so last), whether
++/// or not it may: what it holds in RAM now.
++pub(crate) fn held(set: &crate::sample::GuardSet) {
++    let p = set.lab_print(salt());
++    state().last = Some(p);
++}
++/// A comparison for a row: [read from the store as the last session left them,
++/// the Guard in use, the primary Guards in their order], each 1 same, 0 not same,
++/// -1 nothing to compare; then the counts (sampled, confirmed, primary) now.
++pub(crate) fn compare(set: &crate::sample::GuardSet) -> ([i8; 3], [usize; 3]) {
++    let p = set.lab_print(salt());
++    let s = *state();
++    let yes = |b: Option<bool>| b.map_or(-1, i8::from);
++    let first = s.before.filter(|b| b.first.is_some()).map(|b| b.first == p.first);
++    // A stop before the primary Guards were chosen leaves none to compare.
++    let primary = s.before.filter(|b| b.counts[2] != 0 && p.counts[2] != 0).map(|b| b.primary == p.primary);
++    ([yes(s.loaded), yes(first), yes(primary)], p.counts)
++}
+diff --git a/crates/tor-guardmgr/src/lib.rs b/crates/tor-guardmgr/src/lib.rs
+index 00f567ac..eae6002d 100644
+--- a/crates/tor-guardmgr/src/lib.rs
++++ b/crates/tor-guardmgr/src/lib.rs
+@@ -95,6 +95,8 @@ mod guard;
+ mod ids;
+ mod pending;
+ mod sample;
++#[cfg(any(test, feature = "lab-obs"))]
++mod lab_same;
+ mod skew;
+ mod util;
+ #[cfg(feature = "vanguards")]
+@@ -351,7 +353,9 @@ impl<R: Runtime> GuardMgr<R> {
+         // `default_guards`.  Probably it would be best to delete it.  We could
+         // try to migrate it instead, but that's beyond the stability guarantee
+         // that we're getting at this stage of our (pre-0.1) development.
+-        let state = storage.load()?.unwrap_or_default();
++        let state: GuardSets = storage.load()?.unwrap_or_default();
++        #[cfg(feature = "lab-obs")]
++        lab_same::loaded(state.active_guards());
+ 
+         let (send_skew, recv_skew) = postage::watch::channel();
+         let recv_skew = ClockSkewEvents { inner: recv_skew };
+@@ -769,6 +773,17 @@ impl<R: Runtime> GuardMgr<R> {
+         inner.record_external_success(identity, external_activity, self.runtime.wallclock());
+     }
+ 
++    /// #171 LAB: are the Guards those of the session before? See [`lab_same::compare`].
++    #[cfg(feature = "lab-obs")]
++    pub fn lab_guards_same(&self) -> ([i8; 3], [usize; 3]) {
++        lab_same::compare(self.inner.lock().expect("Poisoned lock").guards.active_guards())
++    }
++    /// #171 LAB: what Arti holds now, for the next session's comparison.
++    #[cfg(feature = "lab-obs")]
++    pub fn lab_note_guards(&self) {
++        lab_same::held(self.inner.lock().expect("Poisoned lock").guards.active_guards());
++    }
++
+     /// #092 LAB: the primary guards as channel targets (identities and the
+     /// addresses stored with them), in the order Arti uses them.
+     pub fn lab_primary_targets(&self) -> Vec<tor_linkspec::OwnedChanTarget> {
+diff --git a/crates/tor-guardmgr/src/sample.rs b/crates/tor-guardmgr/src/sample.rs
+index 9b5f5676..20d13684 100644
+--- a/crates/tor-guardmgr/src/sample.rs
++++ b/crates/tor-guardmgr/src/sample.rs
+@@ -556,6 +556,19 @@ impl GuardSet {
+             .count()
+     }
+ 
++    /// #171 LAB: (sampled, confirmed, primary guards) as numbers, each list in its
++    /// order; salted per boot, never an identity.
++    #[cfg(any(test, feature = "lab-obs"))]
++    pub(crate) fn lab_print(&self, salt: &impl std::hash::BuildHasher) -> crate::lab_same::Print {
++        crate::lab_same::Print {
++            sample: salt.hash_one(&self.sample),
++            confirmed: salt.hash_one(&self.confirmed),
++            first: self.confirmed.first().map(|id| salt.hash_one(id)),
++            primary: std::array::from_fn(|i| self.primary.get(i).map(|id| salt.hash_one(id))),
++            counts: [self.sample.len(), self.confirmed.len(), self.primary.len()],
++        }
++    }
++
+     /// Re-build the list of primary guards.
+     ///
+     /// Primary guards are chosen according to preference order over all
+diff --git a/crates/tor-persist/src/device.rs b/crates/tor-persist/src/device.rs
+index d21fc9fa..b3fe2ed5 100644
+--- a/crates/tor-persist/src/device.rs
++++ b/crates/tor-persist/src/device.rs
+@@ -392,8 +392,9 @@ mod tests {
+         );
+         assert_eq!(m.load::<u32>("original").unwrap(), Some(17));
+ 
+-        // Include key bytes in the aggregate. Three maximum-size objects fit.
+-        let full = "x".repeat(MAX_OBJECT - 2);
++        // Include key bytes in the aggregate. Three objects of a quarter of the total fit
++        // (#082 made the largest object 32 KiB; until #171 this test still took three of those).
++        let full = "x".repeat(MAX_TOTAL / 4 - 2);
+         for key in ["a", "b", "c"] {
+             m.store(key, &full).unwrap();
+         }
+diff --git a/crates/tor-persist/src/device/durable.rs b/crates/tor-persist/src/device/durable.rs
+index 5a16e3a5..53929b1e 100644
+--- a/crates/tor-persist/src/device/durable.rs
++++ b/crates/tor-persist/src/device/durable.rs
+@@ -256,6 +256,8 @@ enum Stopping {
+ struct Namespace {
+     dirty: Option<Vec<u8>>,
+     last_write: Option<std::time::Instant>,
++    /// [`MIN_INTERVAL`] (the unit tests of the physical writes: none).
++    interval: std::time::Duration,
+     /// #169: a stop has begun (see [`DurableStateMgr::hold_writes`]).
+     stopping: Stopping,
+     stats: WriteStats,
+@@ -265,6 +267,8 @@ struct Namespace {
+     medium: Box<dyn Medium>,
+     committed: Vec<u8>,
+     owner: Weak<AtomicBool>,
++    /// #171: who gave the lock back last, until anyone holds it again.
++    released: Weak<AtomicBool>,
+     epoch: u64,
+     failed: Arc<AtomicBool>,
+ }
+@@ -283,10 +287,31 @@ impl Namespace {
+         self.failed.store(true, Ordering::Release);
+     }
+ 
+-    fn persist(&mut self, staged: Vec<u8>) -> io::Result<()> {
++    fn persist(&mut self, staged: Vec<u8>) -> io::Result<()> { self.persist_or_keep(staged, false) }
++
++    /// #171: what is staged, if anything; it stays staged if the medium refuses it.
++    fn persist_dirty(&mut self) -> io::Result<()> {
++        match self.dirty.take() {
++            Some(staged) => self.persist_or_keep(staged, true),
++            None => Ok(()),
++        }
++    }
++
++    /// #171: `token` becomes the owner if nobody holds the lock (true: just now).
++    fn take_lock(&mut self, token: &Arc<AtomicBool>) -> Result<bool> {
++        if self.owner.ptr_eq(&Arc::downgrade(token)) { return Ok(false); }
++        if self.owner.strong_count() != 0 { return Err(err(Action::Storing, ErrorSource::NoLock)); }
++        self.epoch = self.epoch.checked_add(1).ok_or_else(|| err(Action::Locking, unhealthy()))?;
++        self.owner = Arc::downgrade(token);
++        self.released = Weak::new();
++        token.store(true, Ordering::Release);
++        Ok(true)
++    }
++
++    fn persist_or_keep(&mut self, staged: Vec<u8>, keep: bool) -> io::Result<()> {
+         let started = std::time::Instant::now();
+         let len = staged.len() as u64;
+-        self.persist_inner(staged)?;
++        self.persist_inner(staged, keep)?;
+         let us = started.elapsed().as_micros() as u64;
+         self.last_write = Some(std::time::Instant::now());
+         self.stats.writes += 1;
+@@ -298,12 +323,18 @@ impl Namespace {
+         Ok(())
+     }
+ 
+-    fn persist_inner(&mut self, staged: Vec<u8>) -> io::Result<()> {
++    fn persist_inner(&mut self, staged: Vec<u8>, keep: bool) -> io::Result<()> {
+         // Reserve readback before the first potentially mutating call.
+-        let mut verified = reserve(staged.len())?;
++        let mut verified = match reserve(staged.len()) {
++            Ok(v) => v,
++            Err(e) => { if keep { self.dirty = Some(staged); } return Err(e); }
++        };
+         verified.resize(staged.len(), 0);
+         if let Err(failure) = self.medium.set(&staged) {
+             if failure.uncertain { self.fail(); }
++            // #171: nothing reached the medium. What was staged before stays staged for
++            // the next write (a store's own new bytes are refused with its error).
++            else if keep { self.dirty = Some(staged); }
+             return Err(failure.error);
+         }
+         let verified_write = (|| {
+@@ -368,11 +399,13 @@ impl DurableStateMgr {
+             let mut ns = Namespace {
+                 dirty: None,
+                 last_write: None,
++                interval: MIN_INTERVAL,
+                 stopping: Stopping::No,
+                 stats: WriteStats::default(),
+                 medium,
+                 committed: Vec::new(),
+                 owner: Weak::new(),
++                released: Weak::new(),
+                 epoch: 0,
+                 session: None,
+                 gate: None,
+@@ -424,10 +457,7 @@ impl DurableStateMgr {
+         let error = |e: io::Error| err(Action::Storing, e);
+         let mut ns = self.lock().map_err(error)?;
+         self.owner_epoch(&ns)?;
+-        if let Some(staged) = ns.dirty.take() {
+-            ns.persist(staged).map_err(error)?;
+-        }
+-        Ok(())
++        ns.persist_dirty().map_err(error)
+     }
+     /// #169: the session ends, its state is about to be stored part by part:
+     /// staged in RAM until [`Self::write_held`] (one flash write of 400 ms, not
+@@ -452,10 +482,42 @@ impl DurableStateMgr {
+         let mut ns = self.lock().map_err(error)?;
+         self.owner_epoch(&ns)?;
+         ns.stopping = Stopping::AtOnce;
+-        if let Some(staged) = ns.dirty.take() {
+-            ns.persist(staged).map_err(error)?;
++        ns.persist_dirty().map_err(error)
++    }
++    /// #171: a stop in the start drops Arti's unfinished bootstrap, and that gives the
++    /// lock back; the circuit manager's drop would then not store what it knows (a
++    /// Guard confirmed since the last store). Takes the lock again, in the stop's way
++    /// of writing (staged until [`Self::last_write`]). Only if nobody held it since:
++    /// the state in this session's RAM is then the newest. True: this owner holds it.
++    pub fn take_back(&self) -> Result<bool> {
++        let mut ns = self.lock().map_err(|e| err(Action::Locking, e))?;
++        let me = Arc::downgrade(&self.token);
++        if !ns.owner.ptr_eq(&me) {
++            if !ns.released.ptr_eq(&me) || ns.owner.strong_count() != 0 { return Ok(false); }
++            ns.take_lock(&self.token)?;
+         }
+-        Ok(())
++        ns.stopping = Stopping::Held;
++        Ok(true)
++    }
++    /// #171: the session's last act, [`Self::write_at_once`] also when the lock was
++    /// given back before: taken, written and given back in one step, so no other
++    /// owner can come between (`try_lock` said "not free" too when the store was only
++    /// busy for a moment). What is written is the namespace's newest state, whoever
++    /// staged it. Refused, with nothing changed, while another owner holds the lock:
++    /// the state is then theirs to write. Given back also when the write fails.
++    /// The number of flash writes made.
++    pub fn last_write(&self) -> Result<u64> {
++        let mut ns = self.lock().map_err(|e| err(Action::Storing, e))?;
++        let taken = ns.take_lock(&self.token)?;
++        ns.stopping = Stopping::AtOnce;
++        let before = ns.stats.writes;
++        let written = ns.persist_dirty();
++        if taken {
++            ns.owner = Weak::new();
++            self.token.store(false, Ordering::Release);
++        }
++        written.map_err(|e| err(Action::Storing, e))?;
++        Ok(ns.stats.writes - before)
+     }
+     /// Acquire the constructor's exclusive capability.
+     pub fn acquire(&self) -> Result<()> {
+@@ -530,7 +592,7 @@ impl StateMgr for DurableStateMgr {
+         // a load): what is staged is written by `write_held` right after, what comes later by `write_at_once` at the stop's end.
+         let urgent = matches!(ns.stopping, Stopping::No) && key == "guards" && urgent_guards(&ns.committed, &candidate.bytes);
+         let due = match ns.stopping {
+-            Stopping::No => ns.last_write.is_none_or(|t| t.elapsed() >= MIN_INTERVAL),
++            Stopping::No => ns.last_write.is_none_or(|t| t.elapsed() >= ns.interval),
+             Stopping::Held => false,
+             Stopping::AtOnce => true,
+         };
+@@ -568,13 +630,8 @@ impl StateMgr for DurableStateMgr {
+         if ns.owner.strong_count() != 0 {
+             return Ok(LockStatus::NoLock);
+         }
+-        ns.epoch = ns
+-            .epoch
+-            .checked_add(1)
+-            .ok_or_else(|| err(Action::Locking, unhealthy()))?;
+-        ns.owner = Arc::downgrade(&self.token);
++        ns.take_lock(&self.token)?;
+         ns.stopping = Stopping::No;
+-        self.token.store(true, Ordering::Release);
+         Ok(LockStatus::NewlyAcquired)
+     }
+     fn unlock(&self) -> Result<()> {
+@@ -583,6 +640,7 @@ impl StateMgr for DurableStateMgr {
+             if ns.session.is_some() { return Err(err(Action::Locking, ErrorSource::AlreadyLocked)); }
+             if let Some(gate) = &ns.gate { gate.retire(false); }
+             ns.owner = Weak::new();
++            ns.released = Arc::downgrade(&self.token);
+             self.token.store(false, Ordering::Release);
+         }
+         Ok(())
+diff --git a/crates/tor-persist/src/device/durable/tests.rs b/crates/tor-persist/src/device/durable/tests.rs
+index 8cdb5a3a..3589a6c7 100644
+--- a/crates/tor-persist/src/device/durable/tests.rs
++++ b/crates/tor-persist/src/device/durable/tests.rs
+@@ -86,9 +86,17 @@ impl Lab {
+         let committed = read(&*medium)?;
+         let failed = Arc::default();
+         let ns = Namespace {
++            dirty: None,
++            last_write: None,
++            // #171: these tests are about the physical write: every store makes one
++            // (coalescing: `coalescing_and_the_last_write_171`).
++            interval: std::time::Duration::ZERO,
++            stopping: Stopping::No,
++            stats: WriteStats::default(),
+             medium,
+             committed,
+             owner: Weak::new(),
++            released: Weak::new(),
+             epoch: 0,
+             session: None,
+             gate: None,
+@@ -187,7 +195,7 @@ fn bounds_owner_transfer_and_unchanged() {
+     assert!(m.store("x", &"a".repeat(MAX_OBJECT)).is_err());
+     assert_eq!(lab.writes.load(SeqCst), 1);
+     assert_eq!(other.load::<u32>("x").unwrap(), Some(1));
+-    let full = "a".repeat(MAX_OBJECT - 2);
++    let full = "a".repeat(MAX_TOTAL / 4 - 2);
+     for k in ["a", "b", "c"] {
+         m.store(k, &full).unwrap();
+     }
+@@ -295,3 +303,73 @@ fn session_captures_order_one_key_and_merge_the_other() {
+     assert_eq!(owner.load::<serde_json::Value>("guards").unwrap(),Some(newest));
+     block_on(co.close().unwrap()).unwrap().unwrap();
+ }
++
++/// A store that coalesces (as on the device): one change staged, the lock given back.
++fn staged(lab: &Lab) -> DurableStateMgr {
++    let m = lab.open().unwrap();
++    m.shared.lock().unwrap().interval = MIN_INTERVAL;
++    m.acquire().unwrap();
++    m.store("a", &1u32).unwrap();
++    m.store("a", &2u32).unwrap();
++    assert_eq!(lab.writes.load(SeqCst), 1, "the second change is staged");
++    m.unlock().unwrap();
++    m
++}
++
++/// #171: the last write takes a free lock, writes and gives it back; without a change it
++/// writes nothing.
++#[test]
++fn coalescing_and_the_last_write_171() {
++    let lab = Lab::new();
++    let m = staged(&lab);
++    assert_eq!(m.last_write().unwrap(), 1);
++    assert!(!m.can_store() && observer(&m).try_lock().unwrap().held(), "the lock was not given back");
++    drop(m);
++    assert_eq!(lab.open().unwrap().load::<u32>("a").unwrap(), Some(2));
++}
++
++/// #171: the lock is given back also when the write fails, whatever fails; what the
++/// medium refused before anything changed stays staged for the next write.
++#[test]
++fn the_last_write_gives_the_lock_back_when_it_fails_171() {
++    for fault in [Fault::Before, Fault::Old, Fault::New, Fault::Torn, Fault::Commit, Fault::Read, Fault::Length, Fault::Mismatch] {
++        let lab = Lab::new();
++        let m = staged(&lab);
++        *lab.fault.lock().unwrap() = fault;
++        assert!(m.last_write().is_err());
++        {
++            let ns = m.shared.lock().unwrap();
++            assert_eq!(ns.owner.strong_count(), 0, "the lock was not given back");
++            assert_eq!(ns.dirty.is_some(), fault == Fault::Before);
++        }
++        assert!(!m.token.load(SeqCst));
++        *lab.fault.lock().unwrap() = Fault::None;
++        if fault == Fault::Before {
++            assert_eq!(m.last_write().unwrap(), 1, "the refused change was lost");
++            assert_eq!(read(&Mock { disk: lab.disk.clone(), fault: lab.fault.clone(), writes: lab.writes.clone() }).unwrap(), m.shared.lock().unwrap().committed);
++            assert_eq!(m.load::<u32>("a").unwrap(), Some(2));
++        } else {
++            // As ever after an uncertain write: closed until opened again from the medium.
++            assert!(m.health().is_err());
++        }
++    }
++}
++
++/// #171: a store busy for a moment (another thread reads or writes it) is waited for;
++/// `try_lock`, which #170 asked, says "not free" then and the change was lost.
++#[test]
++fn the_last_write_waits_for_a_busy_store_171() {
++    let lab = Lab::new();
++    let m = staged(&lab);
++    let busy = m.shared.clone();
++    let (tx, rx) = std::sync::mpsc::channel();
++    let t = std::thread::spawn(move || {
++        let _held = busy.lock().unwrap();
++        tx.send(()).unwrap();
++        std::thread::sleep(std::time::Duration::from_millis(200));
++    });
++    rx.recv().unwrap();
++    assert_eq!(m.try_lock().unwrap(), LockStatus::NoLock, "#170's question");
++    assert_eq!(m.last_write().unwrap(), 1);
++    t.join().unwrap();
++}
+diff --git a/crates/tor-persist/src/err.rs b/crates/tor-persist/src/err.rs
+index e50eb4bf..ea726200 100644
+--- a/crates/tor-persist/src/err.rs
++++ b/crates/tor-persist/src/err.rs
+@@ -247,7 +247,12 @@ mod test {
+             )
+             .report()
+             .to_string(),
+-            r#"error: IO error while constructing storage manager on instance "KIND"/"IDENTY" in /STATE_DIR: permission denied"#
++            // The lab's feature `lab-device-state` hides paths in every message (#080).
++            if cfg!(feature = "lab-device-state") {
++                r#"error: IO error while constructing storage manager on instance "KIND"/"IDENTY" in <redacted path>: permission denied"#
++            } else {
++                r#"error: IO error while constructing storage manager on instance "KIND"/"IDENTY" in /STATE_DIR: permission denied"#
++            }
+         );
+     }
+ }
+diff --git a/p4-network/tests/provider.rs b/p4-network/tests/provider.rs
+index ad53ce70..292a7680 100644
+--- a/p4-network/tests/provider.rs
++++ b/p4-network/tests/provider.rs
+@@ -84,7 +84,7 @@ async fn refuse_outside_manifest_and_check_connect_error() {
+     let provider = Provider::new(addr);
+     let other = SocketAddr::new(addr.ip(), 0);
+     assert_eq!(provider.connect(&other, &()).await.err().unwrap().kind(), ErrorKind::PermissionDenied);
+-    assert!(provider.listen(&addr, &()).await.is_err());
++    assert!(provider.listen(&addr, &Default::default()).await.is_err());
+     assert_eq!(provider.active(), 0);
+     drop(listener);
+     assert_eq!(provider.connect(&addr, &()).await.err().unwrap().kind(), ErrorKind::ConnectionRefused);
+diff --git a/p4-tor/src/lib.rs b/p4-tor/src/lib.rs
+index dfe906c9..d7c0a7a5 100644
+--- a/p4-tor/src/lib.rs
++++ b/p4-tor/src/lib.rs
+@@ -12,6 +12,10 @@ pub mod live;
+ pub mod warm;
+ pub mod wire;
+ pub mod stopped;
++// #171: the unit tests of `live::stream` (p4-network's file, by path) need its token.
++#[cfg(test)]
++#[path = "../../p4-network/src/cancel.rs"]
++mod cancel;
+ pub mod sgtor;
+ /// #161 lab: the synthetic x-zstd frame of the board's self test (`zstdtest`).
+ #[cfg(feature = "lab")]
+diff --git a/p4-tor/tests/stop_170.rs b/p4-tor/tests/stop_170.rs
+index ff331f94..a9f8fcbf 100644
+--- a/p4-tor/tests/stop_170.rs
++++ b/p4-tor/tests/stop_170.rs
+@@ -70,14 +70,11 @@ fn the_last_write_comes_after_the_runtime_has_ended() {
+     let src = std::fs::read_to_string(std::env::var("SG_BOARD_SMP").unwrap_or_else(|_|
+         concat!(env!("CARGO_MANIFEST_DIR"), "/src/sgtor/board_smp.rs").into())).unwrap();
+     let end = src.find("tokio_rt.shutdown_timeout(if stop").unwrap();
+-    let last = src.find("owner.write_at_once()").expect("no last write");
++    let last = src.find("owner.last_write()").expect("no last write");
+     assert!(last > end, "written before the runtime has ended");
+-    assert_eq!(src.matches("write_at_once()").count(), 1);
++    assert_eq!(src.matches("last_write()").count(), 1);
+     let between = &src[end..last];
+     assert!(!between.contains('?') && !between.contains("return"), "a way out without the last write");
+-    // The lock a dropped start gave back is taken again before it.
+-    let lock = src.find("!owner.can_store() && owner.try_lock()").expect("the lock is not taken back");
+-    assert!(end < lock && lock < last);
+     let owner = src.find("*lock(&last_session) = Some(owner.clone())").expect("the owner is not handed over");
+     assert!(owner < src.find("client.bootstrap(").or_else(|| src.find("until_stopped(")).unwrap());
+ }
+@@ -100,10 +97,8 @@ fn a_change_staged_before_a_stop_in_the_start_is_not_lost() {
+     s.store("circuit_timeouts", &2u32).unwrap(); // staged: within the interval
+     s.unlock().unwrap(); // the start was dropped
+     assert!(s.flush().is_err(), "the older flush is refused");
+-    // As the session's end does it.
+-    let again = std::env::var_os("SG170_OFF").is_none() && !s.can_store() && s.try_lock().unwrap().held();
+-    let last = s.write_at_once().is_ok();
+-    if again { s.unlock().unwrap(); }
++    // As the session's end does it (#171: in one step, `last_write`).
++    let last = if std::env::var_os("SG170_OFF").is_some() { s.write_at_once().is_ok() } else { s.last_write().is_ok() };
+     drop(s);
+     let s = DurableStateMgr::open_existing().unwrap();
+     let got = s.load::<u32>("circuit_timeouts").unwrap();
+diff --git a/p4-tor/tests/stop_171.rs b/p4-tor/tests/stop_171.rs
+new file mode 100644
+index 00000000..9965179c
+--- /dev/null
++++ b/p4-tor/tests/stop_171.rs
+@@ -0,0 +1,193 @@
++//! #171: the state's last write takes in what the client's own drop stores, also when a
++//! device's call held the client last; and the lock taken back for it is never
++//! another owner's (docs/engineering/171-guard-state-and-archive.md).
++use futures::future::BoxFuture;
++use p4_tor::sgtor::transport::{self as t, Connected, Connector, Isolation, Target};
++use p4_tor::stopped;
++use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
++use std::sync::{Arc, Mutex};
++use std::time::Duration;
++use tor_persist::{DurableStateMgr, StateMgr as _};
++
++static ONE: Mutex<()> = Mutex::new(());
++fn one() -> std::sync::MutexGuard<'static, ()> { ONE.lock().unwrap_or_else(|e| e.into_inner()) }
++
++struct Dir(std::path::PathBuf);
++fn fresh(name: &str) -> Dir {
++    let d = std::env::temp_dir().join(format!("p4tor-stop-171-{name}-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    // SAFETY: the tests of this binary run one at a time (`ONE`).
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", &d) };
++    Dir(d)
++}
++impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
++
++/// Stands for Tor's client: its last reference stores the state as it goes.
++struct Client(DurableStateMgr);
++impl Drop for Client {
++    fn drop(&mut self) { let _ = self.0.store("circuit_timeouts", &3u32); }
++}
++/// `connect` runs on the device's task: held there while `block` is set (a task a load
++/// keeps from the CPU); its future never ends.
++struct Slow { _client: Arc<Client>, block: Arc<AtomicBool>, in_call: Arc<AtomicBool> }
++impl Connector for Slow {
++    fn connect(&self, _: Target, _: u16, _: u64) -> BoxFuture<'static, Result<Connected, i32>> {
++        self.in_call.store(true, SeqCst);
++        while self.block.load(SeqCst) { std::thread::sleep(Duration::from_millis(1)); }
++        Box::pin(futures::future::pending())
++    }
++}
++fn open_raw() -> i32 {
++    let (host, id, mut out) = (c"example.com", [1u8; 32], std::ptr::null_mut());
++    // SAFETY: valid pointers for the call.
++    unsafe { t::sgtor_open(host.as_ptr(), 443, id.as_ptr(), 0, 0, 0, 60_000, &mut out) }
++}
++
++/// An open in flight holds the client only while it hands its work over, not while it
++/// waits (#170's late stop: 507 ms after the session's end). Fails on #170's transport.
++#[test]
++fn an_open_that_waits_does_not_hold_the_client() {
++    let _g = one();
++    let _d = fresh("wait");
++    stopped::set_stopped(false);
++    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_time().build().unwrap();
++    let client = Arc::new(Client(DurableStateMgr::provision().unwrap()));
++    let weak = Arc::downgrade(&client);
++    let in_call = Arc::new(AtomicBool::new(false));
++    t::install(rt.handle().clone(), Arc::new(Slow { _client: client, block: Arc::default(), in_call: in_call.clone() }));
++    t::set_status(t::STATE_READY, 100, "ready");
++    let device = std::thread::spawn(open_raw);
++    while !in_call.load(SeqCst) { std::thread::yield_now(); }
++    std::thread::sleep(Duration::from_millis(300));
++    assert!(!device.is_finished(), "the open waits");
++    // Another engine in its place: nothing tells the open to end.
++    let other = Arc::new(Client(DurableStateMgr::open_existing().unwrap()));
++    t::install(rt.handle().clone(), Arc::new(Slow { _client: other, block: Arc::default(), in_call: Arc::default() }));
++    let held = weak.upgrade().is_some();
++    t::uninstall();
++    assert_eq!(device.join().unwrap(), t::CANCELLED);
++    t::set_status(t::STATE_OFF, 0, "off");
++    assert!(!held, "the waiting open held the client");
++}
++
++/// The session's end with an open that has the client in its hands: the last write
++/// waits for it, takes in what the client's drop stored, and nothing is written
++/// after it; "stopped" is false as long as the call runs. (`SG171_OFF`: without the
++/// wait, as #170: it fails.)
++#[test]
++fn the_last_write_takes_in_what_the_clients_drop_stores() {
++    let _g = one();
++    let _d = fresh("last");
++    stopped::set_stopped(false);
++    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_time().build().unwrap();
++    let owner = DurableStateMgr::provision().unwrap();
++    owner.acquire().unwrap();
++    owner.store("circuit_timeouts", &1u32).unwrap();
++    let client = Arc::new(Client(owner.clone()));
++    let (block, in_call) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
++    t::install(rt.handle().clone(), Arc::new(Slow { _client: client.clone(), block: block.clone(), in_call: in_call.clone() }));
++    t::set_status(t::STATE_READY, 100, "ready");
++    let device = std::thread::spawn(open_raw);
++    while !in_call.load(SeqCst) { std::thread::yield_now(); }
++    // The stop: the early store, the engine out, the session's client and the runtime gone.
++    stopped::set_stopped(true);
++    owner.hold_writes().unwrap();
++    owner.store("circuit_timeouts", &2u32).unwrap();
++    owner.write_held().unwrap();
++    t::uninstall();
++    drop(client);
++    rt.shutdown_timeout(Duration::from_millis(50));
++    assert!(!t::client_let_go(Duration::from_millis(30)), "a call still holds the client");
++    assert_ne!(stopped::state().0 & stopped::RUN_CALL, 0, "stopped while a call runs");
++    assert!(!stopped::wipe_begin(), "a wipe beside a call");
++    let free = { let b = block.clone(); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(150)); b.store(false, SeqCst); }) };
++    if std::env::var_os("SG171_OFF").is_none() { assert!(t::client_let_go(Duration::from_secs(5))); }
++    let writes = owner.last_write().unwrap();
++    let after = owner.stats().unwrap().writes;
++    free.join().unwrap();
++    assert_eq!(device.join().unwrap(), t::CANCELLED);
++    t::set_status(t::STATE_OFF, 0, "off");
++    assert_eq!(owner.stats().unwrap().writes, after, "the state was written once more after the session's last write");
++    assert_eq!(writes, 1, "the last write");
++    assert!(stopped::fully_stopped());
++    drop(owner);
++    assert_eq!(DurableStateMgr::open_existing().unwrap().load::<u32>("circuit_timeouts").unwrap(), Some(3), "a change was lost");
++}
++
++/// The cancel is read before the engine is taken: read after it, a stop between the two
++/// left the open waiting its whole time on a runtime that had ended.
++#[test]
++fn a_cancel_between_the_two_looks_is_seen() {
++    let src = include_str!("../src/sgtor/transport.rs");
++    let f = &src[src.find("pub fn open(host").unwrap()..];
++    let (epoch, held, engine) = (f.find("cancel_gen.load").unwrap(), f.find("let held = hold();").unwrap(), f.find("lock(&g().engine).clone()").unwrap());
++    assert!(epoch < held && held < engine);
++}
++
++/// The board's service (read; not built on the host): on every way out the runtime ends,
++/// then the calls let the client go, then the one last write.
++#[test]
++fn the_session_ends_in_this_order() {
++    let src = std::fs::read_to_string(std::env::var("SG_BOARD_SMP").unwrap_or_else(|_|
++        concat!(env!("CARGO_MANIFEST_DIR"), "/src/sgtor/board_smp.rs").into())).unwrap();
++    let (end, wait, last) = (src.find("tokio_rt.shutdown_timeout(if stop").unwrap(), src.find("t::client_let_go(").expect("no wait"), src.find("owner.last_write()").expect("no last write"));
++    assert!(end < wait && wait < last);
++    assert!(!src[end..last].contains('?') && !src[end..last].contains("return"), "a way out without the last write");
++    // Every way out of an unfinished bootstrap takes the lock back first.
++    let boot = &src[src.find("let boot = tokio::select!").unwrap()..src.find("\"event\":\"bootstrapped_tor\"").unwrap()];
++    assert_eq!(boot.matches("return ").count(), 3, "a new way out: does it take the lock back?");
++    assert_eq!(boot.matches("owner.take_back()").count(), 3);
++}
++
++/// A stop in the start: the dropped bootstrap gave the lock back; what only RAM knew is
++/// still stored by the client's drop. (`SG171_OFF`: as 0aa0d0e did it: lost.)
++#[test]
++fn what_only_ram_knew_at_a_stop_in_the_start_is_kept() {
++    let _g = one();
++    let _d = fresh("ram");
++    let owner = DurableStateMgr::provision().unwrap();
++    owner.acquire().unwrap();
++    owner.store("circuit_timeouts", &1u32).unwrap();
++    let client = Client(owner.clone());
++    owner.unlock().unwrap();
++    if std::env::var_os("SG171_OFF").is_none() { assert!(owner.take_back().unwrap()); }
++    drop(client);
++    owner.last_write().unwrap();
++    drop(owner);
++    assert_eq!(DurableStateMgr::open_existing().unwrap().load::<u32>("circuit_timeouts").unwrap(), Some(3), "what only RAM knew was lost");
++}
++
++/// The last write never overwrites a newer state and never touches a new start's lock.
++#[test]
++fn the_last_write_never_overwrites_a_newer_state() {
++    let _g = one();
++    let _d = fresh("newer");
++    let old = DurableStateMgr::provision().unwrap();
++    old.acquire().unwrap();
++    old.store("circuit_timeouts", &1u32).unwrap();
++    old.store("circuit_timeouts", &2u32).unwrap(); // staged
++    old.unlock().unwrap();
++    // A new start holds the lock and has stored a newer state (staged).
++    let new = DurableStateMgr::open_existing().unwrap();
++    new.acquire().unwrap();
++    new.store("circuit_timeouts", &3u32).unwrap();
++    let w = new.stats().unwrap().writes;
++    assert!(old.last_write().is_err(), "wrote beside a new owner");
++    assert!(!old.take_back().unwrap(), "took a new owner's lock");
++    assert!(new.can_store() && !old.can_store());
++    assert_eq!(new.stats().unwrap().writes, w);
++    // The new owner still coalesces: the refused call changed nothing of its way.
++    new.store("circuit_timeouts", &4u32).unwrap();
++    assert_eq!(new.stats().unwrap().writes, w, "the old owner's stop changed the new owner's writes");
++    // The new one gives the lock back: the old one may write what is newest, but no
++    // longer store its own, older RAM.
++    new.unlock().unwrap();
++    assert!(!old.take_back().unwrap(), "an older session's RAM over a newer state");
++    assert!(old.store("circuit_timeouts", &2u32).is_err());
++    assert_eq!(old.last_write().unwrap(), 1);
++    assert!(!old.can_store(), "the lock was not given back");
++    assert!(new.try_lock().unwrap().held(), "the lock was not given back");
++    drop((old, new));
++    assert_eq!(DurableStateMgr::open_existing().unwrap().load::<u32>("circuit_timeouts").unwrap(), Some(4));
++}

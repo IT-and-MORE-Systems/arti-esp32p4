@@ -304,6 +304,7 @@ const REFRESH_BODY_CACHE: usize = 512 * 1024;
 
 /// #158 LAB: the next check of the snapshot thread saves the directory in use
 /// as a new generation (forced: also when it is not newer than the stored one).
+#[cfg(feature = "lab")]
 static LAB_SAVE_NOW: AtomicBool = AtomicBool::new(false);
 
 // #169 (sg_tor_reap.c): frees the threads of Tor that have ended.
@@ -1696,6 +1697,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 let _saver = scopeguard(|| crate::stopped::set_saver(None));
                 let pause = || std::thread::sleep(Duration::from_millis(20));
                 // #158 LAB: a forced save asked from the console (kept until it ran).
+                #[cfg_attr(not(feature = "lab"), allow(unused_mut))]
                 let mut force = false;
                 let mut next = Instant::now() + Duration::from_secs(20);
                 let mut deferred = 0u32;
@@ -1733,6 +1735,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     let complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
                     let after_update = complete != seen_complete;
                     seen_complete = complete;
+                    #[cfg(feature = "lab")]
                     if LAB_SAVE_NOW.swap(false, Relaxed) { force = true; }
                     if !after_update && !force && Instant::now() < next { continue; }
                     // (free, lowest free since boot, largest free block, failures)
