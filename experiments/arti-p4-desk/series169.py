@@ -14,7 +14,9 @@ Plans, in the series' order:
   w169   the same boot, warm: under the load READY, first_circuit (3), relay_connect (3), dir_stored; the stored directory is read before
          the load comes on (14 s after the start)
   v169   forced saves under the load, stopped in the slot part (3) and in the compact part (3; the load comes on 9 s into the save)
+  g169   install with --hold, `comreset`, warm: w169 without its last stop
   n169   without load: three stop/wipe/start cycles, then `torupdatefull` with its save
+  x169   the card store cleared, one more cold start, its first save stopped while the snapshot is collected
   f169   four stops in first_circuit on the running board
 """
 import sys
@@ -38,7 +40,7 @@ ON, OFF = "send:dispload on 3000 15000", "send:dispload off"
 
 def quick(where, n=0, before=14):
     """The restart after the last stop reads the stored directory without the load; the load is on well before the stop."""
-    return [OFF, f"send:torstopat {where} {n} 0 1", f"sleep:{before}", ON, "wait:R_at:600", "sleep:3"]
+    return ["sleep:3", OFF, "sleep:1", f"send:torstopat {where} {n} 0 1", f"sleep:{max(before - 4, 1)}", ON, "wait:R_at:600", "sleep:3"]
 
 
 def saved(where, n, before=0):
@@ -50,7 +52,7 @@ def saved(where, n, before=0):
 
 def first_save(where, n):
     """A cold start without the load to READY, the load on, the first save stopped at `where`."""
-    return [f"send:torstopat {where} {n} 0 1", "wait:R_ready:900", ON, "wait:R_at:900", OFF, "sleep:2"]
+    return ["sleep:3", f"send:torstopat {where} {n} 0 1", "wait:R_ready:900", ON, "wait:R_at:900", OFF, "sleep:2"]
 
 
 s.PLANS = {
@@ -76,6 +78,11 @@ s.PLANS = {
     "v169": (["sleep:2", "send:cpusample on", OFF, "sleep:3",
               *saved("@slot_cons", 3), *saved("@slot", 500), *saved("@slot", 5000),
               *saved("@compact", 2, 9), *saved("@compact", 60, 9), *saved("@compact_read", 1, 9), *FIG, *STK, "sleep:3"], 60, False),
+    "x169": (["sleep:2", OFF, *s.CLEAR, "sleep:3", "send:torgo", *first_save("@snap_collect", 2)[1:-1], "sleep:4", *FIG], 30, False),
+    "g169": (["comreset", "wait:R_ready:300", "sleep:6", "send:cpusample on", "send:torstopprof 1", "sleep:1", ON, "sleep:6", *at("ready"),
+              *[x for _ in range(3) for x in quick("first_circuit")],
+              *[x for n in (0, 500, 1500) for x in quick("relay_connect", n)],
+              OFF, "wait:R_ready:900", "sleep:8", *FIG, *STK], 60, True),
     "n169": (["sleep:2", OFF, "sleep:5", *FIG,
               *[x for _ in range(3) for x in ("send:torarenastop", "wait:R_ready:400", "sleep:8", *FIG)],
               "send:torupdatefull", "wait:R_updating:330", "wait:R_update:300", "wait:R_saved:400", "sleep:5", *FIG, *STK,
