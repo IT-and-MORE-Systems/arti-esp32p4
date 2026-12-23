@@ -1906,8 +1906,14 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     if let Some(owner) = lock(&last_owner).take() {
         #[cfg(feature = "lab")]
         let before = owner.stats().map_or(0, |w| w.writes);
+        // A stop in the start drops Arti's unfinished bootstrap, and that gives the
+        // state's lock back: taken again for this write, or what was staged before
+        // would be refused and lost.
+        use tor_persist::StateMgr as _;
+        let again = !owner.can_store() && owner.try_lock().is_ok_and(|l| l.held());
         // The Phone hears of it only if the write failed.
         if owner.write_at_once().is_err() { sink.emit(json!({"event":"state_last","ok":false})); }
+        if again { let _ = owner.unlock(); }
         #[cfg(feature = "lab")]
         {
             let wrote = owner.stats().map_or(0, |w| w.writes).saturating_sub(before);
