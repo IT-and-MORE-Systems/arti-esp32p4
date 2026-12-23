@@ -287,6 +287,17 @@ fn stop_steps() -> Value { json!(STOP_STEPS.iter().map(|a| { let v = a.load(Rela
 #[inline(always)]
 fn stop_step(_i: usize) {}
 
+/// #169: runs `f` when dropped.
+struct OnDrop<F: FnMut()>(F);
+impl<F: FnMut()> Drop for OnDrop<F> { fn drop(&mut self) { (self.0)() } }
+fn scopeguard<F: FnMut()>(f: F) -> OnDrop<F> { OnDrop(f) }
+/// #169: the save thread's look at a stop between its steps.
+fn saver_stopped() -> bool {
+    #[cfg(feature = "lab")]
+    if arti_client::lab_observe::prof::stoptrace::off() & 4 != 0 { return false; }
+    arti_client::lab_observe::prof::cancel::is_set()
+}
+
 /// #158: the body decoder's read-back cache once a directory is live (a
 /// refresh's full consensus next to the directory in use; 2 MiB at a start).
 const REFRESH_BODY_CACHE: usize = 512 * 1024;
@@ -294,6 +305,39 @@ const REFRESH_BODY_CACHE: usize = 512 * 1024;
 /// #158 LAB: the next check of the snapshot thread saves the directory in use
 /// as a new generation (forced: also when it is not newer than the stored one).
 static LAB_SAVE_NOW: AtomicBool = AtomicBool::new(false);
+
+// #169 (sg_tor_reap.c): frees the threads of Tor that have ended.
+unsafe extern "C" { fn sgtor_threads_reap() -> u32; }
+
+/// #169 LAB: stop place `p` (`stoptrace::at`) reached after `skip` passes.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_aim(p: u8, skip: u32) { arti_client::lab_observe::prof::stoptrace::aim(p, skip); }
+/// #169 LAB: whether it was.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_aim_hit() -> bool { arti_client::lab_observe::prof::stoptrace::hit() }
+/// #169 LAB: parts of the fix switched off for a comparison (1 looks, 4 wakes;
+/// 2 is the C side's thread freeing).
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_stop_off(bits: u8) { arti_client::lab_observe::prof::stoptrace::set_off(bits); }
+/// #169 LAB: the work that ran across the last stop, as JSON into `out` (no heap
+/// of Tor's is kept); called once Tor has stopped.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_stop_trace(out: *mut u8, n: usize) -> usize {
+    let _call = crate::stopped::call_always();
+    let s = json!(arti_client::lab_observe::prof::stoptrace::rows()).to_string();
+    if out.is_null() || s.len() >= n { return 0; }
+    // SAFETY: the caller gives room for n bytes.
+    unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), out, s.len()); *out.add(s.len()) = 0; }
+    s.len()
+}
+#[cfg(feature = "lab")]
+use arti_client::lab_observe::prof::stoptrace::scope as stop_scope;
+#[cfg(not(feature = "lab"))]
+fn stop_scope(_: &'static str) {}
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_lab_save_now() {
@@ -977,6 +1021,8 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
     arti_client::lab_observe::prof::cancel::set(true);
     arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
     let active_at_stop = cancel();
+    // #169: the session and the save thread see it now, not at their next look.
+    crate::stopped::wake();
     // Streams end now, not when the thread gets to it.
     t::uninstall();
     let end = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
@@ -995,6 +1041,8 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
             row["raised_prio"] = json!(lock(&RAISED_PRIO).clone());
             row["save_gaps"] = save_gaps();
             row["steps"] = stop_steps();
+            // #169: [work, ms it had run at the stop, ms from the stop to its end].
+            row["ran_at_stop"] = json!(arti_client::lab_observe::prof::stoptrace::rows());
         }
         s.sink.emit(row);
         st::set_svc(st::SVC_OFF);
@@ -1315,10 +1363,23 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let link = s.link.clone();
     let stop_task = stop.clone();
     let warm_start = guards.is_some() && !provision;
-    let task = tokio_rt.spawn(async move {
+    // #169: what the stop stores first, and its result (`EarlyStore`).
+    type EarlyStore<T> = Arc<Mutex<Option<T>>>;
+    let early_client: EarlyStore<_> = Arc::default();
+    let early_done: EarlyStore<Result<(), String>> = Arc::default();
+    let (early_session, early_result) = (early_client.clone(), early_done.clone());
+    let mut task = tokio_rt.spawn(async move {
         let sink = run_sink;
         let watch_sink = sink.clone();
         tokio::spawn(async move { board::watch_updates(watch_sink).await });
+        // #169: threads of Tor that ended are freed here (their stacks), not by
+        // FreeRTOS's idle task; also at every thread's start and end and by
+        // simplego_tor_stopped().
+        tokio::spawn(async { loop {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            // SAFETY: a call without arguments; it frees ended threads only.
+            unsafe { sgtor_threads_reap(); }
+        } });
         // #115 (lab): one row per consensus body: its timeline and where it waited.
         #[cfg(feature = "lab")]
         {
@@ -1348,6 +1409,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let client = warm::build(rt, Some(MEMORY_MAX))?;
         step("client_built");
         let owner = client.lab_statemgr();
+        *lock(&early_session) = Some((client.clone(), owner.clone()));
         // #096: counts for the status, once a second (relays less often).
         {
             let (client, tc, stop) = (client.clone(), tc.clone(), stop_task.clone());
@@ -1606,6 +1668,9 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             std::thread::Builder::new().name("dirsnap".into()).stack_size(stack_dirsnap()).spawn(move || {
                 let _live = crate::stopped::live();
                 let _low = lower_here();
+                // #169: a stop ends the pause below at once.
+                crate::stopped::set_saver(Some(std::thread::current()));
+                let _saver = scopeguard(|| crate::stopped::set_saver(None));
                 let pause = || std::thread::sleep(Duration::from_millis(20));
                 // #158 LAB: a forced save asked from the console (kept until it ran).
                 let mut force = false;
@@ -1616,7 +1681,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 let mut seen_complete = arti_client::lab_observe::dir::COMPLETE.load(Relaxed);
                 let held_from = Instant::now();
                 while !snap_stop.load(Relaxed) {
-                    std::thread::sleep(Duration::from_millis(500));
+                    { let _t = stop_scope("save_pause"); std::thread::park_timeout(Duration::from_millis(500)); }
+                    // #169: nothing is looked up after a stop (the store may be busy).
+                    if saver_stopped() { break; }
+                    let _t = stop_scope("save_check");
                     // #153: the start's own work is done once its microdescriptors
                     // are in and its save ran (or is not due): a refresh due
                     // meanwhile was held (tor-dirmgr lab::START_WORK) until now.
@@ -1688,6 +1756,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     }
                     next = Instant::now() + Duration::from_secs(60);
                     let forced = force;
+                    if saver_stopped() { break; }
+                    let _t = stop_scope("save_run");
                     if let Some(mut row) = warm::maybe_save(&dirs, &policy, &owner, forced, &pause) {
                         // Taken between the check and the save: check again shortly.
                         if row["event"] == "dir_save_waiting" { next = Instant::now(); waited += 1; continue; }
@@ -1717,7 +1787,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         let mut tag = 0u32;
         while !stop_task.load(Relaxed) {
             // #158: 50 ms (was 200): the stop is seen sooner.
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            // #169: and at once (`stopped::wake`).
+            if crate::stopped::pause(&stop_task, Duration::from_millis(50)).await { break; }
             let now = Instant::now();
             if now >= next_res {
                 next_res += RES_INTERVAL;
@@ -1771,16 +1842,25 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // the snapshot thread is joined after the flush (was before it).
         raise_lowered();
         stop_step(1);
-        let flush = owner.flush().map_err(|e| e.to_string());
+        // #169: the circuit manager's state first (Guards changed since the last store): its drop, the last
+        // thing of a stop, wrote it (400 ms) after everything else had ended. The service's thread began
+        // it at the stop (`EarlyStore`), also while both workers were busy; else it is done here.
+        let flush = loop {
+            if let Some((c, o)) = lock(&early_session).take() {
+                break if early_store_on() { early_store(&c, &o) } else { owner.flush().map_err(|e| e.to_string()) };
+            }
+            if let Some(r) = lock(&early_result).take() { break r; }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        };
         stop_step(2);
         // #167: not on a blocking thread: with both busy (a parse, a diff) the
         // join queued behind them.
         while !snap.is_finished() { tokio::time::sleep(Duration::from_millis(10)).await; }
         let _ = snap.join();
         stop_step(3);
+        // #169: short (115,200 baud): the resources follow in `tor_thread_end`.
         let policy_row = policy.lock().map(|p| json!({"saves":p.saves,"failures":p.failures,"last_va":p.last_va})).unwrap_or(Value::Null);
-        sink.emit(json!({"event":"tor_stopping","flush_ok":flush.is_ok(),"dir":policy_row,"transport":t::counters_json(),
-            "observe":warm::observe(),"res":sink.resources()}));
+        sink.emit(json!({"event":"tor_stopping","flush_ok":flush.is_ok(),"dir":policy_row,"transport":t::counters_json()}));
         stop_step(4);
         drop(owner);
         stop_step(5);
@@ -1788,7 +1868,16 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         stop_step(6);
         Ok::<_, anyhow::Error>(())
     });
-    let result = tokio_rt.block_on(task).unwrap_or_else(|e| Err(anyhow::anyhow!("Tor task: {e}")));
+    let result = tokio_rt.block_on(async {
+        loop {
+            tokio::select! {
+                biased;
+                r = &mut task => break r,
+                stopped = crate::stopped::pause(&stop, Duration::from_secs(3600)) => if stopped { break early_store_thread(&early_client, &early_done, &mut task).await; }
+            }
+        }
+    }).unwrap_or_else(|e| Err(anyhow::anyhow!("Tor task: {e}")));
+    *lock(&early_client) = None;
     stop_step(7);
     // #106: on a stop, blocking work still running (a parse) is not waited for
     // long; it ends on its own.
@@ -1798,6 +1887,53 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     drop(state);
     board::stacks(13);
     result
+}
+
+/// #169 LAB: the early store of the Guard state (`torstopoff 8` switches it off).
+fn early_store_on() -> bool {
+    #[cfg(feature = "lab")]
+    if arti_client::lab_observe::prof::stoptrace::off() & 8 != 0 { return false; }
+    true
+}
+
+/// #169: stores the client's state as the drop of its circuit manager does and
+/// writes it, both parts together; what changes later is written at once (it has
+/// no flush after it). The drop's own store stays.
+fn early_store<R: tor_rtcompat::Runtime>(client: &arti_client::TorClient<R>, owner: &tor_persist::DurableStateMgr) -> Result<(), String> {
+    let stored = owner.hold_writes().map_err(|e| e.to_string()).and_then(|()| client.lab_store_state().map(|_| ()));
+    // Also after an error above.
+    owner.write_at_once().map_err(|e| e.to_string()).and(stored)
+}
+
+/// #169: the stop is set: `early_store` on a thread of its own at once (the
+/// session's own look comes when a worker of the runtime is free, up to a second
+/// later under a load), then the session's end. Without memory for the thread the
+/// session does it.
+async fn early_store_thread<R: tor_rtcompat::Runtime, T>(
+    client: &Arc<Mutex<Option<(Arc<arti_client::TorClient<R>>, tor_persist::DurableStateMgr)>>>, done: &Arc<Mutex<Option<Result<(), String>>>>,
+    task: &mut tokio::task::JoinHandle<T>,
+) -> Result<T, tokio::task::JoinError> {
+    let mut thread = None;
+    let taken = if early_store_on() { lock(client).take() } else { None };
+    if let Some((c, o)) = taken {
+        // Kept until the thread runs: a spawn that fails gives them back.
+        let hand = Arc::new(Mutex::new(Some((c, o))));
+        let (h, d) = (hand.clone(), done.clone());
+        board::thread_next(c"tor-flush", 48 * 1024);
+        match std::thread::Builder::new().name("flush".into()).stack_size(48 * 1024).spawn(move || {
+            let _live = crate::stopped::live();
+            let Some((c, o)) = lock(&h).take() else { return };
+            let r = early_store(&c, &o);
+            drop((c, o));
+            *lock(&d) = Some(r);
+        }) {
+            Ok(t) => thread = Some(t),
+            Err(_) => { let back = lock(&hand).take(); *lock(client) = back; }
+        }
+    }
+    let r = task.await;
+    if let Some(t) = thread { let _ = t.join(); }
+    r
 }
 
 /// #112 LAB: the longest stretch a Tor thread ran between two yields (ms) and

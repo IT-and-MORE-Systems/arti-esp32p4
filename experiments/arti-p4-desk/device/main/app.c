@@ -680,15 +680,20 @@ void tor_stopped_poll(int64_t t, int64_t stopped, const char *after)
     uint32_t seen = 0;
     unsigned polls = 0;
     esp_err_t qrc;
-    while ((qrc = simplego_tor_stopped(&q)) != ESP_OK && esp_timer_get_time() - t < 10000000) {
+    /* #169: Tor's tasks left when only they were (first seen), "name state r". */
+    extern size_t sgtor_threads_left(char *out, size_t max);
+    char left[160] = "";
+    int64_t left_ms = 0;
+    while ((qrc = simplego_tor_stopped(&q)) != ESP_OK && esp_timer_get_time() - t < 20000000) {
         seen |= q.running;
         polls++;
+        if (q.running == SG_TOR_RUN_TASKS && !left[0]) { (void)sgtor_threads_left(left, sizeof left); left_ms = (esp_timer_get_time() - t) / 1000; }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
     printf("SG156 {\"event\":\"tor_stopped\",\"after\":\"%s\",\"rc\":%d,\"ms\":%" PRId64 ",\"after_stop_return_ms\":%" PRId64 ","
-           "\"seen\":%u,\"polls\":%u,\"running\":%u,\"tasks\":%u,\"threads\":%u,\"dir_work\":%u}\n", after, (int)qrc,
+           "\"seen\":%u,\"polls\":%u,\"running\":%u,\"tasks\":%u,\"threads\":%u,\"dir_work\":%u,\"tasks_only\":\"%s\",\"tasks_only_ms\":%" PRId64 "}\n", after, (int)qrc,
            (esp_timer_get_time() - t) / 1000, (esp_timer_get_time() - stopped) / 1000, (unsigned)seen, polls,
-           (unsigned)q.running, (unsigned)q.tasks, (unsigned)q.threads, (unsigned)q.dir_work);
+           (unsigned)q.running, (unsigned)q.tasks, (unsigned)q.threads, (unsigned)q.dir_work, left, left_ms);
 }
 /* #113 lab: stop Tor, show the region (nothing of Tor may be left in it),
  * start again in the same boot. */
@@ -747,6 +752,9 @@ static void torcancel(void)
 static QueueHandle_t tor_jobs;
 /* #167 lab (lab167.c): a stop at a chosen moment. */
 extern void lab167_stop_case(char phase, uint32_t ms, bool net, bool restart);
+/* #169 lab (lab169.c): a stop aimed at a phase or a place. */
+extern bool lab169_line(const char *line, uint8_t *job);
+extern void lab169_stop_at(void);
 static char case_phase; static uint32_t case_ms; static bool case_net, case_restart;
 static void tor_job_task(void *arg)
 {
@@ -787,6 +795,7 @@ static void tor_job_task(void *arg)
         }
         else if (job == 26) torcancel();
         else if (job == 37) lab167_stop_case(case_phase, case_ms, case_net, case_restart);   /* #167 lab */
+        else if (job == 38) lab169_stop_at();   /* #169 lab */
         else if (job == 24) printf("SG105 {\"event\":\"tornewcirc\",\"rc\":%d,\"ms\":%lld}\n", sgtor_new_circuits(),
                                     (long long)(esp_timer_get_time() / 1000));
         else if (job == 23) printf("SG108 {\"event\":\"torstart\",\"rc\":%d}\n", simplego_tor_start());
@@ -833,6 +842,11 @@ static void console_line(char *line)
             case_phase = p; case_ms = ms; case_net = net != 0; case_restart = again != 0;
             tor_job(37);
         } else puts("SG167 {\"event\":\"torstopcase_refused\"}");
+    }
+    else if (strncmp(line, "torstopat ", 10) == 0 || strncmp(line, "torstopoff ", 11) == 0 || strncmp(line, "torstopprof ", 12) == 0) {   /* #169 lab */
+        uint8_t job = 0;
+        if (!lab169_line(line, &job)) puts("SG169 {\"event\":\"torstopat_refused\"}");
+        else if (job) tor_job(job);
     }
     else if (strcmp(line, "sdinfo") == 0) tor_job(16);
     else if (strcmp(line, "sdformat") == 0) tor_job(17);

@@ -56,6 +56,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include "sdkconfig.h"
 #include "esp_attr.h"
@@ -794,6 +795,7 @@ static bool tor_thread(const char *task)
 
 /* #137 (sg_tor_sync.c): is p one of the region's blocks; is the calling task
  * one of Tor's threads (named by sgtor_thread_next) while a region is on. */
+bool sgtor_region_tor_name(const char *name) { return name && tor_thread(name); }   /* #169, sg_tor_reap.c */
 bool sgtor_region_holds(const void *p) { return atomic_load(&R.on) && in_region(p); }
 bool sgtor_region_tor_task(void)
 {
@@ -965,11 +967,20 @@ static void region_walk(sgtor_walk_t *w)
     if (large_on()) heap_caps_walk(SGTOR_CAP_LARGE, region_walker, w);
 }
 
-/* Tor's threads that still exist (running, or ended and waiting for the idle
- * task to free their stack); -1 without FreeRTOS trace facility. #167: 1 if the
- * tasks cannot be listed: unknown counts as still running. */
+/* #169 (sg_tor_reap.c): frees Tor's ended threads here and now; the threads
+ * whose stack and control block are not freed yet. None in host tests without it. */
+extern unsigned sgtor_threads_reap(void) __attribute__((weak));
+extern unsigned sgtor_threads_unreaped(void) __attribute__((weak));
+
+/* Tor's threads that still exist (running, or ended with their stack not freed
+ * yet); -1 without FreeRTOS trace facility. #167: 1 if the
+ * tasks cannot be listed: unknown counts as still running. #169: the ended ones
+ * are freed first, and one whose stack is not freed counts although FreeRTOS's
+ * list no longer has it. */
 static int tor_threads_alive(void)
 {
+    if (sgtor_threads_reap) (void)sgtor_threads_reap();
+    int held = sgtor_threads_unreaped ? (int)sgtor_threads_unreaped() : 0;
 #if CONFIG_FREERTOS_USE_TRACE_FACILITY
     UBaseType_t n = 0;
     TaskStatus_t *tasks = task_list(&n);
@@ -980,10 +991,33 @@ static int tor_threads_alive(void)
         else if (in_region(tasks[i].pxStackBase)) alive++;   /* a stack in the region: Tor's */
     }
     __real_heap_caps_free(tasks);
-    return alive;
+    return alive > held ? alive : held;
 #else
-    return -1;
+    return held ? held : -1;
 #endif
+}
+
+/* #169 (lab rows): what of Tor is in the task list: "name state r" per task
+ * (state: eTaskState, 4 = deleted, its stack waits for the idle task; r: the
+ * stack is in the region); returns the number of them. */
+size_t sgtor_threads_left(char *out, size_t max)
+{
+    size_t left = 0, at = 0;
+    if (max) out[0] = 0;
+#if CONFIG_FREERTOS_USE_TRACE_FACILITY
+    UBaseType_t n = 0;
+    TaskStatus_t *tasks = task_list(&n);
+    if (!tasks) return 0;
+    for (UBaseType_t i = 0; i < n; i++) {
+        bool in = in_region(tasks[i].pxStackBase);
+        if (!in && !tor_thread(tasks[i].pcTaskName)) continue;
+        left++;
+        int w = at < max ? snprintf(out + at, max - at, "%s%s %d%s", at ? "," : "", tasks[i].pcTaskName, (int)tasks[i].eCurrentState, in ? " r" : "") : 0;
+        if (w > 0) at += (size_t)w;
+    }
+    __real_heap_caps_free(tasks);
+#endif
+    return left;
 }
 
 /* #156: the Rust side's view (board_smp.rs sgtor_service_stopped, set by
