@@ -1049,6 +1049,11 @@ under full load is slow (known points below).
 - **#161:** an `x-zstd` consensus or diff is decoded block by block into the card file, with the history beyond one block kept on the card;
   `x-zstd` microdescriptor batches are decoded in 64 KiB pieces. The local `zstd-sys` carries a patch of about 60 lines for that.
 
+**Correction (#168):** two statements above are wrong. "Read back by row index" (#158) is not about the consensus: picking by row index is
+**relay selection** (`NetDir::pick_relay` and `pick_n_relays` choose among row numbers instead of collecting every relay). The consensus file
+is read back through the 512 KiB cache. And the 256 KiB spare vector was that relay selection's; it was removed in **#158**, not in #160.
+#160 made the microdescriptor index exactly sized (about 0.4 MB less at every peak).
+
 ### 32.4 Known points
 
 - **One stop under full #115 load took 2.3 s, `tor_stopped` 2.7 s** (#162 case B: cold start under load, stop 90 s after READY, save thread
