@@ -70,6 +70,7 @@ fn step(name: &'static str) {
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
+    let _call = crate::stopped::call_always();
     let tag = if tag.is_null() { "" } else { unsafe { std::ffi::CStr::from_ptr(tag) }.to_str().unwrap_or("") };
     let h = crate::alloc::heap();
     let c = board::c_heap();
@@ -90,6 +91,7 @@ pub extern "C" fn sgtor_service_mem_row(tag: *const std::ffi::c_char) {
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_dir_update(full: bool) {
+    let _call = crate::stopped::call_always();
     if full { arti_client::lab_observe::dir::force_full_update() } else { arti_client::lab_observe::dir::force_update() }
     svc().sink.emit(json!({"event":"dir_update_asked","full":full,"ms":boot_ms()}));
 }
@@ -118,12 +120,12 @@ fn prof_row(tag: &str) -> Value {
 /// timing and state (console "torhw"; runs on the console's job worker).
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
-pub extern "C" fn sgtor_service_hw_row() { svc().sink.emit(super::hw::report()); }
+pub extern "C" fn sgtor_service_hw_row() { let _call = crate::stopped::call_always(); svc().sink.emit(super::hw::report()); }
 
 /// #097 lab: the profile row now (console "torprof").
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
-pub extern "C" fn sgtor_service_prof_row() { svc().sink.emit(prof_row("asked")); }
+pub extern "C" fn sgtor_service_prof_row() { let _call = crate::stopped::call_always(); svc().sink.emit(prof_row("asked")); }
 
 const SOCKET_SLOTS: usize = 8;
 /// #106: the stack of each of the runtime's threads (PSRAM), and the PSRAM the
@@ -152,6 +154,8 @@ unsafe extern "C" {
     fn sgtor_label_set(a: u8) -> u8;
     /// #156: simplego_tor_stopped() and the wipe ask the Rust side (sg_tor_arena.c).
     fn sgtor_set_stopped_probe(f: extern "C" fn(*mut u32, usize) -> u32);
+    /// #167: the wipe holds the device's calls into Tor off while it runs.
+    fn sgtor_set_wipe_hold(f: extern "C" fn(bool) -> bool);
 }
 fn stacks_133() -> bool { unsafe { sgtor_stacks_133() != 0 } }
 
@@ -293,6 +297,7 @@ static LAB_SAVE_NOW: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_lab_save_now() {
+    let _call = crate::stopped::call_always();
     LAB_SAVE_NOW.store(true, Relaxed);
     svc().sink.emit(json!({"event":"dir_save_asked","forced":true,"ms":boot_ms()}));
 }
@@ -440,6 +445,11 @@ pub extern "C" fn sgtor_set_start_ceiling(bytes: u32) { crate::alloc::set_ceilin
 /// Returns the Tor heap freed in bytes. Called at ready; may be called again.
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_release_start_memory() -> u32 {
+    // #167: after a stop there is nothing to release (the stop freed it).
+    let Some(_call) = crate::stopped::call() else { return 0 };
+    release_start_memory()
+}
+fn release_start_memory() -> u32 {
     let before = crate::alloc::heap().current;
     arti_client::lab_observe::dir_pre::release_all();
     let preload = arti_client::lab_observe::dir_snapshot::take_preload_unused();
@@ -456,19 +466,10 @@ pub extern "C" fn sgtor_release_start_memory() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_start_cancel(timeout_ms: u32) -> i32 {
     let end = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+    let _call = crate::stopped::call_always();
     dirflash::STOP_LOAD.store(true, Relaxed);
     let rc = sgtor_service_stop(timeout_ms);
-    // #107: the thread parsing ahead is waited for, so nothing allocates after
-    // the release below.
-    dirflash::stop_load_and_wait();
-    let mut pending = lock(&PRELOAD).take();
-    if let Some(h) = pending.take() {
-        while !h.is_finished() && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
-        if h.is_finished() { let _ = h.join(); } else { *lock(&PRELOAD) = Some(h); }
-    }
-    arti_client::lab_observe::dir_pre::release_all();
-    let _ = arti_client::lab_observe::dir_snapshot::take_preload_unused();
-    if rc == 0 && lock(&PRELOAD).is_some() { t::TIMEOUT } else { rc }
+    if !end_preload(end) && rc == 0 { t::TIMEOUT } else { rc }
 }
 
 /// #103: the start crossed its ceiling: say so, free what the start holds, stop.
@@ -490,7 +491,7 @@ fn ceiling_stop(sink: &Arc<dyn client::Sink>, at: &str) -> anyhow::Error {
         "body_to_card":arti_client::lab_observe::dir::dirclient_card::body_dir_set()}));
     let why = if hit != 0 { "the start exceeded its memory ceiling" } else { "the start needs a larger free memory block" };
     t::set_status(t::STATE_FAILED, 0, why);
-    sgtor_release_start_memory();
+    release_start_memory();
     anyhow::anyhow!(why)
 }
 
@@ -509,15 +510,14 @@ static HW_ROW: Mutex<Option<Value>> = Mutex::new(None);
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_preload() -> i32 {
     use arti_client::lab_observe::dir_snapshot;
+    let _call = crate::stopped::call_always();
+    if !clear_stop() { return -1; }
     let mut slot = lock(&PRELOAD);
     if slot.is_some() { return 0; }
-    // #153: a stop's cancellation ends with it.
-    arti_client::lab_observe::prof::cancel::set(false);
     board::register_cpu_clock();
     // #112: the start begins with this load (refusals before it do not count).
     crate::alloc::start_mark();
     let ignore = IGNORE_DIR.load(Relaxed);
-    dirflash::STOP_LOAD.store(false, Relaxed);
     dirflash::PARSE_AHEAD.store(!ignore, Relaxed);
     dirflash::early_reset();
     arti_client::lab_observe::dir_pre::set_thread_hook(|| unsafe { board::tor_task_priority(1) });
@@ -806,11 +806,71 @@ pub extern "C" fn sgtor_service_init() {
     let sink = s.sink.clone();
     t::set_logger(Box::new(move |row| sink.emit(row)));
     t::set_clock(|| boot_ms().max(0) as u64);
-    unsafe { sgtor_set_stopped_probe(sgtor_service_stopped) };
+    unsafe { sgtor_set_stopped_probe(sgtor_service_stopped); sgtor_set_wipe_hold(wipe_hold) };
+}
+
+/// #167: true: the wipe begins (false: a device call is in flight, no wipe);
+/// false: it has ended.
+extern "C" fn wipe_hold(on: bool) -> bool {
+    if on { crate::stopped::wipe_begin() } else { crate::stopped::wipe_end(); true }
+}
+
+/// #167: how long a start waits for a stopped run's last work.
+const OLD_RUN: Duration = Duration::from_secs(2);
+/// #167: before a start clears the stop: everything the stop shall end has
+/// ended, else the old run would lose its stop and go on (its session, a load,
+/// a parse on a blocking thread). False: something of it still runs.
+fn old_run_ended() -> bool {
+    if !crate::stopped::is_stopped() { return true; }
+    let end = Instant::now() + OLD_RUN;
+    loop {
+        let session = lock(&svc().running).as_ref().is_some_and(|r| !r.thread.is_finished());
+        let (bits, _, _) = crate::stopped::state();
+        if !session && bits & (crate::stopped::RUN_SESSION | crate::stopped::RUN_THREADS | crate::stopped::RUN_WORK) == 0 { return true; }
+        if Instant::now() >= end { return false; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// #167: end the load at boot (`STOP_LOAD` is set) and free what it holds;
+/// false if its thread still runs at `end` (its handle is kept).
+fn end_preload(end: Instant) -> bool {
+    // #107: the thread parsing ahead is waited for, so nothing allocates after
+    // the release below.
+    dirflash::stop_load_and_wait();
+    let pending = lock(&PRELOAD).take();
+    if let Some(h) = pending {
+        while !h.is_finished() && Instant::now() < end { std::thread::sleep(Duration::from_millis(10)); }
+        if h.is_finished() { let _ = h.join(); } else { *lock(&PRELOAD) = Some(h); }
+    }
+    arti_client::lab_observe::dir_pre::release_all();
+    let _ = arti_client::lab_observe::dir_snapshot::take_preload_unused();
+    lock(&PRELOAD).is_none()
+}
+
+/// #167: a new start's side of the stop: the old run has ended, a load that a
+/// stop cancelled is dropped (its directory was not loaded), and only then are
+/// the stop's flags cleared, all of them. False: the old run still ends.
+fn clear_stop() -> bool {
+    if !crate::stopped::is_stopped() && !dirflash::STOP_LOAD.load(Relaxed) { return true; }
+    if dirflash::STOP_LOAD.load(Relaxed) && !end_preload(Instant::now() + OLD_RUN) { return false; }
+    if !old_run_ended() { return false; }
+    // #153: a stop's cancellation ends with it.
+    arti_client::lab_observe::prof::cancel::set(false);
+    dirflash::STOP_LOAD.store(false, Relaxed);
+    STOPPING.store(false, Relaxed);
+    crate::stopped::set_stopped(false);
+    // The link state told since the stop.
+    crate::stopped::link_at_start(|up| { svc().link.set(up); });
+    true
 }
 
 fn start(provision: bool) -> i32 {
     let s = svc();
+    let _call = crate::stopped::call_always();
+    // #167: a run that is being stopped is no running one (a start then
+    // returned 0 and nothing started).
+    if !clear_stop() { return -1; }
     let mut r = lock(&s.running);
     if let Some(run) = r.as_ref() {
         if !run.thread.is_finished() { return 0; }
@@ -818,10 +878,9 @@ fn start(provision: bool) -> i32 {
     }
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
-    // #153: a stop's cancellation ends with it; the start's own work begins
-    // (a refresh waits for it, see the snapshot thread).
-    arti_client::lab_observe::prof::cancel::set(false);
-    STOPPING.store(false, Relaxed);
+    let stop3 = stop.clone();
+    // #153: the start's own work begins (a refresh waits for it, see the
+    // snapshot thread). The stop's flags were cleared above (`clear_stop`).
     arti_client::lab_observe::dir::START_WORK.store(true, Relaxed);
     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
@@ -837,6 +896,14 @@ fn start(provision: bool) -> i32 {
         let sink = svc().sink.clone();
         let rc = match session(stop2, provision) {
             Ok(()) => { st::set_svc(st::SVC_OFF); t::set_status(t::STATE_OFF, 0, "Tor off"); 0 }
+            // #167: work that a stop ended is no failure of Tor.
+            Err(_) if stop3.load(Relaxed) => {
+                sink.emit(json!({"event":"start_stopped","at":"session","ms":boot_ms()}));
+                t::uninstall();
+                st::set_svc(st::SVC_OFF);
+                t::set_status(t::STATE_OFF, 0, "Tor off");
+                0
+            }
             Err(e) => {
                 st::set_svc(st::SVC_FAILED);
                 let text = format!("{e:#}");
@@ -879,9 +946,20 @@ pub extern "C" fn sgtor_service_start_cold() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
     let s = svc();
+    let _call = crate::stopped::call_always();
     let run = lock(&s.running).take();
-    let Some(run) = run else { return 0 };
+    let Some(run) = run else {
+        crate::stopped::set_stopped(true);
+        // #167: a load at boot without a session ends too (it ran on, unseen).
+        if lock(&PRELOAD).is_none() { return 0; }
+        dirflash::STOP_LOAD.store(true, Relaxed);
+        return if end_preload(Instant::now() + Duration::from_millis(u64::from(timeout_ms))) { 0 } else { t::TIMEOUT };
+    };
     let t0 = Instant::now();
+    // #167: from here to the next start a link change is only noted, an open is
+    // refused: nothing the device does then uses Tor's heap.
+    crate::stopped::set_stopped(true);
+    dirflash::STOP_LOAD.store(true, Relaxed);
     #[cfg(feature = "lab")]
     {
         *lock(&STOP_AT) = Some(t0);
@@ -948,6 +1026,8 @@ pub extern "C" fn sgtor_service_stopped(out: *mut u32, n: usize) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_link(up: bool) {
+    // #167: after a stop only noted (outside Tor's heap); the next start takes it.
+    let Some(_call) = crate::stopped::link_changed(up) else { return };
     let s = svc();
     if s.link.set(up) {
         s.sink.emit(json!({"event":"link","up":up,"res":s.sink.resources()}));
@@ -967,6 +1047,7 @@ pub extern "C" fn sgtor_service_link(up: bool) {
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_check_targets() {
+    let _call = crate::stopped::call_always();
     let s = svc();
     let targets: Vec<std::net::SocketAddr> = lock(&s.wire.targets).iter().copied().collect();
     let client = lock(&s.client).clone();
@@ -1006,6 +1087,11 @@ pub extern "C" fn sgtor_service_heap(out: *mut u64, n: usize) -> usize {
 /// Memory and transport counters, on demand (console) and every 60 s.
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_report(tag: u32) {
+    // #167: a lab console asks for it after a stop too (never beside a wipe).
+    #[cfg(feature = "lab")]
+    let _call = crate::stopped::call_always();
+    #[cfg(not(feature = "lab"))]
+    let Some(_call) = crate::stopped::call() else { return };
     let s = svc();
     let st = t::status();
     s.sink.emit(json!({"event":"tor_res","tag":tag,"state":st.state,"progress":st.progress,
@@ -1016,6 +1102,7 @@ pub extern "C" fn sgtor_service_report(tag: u32) {
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_clock_row() {
+    let _call = crate::stopped::call_always();
     let s = svc();
     let c = lock(&s.clock).clone();
     let row = match c { Some(c) => timesync::row(&c, "asked"), None => json!({"event":"clock","tag":"asked","clock":Value::Null}) };
@@ -1045,6 +1132,7 @@ pub extern "C" fn sgtor_service_ignore_dir(on: bool) { IGNORE_DIR.store(on, Rela
 /// circuit. The Guards stay. 0, or -1 if Tor is not running.
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_service_new_circuits() -> i32 {
+    let Some(_call) = crate::stopped::call() else { return -1 }; // #167
     let s = svc();
     let Some(c) = lock(&s.client).clone() else { return -1 };
     if !c.lab_new_circuits() { return -1; }
@@ -1069,7 +1157,9 @@ pub extern "C" fn sgtor_service_is_tor_target(ip_be: u32, port: u16) -> bool {
 pub extern "C" fn sgtor_status_raw(out: *mut st::Raw, size: usize) -> bool {
     if out.is_null() || size != st::RAW_SIZE { return false; }
     let mut r = st::get();
-    if let Some(tc) = lock(&svc().clock).clone() {
+    // #167: the clock's record is the session's (in Tor's heap): not after a stop.
+    let call = crate::stopped::call();
+    if let Some(tc) = call.as_ref().and_then(|_| lock(&svc().clock).clone()) {
         let c = lock(&tc);
         let (g, f) = c.kinds();
         r.clock_heard = u16::try_from(g + f).unwrap_or(u16::MAX);
@@ -1078,6 +1168,7 @@ pub extern "C" fn sgtor_status_raw(out: *mut st::Raw, size: usize) -> bool {
             r.clock_spread_ms = i32::try_from(e.spread_ms).unwrap_or(i32::MAX);
         }
     }
+    drop(call);
     let circ = &arti_client::lab_observe::circ::OPEN;
     r.circ_open = circ.load(Relaxed);
     // #133: kilobytes since boot (wrapping) for the estimate's consensus
@@ -1153,13 +1244,24 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
     let preloaded = lock(&PRELOAD).take();
     // #112: without a preload the start begins here.
     if preloaded.is_none() { crate::alloc::start_mark(); }
+    // #167: a stop during the first reads of the stored directory (each ends
+    // at its own next look).
+    let stopped_at = |at: &str| {
+        sink.emit(json!({"event":"start_stopped","at":at,"ms":boot_ms()}));
+        Ok(())
+    };
     let (early, dir_load) = match preloaded {
-        Some(h) => (dirflash::early_wait(), Err(h)),
+        Some(h) => match dirflash::early_wait(&stop) {
+            Some(e) => (e, Err(h)),
+            None => return stopped_at("dir_index"),
+        },
         None => {
             board::thread_next(c"tor-dirload", 48 * 1024);
-            let r: DirLoad = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
-                .spawn(|| { let _live = crate::stopped::live(); let _low = lower_here(); dirflash::load(slots()) })?
-                .join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
+            let h = std::thread::Builder::new().name("dirload".into()).stack_size(48 * 1024)
+                .spawn(|| { let _live = crate::stopped::live(); let _low = lower_here(); dirflash::load(slots()) })?;
+            while !h.is_finished() && !stop.load(Relaxed) { std::thread::sleep(Duration::from_millis(20)); }
+            if stop.load(Relaxed) { return stopped_at("dir_load"); }
+            let r: DirLoad = h.join().map_err(|_| anyhow::anyhow!("directory load thread panicked"))?;
             // #096 lab: the stored directory stays in flash, Arti starts without it.
             if ignore_dir { PRELOAD_DISCARDED.store(arti_client::lab_observe::dir_snapshot::discard_preload(), Relaxed); }
             let e = dirflash::Early { slot: r.0.slot.is_some(), format: r.0.format, newest_va: r.0.newest_va };
@@ -1307,7 +1409,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     t::set_status(t::STATE_WAITING_TIME, 0, &format!("clock: {r}"));
                     sink.emit(json!({"event":"clock_not_set","attempt":attempt,"reason":r.to_string(),"code":r.code(),
                                      "connects":counters.connects.load(Relaxed),"clock":timesync::status(&tc),"res":sink.resources()}));
-                    tokio::time::sleep(RETRY).await;
+                    // #167: the retry's pause (60 s) ends at a stop.
+                    if client::until_stopped(tokio::time::sleep(RETRY), &stop_task).await.is_none() { return Ok(()); }
                 }
             }
         };
@@ -1403,8 +1506,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // is dropped, the Guard state flushed.
         let boot = tokio::select! {
             b = client::until_stopped(client::bootstrap(&client, &sink, false), &stop_task) => match b {
-                Some(b) => b,
-                None => {
+                // #167: a stop seen inside the directory's work first ends the
+                // bootstrap with an error: that is this stop.
+                Some(b) if !stop_task.load(Relaxed) => b,
+                _ => {
                     progress.abort();
                     let _ = owner.flush();
                     sink.emit(json!({"event":"start_stopped","at":"bootstrap","ms":boot_ms()}));
@@ -1430,8 +1535,18 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     if crate::alloc::memory_stop() { return; }
                 }
             };
+            // #167: and on a stop, as the bootstrap's (it was looked at only
+            // between two waits: up to 600 s).
             let waited = tokio::select! {
-                w = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)) => w,
+                w = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600), &stop_task) => match w {
+                    Some(w) => w,
+                    None => {
+                        progress.abort();
+                        let _ = owner.flush();
+                        sink.emit(json!({"event":"start_stopped","at":"consensus","ms":boot_ms()}));
+                        return Ok(());
+                    }
+                },
                 () = mem_watch => { progress.abort(); return Err(ceiling_stop(&sink, "consensus")); }
             };
             match waited {
@@ -1480,7 +1595,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         sink.emit(json!({"event":"start_stages","stages":board::stage_log(),"peak_since_last":crate::alloc::stage_take(),
             "pack":arti_client::lab_observe::dir_pack::stats(),"ms":boot_ms()}));
         crate::alloc::set_ceiling(0);
-        sgtor_release_start_memory();
+        release_start_memory();
 
         // 4. Snapshot thread: every newer consensus is saved (the bootstrap's too).
         let snap_stop = Arc::new(AtomicBool::new(false));
@@ -1658,7 +1773,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         stop_step(1);
         let flush = owner.flush().map_err(|e| e.to_string());
         stop_step(2);
-        let _ = tokio::task::spawn_blocking(move || snap.join()).await;
+        // #167: not on a blocking thread: with both busy (a parse, a diff) the
+        // join queued behind them.
+        while !snap.is_finished() { tokio::time::sleep(Duration::from_millis(10)).await; }
+        let _ = snap.join();
         stop_step(3);
         let policy_row = policy.lock().map(|p| json!({"saves":p.saves,"failures":p.failures,"last_va":p.last_va})).unwrap_or(Value::Null);
         sink.emit(json!({"event":"tor_stopping","flush_ok":flush.is_ok(),"dir":policy_row,"transport":t::counters_json(),

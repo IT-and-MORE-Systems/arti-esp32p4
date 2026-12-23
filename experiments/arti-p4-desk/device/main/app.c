@@ -673,7 +673,8 @@ static void torrestart(void)
 /* #156: wait for "fully stopped" (every Tor thread ended, nothing running),
  * every 20 ms, at most 10 s after `t` (the stop's call); `stopped`: when the
  * stop returned. One row `tor_stopped` (#161: also after `torcancelat`). */
-static void tor_stopped_poll(int64_t t, int64_t stopped, const char *after)
+void tor_stopped_poll(int64_t t, int64_t stopped, const char *after);
+void tor_stopped_poll(int64_t t, int64_t stopped, const char *after)
 {
     simplego_tor_stopped_t q = {0};
     uint32_t seen = 0;
@@ -744,6 +745,9 @@ static void torcancel(void)
 /* Rust jobs need more stack than the console task has (#086 d1-r1); they run
  * on this worker, whose 48 KiB stack is in PSRAM (no flash access). */
 static QueueHandle_t tor_jobs;
+/* #167 lab (lab167.c): a stop at a chosen moment. */
+extern void lab167_stop_case(char phase, uint32_t ms, bool net, bool restart);
+static char case_phase; static uint32_t case_ms; static bool case_net, case_restart;
 static void tor_job_task(void *arg)
 {
     (void)arg;
@@ -782,6 +786,7 @@ static void tor_job_task(void *arg)
             printf("SG112 {\"event\":\"stderr_test\",\"fd\":%d,\"probe_returned\":%u}\n", fd, r);
         }
         else if (job == 26) torcancel();
+        else if (job == 37) lab167_stop_case(case_phase, case_ms, case_net, case_restart);   /* #167 lab */
         else if (job == 24) printf("SG105 {\"event\":\"tornewcirc\",\"rc\":%d,\"ms\":%lld}\n", sgtor_new_circuits(),
                                     (long long)(esp_timer_get_time() / 1000));
         else if (job == 23) printf("SG108 {\"event\":\"torstart\",\"rc\":%d}\n", simplego_tor_start());
@@ -820,6 +825,14 @@ static void console_line(char *line)
     else if (strncmp(line, "torcancelat ", 12) == 0) {
         cancel_at_ms = (uint32_t)atoi(line + 12);
         tor_job(26);
+    }
+    else if (strncmp(line, "torstopcase ", 12) == 0) {
+        /* "torstopcase s 3000 1 0": 3 s into dir_stored, with network changes, no restart */
+        unsigned ms = 0; int net = 0, again = 0; char p = 0;
+        if (sscanf(line + 12, "%c %u %d %d", &p, &ms, &net, &again) == 4 && (p == 's' || p == 'n') && ms <= 120000) {
+            case_phase = p; case_ms = ms; case_net = net != 0; case_restart = again != 0;
+            tor_job(37);
+        } else puts("SG167 {\"event\":\"torstopcase_refused\"}");
     }
     else if (strcmp(line, "sdinfo") == 0) tor_job(16);
     else if (strcmp(line, "sdformat") == 0) tor_job(17);

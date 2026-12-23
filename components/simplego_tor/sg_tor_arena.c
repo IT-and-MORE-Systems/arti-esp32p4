@@ -802,6 +802,28 @@ bool sgtor_region_tor_task(void)
     return task && tor_thread(task);
 }
 
+#if CONFIG_FREERTOS_USE_TRACE_FACILITY
+/* #167: the task list for one caller, from the device's own PSRAM heap (never
+ * the region: not through the wrap above, which gives a Tor stack's caps the
+ * region); the caller frees it (__real_heap_caps_free). Before: one static list of 64 for every
+ * caller; with more tasks uxTaskGetSystemState() writes nothing and returns 0,
+ * which read as "no Tor task". NULL: no list (no memory, or tasks were made
+ * faster than the list grew): the caller must not take that for "none". */
+static TaskStatus_t *task_list(UBaseType_t *n)
+{
+    for (int tries = 0; tries < 4; tries++) {
+        UBaseType_t room = uxTaskGetNumberOfTasks() + 8u;
+        TaskStatus_t *t = __real_heap_caps_malloc(room * sizeof *t, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!t) t = __real_heap_caps_malloc(room * sizeof *t, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!t) return NULL;
+        *n = uxTaskGetSystemState(t, room, NULL);
+        if (*n) return t;
+        __real_heap_caps_free(t);
+    }
+    return NULL;
+}
+#endif
+
 /* Stacks: [threads of Tor with the stack in the region, their stack bytes,
  * threads of Tor with the stack outside it, their stack bytes (heap blocks
  * only), every other task's stack found in the region (expected 0)]; -1
@@ -810,8 +832,9 @@ void sgtor_region_stacks(int64_t out[5])
 {
     for (int i = 0; i < 5; i++) out[i] = -1;
 #if CONFIG_FREERTOS_USE_TRACE_FACILITY
-    static TaskStatus_t tasks[64];
-    UBaseType_t n = uxTaskGetSystemState(tasks, 64, NULL);
+    UBaseType_t n = 0;
+    TaskStatus_t *tasks = task_list(&n);
+    if (!tasks) return;   /* #167: not known (-1), never 0 */
     for (int i = 0; i < 5; i++) out[i] = 0;
     for (UBaseType_t i = 0; i < n; i++) {
         uint8_t *stack = (uint8_t *)xTaskGetStackStart(tasks[i].xHandle);
@@ -823,6 +846,7 @@ void sgtor_region_stacks(int64_t out[5])
             out[2]++; out[3] += (int64_t)sz;
         }
     }
+    __real_heap_caps_free(tasks);
 #endif
 }
 
@@ -942,17 +966,20 @@ static void region_walk(sgtor_walk_t *w)
 }
 
 /* Tor's threads that still exist (running, or ended and waiting for the idle
- * task to free their stack); -1 without FreeRTOS trace facility. */
+ * task to free their stack); -1 without FreeRTOS trace facility. #167: 1 if the
+ * tasks cannot be listed: unknown counts as still running. */
 static int tor_threads_alive(void)
 {
 #if CONFIG_FREERTOS_USE_TRACE_FACILITY
-    static TaskStatus_t tasks[64];
-    UBaseType_t n = uxTaskGetSystemState(tasks, 64, NULL);
+    UBaseType_t n = 0;
+    TaskStatus_t *tasks = task_list(&n);
+    if (!tasks) return 1;
     int alive = 0;
     for (UBaseType_t i = 0; i < n; i++) {
         if (tor_thread(tasks[i].pcTaskName)) alive++;
-        else if (in_region(xTaskGetStackStart(tasks[i].xHandle))) alive++;   /* a stack in the region: Tor's */
+        else if (in_region(tasks[i].pxStackBase)) alive++;   /* a stack in the region: Tor's */
     }
+    __real_heap_caps_free(tasks);
     return alive;
 #else
     return -1;
@@ -964,6 +991,11 @@ static int tor_threads_alive(void)
 typedef uint32_t (*sgtor_stopped_probe_t)(uint32_t *out, size_t n);
 static _Atomic(sgtor_stopped_probe_t) s_stopped_probe;
 void sgtor_set_stopped_probe(sgtor_stopped_probe_t f) { atomic_store(&s_stopped_probe, f); }
+/* #167: holds the device's calls into Tor off while the wipe runs (board_smp.rs
+ * wipe_hold); false: one is in flight. */
+typedef bool (*sgtor_wipe_hold_t)(bool on);
+static _Atomic(sgtor_wipe_hold_t) s_wipe_hold;
+void sgtor_set_wipe_hold(sgtor_wipe_hold_t f) { atomic_store(&s_wipe_hold, f); }
 static uint32_t rust_running(uint32_t *out, size_t n)
 {
     sgtor_stopped_probe_t f = atomic_load(&s_stopped_probe);
@@ -986,11 +1018,22 @@ esp_err_t simplego_tor_stopped(simplego_tor_stopped_t *out)
     return bits == 0 ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
+static esp_err_t region_wipe_held(simplego_tor_region_wipe_t *out);
 esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
     memset(out, 0, sizeof *out);
     if (!atomic_load(&R.on)) return ESP_ERR_INVALID_STATE;
+    /* #167: first the hold, then the looks: nothing can begin after them. */
+    sgtor_wipe_hold_t hold = atomic_load(&s_wipe_hold);
+    if (hold && !hold(true)) return ESP_ERR_INVALID_STATE;
+    esp_err_t rc = region_wipe_held(out);
+    if (hold) (void)hold(false);
+    return rc;
+}
+
+static esp_err_t region_wipe_held(simplego_tor_region_wipe_t *out)
+{
     int alive = tor_threads_alive();
     out->threads_alive = alive < 0 ? 0 : (size_t)alive;
     if (alive > 0) return ESP_ERR_INVALID_STATE;   /* Tor's stop has not returned yet: nothing wiped */
@@ -1074,9 +1117,9 @@ size_t sgtor_region_stack_marks(sgtor_stack_mark_t *out, size_t max)
 {
     size_t k = 0;
 #if CONFIG_FREERTOS_USE_TRACE_FACILITY
-    static TaskStatus_t tasks[64];
-    UBaseType_t n = uxTaskGetSystemState(tasks, 64, NULL);
-    for (UBaseType_t i = 0; i < n && k < max; i++) {
+    UBaseType_t n = 0;
+    TaskStatus_t *tasks = task_list(&n);
+    for (UBaseType_t i = 0; tasks && i < n && k < max; i++) {
         uint8_t *stack = (uint8_t *)xTaskGetStackStart(tasks[i].xHandle);
         bool region = stack && in_region(stack);
         if (!region && !tor_thread(tasks[i].pcTaskName)) continue;
@@ -1087,6 +1130,7 @@ size_t sgtor_region_stack_marks(sgtor_stack_mark_t *out, size_t max)
         m->min_free = (uint32_t)tasks[i].usStackHighWaterMark * (uint32_t)sizeof(StackType_t);
         m->in_region = region ? 1 : 0;
     }
+    __real_heap_caps_free(tasks);
 #else
     (void)out; (void)max;
 #endif

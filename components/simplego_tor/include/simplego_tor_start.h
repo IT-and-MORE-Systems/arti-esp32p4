@@ -207,6 +207,7 @@ esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out);
 #define SG_TOR_RUN_SESSION  0x1u   /**< the session's thread (or its handle after a stop that timed out) */
 #define SG_TOR_RUN_THREADS  0x2u   /**< threads Tor made (runtime workers and blocking threads, directory save/load threads) */
 #define SG_TOR_RUN_DIR_WORK 0x4u   /**< directory work in a long loop (a save's chunks, a parse, a diff, card files) */
+#define SG_TOR_RUN_CALL     0x10u  /**< #167: a call of the device into Tor (open, close, stop) has not returned */
 #define SG_TOR_RUN_TASKS    0x8u   /**< FreeRTOS tasks of Tor still there (named tor-*, or a stack in the region; an ended task until the idle task freed it) */
 
 typedef struct {

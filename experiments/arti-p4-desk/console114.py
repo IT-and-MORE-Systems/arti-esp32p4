@@ -34,6 +34,8 @@ import run092 as r92  # noqa: E402
 def pred(event):
     if event == "ready":
         return lambda r: r.get("event") == "phase" and r.get("phase") == "ready"
+    if event.startswith("phase="):   # #167: any phase of the status, e.g. wait:phase=dir_stored:60
+        return lambda r: r.get("event") == "phase" and r.get("phase") == event[6:]
     return lambda r: r.get("event") == event
 
 

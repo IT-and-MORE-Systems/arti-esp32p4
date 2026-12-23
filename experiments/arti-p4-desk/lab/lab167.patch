@@ -1,0 +1,1133 @@
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index 930a26a..b302d9d 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -210,7 +210,12 @@ pub mod gate {
+                     COUNTS[3].fetch_add(1, Relaxed);
+                     return false;
+                 }
+-                out = CV.wait_timeout(out, end - now).unwrap_or_else(|e| e.into_inner()).0;
++                // #167: a waiter ends at a stop (looked at every 50 ms).
++                if tor_llcrypto::lab_prof::cancel::is_set() {
++                    tor_llcrypto::lab_prof::cancel::seen();
++                    return false;
++                }
++                out = CV.wait_timeout(out, (end - now).min(Duration::from_millis(50))).unwrap_or_else(|e| e.into_inner()).0;
+             }
+         }
+         *out += n;
+diff --git a/crates/tor-dirclient/src/lib.rs b/crates/tor-dirclient/src/lib.rs
+index c26a5ab..da712f2 100644
+--- a/crates/tor-dirclient/src/lib.rs
++++ b/crates/tor-dirclient/src/lib.rs
+@@ -1162,6 +1162,8 @@ pub mod lab {
+         fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+             // #112: a yield point of the LZMA decode (per piece of input).
+             tor_llcrypto::lab_prof::yielding::tick();
++            // #167: queued input is not decoded after a stop.
++            tor_llcrypto::lab_prof::cancel::check()?;
+             while self.pos >= self.cur.len() {
+                 let t = std::time::Instant::now();
+                 let r = self.rx.recv();
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index 6caec28..70c2671 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -129,7 +129,8 @@ fn note_cache_error<R: Runtime>(
+ ) {
+     use tor_circmgr::ExternalActivity;
+ 
+-    if !problem.indicates_cache_failure() {
++    // #167 LAB: work that a stop ended is not the cache's failure.
++    if tor_llcrypto::lab_prof::cancel::is_set() || !problem.indicates_cache_failure() {
+         return;
+     }
+ 
+@@ -153,6 +154,17 @@ fn note_cache_success<R: Runtime>(circmgr: &CircMgr<R>, source: &tor_dirclient::
+     circmgr.note_external_success(source.cache_id(), ExternalActivity::DirCache);
+ }
+ 
++/// #167 LAB: once a stop is set the directory manager behaves as one that is
++/// gone (`ManagerDropped`: Arti's own quiet end of its tasks): nothing more is
++/// loaded, applied or downloaded, and no cache is blamed for it.
++pub(crate) fn lab_stopped() -> Result<()> {
++    if tor_llcrypto::lab_prof::cancel::is_set() {
++        tor_llcrypto::lab_prof::cancel::seen();
++        return Err(Error::ManagerDropped);
++    }
++    Ok(())
++}
++
+ /// Load every document in `missing` and try to apply it to `state`.
+ fn load_and_apply_documents<R: Runtime>(
+     missing: &[DocId],
+@@ -209,6 +221,7 @@ fn load_and_apply_documents<R: Runtime>(
+         }
+         None => missing,
+     };
++    lab_stopped()?;
+     // #118: microdescriptor rows from the store's checked compact form go in
+     // first; only what they leave missing goes on below (parsed ahead or texts).
+     let after_compact: Vec<DocId>;
+@@ -239,6 +252,8 @@ fn load_and_apply_documents<R: Runtime>(
+     } else {
+         missing
+     };
++    // #167: an import that a stop ended is not filled up from the texts.
++    lab_stopped()?;
+     // #097: microdescriptors parsed ahead (lab_pre) go in first; the rest
+     // takes the normal path below.
+     let rest: Vec<DocId>;
+@@ -259,6 +274,7 @@ fn load_and_apply_documents<R: Runtime>(
+                 let got: std::collections::HashSet<_> = pre.iter().flatten().map(|(_, d)| *d).collect();
+                 // #112: batch by batch; each batch is freed once registered.
+                 for batch in pre {
++                    lab_stopped()?;
+                     state.lab_add_microdescs(batch, changed);
+                 }
+                 rest = missing.iter().filter(|d| !matches!(d, DocId::Microdesc(m) if got.contains(m))).copied().collect();
+@@ -267,6 +283,7 @@ fn load_and_apply_documents<R: Runtime>(
+         }
+     };
+     for chunk in missing.chunks(CHUNK_SIZE) {
++        lab_stopped()?; // #167
+         // #097 lab: the parts are told apart by the kind of the chunk's first document.
+         let kind = match chunk.first() {
+             Some(DocId::LatestConsensus { .. }) => 0,
+@@ -279,6 +296,7 @@ fn load_and_apply_documents<R: Runtime>(
+             load_documents_from_store(chunk, &**store)?
+         };
+ 
++        lab_stopped()?; // #167
+         let _p = tor_llcrypto::lab_prof::span(16 + kind);
+         state.add_from_cache(documents, changed)?;
+     }
+@@ -310,6 +328,7 @@ fn update_state<R: Runtime>(
+     let mut changed = false;
+     trace!(attempt=%attempt_id, state=%state_desc,"Attempting to load directory information from cache.");
+     let load_result = load_once(dirmgr, state, attempt_id, &mut changed);
++    lab_stopped()?; // #167
+     trace!(attempt=%attempt_id, state=%state_desc, outcome=?load_result, "Load attempt complete.");
+     if let Err(e) = &load_result {
+         // If the load failed but the error can be blamed on a directory
+@@ -420,6 +439,7 @@ async fn perform_download<R: Runtime>(
+         futures::select_biased! {
+             outcome = download_attempt(&dirmgr, state, parallelism.into(), attempt_id, tx_usable).fuse() => {
+                 if let Err(e) = outcome {
++                    lab_stopped()?; // #167
+                     warn_report!(e, attempt=%attempt_id, "Error while downloading.");
+                     propagate_fatal_errors!(Err(e));
+                     return Ok(DownloadOutcome::DownloadFailed);
+@@ -553,6 +573,8 @@ async fn fetch_single<R: Runtime>(
+     current_netdir: Option<&NetDir>,
+     circmgr: Arc<CircMgr<R>>,
+ ) -> Result<(ClientRequest, DirResponse)> {
++    // #167: no request leaves once a stop is set.
++    lab_stopped()?;
+     // #099 lab: from here to the response, the circuit included.
+     let kind = lab_req_kind(&request);
+     tor_llcrypto::lab_prof::event("fetch_start", kind, 0);
+@@ -562,6 +584,7 @@ async fn fetch_single<R: Runtime>(
+     };
+     let outcome =
+         tor_dirclient::get_resource(request.as_requestable(), dirinfo, rt, circmgr.clone()).await;
++    lab_stopped()?; // #167
+ 
+     note_request_outcome(&circmgr, &outcome);
+     tor_llcrypto::lab_prof::event("fetch_end", kind, outcome.as_ref().map_or(0, |r| u64::from(r.status_code())));
+@@ -634,6 +657,7 @@ async fn fetch_multiple<R: Runtime>(
+                     );
+                 }
+             }
++            Err(Error::ManagerDropped) => return Err(Error::ManagerDropped), // #167
+             Err(e) => warn_report!(e, "error while downloading"),
+         }
+     }
+@@ -652,7 +676,9 @@ fn load_once<R: Runtime>(
+ ) -> Result<()> {
+     // #097: a preload started at boot is waited for here, before the first
+     // read of the cache, not when the store is made.
++    lab_stopped()?; // #167
+     crate::storage::lab_snapshot::wait_preload();
++    lab_stopped()?;
+     let missing = state.missing_docs();
+     let mut changed = false;
+     let outcome: Result<()> = if missing.is_empty() {
+@@ -694,6 +720,7 @@ pub(crate) fn load<R: Runtime>(
+         trace!(attempt=%attempt_id, state=%state.describe(), "Loading from cache");
+         let mut changed = false;
+         let outcome = load_once(dirmgr, &mut state, attempt_id, &mut changed);
++        lab_stopped()?; // #167: whatever error the ended work gave
+         {
+             let _p = tor_llcrypto::lab_prof::span(19);
+             apply_state(dirmgr, &mut state, attempt_id)?;
+@@ -752,6 +779,7 @@ async fn lab_apply_response<R: Runtime>(
+     n_errors: &mut usize,
+     prepare_off_executor: bool,
+ ) -> Result<()> {
++    lab_stopped()?; // #167
+     // #122: a consensus body decoded into a file on the card while it arrived.
+     #[cfg(feature = "lab-compact-cache")]
+     let mut dir_response = dir_response;
+@@ -805,6 +833,7 @@ async fn lab_apply_response<R: Runtime>(
+                 crate::lab::BODIES_TO_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                 let r = lab_add_file(dirmgr, state, &client_req, file, source.clone(), "body", u64::from(st.ms), st.card, 0,
+                     [st.read_back, st.block, st.cache, st.pages]).await;
++                lab_stopped()?; // #167
+                 let LabRefresh::Added(outcome, changed) = r else { return Ok(()) };
+                 if !changed {
+                     debug_assert!(outcome.is_err());
+@@ -852,7 +881,9 @@ async fn lab_apply_response<R: Runtime>(
+     let text = if consensus_req && tor_consdiff::looks_like_diff(&text)
+         && crate::storage::lab_snapshot::refresh_dir_set() && crate::lab_pre::stream_on()
+     {
+-        match lab_refresh_to_file(dirmgr, state, &client_req, text, source.clone()).await {
++        let r = lab_refresh_to_file(dirmgr, state, &client_req, text, source.clone()).await;
++        lab_stopped()?; // #167: a diff or a parse that a stop ended is no error of the cache
++        match r {
+             Err(text) => text,
+             Ok(LabRefresh::Expand(e)) => {
+                 warn_report!(e, "Error when expanding directory text");
+@@ -907,6 +938,7 @@ async fn lab_apply_response<R: Runtime>(
+         let _p = tor_llcrypto::lab_prof::span_bytes(29, text.len());
+         dirmgr.expand_response_text(&client_req, text)
+     };
++    lab_stopped()?; // #167
+     match expanded {
+         Ok(text) => {
+             if consensus_req { crate::lab::stage(4); }
+@@ -946,6 +978,7 @@ async fn lab_apply_response<R: Runtime>(
+             } else {
+                 None
+             };
++            lab_stopped()?; // #167
+             let outcome = {
+                 let _p = tor_llcrypto::lab_prof::span_bytes(25 + lab_req_kind(&client_req).min(2) as usize, text.len());
+                 let pre = match prepared {
+@@ -1194,6 +1227,7 @@ async fn lab_stream_round<R: Runtime>(
+             Ok((_, response)) => {
+                 trace!("cache declined request; reported status {:?}", response.status_code());
+             }
++            Err(Error::ManagerDropped) => return Err(Error::ManagerDropped), // #167
+             Err(e) => warn_report!(e, "error while downloading"),
+         }
+     }
+@@ -1208,6 +1242,7 @@ async fn download_attempt<R: Runtime>(
+     attempt_id: AttemptId,
+     tx_usable: &mut Option<oneshot::Sender<()>>,
+ ) -> Result<()> {
++    lab_stopped()?; // #167
+     let missing = state.missing_docs();
+     let round_kind = lab_doc_kind(&missing);
+     tor_llcrypto::lab_prof::event("round_start", round_kind, missing.len() as u64);
+@@ -1296,6 +1331,7 @@ pub(crate) async fn download<R: Runtime>(
+                 let real_delay = delay.min(time_until_reset);
+                 debug!(attempt=%attempt_id, "Waiting {:?} for next download attempt...", real_delay);
+                 schedule.sleep(real_delay).await?;
++                lab_stopped()?; // #167
+ 
+                 now = upgrade_weak_ref(&dirmgr)?.runtime.wallclock();
+                 if now >= reset_time {
+@@ -1575,6 +1611,70 @@ mod test {
+         });
+     }
+ 
++    /// #167: a state that gets a useless answer every time; the stop comes
++    /// while the first one is applied.
++    struct Useless { applies: Arc<std::sync::atomic::AtomicUsize>, stop: bool }
++    impl DirState for Useless {
++        fn describe(&self) -> String { "useless".into() }
++        fn bootstrap_progress(&self) -> crate::event::DirProgress { Default::default() }
++        fn is_ready(&self, _: Readiness) -> bool { false }
++        fn can_advance(&self) -> bool { false }
++        fn missing_docs(&self) -> Vec<DocId> { vec![DocId::Microdesc(H1)] }
++        fn add_from_cache(&mut self, _: HashMap<DocId, DocumentText>, _: &mut bool) -> Result<()> { Ok(()) }
++        fn add_from_download(&mut self, _: &str, _: &ClientRequest, _: DocSource, _: Option<&Mutex<DynStore>>, _: &mut bool) -> Result<()> {
++            self.applies.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++            if self.stop { tor_llcrypto::lab_prof::cancel::set(true); }
++            Err(Error::Unwanted("useless"))
++        }
++        fn dl_config(&self) -> DownloadSchedule { DownloadSchedule::default() }
++        fn advance(self: Box<Self>) -> Box<dyn DirState> { self }
++        fn reset_time(&self) -> Option<SystemTime> { None }
++        fn reset(self: Box<Self>) -> Box<dyn DirState> { self }
++    }
++
++    /// #167: once a stop is set nothing is downloaded or applied again (it was:
++    /// "Diff didn't apply to input: stopped", again and again), nothing is
++    /// loaded from the cache, and when the stop is cleared (the next start) all
++    /// of it works. Alone in its process: `--ignored stop_ends_the_downloads_167`.
++    #[test]
++    #[ignore]
++    fn stop_ends_the_downloads_167() {
++        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
++        use tor_llcrypto::lab_prof::cancel;
++        tor_rtcompat::test_with_one_runtime!(|rt| async {
++            let now = rt.wallclock();
++            let (_tempdir, mgr) = new_mgr(rt.clone());
++            let (mut schedule, _handle) = TaskSchedule::new(rt);
++            *CANNED_RESPONSE.lock().unwrap() = vec!["x".to_owned()];
++            {
++                let mut store = mgr.store_if_rw().unwrap().lock().unwrap();
++                for h in [H2, H3, H4, H5] {
++                    store.store_microdescs(&[("ignore", &h)], now).unwrap();
++                }
++            }
++            let mgr = Arc::new(mgr);
++            let id = AttemptId::next();
++            let applies = Arc::new(AtomicUsize::new(0));
++            // The stop during the first apply: no second download.
++            let mut state: Box<dyn DirState> = Box::new(Useless { applies: applies.clone(), stop: true });
++            let r = super::download(Arc::downgrade(&mgr), &mut state, &mut schedule, id, &mut None).await;
++            assert_eq!(applies.load(SeqCst), 1, "applied again after the stop");
++            assert!(matches!(r, Err(Error::ManagerDropped)), "{r:?}");
++            // Set before: not even one, and nothing from the cache.
++            let mut state: Box<dyn DirState> = Box::new(Useless { applies: applies.clone(), stop: false });
++            let r = super::download(Arc::downgrade(&mgr), &mut state, &mut schedule, id, &mut None).await;
++            assert!(matches!(r, Err(Error::ManagerDropped)), "{r:?}");
++            assert_eq!(applies.load(SeqCst), 1, "downloaded after the stop");
++            assert!(matches!(super::load(&mgr, Box::new(DemoState::new1()), id), Err(Error::ManagerDropped)));
++            // The next start.
++            cancel::set(false);
++            *CANNED_RESPONSE.lock().unwrap() = vec![hex::encode(H1)];
++            let mut state: Box<dyn DirState> = Box::new(DemoState::new1());
++            super::download(Arc::downgrade(&mgr), &mut state, &mut schedule, id, &mut None).await.unwrap();
++            assert!(state.is_ready(Readiness::Complete));
++        });
++    }
++
+     #[test]
+     fn partly_in_cache() {
+         // Let's try bootstrapping with all of phase1 and part of
+diff --git a/crates/tor-dirmgr/src/lab_pre.rs b/crates/tor-dirmgr/src/lab_pre.rs
+index f464081..1440ca1 100644
+--- a/crates/tor-dirmgr/src/lab_pre.rs
++++ b/crates/tor-dirmgr/src/lab_pre.rs
+@@ -100,6 +100,10 @@ pub fn microdescs<'a>(texts: impl IntoIterator<Item = (MdDigest, &'a str)>) {
+     let _busy = tor_llcrypto::lab_prof::yielding::busy();
+     for (key, text) in texts {
+         tor_llcrypto::lab_prof::yielding::tick();
++        if tor_llcrypto::lab_prof::cancel::is_set() {
++            tor_llcrypto::lab_prof::cancel::seen();
++            return; // #167
++        }
+         let _p = tor_llcrypto::lab_prof::span_bytes(24, text.len());
+         let parsed = parse2::parse_netdoc::<Microdesc>(&ParseInput::new(text, &filename));
+         let Ok(mut md) = parsed else {
+@@ -160,7 +164,10 @@ pub fn microdescs_counts() -> (u32, u32, u32) {
+ pub(crate) fn microdescs_take(wanted: &[MdDigest]) -> Vec<Vec<(Microdesc, MdDigest)>> {
+     let mut g = lock();
+     while g.as_ref().is_some_and(|p| p.running) {
+-        g = MD_DONE.wait(g).unwrap_or_else(|p| p.into_inner());
++        if tor_llcrypto::lab_prof::cancel::is_set() {
++            return Vec::new(); // #167
++        }
++        g = MD_DONE.wait_timeout(g, std::time::Duration::from_millis(50)).unwrap_or_else(|p| p.into_inner()).0;
+     }
+     let Some(pre) = g.as_mut() else { return Vec::new() };
+     let mut list = std::mem::take(&mut pre.list);
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 9cfaa2a..eac4d6c 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -769,6 +769,10 @@ impl<R: Runtime> DirMgr<R> {
+                 trace!(attempt=%attempt_id, ?try_num, ?outcome, "Download is over.");
+ 
+                 if let Err(err) = outcome {
++                    // #167: the end of a stopped (or dropped) manager, not a failed download.
++                    if matches!(err, Error::ManagerDropped) {
++                        return Err(err);
++                    }
+                     if state.is_ready(Readiness::Usable) {
+                         usable = true;
+                         info_report!(
+@@ -1365,6 +1369,8 @@ enum Readiness {
+ /// Try to upgrade a weak reference to a DirMgr, and give an error on
+ /// failure.
+ fn upgrade_weak_ref<T>(weak: &Weak<T>) -> Result<Arc<T>> {
++    // #167 LAB: a stopped manager is a dropped one (see `lab_stopped`).
++    bootstrap::lab_stopped()?;
+     Weak::upgrade(weak).ok_or(Error::ManagerDropped)
+ }
+ 
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index 088935a..2fb5087 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -685,6 +685,8 @@ impl<R: Runtime> GetConsensusState<R> {
+             Ok(s) => s,
+             Err(e) => {
+                 crate::lab_pre::stream_record(None, Some(e.to_string()), t.elapsed().as_millis() as u64);
++                // #167: a stop is no corruption of the store.
++                crate::bootstrap::lab_stopped()?;
+                 return Err(Error::CacheCorruption("stored consensus does not check (streamed)"));
+             }
+         };
+@@ -1024,6 +1026,7 @@ impl<R: Runtime> DirState for GetCertsState<R> {
+         let source = DocSource::LocalCache;
+         let mut nonfatal_error = None;
+         for id in &self.missing_docs() {
++            crate::bootstrap::lab_stopped()?; // #167: per certificate (two RSA checks each)
+             if let Some(cert) = docs.get(id) {
+                 let text = cert.as_str().map_err(Error::BadUtf8InCache)?;
+                 let filename = source.for_parse_input();
+@@ -1043,6 +1046,7 @@ impl<R: Runtime> DirState for GetCertsState<R> {
+                 }
+             }
+         }
++        crate::bootstrap::lab_stopped()?; // #167
+         if *changed {
+             self.try_checking_sigs()?;
+         }
+@@ -1121,6 +1125,7 @@ impl<R: Runtime> DirState for GetCertsState<R> {
+             }
+         }
+ 
++        crate::bootstrap::lab_stopped()?; // #167
+         if *changed {
+             self.try_checking_sigs()?;
+         }
+@@ -1501,6 +1506,11 @@ impl<R: Runtime> GetMicrodescsState<R> {
+         for md in mds {
+             // #112: a yield point.
+             tor_llcrypto::lab_prof::yielding::tick();
++            // #167: a stop ends it here (the rest stay missing; nobody uses it).
++            if tor_llcrypto::lab_prof::cancel::is_set() {
++                tor_llcrypto::lab_prof::cancel::seen();
++                return;
++            }
+             if is_partial {
+                 self.newly_listed.push(*md.digest());
+             }
+@@ -1543,6 +1553,9 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+             if taken > 0 {
+                 *changed = true;
+             }
++            if tor_llcrypto::lab_prof::cancel::is_set() {
++                return Some(res); // #167: no directory is made after a stop
++            }
+             self.partial.upgrade_if_necessary();
+             if self.partial.n_missing() == 0 {
+                 tor_llcrypto::lab_prof::mark(3);
+@@ -1626,6 +1639,7 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+     ) -> Result<()> {
+         let mut microdescs = Vec::new();
+         for (id, text) in docs {
++            crate::bootstrap::lab_stopped()?; // #167
+             if let DocId::Microdesc(digest) = id {
+                 let filename = DocSource::LocalCache.for_parse_input();
+                 let input =
+diff --git a/crates/tor-dirmgr/src/storage/lab_pack.rs b/crates/tor-dirmgr/src/storage/lab_pack.rs
+index b2a7ea7..571527c 100644
+--- a/crates/tor-dirmgr/src/storage/lab_pack.rs
++++ b/crates/tor-dirmgr/src/storage/lab_pack.rs
+@@ -140,6 +140,11 @@ fn deflate_chunked(c: &mut CompressorOxide, input: &[u8]) -> Option<ZStream> {
+             chunks.push(ch);
+         }
+         tor_llcrypto::lab_prof::yielding::tick_now();
++        // #167: not deflated further after a stop (the text stays as it is).
++        if tor_llcrypto::lab_prof::cancel::is_set() {
++            tor_llcrypto::lab_prof::cancel::seen();
++            return None;
++        }
+         let ch = chunks.last_mut()?;
+         let pos = ch.len();
+         ch.resize(ch.capacity(), 0);
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 627ee12..8dbf702 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -1074,7 +1074,17 @@ fn wait_preload_quiet() {
+ /// #097 lab: before the cache is read: wait for a pending preload, and give its
+ /// snapshot to a store that was made while it ran.
+ pub(crate) fn wait_preload() {
+-    wait_preload_quiet();
++    {
++        // #167: a stop is looked at every 50 ms (the preload may have most of
++        // its work left); the caller ends then.
++        let mut p = PRELOAD_PENDING.lock().unwrap_or_else(|p| p.into_inner());
++        while *p {
++            if tor_llcrypto::lab_prof::cancel::is_set() {
++                return;
++            }
++            p = PRELOAD_DONE.wait_timeout(p, std::time::Duration::from_millis(50)).unwrap_or_else(|p| p.into_inner()).0;
++        }
++    }
+     if LATE.swap(false, std::sync::atomic::Ordering::SeqCst) {
+         let Some(ram) = take_preloaded() else { return };
+         let Some(store) = LIVE.lock().ok().and_then(|l| l.as_ref().and_then(|w| w.upgrade())) else { return };
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 36f86e8..53392c1 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -1083,6 +1083,7 @@ impl CmdTables {
+         let nf = get_u32(r)?;
+         let mut families = Vec::new();
+         for _ in 0..nf {
++            tor_llcrypto::lab_prof::cancel::check()?; // #167
+             let n = get_u32(r)?;
+             let mut f = Vec::new();
+             for _ in 0..n {
+@@ -1094,6 +1095,7 @@ impl CmdTables {
+         let np = get_u32(r)?;
+         let mut policies = Vec::new();
+         for _ in 0..np {
++            tor_llcrypto::lab_prof::cancel::check()?; // #167
+             let s = get_str(r)?;
+             let p = PortPolicy::from_str(&s).map_err(|_| bad_stream("compact: policy"))?;
+             policies.push(p.intern());
+diff --git a/crates/tor-netdir/src/lab_stream.rs b/crates/tor-netdir/src/lab_stream.rs
+index d2912a1..96a16e6 100644
+--- a/crates/tor-netdir/src/lab_stream.rs
++++ b/crates/tor-netdir/src/lab_stream.rs
+@@ -178,6 +178,9 @@ pub fn stream_consensus(
+     let (mut off, mut footer_off, mut sig_off) = (0u64, None::<u64>, 0u64);
+     let mut since_tick = 0usize;
+     loop {
++        // #167: a stop ends the first read at the next line (it was read whole:
++        // 7.8 s on the desk board, 32 to 36 s beside other work).
++        tor_llcrypto::lab_prof::cancel::check()?;
+         let n = read_line(&mut *r, &mut line)?;
+         if n == 0 {
+             break;
+@@ -236,6 +239,7 @@ pub fn stream_consensus(
+     stats.ms[0] = t.elapsed().as_millis() as u64;
+ 
+     // 2. Header and footer, by stock Arti's parser.
++    tor_llcrypto::lab_prof::cancel::check()?; // #167
+     let t = std::time::Instant::now();
+     let header = String::from_utf8(header).map_err(|_| StreamError::Utf8)?;
+     let footer = String::from_utf8(footer).map_err(|_| StreamError::Utf8)?;
+@@ -303,6 +307,7 @@ pub fn stream_consensus(
+         Ok(())
+     };
+     loop {
++        tor_llcrypto::lab_prof::cancel::check()?; // #167
+         let n = read_line(&mut *r, &mut line)?;
+         if n == 0 {
+             break;
+diff --git a/crates/tor-netdir/src/lib.rs b/crates/tor-netdir/src/lib.rs
+index f0c4991..3ce431c 100644
+--- a/crates/tor-netdir/src/lib.rs
++++ b/crates/tor-netdir/src/lib.rs
+@@ -1055,6 +1055,7 @@ impl PartialNetDir {
+         let (t, n) = compact::CmdTables::read(r)?;
+         let mut taken = 0;
+         for _ in 0..n {
++            tor_llcrypto::lab_prof::cancel::check()?; // #167: a stop ends the import at the next row
+             let c = t.row(r)?;
+             if self.netdir.add_cmd(&t, &c) {
+                 added(&c.digest);
+@@ -3220,6 +3221,42 @@ mod test {
+         assert_eq!(r3.cc.as_ref().map(|x| x.as_ref()), Some("US"));
+     }
+ 
++    /// #167: a stop ends the import of the compact rows (tables and rows) at
++    /// the next entry. Alone in its process (the stop is process wide):
++    /// `--ignored stop_ends_the_import_167`.
++    #[test]
++    #[ignore]
++    fn stop_ends_the_import_167() {
++        use tor_llcrypto::lab_prof::cancel;
++        struct Stop<'a> { b: &'a [u8], pos: usize, at: usize, after: usize }
++        impl std::io::Read for Stop<'_> {
++            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
++                if cancel::is_set() { self.after += 1; }
++                let n = out.len().min(self.b.len() - self.pos);
++                out[..n].copy_from_slice(&self.b[self.pos..self.pos + n]);
++                self.pos += n;
++                if self.pos >= self.at { cancel::set(true); }
++                Ok(n)
++            }
++        }
++        let full = construct_netdir().unwrap_if_sufficient().unwrap();
++        let mut b = Vec::new();
++        let rows = full.lab_compact_md_export(&mut b).unwrap();
++        assert!(rows >= 30);
++        for at in [9usize, b.len() / 4, b.len() / 2, b.len() * 3 / 4] {
++            cancel::set(false);
++            let (cons, _) = construct_network().unwrap();
++            let mut dir = PartialNetDir::new(cons, None);
++            let mut r = Stop { b: &b, pos: 0, at, after: 0 };
++            let mut taken = 0;
++            let res = dir.lab_compact_md_import(&mut r, &mut |_| taken += 1);
++            cancel::set(false);
++            assert!(res.as_ref().is_err_and(cancel::is_stop), "at {at}: {res:?}");
++            assert!(r.after <= 4, "at {at}: {} reads after the stop", r.after);
++            assert!(taken < rows);
++        }
++    }
++
+     #[test]
+     #[cfg(feature = "hs-common")]
+     #[allow(deprecated)]
+diff --git a/p4-tor/src/bin/host-time.rs b/p4-tor/src/bin/host-time.rs
+index 70680ac..c0db8d0 100644
+--- a/p4-tor/src/bin/host-time.rs
++++ b/p4-tor/src/bin/host-time.rs
+@@ -108,7 +108,7 @@ fn main() -> anyhow::Result<()> {
+         let boot = client::bootstrap(&client, &sink, true).await?;
+         sink.emit(json!({"event":"bootstrapped_tor","bootstrap_ms":boot.as_millis() as u64,"observe":warm::observe(),"res":sink.resources()}));
+         // 4. The estimate must lie inside the verified consensus window.
+-        if let Err(r) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)).await {
++        if let Some(Err(r)) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600), &std::sync::atomic::AtomicBool::new(false)).await {
+             sink.emit(json!({"event":"not_ready_final","stage":"consensus","reason":r.to_string(),"code":r.code(),"streams":0,
+                              "clock":timesync::status(&tc)}));
+             return Ok(6);
+diff --git a/p4-tor/src/board.rs b/p4-tor/src/board.rs
+index dc637ee..a8b406d 100644
+--- a/p4-tor/src/board.rs
++++ b/p4-tor/src/board.rs
+@@ -428,7 +428,7 @@ fn session(lab_ms: i64, rtc_ms: i64, mode_byte: u32, counters: Arc<wire::Counter
+         sink.emit(json!({"event":"bootstrapped_tor","since_start_ms":t0.elapsed().as_millis() as u64,"bootstrap_ms":boot.as_millis() as u64}));
+         // #090: ready only when the estimate lies inside the verified consensus window.
+         {
+-            if let Err(r) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600)).await {
++            if let Some(Err(r)) = timesync::await_consensus(&client, &tc, &sink, Duration::from_secs(600), &std::sync::atomic::AtomicBool::new(false)).await {
+                 sink.emit(json!({"event":"not_ready_final","stage":"consensus","reason":r.to_string(),"code":r.code(),"streams":0,
+                                  "clock":timesync::status(&tc),"res":sink.resources()}));
+                 ticker.abort();
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 2dc2a01..4b8a9a8 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -450,6 +450,7 @@ impl Read for OwnedSlotReader {
+             if self.left == 0 {
+                 return Ok(0);
+             }
++            arti_client::lab_observe::prof::cancel::check()?; // #167
+             let n = (self.left as usize).min(16 * 1024);
+             self.buf.resize(n, 0);
+             self.flash.read(self.off, &mut self.buf)?;
+@@ -467,6 +468,21 @@ impl Read for OwnedSlotReader {
+ /// #105: the start is being cancelled: the load stops at its next check and
+ /// drops what it read (set by the service; cleared at the next start).
+ pub static STOP_LOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++/// #167: the load shall end: its own flag, or any stop (before, a plain stop,
++/// not a cancelled start, was not seen by the load and its parse ahead).
++pub fn load_stopped() -> bool {
++    STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) || arti_client::lab_observe::prof::cancel::is_set()
++}
++/// #167: `flash.read` in pieces of 32 KiB with a look at the stop before each.
++fn read_looked(flash: &dyn Flash, off: u32, buf: &mut [u8]) -> Result<(), &'static str> {
++    let mut at = off;
++    for piece in buf.chunks_mut(32 * 1024) {
++        if load_stopped() { return Err("cancelled"); }
++        flash.read(at, piece).map_err(|_| "read error")?;
++        at += piece.len() as u32;
++    }
++    Ok(())
++}
+ 
+ /// #107: the thread parsing microdescriptors ahead, if one runs.
+ static AHEAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+@@ -695,12 +711,14 @@ pub fn early_reset() {
+     *EARLY.lock().unwrap_or_else(|p| p.into_inner()) = None;
+ }
+ 
+-/// #097: wait for the running load's early answer.
+-pub fn early_wait() -> Early {
++/// #097: wait for the running load's early answer. #167: `None` once `stop` is
++/// set (looked at every 50 ms).
++pub fn early_wait(stop: &std::sync::atomic::AtomicBool) -> Option<Early> {
+     let mut g = EARLY.lock().unwrap_or_else(|p| p.into_inner());
+     loop {
+-        if let Some(e) = *g { return e; }
+-        g = EARLY_SET.wait(g).unwrap_or_else(|p| p.into_inner());
++        if stop.load(std::sync::atomic::Ordering::Relaxed) { return None; }
++        if let Some(e) = *g { return Some(e); }
++        g = EARLY_SET.wait_timeout(g, std::time::Duration::from_millis(50)).unwrap_or_else(|p| p.into_inner()).0;
+     }
+ }
+ 
+@@ -744,7 +762,7 @@ fn load_inner(flash: Arc<dyn Flash>) -> (Loaded, Arc<Dir>) {
+     for (slot, h) in slots {
+         // #107: a stopped start reads no further slot (the older one would be
+         // loaded in place of the one whose load was cancelled).
+-        if STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) { break; }
++        if load_stopped() { break; }
+         let base = slot * SLOT;
+         let gn = h.generation();
+         let t = Instant::now();
+@@ -850,7 +868,7 @@ fn md_parse_ahead(dir: Arc<Dir>, slot: u32, mut list: Vec<([u8; 32], u32, u32)>)
+     let mut i = 0;
+     let mut raised = false;
+     // #107: a stopped start parses nothing more.
+-    while i < list.len() && !STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) {
++    while i < list.len() && !load_stopped() {
+         if !raised && MD_RAISE.load(std::sync::atomic::Ordering::Relaxed) {
+             raised = true;
+             #[cfg(feature = "board")]
+@@ -895,7 +913,7 @@ struct Layout {
+ /// #103: a v4 slot's block table, checked against the header.
+ fn read_table(flash: &dyn Flash, base: u32, h: &Header4) -> Result<Table, &'static str> {
+     let mut b = vec![0u8; h.table_len as usize];
+-    flash.read(base + h.table_off, &mut b).map_err(|_| "read error")?;
++    read_looked(flash, base + h.table_off, &mut b)?;
+     let mut c = Cur(&b);
+     let n = c.u32().map_err(|_| "block table")? as usize;
+     if n != (h.md_raw as usize).div_ceil(h.block) {
+@@ -920,12 +938,14 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+     let mut idx = Vec::new();
+     idx.try_reserve_exact(h.index_len as usize).map_err(|_| "out of memory")?;
+     idx.resize(h.index_len as usize, 0);
+-    flash.read(base + h.index_off, &mut idx).map_err(|_| "read error")?;
++    read_looked(&**flash, base + h.index_off, &mut idx)?;
+     let sha = ring::digest::digest(&SHA256, &idx);
+     if sha.as_ref() != h.index_sha {
+         return Err("index sha256 mismatch");
+     }
++    if load_stopped() { return Err("cancelled"); }
+     let mut snap = parse_index(h.md, gn, &idx).map_err(|_| "index format")?;
++    if load_stopped() { return Err("cancelled"); }
+     drop(idx);
+     drop(prof);
+     // #097: the index is checked: its slot is the one used (as before #097, a
+@@ -986,7 +1006,7 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+     out.streamed = streamed;
+     for mut c in std::mem::take(&mut snap.consensuses) {
+         // #105: the start was cancelled.
+-        if STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) { return Err("cancelled"); }
++        if load_stopped() { return Err("cancelled"); }
+         let ConsText::Flash { off, len, raw, .. } = c.text.clone() else { continue };
+         if streamed {
+             kept.push(c);
+@@ -1020,7 +1040,7 @@ fn load_v3(flash: &Arc<dyn Flash>, dir: &Arc<Dir>, slot: u32, gn: u32, h: &Layou
+     snap.consensuses = kept;
+     out.decode_ms = t.elapsed().as_millis() as u64;
+     // #107: a stopped start stores nothing for the client.
+-    if STOP_LOAD.load(std::sync::atomic::Ordering::Relaxed) { return Err("cancelled"); }
++    if load_stopped() { return Err("cancelled"); }
+     let summary = dir_snapshot::preload(snap).map_err(|_| "snapshot format")?;
+     out.format = h.format;
+     out.stored = h.stored;
+@@ -1997,6 +2017,7 @@ impl Read for CheckedReader {
+             if self.block == self.h.blocks.len() {
+                 return Ok(0);
+             }
++            arti_client::lab_observe::prof::cancel::check()?; // #167
+             let start = self.block * self.h.block;
+             let n = (self.h.payload_len as usize - start).min(self.h.block);
+             self.buf.resize(n, 0);
+diff --git a/p4-tor/src/stopped.rs b/p4-tor/src/stopped.rs
+index 0f6d0f0..e79f28c 100644
+--- a/p4-tor/src/stopped.rs
++++ b/p4-tor/src/stopped.rs
+@@ -11,7 +11,7 @@
+ //! - the directory work's long loops (`lab_observe::prof::cancel::active`).
+ //! On the board the C side also counts Tor's FreeRTOS tasks (names `tor-*`, or a
+ //! stack in the region), which covers threads made inside Arti's crates too.
+-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
++use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::{Relaxed, SeqCst}};
+ 
+ static SESSION: AtomicBool = AtomicBool::new(false);
+ static THREADS: AtomicUsize = AtomicUsize::new(0);
+@@ -34,6 +34,8 @@ pub fn set_session(on: bool) { SESSION.store(on, Relaxed) }
+ pub const RUN_SESSION: u32 = 1;
+ pub const RUN_THREADS: u32 = 2;
+ pub const RUN_WORK: u32 = 4;
++/// #167: a call of the device into Tor that may use Tor's heap (8 is the C side's).
++pub const RUN_CALL: u32 = 0x10;
+ /// (bits as above, Tor threads alive, directory loops running).
+ pub fn state() -> (u32, usize, usize) {
+     let threads = THREADS.load(Relaxed);
+@@ -42,7 +44,72 @@ pub fn state() -> (u32, usize, usize) {
+     if SESSION.load(Relaxed) { bits |= RUN_SESSION; }
+     if threads != 0 { bits |= RUN_THREADS; }
+     if work != 0 { bits |= RUN_WORK; }
++    if calls() != 0 { bits |= RUN_CALL; }
+     (bits, threads, work)
+ }
+ /// Nothing of Tor runs (the Rust side's view).
+ pub fn fully_stopped() -> bool { state().0 == 0 }
++
++// ---- #167: the device's calls into Tor around a stop ------------------------
++// Tor's heap is the region. A call from a device task (a link change, an open,
++// a close, a report) allocates or frees there although every Tor thread has
++// ended; beside a wipe that breaks the wipe's check. One word holds the calls
++// in flight, whether a stop is set and whether a wipe runs.
++static GATE: AtomicU32 = AtomicU32::new(0);
++const STOPPED: u32 = 1 << 31;
++const WIPING: u32 = 1 << 30;
++const CALLS: u32 = WIPING - 1;
++
++/// A device call that may use Tor's heap; no wipe starts while it lives.
++#[must_use]
++pub struct Call(());
++impl Drop for Call {
++    fn drop(&mut self) { GATE.fetch_sub(1, SeqCst); }
++}
++/// For calls that have no work after a stop: `None` from the stop to the next
++/// start; the caller then touches nothing of Tor's heap.
++pub fn call() -> Option<Call> {
++    GATE.fetch_update(SeqCst, SeqCst, |v| (v & (STOPPED | WIPING) == 0).then_some(v + 1)).ok().map(|_| Call(()))
++}
++/// For calls that must run also after a stop (a stream's close frees its
++/// blocks; the stop itself): waits while a wipe runs.
++pub fn call_always() -> Call {
++    while GATE.fetch_update(SeqCst, SeqCst, |v| (v & WIPING == 0).then_some(v + 1)).is_err() {
++        std::thread::sleep(std::time::Duration::from_millis(2));
++    }
++    Call(())
++}
++/// Calls in flight.
++pub fn calls() -> u32 { GATE.load(SeqCst) & CALLS }
++/// A stop is set (true) or a start begins (false).
++pub fn set_stopped(on: bool) {
++    if on { GATE.fetch_or(STOPPED, SeqCst); } else { GATE.fetch_and(!STOPPED, SeqCst); }
++}
++/// From a stop to the next start.
++pub fn is_stopped() -> bool { GATE.load(SeqCst) & STOPPED != 0 }
++/// A wipe begins: false (nothing held) while a call is in flight or another wipe runs.
++pub fn wipe_begin() -> bool {
++    GATE.fetch_update(SeqCst, SeqCst, |v| (v & (CALLS | WIPING) == 0).then_some(v | WIPING)).is_ok()
++}
++/// The wipe has ended.
++pub fn wipe_end() { GATE.fetch_and(!WIPING, SeqCst); }
++
++/// The device's link state as last told (0 never, 1 down, 2 up), kept outside
++/// Tor's heap: a change after a stop is only noted here.
++static LINK: AtomicU32 = AtomicU32::new(0);
++/// Note a link change; `Some` when it may be applied and reported now.
++pub fn link_changed(up: bool) -> Option<Call> {
++    LINK.store(1 + u32::from(up), SeqCst);
++    call()
++}
++/// At a start (after `set_stopped(false)`): the link state noted last goes to
++/// `apply` (again if it changed meanwhile). Nothing if none was ever told.
++pub fn link_at_start(mut apply: impl FnMut(bool)) {
++    let mut seen = 0;
++    loop {
++        let v = LINK.load(SeqCst);
++        if v == seen { return; }
++        seen = v;
++        apply(v == 2);
++    }
++}
+diff --git a/p4-tor/src/timesync.rs b/p4-tor/src/timesync.rs
+index 07ecfef..b2b1814 100644
+--- a/p4-tor/src/timesync.rs
++++ b/p4-tor/src/timesync.rs
+@@ -157,8 +157,15 @@ pub fn check_consensus<R: Runtime>(client: &arti_client::TorClient<R>, clock: &M
+ /// of reason. #092: the floor rises in memory only; the stored floor rises only
+ /// with the directory snapshot that holds that consensus (`warm::maybe_save`),
+ /// so it never passes the valid-after of the consensus in flash.
++/// #167: `None` once `stop` is set (looked at every 50 ms, as the bootstrap):
++/// a stop was not seen here before the whole `max` had passed.
+ pub async fn await_consensus<R: Runtime>(client: &arti_client::TorClient<R>, clock: &Mutex<TrustedClock>, sink: &Arc<dyn Sink>,
+-                                          max: Duration) -> Result<Duration, Reason> {
++                                          max: Duration, stop: &std::sync::atomic::AtomicBool) -> Option<Result<Duration, Reason>> {
++    crate::client::until_stopped(await_window(client, clock, sink, max), stop).await
++}
++
++async fn await_window<R: Runtime>(client: &arti_client::TorClient<R>, clock: &Mutex<TrustedClock>, sink: &Arc<dyn Sink>,
++                                  max: Duration) -> Result<Duration, Reason> {
+     let t = Instant::now();
+     let mut last_code = "";
+     loop {
+diff --git a/p4-tor/tests/stop_167.rs b/p4-tor/tests/stop_167.rs
+new file mode 100644
+index 0000000..7056f08
+--- /dev/null
++++ b/p4-tor/tests/stop_167.rs
+@@ -0,0 +1,300 @@
++//! #167: a stop is seen everywhere (Phone 0.161.0: 590 s waiting for a
++//! consensus, 4 to 11 s in the first seconds of the stored directory, a wipe's
++//! check failed beside a link change). One test per fault; each fails without
++//! its fix (docs/engineering/167-stop-everywhere.md names the change undone).
++use arti_client::lab_observe::dir_snapshot::{self, ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use arti_client::lab_observe::prof::cancel;
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use p4_tor::sgtor::transport as t;
++use p4_tor::{client, clock, stopped, timesync};
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::cell::Cell;
++use std::io::{self, BufRead, Read};
++use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::{Relaxed, SeqCst}};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant};
++
++/// Counts the allocator's calls of the thread that asked for it.
++struct CountHere;
++thread_local! { static CALLS: Cell<Option<usize>> = const { Cell::new(None) }; }
++fn note() { let _ = CALLS.try_with(|c| if let Some(n) = c.get() { c.set(Some(n + 1)) }); }
++unsafe impl GlobalAlloc for CountHere {
++    unsafe fn alloc(&self, l: Layout) -> *mut u8 { note(); unsafe { System.alloc(l) } }
++    unsafe fn dealloc(&self, p: *mut u8, l: Layout) { note(); unsafe { System.dealloc(p, l) } }
++    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 { note(); unsafe { System.realloc(p, l, n) } }
++}
++#[global_allocator]
++static HEAP: CountHere = CountHere;
++fn heap_calls(f: impl FnOnce()) -> usize {
++    CALLS.with(|c| c.set(Some(0)));
++    f();
++    CALLS.with(|c| c.take()).unwrap_or(0)
++}
++
++/// The stop is process wide: one test at a time.
++static ONE: Mutex<()> = Mutex::new(());
++fn one() -> std::sync::MutexGuard<'static, ()> {
++    let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
++    cancel::set(false);
++    stopped::set_stopped(false);
++    g
++}
++
++struct Quiet;
++impl client::Sink for Quiet {
++    fn emit(&self, _row: serde_json::Value) {}
++    fn resources(&self) -> serde_json::Value { serde_json::Value::Null }
++}
++
++/// Fault 1: the wait for a consensus (at most 600 s) ends at a stop.
++#[test]
++fn stop_ends_the_wait_for_a_consensus() {
++    let _g = one();
++    let _ = futures_rustls::rustls::crypto::ring::default_provider().install_default();
++    let dir = std::env::temp_dir().join(format!("p4tor-stop167-{}", std::process::id()));
++    std::fs::create_dir_all(dir.join("durable")).unwrap();
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", dir.join("durable")) };
++    let _state = p4_tor::warm::open_state(true).expect("provisioned");
++    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
++    rt.block_on(async {
++        let trt = tor_rtcompat::PreferredRuntime::current().unwrap();
++        let c = arti_client::TorClient::with_runtime(trt).config(client::config(&dir, None).unwrap()).create_unbootstrapped().unwrap();
++        let tc = Mutex::new(clock::TrustedClock::new(Instant::now(), clock::BUILD_FLOOR_S, None, None));
++        let sink: Arc<dyn client::Sink> = Arc::new(Quiet);
++        let stop = Arc::new(AtomicBool::new(false));
++        let s2 = stop.clone();
++        tokio::spawn(async move { tokio::time::sleep(Duration::from_millis(300)).await; s2.store(true, Relaxed); });
++        let t0 = Instant::now();
++        let w = tokio::time::timeout(Duration::from_secs(8),
++            timesync::await_consensus(&c, &tc, &sink, Duration::from_secs(600), &stop)).await;
++        let ms = t0.elapsed().as_millis();
++        assert!(matches!(w, Ok(None)), "the wait went on after the stop ({ms} ms)");
++        assert!((300..2000).contains(&ms), "{ms} ms");
++        println!("STOP167 consensus wait ended {} ms after the stop", ms - 300);
++    });
++    let _ = std::fs::remove_dir_all(&dir);
++}
++
++/// Fault 1, the service's side: every await of the session's task is one that
++/// looks at the stop, is short, or runs after the stop. (The board's service
++/// is not built on the host: its source is read.)
++#[test]
++fn every_await_of_the_session_sees_a_stop() {
++    let src = std::fs::read_to_string(std::env::var("SG_BOARD_SMP").unwrap_or_else(|_|
++        concat!(env!("CARGO_MANIFEST_DIR"), "/src/sgtor/board_smp.rs").into())).unwrap();
++    let session = &src[src.find("\nfn session(").expect("session")..];
++    let session = &session[..session.find("\n}\n").or_else(|| session.find("\n}\r\n")).expect("its end")];
++    let mut bad = Vec::new();
++    for l in session.lines().map(str::trim).filter(|l| !l.starts_with("//") && l.contains(".await")) {
++        let ok = l.contains("until_stopped(")                                   // looks every 50 ms
++            || l.contains("sleep(Duration::from_millis(")                       // at most 200 ms, in a loop that looks
++            || l.contains("watch_updates(") || l.contains("events.next()")       // own tasks, dropped with the runtime
++            || l == "tokio::time::sleep(Duration::from_secs(1)).await;"         // own lab tasks, dropped with the runtime
++            || (l == "}).await?;" && session.contains("warm::maybe_save(&dirs, &policy, &owner, true")); // that save's own looks (savegap)
++        if !ok { bad.push(l.to_owned()); }
++    }
++    assert!(bad.is_empty(), "awaits that do not see a stop: {bad:#?}");
++    let w = &session[session.find("await_consensus(").expect("await_consensus")..];
++    assert!(w[..w.find("=>").unwrap()].contains("&stop_task"), "await_consensus without the stop");
++    // Fault 4: a link change asks the gate before anything else.
++    let link = &src[src.find("fn sgtor_service_link(").expect("link")..];
++    let first = link.lines().skip(1).map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//")).unwrap();
++    assert!(first.contains("link_changed(up)"), "sgtor_service_link begins with: {first}");
++}
++
++/// A stored consensus's text whose reader sets the stop at `at` and counts what is read after it.
++struct StopText { text: Arc<Vec<u8>>, pos: usize, at: usize, after: Arc<AtomicUsize> }
++impl Read for StopText {
++    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
++        let n = out.len().min(4096).min(self.text.len() - self.pos);
++        if cancel::is_set() { self.after.fetch_add(n, Relaxed); }
++        out[..n].copy_from_slice(&self.text[self.pos..self.pos + n]);
++        self.pos += n;
++        if self.pos >= self.at { cancel::set(true); }
++        Ok(n)
++    }
++}
++
++/// Fault 3: the first read of the stored consensus (its digests) ends at a stop.
++#[test]
++fn stop_ends_the_first_read_of_the_consensus() {
++    let _g = one();
++    let mut text = String::from("network-status-version 3 microdesc\n");
++    while text.len() < 3_600_000 { text += "r relay AAAAAAAAAAAAAAAAAAAAAAAAAAA 2026-12-21 00:00:00 192.0.2.1 9001 0\nm AAAA\ns Fast Running\n"; }
++    text += "directory-footer\ndirectory-signature x\n";
++    let text = Arc::new(text.into_bytes());
++    for at in [1, 400_000, 2_000_000] {
++        cancel::set(false);
++        let after = Arc::new(AtomicUsize::new(0));
++        let (tx, a) = (text.clone(), after.clone());
++        let mut opened = 0;
++        let mut open = || -> io::Result<Box<dyn BufRead + Send>> {
++            opened += 1;
++            Ok(Box::new(io::BufReader::with_capacity(4096, StopText { text: tx.clone(), pos: 0, at, after: a.clone() })))
++        };
++        let r = tor_netdir::lab_stream::stream_consensus(&mut open, "stored");
++        cancel::set(false);
++        let e = r.err().expect("stopped").to_string();
++        assert!(after.load(Relaxed) <= 4096, "stop at {at}: {} B read after it ({e})", after.load(Relaxed));
++        assert!(e.contains(cancel::STOPPED), "{e}");
++        assert_eq!(opened, 1);
++    }
++}
++
++fn snapshot(mds: u32) -> Snapshot {
++    let mut s = Snapshot::default();
++    let cons = String::from("network-status-version 3 microdesc\n") + &"r x\n".repeat(20_000);
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [1, 2, 3], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(cons)), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..mds {
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from("onion-key\n")) });
++    }
++    s
++}
++
++/// Sets the stop at the `at`-th read and counts the bytes read after it.
++struct StopRead { inner: Arc<dyn Flash>, at: usize, reads: AtomicUsize, after: AtomicUsize }
++impl Flash for StopRead {
++    fn size(&self) -> u32 { self.inner.size() }
++    fn read(&self, off: u32, buf: &mut [u8]) -> io::Result<()> {
++        if cancel::is_set() { self.after.fetch_add(buf.len(), Relaxed); }
++        if self.reads.fetch_add(1, Relaxed) == self.at { cancel::set(true); }
++        self.inner.read(off, buf)
++    }
++    fn erase(&self, off: u32, len: u32) -> io::Result<()> { self.inner.erase(off, len) }
++    fn write(&self, off: u32, data: &[u8]) -> io::Result<()> { self.inner.write(off, data) }
++}
++
++/// Fault 3: the stored directory's load (its index, about 0.5 MB in one read
++/// before) ends at a plain stop, not only at a cancelled start.
++#[test]
++fn a_plain_stop_ends_the_load_of_the_stored_directory() {
++    let _g = one();
++    let folder = std::env::temp_dir().join(format!("p4tor-stop167l-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&folder);
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    dirflash::save_for_test(&dirflash::open_dir(flash.clone()), &snapshot(9000)).expect("slot 0");
++    dirflash::PARSE_AHEAD.store(false, Relaxed);
++    let whole = StopRead { inner: flash.clone(), at: usize::MAX, reads: AtomicUsize::new(0), after: AtomicUsize::new(0) };
++    let whole = Arc::new(whole);
++    let run = |f: Arc<StopRead>| {
++        dir_snapshot::preload_begin();
++        let (l, _d) = dirflash::load(f);
++        dir_snapshot::preload_end();
++        let kept = dir_snapshot::take_preload_unused();
++        (l.slot.is_some(), kept)
++    };
++    assert_eq!(run(whole.clone()), (true, true), "loads without a stop");
++    let n = whole.reads.load(Relaxed);
++    for at in 2..n {
++        cancel::set(false);
++        let f = Arc::new(StopRead { inner: flash.clone(), at, reads: AtomicUsize::new(0), after: AtomicUsize::new(0) });
++        let got = run(f.clone());
++        cancel::set(false);
++        assert_eq!(got, (false, false), "stop at read {at} of {n}: the directory was still loaded");
++        assert!(f.after.load(Relaxed) <= 32 * 1024, "stop at read {at}: {} B read after it", f.after.load(Relaxed));
++    }
++    // The next start loads it again: nothing of the stop is left.
++    assert_eq!(run(whole), (true, true));
++    let _ = std::fs::remove_dir_all(&folder);
++}
++
++/// The start's wait for the load's index ends at a stop.
++#[test]
++fn stop_ends_the_wait_for_the_index() {
++    let _g = one();
++    dirflash::early_reset();
++    let stop = Arc::new(AtomicBool::new(false));
++    let s2 = stop.clone();
++    let t0 = Instant::now();
++    let h = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(100)); s2.store(true, Relaxed); });
++    assert!(dirflash::early_wait(&stop).is_none());
++    assert!(t0.elapsed() < Duration::from_secs(1));
++    h.join().unwrap();
++}
++
++fn status_text() -> (u32, String) {
++    let (mut st, mut pct, mut text) = (0u32, 0u8, [0u8; 64]);
++    unsafe { t::sgtor_status(&mut st, &mut pct, text.as_mut_ptr().cast(), 64) };
++    (st, String::from_utf8_lossy(&text[..text.iter().position(|b| *b == 0).unwrap()]).into_owned())
++}
++
++/// Fault 4: from the stop to the next start a link change, an open and the
++/// status polls make no call of Tor's heap; the link state is kept.
++#[test]
++fn after_a_stop_the_devices_calls_leave_the_heap_alone() {
++    let _g = one();
++    t::set_status(t::STATE_OFF, 0, "Tor off");
++    let host = c"example.com";
++    let id = [7u8; 32];
++    let mut out = std::ptr::null_mut();
++    let mut open = || unsafe { t::sgtor_open(host.as_ptr(), 443, id.as_ptr(), 1, 0, 0, 100, &mut out) };
++    let _ = (open(), status_text()); // the statics exist
++    let mut applied = Vec::with_capacity(8);
++    // Running: a change is applied.
++    if stopped::link_changed(true).is_some() { applied.push(true); }
++    assert_eq!(applied, [true]);
++    stopped::set_stopped(true);
++    let (mut st, mut pct, mut text) = (0u32, 0u8, [0u8; 64]);
++    let calls = heap_calls(|| {
++        for i in 0..10 {
++            assert!(stopped::link_changed(i % 2 == 1).is_none());
++            assert_eq!(open(), t::NOT_READY);
++            unsafe { t::sgtor_status(&mut st, &mut pct, text.as_mut_ptr().cast(), 64) };
++        }
++        assert!(stopped::link_changed(false).is_none());
++    });
++    assert_eq!(calls, 0, "heap calls after the stop");
++    assert_eq!(status_text(), (t::STATE_OFF, "Tor off".into()));
++    // The next start takes the last one.
++    stopped::set_stopped(false);
++    stopped::link_at_start(|up| applied.push(up));
++    assert_eq!(applied, [true, false]);
++    assert!(stopped::link_changed(true).is_some());
++}
++
++/// Fault 4: a wipe and the device's calls exclude each other; what still runs
++/// is said (`RUN_CALL`), and a close waits for the wipe instead of freeing into it.
++#[test]
++fn a_wipe_and_the_devices_calls_exclude_each_other() {
++    let _g = one();
++    stopped::set_stopped(true);
++    {
++        let _c = stopped::call_always();
++        assert!(!stopped::wipe_begin(), "a wipe beside a call");
++        assert_ne!(stopped::state().0 & stopped::RUN_CALL, 0);
++    }
++    static WIPING: AtomicBool = AtomicBool::new(false);
++    static END: AtomicBool = AtomicBool::new(false);
++    static BESIDE: AtomicUsize = AtomicUsize::new(0);
++    static DONE: AtomicUsize = AtomicUsize::new(0);
++    let users: Vec<_> = (0..3).map(|k| std::thread::spawn(move || while !END.load(SeqCst) {
++        let c = if k == 0 { stopped::link_changed(true) } else { Some(stopped::call_always()) };
++        if c.is_some() {
++            if WIPING.load(SeqCst) { BESIDE.fetch_add(1, SeqCst); }
++            DONE.fetch_add(1, SeqCst);
++        }
++        drop(c);
++        std::thread::sleep(Duration::from_micros(200));
++    })).collect();
++    let mut wipes = 0;
++    let end = Instant::now() + Duration::from_secs(20);
++    while wipes < 100 && Instant::now() < end {
++        if stopped::wipe_begin() {
++            WIPING.store(true, SeqCst);
++            std::thread::sleep(Duration::from_micros(500));
++            WIPING.store(false, SeqCst);
++            stopped::wipe_end();
++            wipes += 1;
++        }
++        std::thread::yield_now();
++    }
++    END.store(true, SeqCst);
++    for u in users { u.join().unwrap(); }
++    assert_eq!((wipes, BESIDE.load(SeqCst)), (100, 0), "calls beside a wipe");
++    assert!(DONE.load(SeqCst) > 0);
++    stopped::set_stopped(false);
++}

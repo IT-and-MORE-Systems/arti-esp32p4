@@ -661,6 +661,8 @@ pub unsafe extern "C" fn sgtor_open(host: *const std::ffi::c_char, port: u16, re
     let mut id = [0u8; 32];
     id.copy_from_slice(unsafe { std::slice::from_raw_parts(relay_id, 32) });
     let iso = Isolation { relay_id: id, purpose, peer_slot, slot_generation };
+    // #167: after a stop refused before anything of Tor's heap is used.
+    let Some(_call) = crate::stopped::call() else { return NOT_READY };
     match std::panic::catch_unwind(|| open(host, port, &iso, timeout_ms)) {
         Ok(Ok(s)) => { unsafe { *out = Box::into_raw(s) }; OK }
         Ok(Err(code)) => code,
@@ -693,14 +695,16 @@ pub unsafe extern "C" fn sgtor_write(s: *mut Stream, buf: *const u8, len: usize,
 /// registry guarantees this).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sgtor_shutdown(s: *mut Stream) {
-    if !s.is_null() { shutdown(unsafe { &*s }) }
+    // #167: never beside a wipe (dropping the tasks' work frees blocks).
+    if !s.is_null() { let _call = crate::stopped::call_always(); shutdown(unsafe { &*s }) }
 }
 
 /// # Safety
 /// `s` is NULL or a stream from `sgtor_open`; it is invalid afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sgtor_close(s: *mut Stream) {
-    if !s.is_null() { close(unsafe { Box::from_raw(s) }) }
+    // #167: the stream's blocks are Tor's: freed also after a stop, never beside a wipe.
+    if !s.is_null() { let _call = crate::stopped::call_always(); close(unsafe { Box::from_raw(s) }) }
 }
 
 #[unsafe(no_mangle)]
@@ -712,7 +716,9 @@ pub extern "C" fn sgtor_cancel_opens() {
 /// `state` and `progress` are valid for one write, `detail` for `cap` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sgtor_status(state: *mut u32, progress: *mut u8, detail: *mut std::ffi::c_char, cap: usize) {
-    let st = status();
+    // #167: read in place (a copy of the text allocated in Tor's heap at every
+    // poll, also after a stop and beside a wipe).
+    let st = lock(&g().status);
     if !state.is_null() { unsafe { *state = st.state } }
     if !progress.is_null() { unsafe { *progress = if st.state == STATE_STARTING { st.progress } else { 0 } } }
     if !detail.is_null() && cap > 0 {
