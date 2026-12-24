@@ -1092,3 +1092,31 @@ Not in archive 0.161.0. Report: [#167](engineering/167-stop-everywhere.md). Noth
 - **`sgtor_close` during a wipe** waits for the wipe (about 0.2 s). Close all streams before the wipe, as before: open streams keep blocks.
 - **New bit** `SG_TOR_RUN_CALL` (0x10) in `simplego_tor_stopped_t.running`: a device call is still inside Tor. Treat it like the others: ask
   again shortly.
+
+## 34. Known faults of 0.161.0 and the next archive (#167 to #171)
+
+No archive 0.171.0: three of its conditions failed on the desk. **0.161.0 stays pinned.** Report: [#171](engineering/171-guard-state-and-archive.md).
+
+**Known in 0.161.0:**
+
+- **A stop during a start can lose a late change of the Guard state** (for example that a Guard was confirmed). The Guards in use themselves are always
+  in flash before they are used. Fixed in the branch (#170, #171), measured on the desk: the same Guards after every restart.
+- **BLOCKED after a stop in the last seconds of a directory save.** If the directory being saved is newer than the stored one, and the stop comes after
+  its slot and before its compact file is done (about 5 s), the next start loads the older directory and its clock check refuses it:
+  `simplego_tor_status` says blocked, directory expired. By the source it ends with Arti's next refresh, up to nearly three hours after the older directory's
+  valid-after. Seen on the desk with the branch's code; 0.161.0 has the same rules. **Not fixed yet.** Until then: do not stop Tor while a directory save runs, if it can wait.
+
+**Coming with the next archive** (what the Phone has to change):
+
+- `simplego_tor_stopped_t.running` can have the bit `SG_TOR_RUN_CALL` (0x10): a call of the device into Tor has not returned. Ask again shortly.
+- A start may wait for the old run, up to about 4 s by the source, and returns -1 if it has not ended. Try again after `simplego_tor_stopped()` says stopped.
+- The pthread wraps come with the component's `CMakeLists.txt`. Without that file, add:
+
+  ```
+  -Wl,--wrap=pthread_create -Wl,--wrap=pthread_join -Wl,--wrap=pthread_detach
+  -u __wrap_pthread_create -u __wrap_pthread_join -u __wrap_pthread_detach
+  -u sgtor_threads_reap -u sgtor_threads_unreaped
+  ```
+
+**Stop times on the desk with the branch's code** (image r171a, stop call to stopped): without load at most 0.9 s. Under the #115 load at most 1.8 s, except
+`first_circuit` (2.3 s) and `relay_connect` (2.1 s), when the Guard state has to be written twice.
