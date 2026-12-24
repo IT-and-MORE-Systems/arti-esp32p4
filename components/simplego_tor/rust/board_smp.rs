@@ -1568,7 +1568,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // #100 lab: the trusted clock's floor also for Arti's downloads: a
         // consensus below it is refused as from a bad cache, so Arti asks
         // another (bounded); the device's own check below stays as it was.
-        arti_client::lab_observe::dir::set_device_floor(lock(&tc).floor_s());
+        arti_client::lab_observe::dir::begin_device_floor(lock(&tc).floor_s());
         if STALE_TEST.swap(false, Relaxed) {
             let now_s = (lock(&tc).now_ms(Instant::now()) / 1000).max(0) as u64;
             arti_client::lab_observe::dir::set_consensus_floor(now_s);

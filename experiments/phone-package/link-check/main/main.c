@@ -52,6 +52,10 @@ void app_main(void)
     simplego_tor_init();
     simplego_core_register_tor_transport(simplego_tor_transport());
     simplego_tor_status_init();
+    /* #172: exits are on by default; a user setting can switch them off, before a start or at run time. */
+    simplego_tor_set_exits(true);
+    simplego_tor_need_t need;
+    if (simplego_tor_need(SG_TOR_NEED_WARM, false, &need) == ESP_OK) printf("tor need known\n");
     /* After the unlock: the start (p4_tor_begin on the Phone). */
     simplego_tor_start();
     for (;;) {
@@ -61,4 +65,10 @@ void app_main(void)
         if (st.tor_ready) break;
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
+    /* A lock: stop, wait until nothing of Tor runs, wipe. */
+    simplego_tor_stopped_t left;
+    simplego_tor_stop(400);
+    while (simplego_tor_stopped(&left) != ESP_OK) vTaskDelay(pdMS_TO_TICKS(50));
+    simplego_tor_region_wipe_t wiped;
+    if (simplego_tor_region_wipe(&wiped) == ESP_OK) printf("tor memory wiped\n");
 }

@@ -1,8 +1,8 @@
-"""#172 (LAB ONLY): the series on one image, r172a (sampler off). Console, install, hold, waits and the aimed stops are series170.py's; `xopen`,
+"""#172 (LAB ONLY): the series on one image, r172b (sampler off). Console, install, hold, waits and the aimed stops are series170.py's; `xopen`,
 `xclose`, `xlist` are lab172.c's, `torfloor161` (the floor raised with the slot, as 0.161.0 did) warm.rs's. A name to open is written {n} (a public
 relay's DNS name), {o} (its onion host) or {x} (no such name): PRIVATE/exits172.json, put in as the line is sent; no log or receipt has it.
 
-  python -B series172.py PRIVATE PLAN RUN      (SG172=label, default r172a)
+  python -B series172.py PRIVATE PLAN RUN      (SG172=label, default r172b)
   python -B series172.py --draw FILE           draws the 10 and 8 random moments, half of them before READY (as #170 measured it: 145 s, 31 s)
 
 Plans, in the series' order:
@@ -22,7 +22,7 @@ import json
 import os
 import sys
 from pathlib import Path
-os.environ["SG170"] = os.environ.get("SG172", "r172a")
+os.environ["SG170"] = os.environ.get("SG172", "r172b")
 import series170 as p
 
 s8, s = p.s8, p.s
