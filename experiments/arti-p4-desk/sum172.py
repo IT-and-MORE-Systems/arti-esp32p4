@@ -23,6 +23,9 @@ def totals(run, t):
         elif ev == "xopen":
             k = f"xopen rc {r['rc']}"
             c[k] = c.get(k, 0) + 1
+    for ev in ("dir_saved", "save_slot_done"):   # from the text: some long rows are broken by another task's line
+        c[ev] = t.count(f'"event":"{ev}"')
+    c["compact_stopped"] = t.count('"compact":{"error":"stopped"}')
     reg = [r for _, r in sum168.rows(t) if r["event"] == "region"]
     leaks = {k: max(n(k) or [0]) for k in ("leak_direct_tcp", "leak_dns", "leak_udp")}
     ram = [r["internal"][0] for _, r in sum168.rows(t) if r["event"] == "phase" and "internal" in r]
