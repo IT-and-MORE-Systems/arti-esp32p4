@@ -306,6 +306,16 @@ const REFRESH_BODY_CACHE: usize = 512 * 1024;
 /// as a new generation (forced: also when it is not newer than the stored one).
 #[cfg(feature = "lab")]
 static LAB_SAVE_NOW: AtomicBool = AtomicBool::new(false);
+/// #172 LAB: the state's flash writes when the stop was set (row `state_last`, `since_stop`).
+#[cfg(feature = "lab")]
+static WRITES_AT_STOP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// #172 LAB: the next saves raise the floor with the slot, as 0.161.0 did.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_floor161(on: bool) {
+    crate::warm::FLOOR_161.store(on, Relaxed);
+    svc().sink.emit(json!({"event":"floor_161_switch","on":on}));
+}
 
 // #169 (sg_tor_reap.c): frees the threads of Tor that have ended.
 unsafe extern "C" { fn sgtor_threads_reap() -> u32; }
@@ -1024,6 +1034,8 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
         lock(&RAISED_PRIO).clear();
     }
     STOPPING.store(true, Relaxed);
+    #[cfg(feature = "lab")]
+    WRITES_AT_STOP.store(tor_persist::LAB_WRITES.load(Relaxed), Relaxed);
     run.stop.store(true, Relaxed);
     // #158: a save (or a load) lowered to the idle priority is raised now, so
     // that it reaches its next chunk although a load holds the CPU.
@@ -1556,7 +1568,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // #100 lab: the trusted clock's floor also for Arti's downloads: a
         // consensus below it is refused as from a bad cache, so Arti asks
         // another (bounded); the device's own check below stays as it was.
-        arti_client::lab_observe::dir::set_consensus_floor(lock(&tc).floor_s());
+        arti_client::lab_observe::dir::set_device_floor(lock(&tc).floor_s());
         if STALE_TEST.swap(false, Relaxed) {
             let now_s = (lock(&tc).now_ms(Instant::now()) / 1000).max(0) as u64;
             arti_client::lab_observe::dir::set_consensus_floor(now_s);
@@ -1626,7 +1638,6 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     Some(w) => w,
                     None => {
                         progress.abort();
-                        let _ = owner.flush();
                         sink.emit(json!({"event":"start_stopped","at":"consensus","ms":boot_ms()}));
                         return Ok(());
                     }
@@ -1637,7 +1648,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 Ok(_) => {
                     st::update(|x| x.clock_blocked = st::BLOCKED_NONE);
                     // #100: a floor raised by this consensus applies to Arti's next downloads.
-                    arti_client::lab_observe::dir::set_consensus_floor(lock(&tc).floor_s());
+                    arti_client::lab_observe::dir::set_device_floor(lock(&tc).floor_s());
                     break
                 }
                 Err(r) => {
@@ -1868,9 +1879,9 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         // the snapshot thread is joined after the flush (was before it).
         raise_lowered();
         stop_step(1);
-        // #169: the circuit manager's state first (Guards changed since the last store): its drop, the last
-        // thing of a stop, wrote it (400 ms) after everything else had ended. The service's thread began
-        // it at the stop (`EarlyStore`), also while both workers were busy; else it is done here.
+        // #169: the circuit manager's state first (Guards changed since the last store). The service's
+        // thread began it at the stop (`EarlyStore`), also while both workers were busy; else it is done
+        // here. #172: in RAM only; the session's last write takes it to flash, the one write of a stop.
         let flush = loop {
             if let Some((c, o)) = lock(&early_session).take() {
                 break if early_store_on() { early_store(&c, &o) } else { owner.flush().map_err(|e| e.to_string()) };
@@ -1920,7 +1931,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         match owner.last_write() {
             Err(_) => sink.emit(json!({"event":"state_last","ok":false})),
             #[cfg(feature = "lab")]
-            Ok(writes) => sink.emit(json!({"event":"state_last","ok":true,"writes":writes})),
+            Ok(writes) => sink.emit(json!({"event":"state_last","ok":true,"writes":writes,
+                                                  "since_stop":tor_persist::LAB_WRITES.load(Relaxed).wrapping_sub(WRITES_AT_STOP.load(Relaxed))})),
             #[cfg(not(feature = "lab"))]
             Ok(_) => {}
         }
@@ -1949,13 +1961,14 @@ fn early_store_on() -> bool {
     true
 }
 
-/// #169: stores the client's state as the drop of its circuit manager does and
-/// writes it, both parts together; what changes later is staged and written once by
-/// the session's end (#170). The drop's own store stays.
+/// #169: stores the client's state as the drop of its circuit manager does. #172: it
+/// is staged in RAM, as what changes later is, and written once by the session's end
+/// (`last_write`): a write here too made two of about 0.45 s each (the stops of #171
+/// later than 2 s). Until that one write a crash loses what only RAM knew, never a
+/// Guard in use (written before its use). The drop's own store stays.
 fn early_store<R: tor_rtcompat::Runtime>(client: &arti_client::TorClient<R>, owner: &tor_persist::DurableStateMgr) -> Result<(), String> {
-    let stored = owner.hold_writes().map_err(|e| e.to_string()).and_then(|()| client.lab_store_state().map(|_| ()));
-    // Also after an error above.
-    owner.write_held().map_err(|e| e.to_string()).and(stored)
+    owner.hold_writes().map_err(|e| e.to_string())?;
+    client.lab_store_state().map(|_| ())
 }
 
 /// #169: the stop is set: `early_store` on a thread of its own at once (the

@@ -30,6 +30,7 @@ extern int  sgtor_write(sg_stream_t *s, const uint8_t *buf, size_t len, uint32_t
 extern void sgtor_shutdown(sg_stream_t *s);
 extern void sgtor_close(sg_stream_t *s);
 extern void sgtor_cancel_opens(void);
+extern void sgtor_set_exits(bool on);   /* rust/arti.rs */
 extern void sgtor_status(uint32_t *state, uint8_t *progress, char *detail, size_t cap);
 /* rust/board_smp.rs */
 extern void sgtor_service_init(void);
@@ -93,6 +94,9 @@ _Static_assert(SG_STREAM_TIMEOUT == -1 && SG_STREAM_CLOSED == -2 && SG_STREAM_ER
                SG_STREAM_ERR_INTERNAL == -11, "result numbers as in rust/transport.rs");
 
 const sg_transport_t *simplego_tor_transport(void) { return &s_tor; }
+
+/* #172 (simplego_tor_start.h): static memory only, also before a start. */
+void simplego_tor_set_exits(bool on) { sgtor_set_exits(on); }
 
 extern void sgtor_set_dir_store(uint8_t kind);
 extern void sgtor_set_start_ceiling(uint32_t bytes);

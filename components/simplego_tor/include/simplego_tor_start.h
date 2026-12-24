@@ -78,6 +78,16 @@ void sgtor_set_dir_store(uint8_t kind);
  *  not running. */
 int sgtor_new_circuits(void);
 
+/** #172: allow (true, the default) or refuse (false) connections through exits,
+ *  that is to relays without an onion address. From any task, before a start and
+ *  while Tor runs; kept until the next call or a restart of the device. While
+ *  refused, every new open of a name that does not end in ".onion" returns
+ *  SG_STREAM_ERR_UNREACHABLE at once (SG_STREAM_NOT_READY while Tor is not ready)
+ *  and `exit_path` of the status is SG_TOR_EXIT_OFF_ASKED. Streams that are open
+ *  stay open; onion opens are not affected. An image built onion only
+ *  (SG_TOR_EXIT_OFF_BUILD) stays it. */
+void simplego_tor_set_exits(bool on);
+
 /* ---- #113: the arena ----------------------------------------------------- */
 
 /** #114: the region has a fixed layout: one text place (the region minus the

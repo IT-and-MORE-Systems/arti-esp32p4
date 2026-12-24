@@ -17,122 +17,55 @@
 //!   new token, so later streams of the group avoid the failing exit circuit.
 //! * #092: an optional gate runs before every open (the board's clock must
 //!   lie inside the verified consensus window); a closed gate is NOT_READY.
-//! * #094 lab: every exit attempt (each try counts) passes `ExitPath`: at
-//!   most `EXIT_BUDGET` attempts per `EXIT_WINDOW`, refused locally above it
-//!   (ERR_IO, so the core backs off). `EXIT_STALL` exit tries in a row that
-//!   fail after at least `STALL_MS` (the signature of a TCP handshake that
-//!   does not complete at the exit) switch the exit path off at once: no
-//!   further try, later exit opens are refused locally (ERR_UNREACHABLE)
-//!   until the console turns it on again. Onion opens are not affected. An
-//!   image built with SGTOR_EXIT_OFF starts with the exit path off.
+//! * #172: exits are allowed (a relay without an onion address is reached by
+//!   its name). `set_exits(false)` refuses every later exit open at once with
+//!   ERR_UNREACHABLE; open streams are not cut, onion opens are not affected. An
+//!   image built with SGTOR_EXIT_OFF is onion only and stays it. The lab's limits
+//!   of #094 (attempts per 10 minutes, all exits off after two that did not
+//!   answer) are gone: one relay that is down never cuts off the others.
+//! * #172: between two tries the open looks at a stop and at that switch.
+//!   No row names a host, an address or a port.
 use super::tokens::TokenMap;
 use super::transport::{self as t, Connected, Connector, Target};
 use arti_client::{DataStream, ErrorKind, HasKind, StreamPrefs, TorClient};
 use futures::future::BoxFuture;
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use tor_rtcompat::Runtime;
 
 /// Attempts per open for exit-side failures (C tor: `MAX_RESOLVE_FAILURES`).
 pub const EXIT_TRIES: u32 = 3;
 
-/// #094: exit attempts per window (board and PC together; the PC makes none
-/// during a run).
-pub const EXIT_BUDGET: usize = 6;
-pub const EXIT_WINDOW: Duration = Duration::from_secs(600);
-/// #094: failed exit tries in a row, each at least STALL_MS, that mean a stall.
-pub const EXIT_STALL: u32 = 2;
-/// Arti gives a stream 10 s to open (`connect_timeout`): a stall ends near it.
-pub const STALL_MS: u128 = 8_000;
+/// #172: exits switched off on request (in static memory: usable before a start).
+static EXITS_ASKED_OFF: AtomicBool = AtomicBool::new(false);
+/// Counts of the exit path since boot: tries, failed tries, opens refused while off.
+static EXIT_COUNTS: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+/// The image is onion only.
+const EXIT_OFF_BUILD: bool = option_env!("SGTOR_EXIT_OFF").is_some();
 
-/// #094 lab: the exit path's budget and switch (process-wide).
-#[derive(Default)]
-struct ExitPath {
-    tries: VecDeque<Instant>,
-    off: Option<&'static str>,
-    fails_in_row: u32,
-    total: u64,
-    failed: u64,
-    refused_budget: u64,
-    refused_off: u64,
+/// #172: allow or refuse exit opens from now on (`simplego_tor_set_exits`).
+pub fn set_exits(on: bool) { EXITS_ASKED_OFF.store(!on, Relaxed); }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_set_exits(on: bool) { set_exits(on) }
+
+/// #096: the exit path's state for simplego_tor_status.h (sg_tor_exit_t):
+/// 0 on, 1 off by the image, 3 off on request (2, off after a stall, was #094's).
+pub fn exit_path_state() -> u8 {
+    if EXIT_OFF_BUILD { 1 } else if EXITS_ASKED_OFF.load(Relaxed) { 3 } else { 0 }
 }
 
-static EXIT: Mutex<Option<ExitPath>> = Mutex::new(None);
-
-fn exit_path<T>(f: impl FnOnce(&mut ExitPath) -> T) -> T {
-    let mut g = EXIT.lock().unwrap_or_else(|e| e.into_inner());
-    f(g.get_or_insert_with(|| ExitPath {
-        // #094 onion-only image: built with SGTOR_EXIT_OFF, the exit path starts off.
-        off: option_env!("SGTOR_EXIT_OFF").map(|_| "build"),
-        ..ExitPath::default()
-    }))
-}
-
-impl ExitPath {
-    fn used(&mut self, now: Instant) -> usize {
-        while self.tries.front().is_some_and(|t| now.duration_since(*t) >= EXIT_WINDOW) {
-            self.tries.pop_front();
-        }
-        self.tries.len()
-    }
-    fn row(&mut self, tag: &str) -> serde_json::Value {
-        let used = self.used(Instant::now());
-        serde_json::json!({"event":"exit_path","tag":tag,"on":self.off.is_none(),"reason":self.off,"used":used,
-                           "budget":EXIT_BUDGET,"window_s":EXIT_WINDOW.as_secs(),"tries":self.total,"failed":self.failed,
-                           "fails_in_row":self.fails_in_row,"refused_budget":self.refused_budget,"refused_off":self.refused_off})
-    }
-    /// Before an exit try: Ok, or the local refusal.
-    fn admit(&mut self) -> Result<usize, i32> {
-        let now = Instant::now();
-        if self.off.is_some() {
-            self.refused_off += 1;
-            return Err(t::ERR_UNREACHABLE);
-        }
-        if self.used(now) >= EXIT_BUDGET {
-            self.refused_budget += 1;
-            return Err(t::ERR_IO);
-        }
-        self.tries.push_back(now);
-        self.total += 1;
-        Ok(self.tries.len())
-    }
-    /// After an exit try; true if this result switched the path off.
-    fn result(&mut self, ok: bool, stall_like: bool) -> bool {
-        if ok {
-            self.fails_in_row = 0;
-            return false;
-        }
-        self.failed += 1;
-        if !stall_like {
-            return false;
-        }
-        self.fails_in_row += 1;
-        if self.fails_in_row >= EXIT_STALL && self.off.is_none() {
-            self.off = Some("stall");
-            return true;
-        }
-        false
-    }
+fn exit_row(tag: &str) -> serde_json::Value {
+    let c = |i: usize| EXIT_COUNTS[i].load(Relaxed);
+    serde_json::json!({"event":"exit_path","tag":tag,"on":exit_path_state() == 0,"state":exit_path_state(),
+                       "tries":c(0),"failed":c(1),"refused_off":c(2)})
 }
 
 /// #094 lab console: 0 status, 1 on, 2 off; emits an `exit_path` row.
+#[cfg(feature = "lab")]
 pub fn exit_path_cmd(cmd: i32) {
-    let row = exit_path(|e| {
-        match cmd {
-            1 => { e.off = None; e.fails_in_row = 0; }
-            2 => { e.off.get_or_insert("asked"); }
-            _ => {}
-        }
-        e.row(["status", "on", "off"].get(cmd as usize).copied().unwrap_or("status"))
-    });
-    t::emit(row);
-}
-
-/// #096: the exit path's state for simplego_tor_status.h (sg_tor_exit_t):
-/// 0 on, 1 off by the image, 2 off after a stall, 3 off on request.
-pub fn exit_path_state() -> u8 {
-    exit_path(|e| match e.off { None => 0, Some("build") => 1, Some("stall") => 2, Some(_) => 3 })
+    if cmd == 1 || cmd == 2 { set_exits(cmd == 1); }
+    t::emit(exit_row(["status", "on", "off"].get(cmd as usize).copied().unwrap_or("status")));
 }
 
 /// A check before every open; `Err` holds the reason (no identities).
@@ -162,13 +95,15 @@ pub fn circuit_of(stream: &DataStream) -> Option<String> {
 }
 
 /// An exit-side failure that another exit may not have.
-pub fn exit_retriable(e: &arti_client::Error) -> bool {
+pub fn exit_retriable(e: &impl HasKind) -> bool {
     use ErrorKind as K;
-    matches!(e.kind(), K::RemoteNetworkTimeout | K::RemoteNetworkFailed | K::RemoteHostResolutionFailed)
+    matches!(e.kind(), K::ExitTimeout | K::RemoteNetworkTimeout | K::RemoteNetworkFailed | K::RemoteHostResolutionFailed)
 }
 
-/// Map an Arti error to a transport result.
-pub fn code_of(e: &arti_client::Error) -> i32 {
+/// Map an Arti error to a transport result. A timeout or a failure on the way from
+/// the exit to the relay is ERR_IO (connection failed): `SG_STREAM_TIMEOUT` says that
+/// the caller's own time has passed, and only `transport::open` says so.
+pub fn code_of(e: &impl HasKind) -> i32 {
     use ErrorKind as K;
     match e.kind() {
         K::RemoteHostNotFound | K::RemoteHostResolutionFailed => t::ERR_RESOLVE,
@@ -181,6 +116,41 @@ pub fn code_of(e: &arti_client::Error) -> i32 {
         K::LocalResourceExhausted => t::ERR_NOMEM,
         K::Internal => t::ERR_INTERNAL,
         _ => t::ERR_IO,
+    }
+}
+
+/// One open: `one` makes a try with an isolation token. An onion open is tried once
+/// (Arti's own onion client tries again inside); an exit open up to [`EXIT_TRIES`]
+/// times, each on a new circuit. The caller's time ends it from outside (`transport::open`
+/// drops it), and so does a stop; between two tries both switches are looked at here.
+pub async fn tries<T, E, F>(onion: bool, tokens: &TokenMap, group: u64, stopped: &(dyn Fn() -> bool + Sync),
+                            mut one: impl FnMut(arti_client::IsolationToken) -> F) -> Result<T, i32>
+where E: HasKind, F: Future<Output = Result<T, E>> {
+    let mut token = tokens.token(group);
+    let mut attempt = 1;
+    loop {
+        if stopped() { return Err(t::CANCELLED); }
+        if !onion {
+            if exit_path_state() != 0 {
+                EXIT_COUNTS[2].fetch_add(1, Relaxed);
+                t::emit(exit_row("refused_off"));
+                return Err(t::ERR_UNREACHABLE);
+            }
+            EXIT_COUNTS[0].fetch_add(1, Relaxed);
+        }
+        match one(token).await {
+            Ok(s) => return Ok(s),
+            Err(e) => {
+                if !onion { EXIT_COUNTS[1].fetch_add(1, Relaxed); }
+                let retry = !onion && exit_retriable(&e) && attempt < EXIT_TRIES;
+                // The kind only: Arti's error texts can name the target.
+                t::emit(serde_json::json!({"event":"arti_error","kind":e.kind().to_string(),"rc":code_of(&e),
+                                           "attempt":attempt,"retry":retry}));
+                if !retry { return Err(code_of(&e)); }
+                token = tokens.renew(group);
+                attempt += 1;
+            }
+        }
     }
 }
 
@@ -199,44 +169,18 @@ impl<R: Runtime> Connector for ArtiConnector<R> {
             Target::Exit(h) => (h, false),
         };
         Box::pin(async move {
-            let mut token = tokens.token(group);
-            let mut attempt = 1;
-            loop {
-                if !onion {
-                    match exit_path(|e| e.admit()) {
-                        Ok(used) => t::emit(serde_json::json!({"event":"exit_try","attempt":attempt,"used":used})),
-                        Err(rc) => {
-                            t::emit(exit_path(|e| e.row(if rc == t::ERR_IO { "refused_budget" } else { "refused_off" })));
-                            return Err(rc);
-                        }
-                    }
+            let stopped = arti_client::lab_observe::prof::cancel::is_set;
+            tries(onion, &tokens, group, &stopped, |token| {
+                let (client, host) = (&client, host.as_str());
+                async move {
+                    let mut prefs = StreamPrefs::new();
+                    prefs.set_isolation(token);
+                    prefs.connect_to_onion_services(arti_client::config::BoolOrAuto::Explicit(onion));
+                    let s = client.connect_with_prefs((host, port), &prefs).await?;
+                    let circuit = circuit_of(&s);
+                    Ok::<_, arti_client::Error>(Connected { stream: Box::new(s), circuit })
                 }
-                let began = Instant::now();
-                let mut prefs = StreamPrefs::new();
-                prefs.set_isolation(token);
-                prefs.connect_to_onion_services(arti_client::config::BoolOrAuto::Explicit(onion));
-                match client.connect_with_prefs((host.as_str(), port), &prefs).await {
-                    Ok(s) => {
-                        if !onion { exit_path(|e| e.result(true, false)); }
-                        let circuit = circuit_of(&s);
-                        return Ok(Connected { stream: Box::new(s), circuit });
-                    }
-                    Err(e) => {
-                        let ms = began.elapsed().as_millis();
-                        let stalled = !onion && exit_path(|x| x.result(false, exit_retriable(&e) && ms >= STALL_MS));
-                        if stalled {
-                            t::emit(exit_path(|x| x.row("stall")));
-                        }
-                        let retry = !onion && !stalled && exit_retriable(&e) && attempt < EXIT_TRIES;
-                        // The kind only: Arti's error texts can name the target.
-                        t::emit(serde_json::json!({"event":"arti_error","kind":e.kind().to_string(),"rc":code_of(&e),
-                                                   "attempt":attempt,"retry":retry}));
-                        if !retry { return Err(code_of(&e)); }
-                        token = tokens.renew(group);
-                        attempt += 1;
-                    }
-                }
-            }
+            }).await
         })
     }
 }

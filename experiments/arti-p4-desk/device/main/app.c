@@ -756,6 +756,9 @@ extern void lab167_stop_case(char phase, uint32_t ms, bool net, bool restart);
 extern bool lab169_line(const char *line, uint8_t *job);
 extern void lab169_stop_at(void);
 extern void lab170_longest(void);
+/* #172 lab (lab172.c): opens through the transport; the floor raised as 0.161.0 did. */
+extern bool lab172_line(const char *line);
+extern void sgtor_lab_floor161(bool on);
 static char case_phase; static uint32_t case_ms; static bool case_net, case_restart;
 static void tor_job_task(void *arg)
 {
@@ -913,6 +916,9 @@ static void console_line(char *line)
     else if (strcmp(line, "torupdate") == 0) sgtor_service_dir_update(false);
     else if (strcmp(line, "torupdatefull") == 0) sgtor_service_dir_update(true);
     else if (strcmp(line, "torsavenow") == 0) sgtor_lab_save_now();
+    else if (line[0] == 'x' && lab172_line(line)) {}
+    else if (strcmp(line, "torfloor161 on") == 0) sgtor_lab_floor161(true);
+    else if (strcmp(line, "torfloor161 off") == 0) sgtor_lab_floor161(false);
     else if (strcmp(line, "zstdtest") == 0) sgtor_lab_zstd_selftest();
     else if (strcmp(line, "contacts") == 0) contacts_row();
     else if (strcmp(line, "net") == 0) netcount_row("asked");
