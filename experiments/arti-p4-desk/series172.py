@@ -9,6 +9,8 @@ Plans, in the series' order:
   o172   install with --hold, `comreset`, the first boot until READY; figures
   e172   exits: by name on two ports, three at once, no such name, a refused port, the switch, an onion open while exits are off
   m172   three exit streams open (beside the core's onion streams) during a full refresh and a save; `torupdatefull` asked in a save (2); no such name; the switch
+  x172   the stop in dir_stored under the load once more (w172's fell before the load was on); r172's first three moments
+  y172   the state 0.161.0 leaves behind once more (b172's save began only after the switch was off)
   b172   with a stored directory that is still valid (run when a newer consensus is out): a refresh's save stopped in the compact part (4) and in
          the slot part (2); then the state 0.161.0 leaves behind (the floor above the directory that loads): the start after it recovers
   w172   warm, load: READY (2), first_circuit (4), relay_connect (4), dir_stored, an exit open that waits (2)
@@ -59,7 +61,16 @@ s.PLANS = {
     "w172": (["sleep:2", "send:cpusample on", "send:torstopat ready 8000 0 1", "sleep:1", ON, "wait:R_at:120", "sleep:3", *in_ready(15000),
               *[x for n in (0, 0, 100, 300) for x in quick("first_circuit", n)], *[x for n in (0, 500, 1500, 3000) for x in quick("relay_connect", n)],
               *quick("dir_stored", 6000), *[x for _ in range(2) for x in (OFF, READY, "sleep:5", ON, "sleep:5", *XWAIT)], OFF, READY, "sleep:10", *FIG], 50, False),
-    "c172": ([*s.CLEAR, *s.LOAD_ON, "send:torprio 255 255 0", "sleep:5", "send:torgo", *at("dir_consensus", 15000),
+    # w172's stop in dir_stored fell before the load was on (`quick` without #170's third argument): once more, the load on after 1 s.
+    "x172": (["sleep:2", "send:cpusample on", "send:torstopat ready 8000 0 1", "sleep:1", ON, "wait:R_at:120", "sleep:3",
+              *quick("dir_stored", 6000, 1), OFF, READY, "sleep:10", *FIG,
+              # r172's first three drawn moments: they were lost behind a stop left over from b172 (the console's queue of one).
+              ON, "sleep:8", *at("ready", 0, again=0), *[x for n in json.loads(p.MOMENTS.read_text())["load"][:3] for x in at("@start", n, again=0, limit=400)],
+              OFF, "send:torstart", READY, "sleep:10", *FIG], 35, False),
+    # b172's last case on r172e: the save waited 900 s behind a refresh and began after the switch was off again. Once more, with a longer wait.
+    "y172": (["sleep:2", OFF, "sleep:15", "send:torfloor161 on", "send:torupdatefull", *at("@compact", 2, limit=1200), "send:torfloor161 off", READY,
+              "wait:R_saved:1100", "sleep:5", *FIG, "send:torstatus", "sleep:2"], 45, False),
+    "c172": (["comreset", "sleep:20", *s.CLEAR, *s.LOAD_ON, "send:torprio 255 255 0", "sleep:5", "send:torgo", *at("dir_consensus", 15000),
               *[x for n in (300, 2500) for x in at("dir_certs", n)], *[x for n in (5000, 30000) for x in at("dir_microdescs", n)],
               OFF, READY, ON, "send:torstopat @slot 2000 0 1", "wait:R_at:900", OFF, READY, "wait:R_saved:900", "sleep:5", *FIG, *STK], 60, False),
     "r172": (["sleep:2", "send:cpusample on", ON, "sleep:8", *at("ready", 0, again=0), *p.drawn("load"), *FIG], 60, False),

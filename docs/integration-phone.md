@@ -1120,3 +1120,86 @@ No archive 0.171.0: three of its conditions failed on the desk. **0.161.0 stays 
 
 **Stop times on the desk with the branch's code** (image r171a, stop call to stopped): without load at most 0.9 s. Under the #115 load at most 1.8 s, except
 `first_circuit` (2.3 s) and `relay_connect` (2.1 s), when the Guard state has to be written twice.
+
+## 35. Archive 0.172.0: relays without an onion address, and the stop faults fixed (#167 to #172)
+
+Archive **0.172.0** replaces 0.161.0. Built with `build-archive.ps1 -Version 0.172.0`, production profile (feature `board`, no `lab`, exits on).
+Report: [#172](engineering/172-archive.md). The transport API is unchanged; the public headers only got additions.
+
+| | |
+| --- | --- |
+| Archive 0.172.0 | 65,772,228 B, SHA-256 `5037790243106259f3c9ce5f547a79f3a0040687b68994efc99ce87c606fccde`, pinned in `prebuilt/archive.cmake` |
+| Phone link check | **PASS** (build only): no missing and no duplicate symbol; `simplego_tor_need`, `simplego_tor_stopped`, `simplego_tor_region_wipe` and `simplego_tor_set_exits` linked; the three pthread wraps in place |
+
+### 35.1 Exits: relays without an onion address
+
+- **What goes where.** A name that ends in `.onion` goes only to the onion client. Every other name goes to a Tor exit, as text. No name is resolved on the device,
+  and there is never a direct connection. Isolation is per group, as before: two groups never share a circuit.
+- **The rule for the core and the Phone: a relay that has an onion host is always opened by its onion host, never by its DNS name.** Also not as a second try when the onion open failed.
+  The archive cannot check this: it sees only the name it is given.
+- **New call:** `simplego_tor_set_exits(bool on)` in `simplego_tor_start.h`, usable before a start and at run time. Exits are **on** by default. The choice is not stored: call it after each boot.
+  Off refuses every new exit open at once with `SG_STREAM_ERR_UNREACHABLE`. Streams that are open stay open. Onion opens are not affected.
+- **Status:** `exit_path` is `SG_TOR_EXIT_ON` by default and `SG_TOR_EXIT_OFF_ASKED` after `simplego_tor_set_exits(false)`. The enum values are unchanged.
+- **One open tries up to three circuits** within the caller's timeout, each a new one. It ends at a stop, like an onion open. A relay that is down does not switch exits off for the others any more.
+
+| What happened | Result |
+| --- | --- |
+| the name does not exist | `SG_STREAM_ERR_RESOLVE` |
+| refused by the relay, or by every exit's policy | `SG_STREAM_ERR_REFUSED` |
+| no usable exit, or exits switched off | `SG_STREAM_ERR_UNREACHABLE` |
+| the exit reported a timeout or a network failure; **also a port that exits do not serve**, if the open ends in a timeout at the exit instead of a refusal (seen on the desk: 30.9 s, three tries) | `SG_STREAM_ERR_IO` |
+| the caller's own timeout ran out | `SG_STREAM_TIMEOUT` |
+| a local or private address (Arti's own refusal, unchanged) | `SG_STREAM_ERR_ARG` |
+| Tor is not ready yet | `SG_STREAM_NOT_READY`, also while exits are off |
+
+### 35.2 What the Phone changes
+
+- **`simplego_tor_stopped_t.running` can have the bit `SG_TOR_RUN_CALL` (0x10):** a call of the device into Tor has not returned. Treat it like the others and ask again shortly.
+- **A start may wait for the old run**, up to about 4 s by the source, and returns -1 if it has not ended. Try again after `simplego_tor_stopped()` says stopped.
+- **The pthread wraps come with the component's `CMakeLists.txt`.** Without that file, add:
+
+  ```
+  -Wl,--wrap=pthread_create -Wl,--wrap=pthread_join -Wl,--wrap=pthread_detach
+  -u __wrap_pthread_create -u __wrap_pthread_join -u __wrap_pthread_detach
+  -u sgtor_threads_reap -u sgtor_threads_unreaped
+  ```
+
+- **A setting for exits**, if the user shall have one: `simplego_tor_set_exits()`.
+
+### 35.3 Stop times (desk, stop call to `simplego_tor_stopped`)
+
+Image r172e, 53 stops.
+
+| Phase | Without load | Under the #115 load |
+| --- | --- | --- |
+| directory from flash or card (`dir_stored`) | 0.4 s | 0.5 to 0.8 s |
+| directory download, cold (`dir_consensus`, `dir_certs`, `dir_microdescs`) | | 0.6 to 1.1 s |
+| `first_circuit` | | 0.7 to 1.3 s, once **2.7 s** |
+| `relay_connect` | 0.9 s | 1.2 to 2.0 s |
+| READY | 0.4 to 0.9 s | 1.1 to 1.3 s |
+| while an exit open waits | | 1.3 s |
+| while a directory save runs | 0.7 to 1.2 s | 1.4 to 1.7 s |
+
+Plan for 3 s. Ask `simplego_tor_stopped()` instead of a fixed wait.
+
+### 35.4 Faults of 0.161.0 that are fixed
+
+- **A stop could take up to 590 s** when it fell into a wait of the start (stored directory past valid-until, no newer one yet) or the loading of the stored directory. Every wait and every long loop looks at the stop now.
+- **A stop during a start could lose a late change of the Guard state**, for example that a Guard was confirmed. The last write of a session takes everything in, after the runtime has ended. It is now the only
+  write of a stop. A Guard is in flash before it is used, as before.
+- **BLOCKED after a stop at the end of a directory save.** The clock floor rose before the save was complete, and the next start refused its own stored directory. Now the floor rises only when the slot and its compact file
+  are complete. A device that 0.161.0 left in this state gets out by itself: it asks for a newer directory at once (on the desk READY after 61 s).
+- **Up to 8 s in a stop when a relay did not answer.** The connect wait ends at the stop.
+- **A refresh could run beside a save.** The two filled the region (blocks refused on the desk in #171). They now take turns. A directory that is about to become unusable goes first.
+- **An expired directory at a start could end Arti's vanguard task for good.** Then no onion relay could be opened until the next start. Found in #172, also in stock Arti.
+
+### 35.5 Known points
+
+- **BLOCKED (clock) for about a minute after the network was away.** The clock check needs three relays that agree. If fewer answer, Tor refuses to go on, says BLOCKED with the reason `SG_TOR_BLOCKED_CLOCK_UNTRUSTED`, and tries again by itself after 60 s.
+  Seen once on the desk: the plan had cut the network for 40 s and started Tor in that gap; two of three relays answered, the second try was accepted, and Tor was READY 171 s after the start. This is the security check at work. The Phone should show "waiting", not an error.
+- **`SG_STREAM_ERR_REFUSED` was not seen on the board**, only in the host tests: no exit and no relay sent a refusal during the desk runs.
+- **A save can wait up to 15 minutes behind a refresh.** While a refresh runs, no save begins. If the caches have nothing newer yet, Arti asks again and again, and that counts as one refresh. After 900 s the save goes ahead. Seen twice on the desk.
+  No directory is lost; until the save is done, a restart loads the older complete one and asks for a newer one.
+- **The region is nearly full in the worst case:** 7.3 MB of 8.0 MB at a full refresh with its save, three exit streams and one onion stream open. More streams at that moment were not measured.
+- **The choice "exits off" is not stored**, and the archive cannot tell a relay that also has an onion host: both are the caller's task (35.1).
+- Section 34 described what was open in 0.161.0. All of it is fixed here.
