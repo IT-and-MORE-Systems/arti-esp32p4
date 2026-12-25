@@ -1,0 +1,1824 @@
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index 90c7d0af..78716952 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -1074,7 +1074,10 @@ impl<R: Runtime> TorClient<R> {
+     /// or not it is timely. Observation only.
+     pub fn lab_consensus_lifetime(&self) -> Option<(std::time::SystemTime, std::time::SystemTime)> {
+         use tor_netdir::{NetDirProvider as _, Timeliness};
+-        let nd = self.client.running_inner("lab lifetime").ok()?.dirmgr.netdir(Timeliness::Unchecked).ok()?;
++        // #172: also of one the directory manager gives out for nothing (older than the
++        // device's floor), so that the status still tells why Tor waits.
++        let nd = self.client.running_inner("lab lifetime").ok()?.dirmgr.netdir(Timeliness::Unchecked).ok()
++            .or_else(tor_dirmgr::lab_pre::current_netdir)?;
+         let l = nd.lifetime();
+         Some((l.valid_after(), l.valid_until()))
+     }
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index 2a73d491..ab24de54 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -322,64 +322,169 @@ pub mod gate {
+         Refresh = 2,
+     }
+ 
+-    /// #127: 0 free, else the [`PhaseKind`] that holds the phase.
+-    static PHASE: Mutex<u8> = Mutex::new(0);
++    /// #127, #172: who works with the directory. The rule: a save and a refresh are
++    /// never at work together, and they can never wait for each other:
++    /// * a save never waits here ([`try_phase`] says yes or no);
++    /// * so only a refresh waits, for a save that waits for nothing of a refresh, and
++    ///   it holds nothing of this state while it does;
++    /// * that wait ends when the save ends, at a stop, or after [`REFRESH_WAIT_MAX`].
++    struct Phases {
++        /// A save runs.
++        save: bool,
++        /// Refreshes applying a diff or parsing its result (#127).
++        applying: u32,
++        /// #172: a refresh runs, from before its request until its directory is
++        /// complete, since then.
++        refreshing: Option<Instant>,
++        /// #172: refreshes that wait for the save: no new save begins.
++        waiting: u32,
++    }
++    static PHASE: Mutex<Phases> = Mutex::new(Phases { save: false, applying: 0, refreshing: None, waiting: 0 });
+     static PHASE_CV: Condvar = Condvar::new();
++    /// #172: the longest a refresh waits for a running save (113 s measured under a
++    /// load); then it goes on beside it.
++    pub const REFRESH_WAIT_MAX: Duration = Duration::from_secs(300);
++    /// #172: the longest a refresh keeps a save from beginning (its downloads fail and
++    /// are tried again; the saved directory stays usable meanwhile).
++    pub const REFRESH_HOLD_MAX: Duration = Duration::from_secs(900);
+     /// [saves, refreshes, saves put off by a refresh, refreshes that waited
+     /// for a save, longest such wait (ms), holder now (0 none, 1 save, 2 refresh)].
+     pub static PHASES: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
++    /// #172: refreshes that went on after [`REFRESH_WAIT_MAX`].
++    static WAIT_ENDED: AtomicU32 = AtomicU32::new(0);
+ 
+     /// #127: the phase counters (see [`PHASES`]).
+     pub fn phase_counts() -> [u32; 6] {
+         std::array::from_fn(|i| PHASES[i].load(Relaxed))
+     }
++    /// #172: refreshes that went on beside a save (its wait's limit).
++    pub fn refresh_wait_ended() -> u32 { WAIT_ENDED.load(Relaxed) }
++
++    fn phases() -> std::sync::MutexGuard<'static, Phases> { PHASE.lock().unwrap_or_else(|e| e.into_inner()) }
++    /// The holder's number for [`PHASES`], and those who wait look again.
++    fn changed(p: &Phases) {
++        let holder = if p.save { PhaseKind::Save as u32 } else if p.applying > 0 || p.refreshing.is_some() { PhaseKind::Refresh as u32 } else { 0 };
++        PHASES[5].store(holder, Relaxed);
++        PHASE_CV.notify_all();
++    }
++    fn waited(t: Instant) {
++        PHASES[4].fetch_max(u32::try_from(t.elapsed().as_millis()).unwrap_or(u32::MAX), Relaxed);
++    }
+ 
+-    /// #127: the card phase, held by one save or one refresh at a time.
++    /// #127: the card phase, held by one save, or by a refresh.
+     #[derive(Debug)]
+-    pub struct Phase(());
++    pub struct Phase(PhaseKind);
+     impl Drop for Phase {
+         fn drop(&mut self) {
+-            let mut p = PHASE.lock().unwrap_or_else(|e| e.into_inner());
+-            *p = 0;
+-            PHASES[5].store(0, Relaxed);
+-            PHASE_CV.notify_all();
++            let mut p = phases();
++            match self.0 {
++                PhaseKind::Save => p.save = false,
++                PhaseKind::Refresh => p.applying = p.applying.saturating_sub(1),
++            }
++            changed(&p);
+         }
+     }
+-    fn take_phase(p: &mut u8, kind: PhaseKind) -> Phase {
+-        *p = kind as u8;
+-        PHASES[5].store(kind as u32, Relaxed);
+-        PHASES[kind as usize - 1].fetch_add(1, Relaxed);
+-        Phase(())
+-    }
+ 
+     /// #127: the phase if it is free now (a due save that finds a refresh
+-    /// running is put off; the caller checks again later).
++    /// running, #172 or one waiting, is put off; the caller checks again later).
+     pub fn try_phase(kind: PhaseKind) -> Option<Phase> {
+-        let mut p = PHASE.lock().unwrap_or_else(|e| e.into_inner());
+-        if *p != 0 {
+-            if kind == PhaseKind::Save {
+-                PHASES[2].fetch_add(1, Relaxed);
++        let mut p = phases();
++        match kind {
++            PhaseKind::Save => {
++                let refresh = p.applying > 0 || p.waiting > 0 || p.refreshing.is_some_and(|t| t.elapsed() < REFRESH_HOLD_MAX);
++                if p.save || refresh {
++                    PHASES[2].fetch_add(1, Relaxed);
++                    return None;
++                }
++                p.save = true;
++            }
++            PhaseKind::Refresh => {
++                if p.save { return None; }
++                p.applying += 1;
+             }
+-            return None;
+         }
+-        Some(take_phase(&mut p, kind))
++        PHASES[kind as usize - 1].fetch_add(1, Relaxed);
++        changed(&p);
++        Some(Phase(kind))
+     }
+ 
+-    /// #127: the phase, waited for (a refresh waits for a running save; call
+-    /// it off the executor).
+-    pub fn phase(kind: PhaseKind) -> Phase {
+-        let mut p = PHASE.lock().unwrap_or_else(|e| e.into_inner());
+-        if *p != 0 {
++    /// #127: a refresh's phase for a diff and its parse, waited for (call it off the
++    /// executor). #172: `None` once `stop` says so (looked at every 100 ms); after
++    /// [`REFRESH_WAIT_MAX`] it goes on beside the save.
++    pub fn phase_until(stop: &dyn Fn() -> bool) -> Option<Phase> {
++        let mut p = phases();
++        if p.save {
+             let t = Instant::now();
+-            if kind == PhaseKind::Refresh {
+-                PHASES[3].fetch_add(1, Relaxed);
++            PHASES[3].fetch_add(1, Relaxed);
++            p.waiting += 1;
++            while p.save && !stop() && t.elapsed() < REFRESH_WAIT_MAX {
++                p = PHASE_CV.wait_timeout(p, Duration::from_millis(100)).unwrap_or_else(|e| e.into_inner()).0;
+             }
+-            while *p != 0 {
+-                p = PHASE_CV.wait(p).unwrap_or_else(|e| e.into_inner());
++            p.waiting -= 1;
++            waited(t);
++            if stop() { return None; }
++            if p.save { WAIT_ENDED.fetch_add(1, Relaxed); }
++        }
++        p.applying += 1;
++        PHASES[PhaseKind::Refresh as usize - 1].fetch_add(1, Relaxed);
++        changed(&p);
++        Some(Phase(PhaseKind::Refresh))
++    }
++    /// As [`phase_until`] without a stop.
++    pub fn phase(kind: PhaseKind) -> Phase {
++        debug_assert_eq!(kind, PhaseKind::Refresh, "a save never waits");
++        phase_until(&|| false).expect("no stop")
++    }
++
++    /// #172: a refresh runs (from before its request until its directory is complete):
++    /// no save begins.
++    #[derive(Debug)]
++    pub struct Refreshing(());
++    impl Drop for Refreshing {
++        fn drop(&mut self) {
++            let mut p = phases();
++            p.refreshing = None;
++            changed(&p);
++        }
++    }
++    /// #172: a refresh that is due waits for a running save, asked again and again by
++    /// [`RefreshWait::poll`] (no thread is blocked); from here on no new save begins.
++    #[derive(Debug)]
++    pub struct RefreshWait { since: Instant, noted: bool, max: Duration }
++    /// #172: a refresh is due (see [`RefreshWait`]).
++    pub fn refresh_wait() -> RefreshWait { refresh_wait_for(REFRESH_WAIT_MAX) }
++    /// As [`refresh_wait`] with another limit (tests).
++    pub fn refresh_wait_for(max: Duration) -> RefreshWait {
++        phases().waiting += 1;
++        RefreshWait { since: Instant::now(), noted: false, max }
++    }
++    impl RefreshWait {
++        /// The refresh may begin (hold the result until it is done), or `None`: a save
++        /// still runs. `urgent`: the directory in use ends soon, so the refresh goes
++        /// first: a save that is still writing its slot gives up (it is made again
++        /// after the refresh); one at its last seconds, the compact file, ends first.
++        pub fn poll(&mut self, urgent: bool) -> Option<Refreshing> {
++            use tor_llcrypto::lab_prof::savegap;
++            let mut p = phases();
++            if p.save && self.since.elapsed() < self.max {
++                if !self.noted { self.noted = true; PHASES[3].fetch_add(1, Relaxed); }
++                savegap::give_way(urgent);
++                return None;
+             }
+-            PHASES[4].fetch_max(u32::try_from(t.elapsed().as_millis()).unwrap_or(u32::MAX), Relaxed);
++            if self.noted { waited(self.since); }
++            if p.save { WAIT_ENDED.fetch_add(1, Relaxed); }
++            p.refreshing = Some(Instant::now());
++            changed(&p);
++            Some(Refreshing(()))
++        }
++    }
++    impl Drop for RefreshWait {
++        fn drop(&mut self) {
++            tor_llcrypto::lab_prof::savegap::give_way(false);
++            let mut p = phases();
++            p.waiting = p.waiting.saturating_sub(1);
++            changed(&p);
+         }
+-        take_phase(&mut p, kind)
+     }
+ 
+     static STRICT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index f768d7b7..b00c31db 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -1078,7 +1078,8 @@ async fn lab_refresh_to_file<R: Runtime>(
+     // #127: the refresh holds the card phase from the diff apply to the end
+     // of its parse (a running save is waited for first, off the executor).
+     drop(tor_rtcompat::Blocking::spawn_blocking(&dirmgr.runtime, move || {
+-        let phase = tor_dirclient::lab_card::gate::phase(tor_dirclient::lab_card::gate::PhaseKind::Refresh);
++        // #172: the wait ends at a stop: the answer is then dropped, as every stopped one.
++        let Some(phase) = tor_dirclient::lab_card::gate::phase_until(&tor_llcrypto::lab_prof::cancel::is_set) else { return };
+         let _ = tx.send((dm.lab_expand_diff_to_file(&req, text), phase));
+     }));
+     let (r, _phase) = match rx.await {
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index eac4d6c3..3c3ee289 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -218,6 +218,11 @@ impl<R: Runtime> NetDirProvider for DirMgr<R> {
+     fn netdir(&self, timeliness: Timeliness) -> tor_netdir::Result<Arc<NetDir>> {
+         use tor_netdir::Error as NetDirError;
+         let netdir = self.netdir.get().ok_or(NetDirError::NoInfo)?;
++        // #172: older than the device's stored floor: expired, whatever its lifetime says;
++        // also for the circuits that test build times, which take any directory.
++        if lab::below_device_floor(netdir.lifetime().valid_after()) {
++            return Err(NetDirError::DirExpired);
++        }
+         let lifetime = match timeliness {
+             Timeliness::Strict => netdir.lifetime().clone(),
+             Timeliness::Timely => self
+@@ -743,6 +748,11 @@ impl<R: Runtime> DirMgr<R> {
+         };
+ 
+         trace!("Entering download loop.");
++        // #172: held while a refresh runs (not for the start's own download).
++        #[cfg(feature = "lab-compact-cache")]
++        let mut refreshing: Option<tor_dirclient::lab_card::gate::Refreshing> = None;
++        #[cfg(not(feature = "lab-compact-cache"))]
++        let mut refreshing: Option<()> = None;
+ 
+         loop {
+             let mut usable = false;
+@@ -828,6 +838,7 @@ impl<R: Runtime> DirMgr<R> {
+                 }
+             }
+ 
++            drop(refreshing.take());
+             let reset_at = state.reset_time();
+             match reset_at {
+                 Some(t) => {
+@@ -850,19 +861,41 @@ impl<R: Runtime> DirMgr<R> {
+             {
+                 let t0 = std::time::Instant::now();
+                 let mut held = false;
+-                while lab::start_hold(t0.elapsed()) {
++                // #172: not for a directory that cannot be used (any more): READY, and with
++                // it the release, waits for this very refresh.
++                while lab::start_hold(t0.elapsed()) && !Self::lab_refresh_urgent(&weak)? {
+                     if !held { lab::hold_began(); }
+                     held = true;
+                     schedule.sleep(std::time::Duration::from_millis(500)).await?;
+                 }
+                 if held { lab::hold_ended(t0.elapsed()); }
+             }
++            // #172: never beside a save: the refresh waits here for a running one, before
++            // its request and holding nothing, and no save begins until it is done.
++            drop(refreshing.take());
++            #[cfg(feature = "lab-compact-cache")]
++            {
++                use tor_dirclient::lab_card::gate;
++                let mut wait = gate::refresh_wait();
++                refreshing = loop {
++                    if let Some(r) = wait.poll(Self::lab_refresh_urgent(&weak)?) { break Some(r); }
++                    schedule.sleep(std::time::Duration::from_millis(200)).await?;
++                    bootstrap::lab_stopped()?;
++                };
++            }
+             attempt_id = bootstrap::AttemptId::next();
+             trace!(attempt=%attempt_id, "Beginning new attempt to bootstrap directory");
+             state = state.reset();
+         }
+     }
+ 
++    /// #172: whether the refresh due now cannot wait (see [`lab::refresh_urgent`]).
++    fn lab_refresh_urgent(weak: &Weak<Self>) -> Result<bool> {
++        let dirmgr = upgrade_weak_ref(weak)?;
++        let life = dirmgr.netdir.get().map(|nd| (nd.lifetime().valid_after(), nd.lifetime().valid_until()));
++        Ok(lab::refresh_urgent(life, dirmgr.runtime.wallclock()))
++    }
++
+     /// Get a reference to the circuit manager, if we have one.
+     fn circmgr(&self) -> Result<Arc<CircMgr<R>>> {
+         self.circmgr.clone().ok_or(Error::NoDownloadSupport)
+@@ -2064,6 +2097,48 @@ pub mod lab {
+         })
+     }
+ 
++    /// #172: the device's own floor (its trusted clock's), without the lab's tests
++    /// ([`set_consensus_floor`] alone may be set above it there).
++    #[cfg(not(test))]
++    static DEVICE_FLOOR_S: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
++    #[cfg(test)]
++    thread_local! { static DEVICE_FLOOR_S: std::sync::Mutex<u64> = const { std::sync::Mutex::new(0) }; }
++    fn with_device_floor<T>(f: impl FnOnce(&mut u64) -> T) -> T {
++        #[cfg(not(test))]
++        { f(&mut DEVICE_FLOOR_S.lock().unwrap_or_else(|p| p.into_inner())) }
++        #[cfg(test)]
++        { DEVICE_FLOOR_S.with(|m| f(&mut m.lock().unwrap_or_else(|p| p.into_inner()))) }
++    }
++    /// #172: set the device's floor, for downloads too ([`set_consensus_floor`]); never lowered.
++    /// A directory older than it is treated as an expired one: no circuit is built with it
++    /// and a newer one is asked for at once (the stored one may be the diff's base).
++    pub fn set_device_floor(floor_s: u64) {
++        with_device_floor(|f| *f = (*f).max(floor_s));
++        set_consensus_floor(floor_s);
++    }
++    /// #172: the device's floor at a start: its stored one, exactly. What only RAM knew of
++    /// a session before (a directory whose save was stopped) does not refuse the stored
++    /// directory now, as it does not after a power cut either. Arti's downloads keep the
++    /// higher one of this boot.
++    pub fn begin_device_floor(floor_s: u64) {
++        with_device_floor(|f| *f = floor_s);
++        set_consensus_floor(floor_s);
++    }
++    /// #172: whether a directory with this valid-after is older than the device's floor.
++    pub fn below_device_floor(valid_after: std::time::SystemTime) -> bool {
++        let va = valid_after.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
++        with_device_floor(|f| va < *f)
++    }
++
++    /// #172: the directory in use must be replaced now: it cannot be used any more
++    /// (expired, older than the floor) or ends within [`URGENT_LEFT`]. Its refresh
++    /// waits neither for the start's work nor for a whole save.
++    pub fn refresh_urgent(lifetime: Option<(std::time::SystemTime, std::time::SystemTime)>, now: std::time::SystemTime) -> bool {
++        lifetime.is_none_or(|(va, vu)| below_device_floor(va) || vu.duration_since(now).map_or(true, |left| left < URGENT_LEFT))
++    }
++    /// #172: more than a save (113 s measured under a load) and a refresh after it take.
++    pub const URGENT_LEFT: std::time::Duration = std::time::Duration::from_secs(600);
++
+     /// #100: caches that served a consensus, by order of first appearance (a
+     /// hash of the relay identity, kept in memory only; rows carry the index).
+     static CONS_SOURCES: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+diff --git a/crates/tor-dirmgr/src/state.rs b/crates/tor-dirmgr/src/state.rs
+index eb1acd1d..a67ede1d 100644
+--- a/crates/tor-dirmgr/src/state.rs
++++ b/crates/tor-dirmgr/src/state.rs
+@@ -1379,6 +1379,12 @@ impl PendingNetDir {
+ }
+ 
+ impl<R: Runtime> GetMicrodescsState<R> {
++    /// #172: from the store and older than the device's floor (which can happen after a
++    /// stop at the end of a save, 0.161.0): as good as expired. Not a downloaded one:
++    /// caches that serve nothing newer are not asked again and again.
++    fn lab_below_floor(&self) -> bool {
++        self.cache_usage != CacheUsage::MustDownload && crate::lab::below_device_floor(self.meta.lifetime().valid_after())
++    }
+     /// Create a new [`GetMicrodescsState`] from a provided
+     /// microdescriptor consensus.
+     fn new(
+@@ -1737,6 +1743,9 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+         // one.  That's likely to require some amount of refactoring of the
+         // bootstrap code.
+ 
++        // #172: a stored directory older than the device's floor is replaced at once.
++        if self.lab_below_floor() { return Some(self.meta.lifetime().valid_after()); }
++
+         Some(match self.partial {
+             // If the client has taken a completed netdir, the netdir is now
+             // usable: We can reset our download attempt when we choose to try
+@@ -1756,7 +1765,7 @@ impl<R: Runtime> DirState for GetMicrodescsState<R> {
+         let cache_usage = if self.cache_usage == CacheUsage::CacheOnly {
+             // Cache only means we can't ever download.
+             CacheUsage::CacheOnly
+-        } else if self.is_ready(Readiness::Usable) {
++        } else if self.is_ready(Readiness::Usable) || self.lab_below_floor() {
+             // If we managed to bootstrap a usable consensus, then we won't
+             // accept our next consensus from the cache.
+             CacheUsage::MustDownload
+@@ -2599,6 +2608,100 @@ mod test {
+         });
+     }
+ 
++    /// #172: a stored directory older than the device's floor (0.161.0 can leave one
++    /// behind after a stop at the end of a save) counts as expired: no circuit is
++    /// built with it, a newer one is asked for at once and not taken from the store
++    /// again, and the request is the usual one with the old directory as a diff's base.
++    #[test]
++    fn a_stored_directory_below_the_floor_is_replaced_at_once_172() {
++        use crate::storage::Store as _;
++        use parse2::NetdocParseableUnverified as _;
++        use tor_netdir::{NetDirProvider as _, Timeliness};
++        use tor_rtcompat::SleepProvider as _;
++        tor_rtcompat::test_with_one_runtime!(|rt| async move {
++            let va: SystemTime = datetime!(2021-10-27 21:26:40 UTC).into();
++            let rt = make_time_shifted_runtime(va + Duration::from_secs(5), rt);
++            let state = |usage| {
++                let c = parse2::parse_netdoc::<MdConsensusUnverified>(&ParseInput::new(CONSENSUS2, "~")).unwrap().unwrap_unverified().0;
++                let meta = ConsensusMeta::from_text_and_lifetime("", "", c.preamble.lifetime.clone());
++                GetMicrodescsState::new(usage, c, meta, rt.clone(), make_dirmgr_config(Some(test_authorities())), None,
++                    #[cfg(feature = "dirfilter")]
++                    Arc::new(crate::filter::NilFilter),
++                    None)
++            };
++            // Complete, as from the store.
++            let load = |usage| {
++                let mut s = state(usage);
++                let docs = microdescs().into_iter().map(|(d, t)| (DocId::Microdesc(d), crate::storage::InputString::from(t).into())).collect();
++                let mut changed = false;
++                s.add_from_cache(docs, &mut changed).unwrap();
++                let nd = match s.get_netdir_change().unwrap() {
++                    NetDirChange::AttemptReplace { netdir, .. } => netdir.take().unwrap(),
++                    x => panic!("{x:?}"),
++                };
++                assert!(s.is_ready(Readiness::Usable));
++                (s, nd)
++            };
++            let (_tmp, mgr) = crate::test::new_mgr(rt.clone());
++            let (s, nd) = load(CacheUsage::CacheOkay);
++            assert_eq!(nd.lifetime().valid_after(), va);
++            mgr.netdir.replace(nd);
++            // At the floor: as before.
++            crate::lab::set_device_floor(1_635_370_000);
++            assert!(mgr.netdir(Timeliness::Timely).is_ok(), "{:?}", mgr.netdir(Timeliness::Timely).err());
++            assert!(s.reset_time().unwrap() > rt.wallclock());
++            let request = |store: &dyn crate::storage::Store| match crate::bootstrap::make_consensus_request(rt.wallclock(), ConsensusFlavor::Microdesc, store, &make_dirmgr_config(None)).unwrap() {
++                ClientRequest::Consensus(r) => format!("{r:?}"),
++                x => panic!("{x:?}"),
++            };
++            let (_tmp2, store) = temp_store();
++            {
++                let mut st = store.lock().unwrap();
++                let meta = ConsensusMeta::new(Lifetime::new(va, va + Duration::from_secs(20), va + Duration::from_secs(40)).unwrap(), [7; 32], [8; 32]);
++                st.store_consensus(&meta, ConsensusFlavor::Microdesc, false, "the base").unwrap();
++            }
++            let before = request(&**store.lock().unwrap());
++            // One second above it.
++            crate::lab::set_device_floor(1_635_370_001);
++            assert!(crate::lab::below_device_floor(va));
++            for t in [Timeliness::Timely, Timeliness::Strict, Timeliness::Unchecked] {
++                assert!(matches!(mgr.netdir(t), Err(tor_netdir::Error::DirExpired)), "a circuit could be built with it");
++            }
++            assert!(s.reset_time().unwrap() <= rt.wallclock(), "a newer one is asked for only hours later");
++            assert_eq!(Box::new(s).reset().describe(), "Downloading a consensus.", "the old one is loaded again");
++            assert_eq!(request(&**store.lock().unwrap()), before, "the request's headers changed");
++            assert!(before.contains("7, 7, 7, 7")||before.contains("0707070707"), "the old directory is not offered as a diff's base: {before}");
++            // Also before its microdescriptors are there.
++            assert_eq!(Box::new(state(CacheUsage::CacheOkay)).reset().describe(), "Downloading a consensus.");
++            // A downloaded one that is still too old (caches with nothing newer) is not
++            // asked for again and again; it is refused all the same.
++            let (s, nd) = load(CacheUsage::MustDownload);
++            mgr.netdir.replace(nd);
++            assert!(s.reset_time().unwrap() > rt.wallclock());
++            assert!(mgr.netdir(Timeliness::Timely).is_err());
++            // The floor is never lowered.
++            crate::lab::set_device_floor(1);
++            assert!(mgr.netdir(Timeliness::Timely).is_err());
++            // A new start begins at the stored floor, whatever this boot has seen.
++            crate::lab::begin_device_floor(1_635_370_000);
++            assert!(mgr.netdir(Timeliness::Timely).is_ok());
++        });
++    }
++
++    /// #172: which refresh cannot wait for a save or for the start's own work.
++    #[test]
++    fn an_urgent_refresh_172() {
++        let now = test_time();
++        let h = Duration::from_secs(3600);
++        assert!(crate::lab::refresh_urgent(None, now), "no directory");
++        assert!(!crate::lab::refresh_urgent(Some((now - h, now + 2 * h)), now));
++        assert!(!crate::lab::refresh_urgent(Some((now - h, now + crate::lab::URGENT_LEFT)), now));
++        assert!(crate::lab::refresh_urgent(Some((now - h, now + crate::lab::URGENT_LEFT - Duration::from_secs(1))), now));
++        assert!(crate::lab::refresh_urgent(Some((now - 3 * h, now - h)), now), "expired");
++        crate::lab::set_device_floor(now.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs());
++        assert!(crate::lab::refresh_urgent(Some((now - h, now + 2 * h)), now), "below the floor");
++    }
++
+     #[test]
+     fn get_microdescs_state() {
+         use parse2::NetdocParseableUnverified as _;
+diff --git a/crates/tor-guardmgr/src/vanguards.rs b/crates/tor-guardmgr/src/vanguards.rs
+index ec35304d..8b88ce20 100644
+--- a/crates/tor-guardmgr/src/vanguards.rs
++++ b/crates/tor-guardmgr/src/vanguards.rs
+@@ -406,9 +406,11 @@ impl<R: Runtime> VanguardMgr<R> {
+         select_biased! {
+             event = netdir_events.next().fuse() => {
+                 if let Some(DirEvent::NewConsensus) = event {
+-                    let netdir = netdir_provider.netdir(Timeliness::Timely)?;
+-                    mgr.inner.write().expect("poisoned lock")
+-                        .update_vanguard_sets(&mgr.runtime, &mgr.storage, &netdir)?;
++                    // #172: as below: one that cannot be used leaves the sets as they are.
++                    if let Some(netdir) = Self::timely_netdir(&netdir_provider)? {
++                        mgr.inner.write().expect("poisoned lock")
++                            .update_vanguard_sets(&mgr.runtime, &mgr.storage, &netdir)?;
++                    }
+                 }
+ 
+                 Ok(ShutdownStatus::Continue)
+@@ -443,6 +445,10 @@ impl<R: Runtime> VanguardMgr<R> {
+         match netdir_provider.netdir(Timeliness::Timely) {
+             Ok(netdir) => Ok(Some(netdir)),
+             Err(NetDirError::NoInfo) | Err(NetDirError::NotEnoughInfo) => Ok(None),
++            // #172: a directory that is expired (or not valid yet) is none either: the next
++            // one brings its event. Stock ended this task here for good, and with it every
++            // onion open until the client is made anew (O172).
++            Err(NetDirError::DirExpired) | Err(NetDirError::DirNotYetValid) => Ok(None),
+             Err(e) => Err(e.into()),
+         }
+     }
+@@ -842,6 +848,44 @@ mod test {
+         });
+     }
+ 
++    /// #172: a directory in use that has expired (or is older than the device's floor) ends
++    /// nothing: with the next one the sets are filled, and a later expiry leaves them.
++    #[test]
++    fn an_expired_directory_does_not_end_the_task_172() {
++        /// A provider whose directory is expired while `expired` is set.
++        struct Expires { inner: TestNetDirProvider, expired: std::sync::atomic::AtomicBool }
++        impl NetDirProvider for Expires {
++            fn netdir(&self, t: Timeliness) -> tor_netdir::Result<Arc<NetDir>> {
++                if self.expired.load(std::sync::atomic::Ordering::SeqCst) { return Err(tor_netdir::Error::DirExpired); }
++                self.inner.netdir(t)
++            }
++            fn events(&self) -> BoxStream<'static, DirEvent> { self.inner.events() }
++            fn params(&self) -> Arc<dyn AsRef<tor_netdir::params::NetParameters>> { self.inner.params() }
++            fn protocol_statuses(&self) -> Option<(SystemTime, Arc<tor_netdoc::doc::netstatus::ProtoStatuses>)> { None }
++        }
++        use std::sync::atomic::Ordering::SeqCst;
++        MockRuntime::test_with_various(|rt| async move {
++            let mgr = VanguardMgr::new_testing(&rt, VanguardMode::Lite).unwrap();
++            let netdir = Arc::new(testnet::construct_netdir().unwrap_if_sufficient().unwrap());
++            let p = Arc::new(Expires { inner: TestNetDirProvider::from((*netdir).clone()), expired: true.into() });
++            mgr.launch_background_tasks(&(p.clone() as Arc<dyn NetDirProvider>)).unwrap();
++            rt.progress_until_stalled().await;
++            assert_eq!(vanguard_count(&mgr), 0);
++            // An event while it is still expired, then the new directory.
++            p.inner.set_netdir_and_notify(netdir.clone()).await;
++            rt.progress_until_stalled().await;
++            assert_eq!(vanguard_count(&mgr), 0);
++            p.expired.store(false, SeqCst);
++            p.inner.set_netdir_and_notify(netdir.clone()).await;
++            rt.progress_until_stalled().await;
++            assert!(vanguard_count(&mgr) > 0, "the task had ended: no onion open works any more");
++            p.expired.store(true, SeqCst);
++            p.inner.set_netdir_and_notify(netdir).await;
++            rt.progress_until_stalled().await;
++            assert!(vanguard_count(&mgr) > 0);
++        });
++    }
++
+     #[test]
+     fn background_task_not_spawned() {
+         MockRuntime::test_with_various(|rt| async move {
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index 9639e6bd..8f18956b 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -302,11 +302,24 @@ pub mod savegap {
+     fn now() -> u32 { T0.get_or_init(Instant::now).elapsed().as_millis().min(u128::from(u32::MAX - 1)) as u32 + 1 }
+     #[cfg(feature = "lab-obs")]
+     pub(super) fn stop_set() { STOP_AT.store(now(), Relaxed); STOP_SEEN.store(u32::MAX, Relaxed); STOP_PHASE.store(u8::MAX, Relaxed); }
++    /// #172: a refresh that cannot wait asks a running save to give up; whether the
++    /// save can now (while it writes its slot, not in its short compact part).
++    static GIVE_WAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    static IN_SLOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    /// #172: ask a running save to end at its next look, or no longer.
++    pub fn give_way(on: bool) { GIVE_WAY.store(on, std::sync::atomic::Ordering::Relaxed); }
++    /// #172: the save ends as at a stop: nothing half made is used.
++    fn gives_way() -> std::io::Result<()> {
++        use std::sync::atomic::Ordering::Relaxed as R;
++        if GIVE_WAY.load(R) && IN_SLOT.load(R) { return Err(super::cancel::error()); }
++        Ok(())
++    }
+     /// A save (or its compact part) begins with `part`.
+-    #[cfg(feature = "lab-obs")]
+-    pub fn begin(part: u8) { LAST.store(now(), Relaxed); PHASE.store(part, Relaxed); }
+-    #[cfg(not(feature = "lab-obs"))]
+-    pub fn begin(_part: u8) {}
++    pub fn begin(part: u8) {
++        IN_SLOT.store(part < COMPACT_EXPORT, std::sync::atomic::Ordering::Relaxed);
++        #[cfg(feature = "lab-obs")]
++        { LAST.store(now(), Relaxed); PHASE.store(part, Relaxed); }
++    }
+     #[cfg(feature = "lab-obs")]
+     fn close(t: u32) {
+         let last = LAST.load(Relaxed);
+@@ -320,7 +333,7 @@ pub mod savegap {
+     #[cfg(not(feature = "lab-obs"))]
+     pub fn look(_part: u8) -> std::io::Result<()> {
+         if super::cancel::is_set() { return super::cancel::check(); }
+-        Ok(())
++        gives_way()
+     }
+     #[cfg(feature = "lab-obs")]
+     pub fn look(part: u8) -> std::io::Result<()> {
+@@ -336,6 +349,7 @@ pub mod savegap {
+             }
+             return super::cancel::check();
+         }
++        gives_way()?;
+         PHASE.store(part, Relaxed);
+         Ok(())
+     }
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 5cb8667f..729762f2 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -316,7 +316,7 @@ pub fn lab_live_dirs() -> usize {
+ /// each sorted stably, merged with ties to the earlier run (the order of one stable
+ /// sort of `0..n`), the last of each key kept as it streams by.
+ /// LAB #170: `stop` is asked before each run and every 256 merged indexes; `None`: stopped.
+-fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K, stop: &mut dyn FnMut() -> bool) -> Option<Chunked<u32>> {
++pub(crate) fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K, stop: &mut dyn FnMut() -> bool) -> Option<Chunked<u32>> {
+     let mut runs: Vec<Vec<u32>> = Vec::with_capacity(n.div_ceil(U32_CHUNK));
+     for s in (0..n).step_by(U32_CHUNK) {
+         if stop() { return None; }
+diff --git a/crates/tor-netdir/src/hsdir_ring.rs b/crates/tor-netdir/src/hsdir_ring.rs
+index 48724cb9..f9301e8b 100644
+--- a/crates/tor-netdir/src/hsdir_ring.rs
++++ b/crates/tor-netdir/src/hsdir_ring.rs
+@@ -13,7 +13,6 @@
+ //! position or later. ("N" is a "number of replicas" parameter, and "S" is a
+ //! "Spread" parameter.)
+ 
+-use std::collections::HashMap;
+ use std::fmt::Debug;
+ 
+ use derive_more::{AsRef, From, Into};
+@@ -24,6 +23,7 @@ use tor_hscrypto::{pk::HsBlindId, time::TimePeriod};
+ use tor_llcrypto::d::Sha3_256;
+ use tor_llcrypto::pk::ed25519::Ed25519Identity;
+ 
++use crate::compact::{sorted_last_wins, Chunked};
+ use crate::hsdir_params::HsDirParams;
+ use crate::{NetDir, RouterStatusIdx};
+ 
+@@ -75,7 +75,7 @@ pub(crate) struct HsDirRing {
+ }
+ 
+ /// LAB #137: the ring's entries in pieces of at most [`RING_CHUNK`] entries
+-/// (36 KiB on the board), never one block of 36 B x HSDirs (#136's C: a single
++/// (9 KiB on the board), never one block of 36 B x HSDirs (#136's C: a single
+ /// request of 244,116 B right after a refresh, refused in a fragmented region).
+ /// Order and content are those of the contiguous ring; positions are its indexes.
+ #[derive(Clone, Debug, Default)]
+@@ -86,8 +86,9 @@ struct Ring {
+     len: usize,
+ }
+ 
+-/// LAB #137: entries per piece of the ring.
+-const RING_CHUNK: usize = 1024;
++/// LAB #137: entries per piece of the ring. #172: 256 (9,216 B; was 1,024: 36,864 B, refused
++/// at the end of a full refresh with four streams open, M172: no free block was that large).
++const RING_CHUNK: usize = 256;
+ 
+ impl Ring {
+     /// Entry at position `i` (`i < len`).
+@@ -126,11 +127,8 @@ impl Ring {
+     fn sort(&mut self) {
+         let _t = tor_llcrypto::lab_prof::scope("dir_ring_sort");
+         let n = self.len;
+-        let mut order: Vec<u32> = (0..n as u32).collect();
+-        order.sort_unstable_by_key(|&i| {
+-            let (h, r) = self.get(i as usize);
+-            (*h, *r)
+-        });
++        // LAB #172: in pieces too. No two keys are equal, so none is left out; never stopped here.
++        let Some(order) = sorted_last_wins(n, |i| *self.get(i), &mut || false) else { return };
+         // Position j of the sorted ring takes the entry now at order[j].
+         let mut done = vec![0u64; n.div_ceil(64)];
+         for start in 0..n {
+@@ -246,8 +244,8 @@ impl HsDirRing {
+ 
+         // We would like to avoid re-computing the hsdir indexes, since they're a hash
+         // each.  Instead, we look to see if our previous netdir contains a hash ring
+-        // using the same parameters.  If so, we make a hashmap from relay identities
+-        // to hsring_index positions _in the previous netdir_
++        // using the same parameters.  If so, we look up relay identities'
++        // hsring_index positions _in the previous netdir_
+         // to reuse.
+         //
+         // TODO: Actually, the relays in the consensus are ordered by their RSA identity.
+@@ -260,23 +258,26 @@ impl HsDirRing {
+         // However, that would involve tor-netdoc offering the ordering property as a
+         // *guarantee*.  It's also quite subtle.  This algorithm is O(N.log(N)) which
+         // is the same complexity as the (unavoidable) sort by hsdir_index.
+-        let reuse_index_values: HashMap<&Ed25519Identity, &HsDirIndex> = (|| {
+-            let prev_netdir = prev_netdir?;
+-            let prev_ring = prev_netdir
+-                .hsdir_rings
+-                .iter()
+-                .find(|prev_ring| prev_ring.params == new_params)?;
+-
+-            let reuse_index_values = prev_ring
+-                .ring
+-                .iter()
+-                .filter_map(|(hsdir_index, rsidx)| {
+-                    Some((prev_netdir.md_by_rsidx(*rsidx)?.ed25519_id(), hsdir_index))
+-                })
+-                .collect();
+-            Some(reuse_index_values)
+-        })()
+-        .unwrap_or_default();
++        //
++        // LAB #172: no hashmap (about 139 KB in one block, at the refresh's peak, while the
++        // ring itself is built): the previous netdir finds a relay's row by its ed25519 id
++        // itself; `prev_pos` has the row's position in its ring, plus one (0: not in it).
++        let prev = prev_netdir.and_then(|nd| {
++            let ring = &nd.hsdir_rings.iter().find(|prev_ring| prev_ring.params == new_params)?.ring;
++            let mut prev_pos = Chunked::<u32>::with_capacity(nd.rows.len());
++            for _ in 0..nd.rows.len() {
++                prev_pos.push(0);
++            }
++            for (pos, (_, rsidx)) in ring.iter().enumerate() {
++                prev_pos[rsidx.0] = pos as u32 + 1;
++            }
++            Some((nd, ring, prev_pos))
++        });
++        let reuse = |ed_id: &Ed25519Identity| -> Option<HsDirIndex> {
++            let (nd, ring, prev_pos) = prev.as_ref()?;
++            let pos = prev_pos[nd.mds.by_ed(ed_id)?].checked_sub(1)?;
++            Some(ring.get(pos as usize).0)
++        };
+ 
+         // LAB #133: the ring at its exact size (a `collect` of the filtered
+         // iterator grew by doubling: 8,192 entries, about 295 KB on the board, in
+@@ -287,11 +288,7 @@ impl HsDirRing {
+             .take_while(|_| !tor_llcrypto::lab_prof::cancel::look())
+             .map(|(rsidx, relay)| {
+                 let ed_id = relay.md.ed25519_id();
+-                let hsdir_index = reuse_index_values
+-                    .get(ed_id)
+-                    .cloned()
+-                    .cloned()
+-                    .unwrap_or_else(|| relay_hsdir_index(ed_id, &new_params));
++                let hsdir_index = reuse(ed_id).unwrap_or_else(|| relay_hsdir_index(ed_id, &new_params));
+                 (hsdir_index, rsidx)
+             }));
+ 
+@@ -387,7 +384,7 @@ mod test {
+         let mut st = 0x1370_1370_1370_1370u64;
+         let mut next = move || { st ^= st >> 12; st ^= st << 25; st ^= st >> 27; st.wrapping_mul(0x2545_F491_4F6C_DD1D) };
+         let hash = |next: &mut dyn FnMut() -> u64| { let mut h = [0u8; 32]; for c in h.chunks_mut(8) { c.copy_from_slice(&next().to_le_bytes()); } HsDirIndex(h) };
+-        for &n in &[0usize, 1, 2, 1023, 1024, 1025, 2048, 3000, 6781] {
++        for &n in &[0usize, 1, 2, 255, 256, 257, 1023, 1024, 1025, 2048, 3000, 6781] {
+             let items: Vec<(HsDirIndex, RouterStatusIdx)> = (0..n)
+                 .map(|i| (hash(&mut next), RouterStatusIdx::from(i)))
+                 .collect();
+@@ -397,6 +394,8 @@ mod test {
+             ring.sort();
+             assert_eq!(ring.len, n);
+             assert!(ring.chunks.iter().all(|c| c.len() <= RING_CHUNK), "pieces of at most {RING_CHUNK}");
++            // #172: 36,864 B were refused on the board.
++            assert!(ring.chunks.iter().all(|c| std::mem::size_of_val(&**c) <= 10 * 1024), "a piece of 36 KiB");
+             assert!(ring.iter().copied().eq(flat.iter().copied()), "order at n {n}");
+             for t in 0..200 {
+                 let key = if t % 3 == 0 && n > 0 { flat[(next() % n as u64) as usize].0 } else { hash(&mut next) };
+@@ -410,6 +409,33 @@ mod test {
+         }
+     }
+ 
++    /// #172: a refresh takes the index values of the directory before (without a hashmap of
++    /// all relays) and gives the same ring as computing them all.
++    #[test]
++    fn the_ring_takes_the_last_ones_values_172() {
++        let nd = crate::testnet::construct_netdir().unwrap_if_sufficient().unwrap();
++        let params = nd.hsdir_rings.current.params().clone();
++        let fresh = HsDirRing::compute(params.clone(), &nd, None).unwrap();
++        assert!(fresh.ring.len > 2);
++        let again = HsDirRing::compute(params.clone(), &nd, Some(&nd)).unwrap();
++        assert!(again.ring.iter().eq(fresh.ring.iter()));
++        // The values really come from there: one that no hash gives is found again.
++        let mut prev = nd.clone();
++        let mut marked = fresh.clone();
++        let (_, row) = *marked.ring.get(1);
++        *marked.ring.get_mut(1) = (HsDirIndex([0; 32]), row);
++        std::sync::Arc::make_mut(&mut prev.hsdir_rings).current = marked;
++        let got = HsDirRing::compute(params.clone(), &nd, Some(&prev)).unwrap();
++        assert_eq!(*got.ring.get(0), (HsDirIndex([0; 32]), row));
++        assert_eq!(got.ring.len, fresh.ring.len);
++        // Another period or shared random value: nothing is taken.
++        let mut other = params;
++        other.shared_rand = [7; 32].into();
++        let a = HsDirRing::compute(other.clone(), &nd, Some(&prev)).unwrap();
++        let b = HsDirRing::compute(other, &nd, None).unwrap();
++        assert!(a.ring.iter().eq(b.ring.iter()));
++    }
++
+     // mirrors C Tor src/test/test_hs_common.c:test_hs_indexes
+     #[test]
+     fn test_hs_indexes() {
+diff --git a/crates/tor-netdir/src/lib.rs b/crates/tor-netdir/src/lib.rs
+index 08e6f192..2a169326 100644
+--- a/crates/tor-netdir/src/lib.rs
++++ b/crates/tor-netdir/src/lib.rs
+@@ -1123,6 +1123,42 @@ impl MdReceiver for PartialNetDir {
+     }
+ }
+ 
++/// LAB #172: a set of rows, one bit each.
++struct RowSet {
++    /// The bits, 32 rows a word.
++    bits: Vec<u32>,
++    /// Rows in the set.
++    len: usize,
++}
++
++impl RowSet {
++    /// The empty set, with room for rows below `n`.
++    fn new(n: usize) -> Self {
++        RowSet { bits: vec![0; n.div_ceil(32)], len: 0 }
++    }
++    /// Put row `i` in.
++    fn insert(&mut self, i: usize) {
++        let (w, b) = (i / 32, 1 << (i % 32));
++        self.len += usize::from(self.bits[w] & b == 0);
++        self.bits[w] |= b;
++    }
++    /// Rows in the set.
++    fn len(&self) -> usize {
++        self.len
++    }
++    /// Whether no row is in it.
++    fn is_empty(&self) -> bool {
++        self.len == 0
++    }
++    /// The rows, ascending.
++    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
++        self.bits.iter().enumerate().flat_map(|(w, &b)| {
++            std::iter::successors((b != 0).then_some(b), |b| { let b = b & (b - 1); (b != 0).then_some(b) })
++                .map(move |b| w * 32 + b.trailing_zeros() as usize)
++        })
++    }
++}
++
+ impl NetDir {
+     /// Return the declared lifetime of this NetDir.
+     pub fn lifetime(&self) -> &netstatus::Lifetime {
+@@ -1773,12 +1809,13 @@ impl NetDir {
+         R: rand::Rng,
+         P: FnMut(&Relay<'a>) -> bool,
+     {
+-        // LAB #158: the usable relays by their row index (4 B each, one block
+-        // of exactly the row count) instead of a `Vec<Relay>` collected from a
+-        // filter, which doubles (16 B each on the board: 262,144 B for 9,000
+-        // relays, the block a fragmented region refused in #157). The same
+-        // relays in the same order with the same weights: `choose_weighted`
+-        // draws the same numbers and picks the same relay.
++        // LAB #158: the usable relays by their row index instead of a `Vec<Relay>`
++        // collected from a filter, which doubles (16 B each on the board: 262,144 B
++        // for 9,000 relays, the block a fragmented region refused in #157).
++        // LAB #172: one bit a row, and no list of cumulative weights (8 B a usable
++        // relay in one block, 28,488 B refused in M172). The same relays in the same
++        // order with the same weights, and the same draw as `choose_weighted`: the
++        // same relay (`pick_by_index_same_as_stock_158`).
+         let relays = self.usable_rs_idx(usable);
+ 
+         tracing::trace!(?role, "picking from {} relays", relays.len());
+@@ -1792,9 +1829,9 @@ impl NetDir {
+             return None;
+         }
+ 
+-        // This algorithm uses rand::distr::WeightedIndex, and uses
+-        // gives O(n) time and space  to build the index, plus O(log n)
+-        // sampling time.
++        // This algorithm draws as rand::distr::WeightedIndex does (LAB #172:
++        // without its list): O(n) time for the total, one draw below it, O(n)
++        // time to the relay whose cumulative weight is the first above the draw.
+         //
+         // We might be better off building a WeightedIndex in advance
+         // for each `role`, and then sampling it repeatedly until we
+@@ -1813,18 +1850,15 @@ impl NetDir {
+         // This code will give the wrong result if the total of all weights
+         // can exceed u64::MAX.  We make sure that can't happen when we
+         // set up `self.weights`.
+-        match relays[..].choose_weighted(rng, |&i| {
+-            let rs = self.rows.view(i as usize).expect("row in range");
+-            let weight = self.weights.weight_rs_for_role(&rs, role);
+-            tracing::trace!("relay row:{i} role:{role:?} weight:{weight}");
+-            weight
+-        }) {
+-            Ok(&i) => self.relay_by_rs_idx(RouterStatusIdx(i as usize)),
++        match self.choose_row_weighted(rng, role, &relays) {
++            Ok(i) => self.relay_by_rs_idx(RouterStatusIdx(i)),
+             Err(WeightError::InsufficientNonZero) => {
+                 warn!(?self.weights, ?role,
+                         "After filtering, all {} relays had zero weight. Choosing one at random. See bug #1907.",
+                         relays.len());
+-                relays.choose(rng).and_then(|&i| self.relay_by_rs_idx(RouterStatusIdx(i as usize)))
++                // As `IndexedRandom::choose`.
++                let k = rand::RngExt::random_range(rng, ..relays.len());
++                relays.iter().nth(k).and_then(|i| self.relay_by_rs_idx(RouterStatusIdx(i)))
+             }
+             Err(e) => {
+                 warn_report!(
+@@ -1839,30 +1873,58 @@ impl NetDir {
+     }
+ 
+     /// LAB #158: the row indices of the [usable](NetDir#usable) relays that
+-    /// `usable` accepts, in row order (the order of [`NetDir::relays`]), in one
+-    /// block of exactly the row count.
+-    fn usable_rs_idx<'a, P>(&'a self, mut usable: P) -> Vec<u32>
++    /// `usable` accepts, in row order (the order of [`NetDir::relays`]). LAB #172:
++    /// one bit a row (1.2 KB), not 4 B a row in one block.
++    fn usable_rs_idx<'a, P>(&'a self, mut usable: P) -> RowSet
+     where
+         P: FnMut(&Relay<'a>) -> bool,
+     {
+         let n = self.rows.len();
+-        let mut v: Vec<u32> = Vec::with_capacity(n);
++        let mut v = RowSet::new(n);
+         for i in 0..n {
+             // LAB #169: after a stop nobody uses the pick; none of the relays is
+             // taken then (never a part of them, the pick would be from fewer).
+             if tor_llcrypto::lab_prof::cancel::look() {
+-                v.clear();
+-                return v;
++                return RowSet::new(0);
+             }
+             if let Some(r) = self.relay_by_rs_idx(RouterStatusIdx(i)) {
+                 if usable(&r) {
+-                    v.push(i as u32);
++                    v.insert(i);
+                 }
+             }
+         }
+         v
+     }
+ 
++    /// LAB #172: a row of `rows` with probability proportional to its weight in `role`:
++    /// `choose_weighted` over them (the same errors, the same draw from `rng`, the same
++    /// row), without a block that grows with their number.
++    fn choose_row_weighted<R: rand::Rng>(&self, rng: &mut R, role: WeightRole, rows: &RowSet) -> std::result::Result<usize, WeightError> {
++        use rand::distr::{Distribution as _, Uniform};
++        let weight = |i: usize| {
++            let rs = self.rows.view(i).expect("row in range");
++            let weight = self.weights.weight_rs_for_role(&rs, role);
++            tracing::trace!("relay row:{i} role:{role:?} weight:{weight}");
++            weight
++        };
++        let mut total = 0u64;
++        for i in rows.iter() {
++            total = total.checked_add(weight(i)).ok_or(WeightError::Overflow)?;
++        }
++        if total == 0 {
++            return Err(if rows.is_empty() { WeightError::InvalidInput } else { WeightError::InsufficientNonZero });
++        }
++        let draw = Uniform::new(0, total).map_err(|_| WeightError::Overflow)?.sample(rng);
++        let mut sum = 0u64;
++        for i in rows.iter() {
++            sum += weight(i);
++            if sum > draw {
++                return Ok(i);
++            }
++        }
++        Err(WeightError::InvalidWeight) // cannot be: the draw is below the total
++    }
++
+     /// Choose `n` items (relays) at random, using the provided weights.
+     ///
+     /// This is intended as an internal, easier-to-test, implementation of
+@@ -1950,13 +2012,14 @@ impl NetDir {
+         R: rand::Rng,
+         P: FnMut(&Relay<'a>) -> bool,
+     {
+-        // LAB #158: by row index, as `pick_relay` (16 B per relay, one block of
+-        // the row count, instead of 24 B per relay doubling): the same items in
++        // LAB #158: by row index, as `pick_relay` (16 B per usable relay in one block,
++        // instead of 24 B per relay doubling): the same items in
+         // the same order with the same weights, so the same picks.
+-        let mut filtered_weighted_relays: Vec<(u32, u64)> = Vec::with_capacity(self.rows.len());
+-        for i in self.usable_rs_idx(usable) {
+-            let rs = self.rows.view(i as usize).expect("row in range");
+-            filtered_weighted_relays.push((i, self.weights.weight_rs_for_role(&rs, role)));
++        let rows = self.usable_rs_idx(usable);
++        let mut filtered_weighted_relays: Vec<(u32, u64)> = Vec::with_capacity(rows.len());
++        for i in rows.iter() {
++            let rs = self.rows.view(i).expect("row in range");
++            filtered_weighted_relays.push((i as u32, self.weights.weight_rs_for_role(&rs, role)));
+         }
+         let res: Vec<Relay<'a>> = NetDir::pick_n_weighted(rng, n, filtered_weighted_relays.as_slice())
+             .into_iter()
+@@ -2736,6 +2799,8 @@ mod test {
+                     let ys: Vec<_> = dir.pick_n_relays(&mut b, 3, role, f).iter().map(id).collect();
+                     assert_eq!(xs, ys, "pick_n_relays {role:?} seed {seed} draw {k}");
+                 }
++                // #172: the generators are at the same place after all those draws.
++                assert_eq!(rand::RngExt::random::<u64>(&mut a), rand::RngExt::random::<u64>(&mut b));
+                 // Nothing usable: both None.
+                 assert!(dir.pick_relay(&mut b, role, |_| false).is_none());
+             }
+diff --git a/crates/tor-persist/Cargo.toml b/crates/tor-persist/Cargo.toml
+index 4822ae00..3906f7d7 100644
+--- a/crates/tor-persist/Cargo.toml
++++ b/crates/tor-persist/Cargo.toml
+@@ -15,6 +15,8 @@ repository = "https://gitlab.torproject.org/tpo/core/arti.git/"
+ # Volatile state for the explicitly contained constructor experiment.
+ gate-test-medium = ["lab-device-state"]
+ lab-device-state = ["fs-mistrust/lab-path-free-diagnostics"]
++# #172 LAB: the writes counted across sessions (the desk image only).
++lab-obs = []
+ # Enable the state_dir module
+ state-dir = ["__is_experimental", "amplify"]
+ # Enable testing-only APIs.  APIs under this feature are not
+diff --git a/crates/tor-persist/src/device/durable.rs b/crates/tor-persist/src/device/durable.rs
+index 53929b1e..c69b292c 100644
+--- a/crates/tor-persist/src/device/durable.rs
++++ b/crates/tor-persist/src/device/durable.rs
+@@ -194,6 +194,10 @@ pub struct WriteStats {
+     pub max_write_us: u64,
+ }
+ 
++/// #172 LAB: physical writes since boot, all sessions.
++#[cfg(feature = "lab-obs")]
++pub static LAB_WRITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++
+ /// Minimum spacing of non-urgent physical writes.
+ pub const MIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+ 
+@@ -315,6 +319,8 @@ impl Namespace {
+         let us = started.elapsed().as_micros() as u64;
+         self.last_write = Some(std::time::Instant::now());
+         self.stats.writes += 1;
++        #[cfg(feature = "lab-obs")]
++        LAB_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+         self.stats.bytes += len;
+         self.stats.snapshot = len;
+         self.stats.max_write_us = self.stats.max_write_us.max(us);
+@@ -591,6 +597,9 @@ impl StateMgr for DurableStateMgr {
+         // #169: at a stop the question is not asked (it parses both states, up to 0.8 s under
+         // a load): what is staged is written by `write_held` right after, what comes later by `write_at_once` at the stop's end.
+         let urgent = matches!(ns.stopping, Stopping::No) && key == "guards" && urgent_guards(&ns.committed, &candidate.bytes);
++        // #172: `staged` holds the bytes now. The text's block (64 KB) is given back before the
++        // write asks for its read-back (57,128 B, refused in M172d at a refresh's peak).
++        drop(candidate);
+         let due = match ns.stopping {
+             Stopping::No => ns.last_write.is_none_or(|t| t.elapsed() >= ns.interval),
+             Stopping::Held => false,
+diff --git a/crates/tor-persist/src/lib.rs b/crates/tor-persist/src/lib.rs
+index 144a1c54..a3912531 100644
+--- a/crates/tor-persist/src/lib.rs
++++ b/crates/tor-persist/src/lib.rs
+@@ -75,6 +75,8 @@ type Result<T> = std::result::Result<T, crate::Error>;
+ 
+ #[cfg(feature = "lab-device-state")]
+ pub use device::{DeviceStateMgr, durable::{gate, session, DurableStateMgr, WriteStats, MIN_INTERVAL}};
++#[cfg(all(feature = "lab-obs", feature = "lab-device-state"))]
++pub use device::durable::LAB_WRITES;
+ #[cfg(feature = "lab-device-state")]
+ mod state_blob;
+ pub use err::{Error, ErrorSource};
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index 5a3aeccc..8e017225 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -22,7 +22,7 @@ profile = ["host", "durable", "dep:dhat"]
+ board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
+ # #105: the lab hooks of the desk image (console rows, lab switches). The
+ # production archive (the Phone package) is built without it.
+-lab = ["board", "arti-client/lab-obs", "tor-rtcompat/lab-obs"]
++lab = ["board", "arti-client/lab-obs", "tor-rtcompat/lab-obs", "tor-persist/lab-obs"]
+ 
+ [dependencies]
+ anyhow = "1"
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 340abb8d..4216a729 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -816,6 +816,13 @@ fn compact_required(flash: &dyn Flash) -> bool {
+     use std::sync::atomic::Ordering::Relaxed;
+     COMPACT.load(Relaxed) && flash.compact_path(0).is_some() && (COMPACT_FIRST.load(Relaxed) || crate::alloc::one::on())
+ }
++/// #172: whether the next start can load the newest slot, by the loader's own rule
++/// (`load_inner`): its compact file is complete, or this store needs none.
++pub fn newest_slot_loads(dir: &Dir) -> bool {
++    let Some((slot, gn)) = dir.newest() else { return false };
++    if !compact_required(&*dir.flash) { return true; }
++    header(&*dir.flash, slot).is_some_and(|h| h.generation() == gn && slot_compact_ok(&*dir.flash, slot, &h))
++}
+ /// #156: the slot's compact file has a header for this slot's generation and
+ /// index and the length it names (the blocks are checked as they are read).
+ fn slot_compact_ok(flash: &dyn Flash, slot: u32, h: &Header) -> bool {
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index aac8f963..5c992a7a 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -120,6 +120,20 @@ pub fn raise_floor(state: &DurableStateMgr, va: u64) -> Result<(), String> {
+     if va > floor { state.store(FLOOR_KEY, &va).map_err(|e| e.to_string()) } else { Ok(()) }
+ }
+ 
++/// #172 LAB: raise the floor with the slot, as 0.161.0 did.
++#[cfg(feature = "lab")]
++pub static FLOOR_161: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// #172: raise the stored floor to `va`, the valid-after of the newest slot, if the
++/// next start can load that slot. False: held back, because its compact file is not
++/// complete (a stop in the save's compact part, a failed write). The next start then
++/// loads the older slot, and a floor above that one refused it (BLOCKED until Arti's
++/// next refresh, up to about three hours).
++pub fn raise_floor_for_slot(dir: &dirflash::Dir, state: &DurableStateMgr, va: u64) -> Result<bool, String> {
++    if !dirflash::newest_slot_loads(dir) { return Ok(false); }
++    crate::alloc::save_place::outside(|| raise_floor(state, va)).map(|()| true)
++}
++
+ /// Sampled Guard identities in sample order and the confirmed list, as
+ /// canonical JSON, and its SHA-256 (private).
+ pub fn guard_fingerprint(state: &DurableStateMgr) -> anyhow::Result<Option<(usize, usize, String)>> {
+@@ -386,6 +400,8 @@ pub fn maybe_save(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Durabl
+             row["cardfiles"] = json!(arti_client::lab_observe::dir::dirclient_card::gate::counts());
+             // #127: [saves, refreshes, saves put off by a refresh, refreshes that waited, longest wait ms, holder].
+             row["cardphase"] = json!(card_gate::phase_counts());
++            // #172: refreshes that went on beside a save (after the longest wait): 0.
++            row["refresh_beside"] = json!(card_gate::refresh_wait_ended());
+             // #127: [flushes that found the md file not as written, texts dropped after a refusal].
+             row["mdfault"] = json!(arti_client::lab_observe::dir_snapshot::md_fault_stats());
+             // #130: Tor's heap during the save (`save_heap` in the save's own row covers it).
+@@ -438,10 +454,14 @@ fn maybe_save_inner(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Dura
+         let newer = summary.newest_usable_valid_after > p.last_va;
+         let due = p.last_save.is_none_or(|t| t.elapsed() >= p.interval) || p.last_va == 0;
+         if !force && !(newer && due) {
++            let last_va = p.last_va;
+             drop(p);
+             // #118: the newest slot has no valid compact file yet (a store saved
+             // before #118, or a compact write that failed): write it once per session.
+-            return compact_catch_up(dir, state, pause);
++            let row = compact_catch_up(dir, state, pause)?;
++            // #172: the slot can be loaded from now on: the floor held back for it follows.
++            let _ = raise_floor_for_slot(dir, state, last_va);
++            return Some(row);
+         }
+         if summary.newest_usable_valid_after == 0 || summary.microdescs == 0 { return None; }
+     }
+@@ -464,16 +484,24 @@ fn maybe_save_inner(dir: &dirflash::Dir, policy: &Mutex<DirPolicy>, state: &Dura
+             p.last_va = saved.newest_va;
+             p.last_save = Some(Instant::now());
+             p.saves += 1;
+-            // Raise the stored time bound (owner handle; coalesced write).
+-            let floor = state.load::<u64>(FLOOR_KEY).ok().flatten().unwrap_or(0);
+-            let floor_rc = crate::alloc::save_place::outside(|| if saved.newest_va > floor { state.store(FLOOR_KEY, &saved.newest_va).map_err(|e| e.to_string()) } else { Ok(()) });
+             // #160 LAB: the slot part is done (a stop can be aimed at the compact part).
+             #[cfg(feature = "lab")]
+             println!("SG82 {}", json!({"event":"save_slot_done","generation":saved.generation,"ms":saved.ms}));
++            // #172 LAB: the order of 0.161.0, which could leave a floor above what loads.
++            #[cfg(feature = "lab")]
++            if FLOOR_161.load(std::sync::atomic::Ordering::Relaxed) {
++                println!("SG82 {}", json!({"event":"floor_161","ok":raise_floor(state, saved.newest_va).is_ok()}));
++            }
+             // #118: the compact form of the directory in use, next to the new slot.
+             let compact = write_compact(dir, state, pause);
++            // Raise the stored time bound (owner handle; coalesced write).
++            // #172: only now, and only if the next start can load this slot (`raise_floor_for_slot`).
++            let (floor_held, floor_rc) = match raise_floor_for_slot(dir, state, saved.newest_va) {
++                Ok(raised) => (!raised, Ok(())),
++                Err(e) => (false, Err(e)),
++            };
+             json!({"event":"dir_saved","saved":saved,"save_heap":save_heap,"floor_ok":floor_rc.is_ok(),"floor_error":floor_rc.err(),
+-                   "compact":compact,"md_dropped":dropped})
++                   "floor_held":floor_held,"compact":compact,"md_dropped":dropped})
+         }
+         // #153: a save a stop cancelled is no failure of the store (the slot it
+         // wrote has no header; the other slot stays in use).
+diff --git a/p4-tor/tests/exits_172.rs b/p4-tor/tests/exits_172.rs
+new file mode 100644
+index 00000000..6c674fde
+--- /dev/null
++++ b/p4-tor/tests/exits_172.rs
+@@ -0,0 +1,182 @@
++//! #172: exits, for relays without an onion address: on by default, no limit that lets
++//! one relay's failure cut off another, a retry inside one open that ends at a stop, a
++//! switch for the user, result codes of sg_transport.h and nothing of the target in a
++//! row (docs/engineering/172-archive.md).
++use arti_client::{ErrorKind, HasKind, IsolationToken};
++use futures::future::BoxFuture;
++use p4_tor::sgtor::arti::{self as a, EXIT_TRIES};
++use p4_tor::sgtor::tokens::TokenMap;
++use p4_tor::sgtor::transport::{self as t, Connected, Connector, Isolation, Target};
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant};
++
++static ONE: Mutex<()> = Mutex::new(());
++fn one() -> std::sync::MutexGuard<'static, ()> { ONE.lock().unwrap_or_else(|e| e.into_inner()) }
++
++#[derive(Debug)]
++struct Fails(ErrorKind);
++impl HasKind for Fails { fn kind(&self) -> ErrorKind { self.0 } }
++fn never() -> bool { false }
++fn run<T>(f: impl Future<Output = T>) -> T { futures::executor::block_on(f) }
++
++/// Relays that do not answer, many more than #094's six attempts in ten minutes and its
++/// two stalls: every open is still tried, and one to a relay that answers succeeds.
++#[test]
++fn a_relay_that_is_down_never_cuts_off_the_others() {
++    let _g = one();
++    let m = TokenMap::default();
++    let tried = AtomicU32::new(0);
++    for group in 0..20 {
++        let r: Result<(), i32> = run(a::tries(false, &m, group, &never, |_| { tried.fetch_add(1, SeqCst); async { Err(Fails(ErrorKind::ExitTimeout)) } }));
++        assert_eq!(r, Err(t::ERR_IO), "open {group}");
++        assert_eq!(a::exit_path_state(), 0, "exits went off by themselves after open {group}");
++    }
++    assert_eq!(tried.load(SeqCst), 20 * EXIT_TRIES);
++    assert_eq!(run(a::tries(false, &m, 99, &never, |_| async { Ok::<_, Fails>(7) })), Ok(7));
++}
++
++/// One open: a failure another exit may not have is tried on a new circuit (a new token)
++/// each time; the group keeps the last one, other groups keep theirs. A refusal is final.
++#[test]
++fn an_open_tries_new_circuits() {
++    let _g = one();
++    let m = TokenMap::default();
++    let (other, first) = (m.token(2), m.token(1));
++    let used: Mutex<Vec<IsolationToken>> = Mutex::default();
++    let r = run(a::tries(false, &m, 1, &never, |tok| {
++        used.lock().unwrap().push(tok);
++        let n = used.lock().unwrap().len();
++        async move { if n < 3 { Err(Fails(ErrorKind::RemoteNetworkFailed)) } else { Ok(n) } }
++    }));
++    assert_eq!(r, Ok(3));
++    let used = used.into_inner().unwrap();
++    assert_eq!(used[0], first);
++    assert!(used[0] != used[1] && used[1] != used[2] && used[0] != used[2] && !used.contains(&other));
++    assert_eq!((m.token(1), m.token(2)), (used[2], other));
++    // (kind, tries, result): sg_transport.h's codes. A timeout at the exit is a failed
++    // connection; SG_STREAM_TIMEOUT is only the caller's own time (`the_open_ends`).
++    use ErrorKind as K;
++    for (kind, tries, rc) in [
++        (K::RemoteHostNotFound, 1, t::ERR_RESOLVE), (K::RemoteHostResolutionFailed, 3, t::ERR_RESOLVE),
++        (K::RemoteConnectionRefused, 1, t::ERR_REFUSED), (K::ExitPolicyRejected, 1, t::ERR_REFUSED),
++        (K::NoExit, 1, t::ERR_UNREACHABLE), (K::NoPath, 1, t::ERR_UNREACHABLE),
++        (K::ExitTimeout, 3, t::ERR_IO), (K::RemoteNetworkTimeout, 3, t::ERR_IO), (K::RemoteNetworkFailed, 3, t::ERR_IO),
++        // Arti's refusal of local and private addresses at an exit.
++        (K::ForbiddenStreamTarget, 1, t::ERR_ARG),
++    ] {
++        let n = AtomicU32::new(0);
++        let r: Result<(), i32> = run(a::tries(false, &m, 5, &never, |_| { n.fetch_add(1, SeqCst); async move { Err(Fails(kind)) } }));
++        assert_eq!((r, n.load(SeqCst)), (Err(rc), tries), "{kind:?}");
++    }
++    // An onion open is tried once here (Arti's onion client tries again inside).
++    let n = AtomicU32::new(0);
++    let r: Result<(), i32> = run(a::tries(true, &m, 6, &never, |_| { n.fetch_add(1, SeqCst); async { Err(Fails(K::RemoteNetworkFailed)) } }));
++    assert!(r.is_err() && n.load(SeqCst) == 1);
++}
++
++/// Between two tries the open looks at a stop.
++#[test]
++fn a_stop_ends_the_tries() {
++    let _g = one();
++    let m = TokenMap::default();
++    let (stop, n) = (AtomicBool::new(false), AtomicU32::new(0));
++    let stopped = || stop.load(SeqCst);
++    let r: Result<(), i32> = run(a::tries(false, &m, 1, &stopped, |_| { n.fetch_add(1, SeqCst); stop.store(true, SeqCst); async { Err(Fails(ErrorKind::ExitTimeout)) } }));
++    assert_eq!((r, n.load(SeqCst)), (Err(t::CANCELLED), 1), "a new try after the stop");
++}
++
++/// simplego_tor_set_exits: off refuses at once and without a try, also between two tries;
++/// onion opens go on; on allows them again. Usable before any start.
++#[test]
++fn the_switch() {
++    let _g = one();
++    let m = TokenMap::default();
++    assert_eq!(a::exit_path_state(), 0, "exits are on by default");
++    a::sgtor_set_exits(false);
++    assert_eq!(a::exit_path_state(), 3, "SG_TOR_EXIT_OFF_ASKED");
++    let n = AtomicU32::new(0);
++    let r: Result<(), i32> = run(a::tries(false, &m, 1, &never, |_| { n.fetch_add(1, SeqCst); async { Ok::<_, Fails>(()) } }));
++    assert_eq!((r, n.load(SeqCst)), (Err(t::ERR_UNREACHABLE), 0));
++    assert_eq!(run(a::tries(true, &m, 1, &never, |_| async { Ok::<_, Fails>(1) })), Ok(1), "an onion open was refused");
++    a::sgtor_set_exits(true);
++    assert_eq!(a::exit_path_state(), 0);
++    let r: Result<(), i32> = run(a::tries(false, &m, 1, &never, |_| { n.fetch_add(1, SeqCst); a::set_exits(false); async { Err(Fails(ErrorKind::ExitTimeout)) } }));
++    a::set_exits(true);
++    assert_eq!((r, n.load(SeqCst)), (Err(t::ERR_UNREACHABLE), 1));
++}
++
++/// An exit that never answers, as the board's connector does it (`tries` inside).
++struct Silent { calls: Arc<Mutex<Vec<Target>>>, tokens: Arc<TokenMap> }
++impl Connector for Silent {
++    fn connect(&self, target: Target, _: u16, group: u64) -> BoxFuture<'static, Result<Connected, i32>> {
++        let onion = matches!(target, Target::Onion(_));
++        self.calls.lock().unwrap().push(target);
++        let tokens = self.tokens.clone();
++        Box::pin(async move {
++            a::tries(onion, &tokens, group, &never, |_| futures::future::pending::<Result<Connected, Fails>>()).await
++        })
++    }
++}
++fn iso(n: u8) -> Isolation { Isolation { relay_id: [n; 32], purpose: 0, peer_slot: -1, slot_generation: 0 } }
++
++/// An open that waits for an exit ends at a stop like an onion open, and at the caller's
++/// time with SG_STREAM_TIMEOUT. No row names the host, the address or the port.
++#[test]
++fn the_open_ends() {
++    let _g = one();
++    let rows: Arc<Mutex<Vec<String>>> = Arc::default();
++    let sink = rows.clone();
++    t::set_logger(Box::new(move |r| sink.lock().unwrap().push(r.to_string())));
++    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
++    let calls: Arc<Mutex<Vec<Target>>> = Arc::default();
++    t::install(rt.handle().clone(), Arc::new(Silent { calls: calls.clone(), tokens: Arc::default() }));
++    t::set_status(t::STATE_READY, 100, "ready");
++    let onion = "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion";
++    let ths: Vec<_> = ["relay.example", "192.0.2.7", onion].into_iter().enumerate().map(|(i, h)| std::thread::spawn(move || {
++        (t::open(h, 45223, &iso(i as u8), 60_000).err(), Instant::now())
++    })).collect();
++    std::thread::sleep(Duration::from_millis(200));
++    let at = Instant::now();
++    t::cancel_opens(); // what a stop does first
++    for th in ths {
++        let (r, when) = th.join().unwrap();
++        assert_eq!(r, Some(t::CANCELLED));
++        assert!(when.saturating_duration_since(at) < Duration::from_millis(500));
++    }
++    let start = Instant::now();
++    assert_eq!(t::open("relay.example", 45223, &iso(1), 300).err(), Some(t::TIMEOUT));
++    assert!(start.elapsed() < Duration::from_millis(900));
++    a::set_exits(false);
++    let start = Instant::now();
++    assert_eq!(t::open("relay.example", 45223, &iso(1), 60_000).err(), Some(t::ERR_UNREACHABLE));
++    assert!(start.elapsed() < Duration::from_millis(300), "not refused at once");
++    a::set_exits(true);
++    // Names go as text to the exit side, .onion alone to the onion side.
++    let seen = calls.lock().unwrap().clone();
++    assert!(seen.contains(&Target::Onion(onion.into())) && seen.contains(&Target::Exit("relay.example".into())) && seen.contains(&Target::Exit("192.0.2.7".into())));
++    assert_eq!(seen.iter().filter(|c| matches!(c, Target::Onion(_))).count(), 1);
++    t::uninstall();
++    t::set_status(t::STATE_OFF, 0, "off");
++    let rows = rows.lock().unwrap();
++    assert!(rows.iter().any(|r| r.contains("exit_path")));
++    for r in rows.iter() {
++        assert!(!["example", "192.0", "onion\":\"", "abcdef", "45223"].iter().any(|w| r.contains(w)), "a row names the target: {r}");
++    }
++}
++
++/// The sources: nothing here resolves a name or opens a socket, onion services are off
++/// for an exit's stream, Arti's refusal of local addresses is not switched off, and the
++/// archive is built with exits.
++#[test]
++fn nothing_goes_round_tor() {
++    let (arti, tr) = (include_str!("../src/sgtor/arti.rs"), include_str!("../src/sgtor/transport.rs"));
++    for w in ["to_socket_addrs", "lookup_host", "getaddrinfo", "TcpStream", "UdpSocket", "allow_local_addrs", "EXIT_BUDGET", "EXIT_STALL"] {
++        assert!(!arti.contains(w) && !tr.contains(w), "{w}");
++    }
++    assert!(arti.contains("prefs.connect_to_onion_services(arti_client::config::BoolOrAuto::Explicit(onion))"));
++    assert!(arti.contains("prefs.set_isolation(token)"));
++    let repo = std::path::PathBuf::from(std::env::var("SG_BOARD_SMP").expect("SG_BOARD_SMP: the repo's board_smp.rs"));
++    let ps = std::fs::read_to_string(repo.ancestors().nth(4).unwrap().join("experiments/phone-package/build-archive.ps1")).unwrap();
++    assert!(!ps.contains("$env:SGTOR_EXIT_OFF ="), "the archive is built without exits");
++}
+diff --git a/p4-tor/tests/floor_172.rs b/p4-tor/tests/floor_172.rs
+new file mode 100644
+index 00000000..ef53a1b0
+--- /dev/null
++++ b/p4-tor/tests/floor_172.rs
+@@ -0,0 +1,116 @@
++//! #172: the device's stored time bound (floor) never runs ahead of a directory the
++//! next start can load. #171's run lost READY after a stop in a save's compact part:
++//! the floor was raised with the slot, the start loaded the older slot (#156) and the
++//! floor refused it (docs/engineering/172-archive.md).
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCert, SnapCons, SnapMd, Snapshot};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use p4_tor::warm;
++use std::sync::atomic::Ordering::Relaxed;
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, UNIX_EPOCH};
++use tor_persist::DurableStateMgr;
++
++static ONE: Mutex<()> = Mutex::new(());
++struct Lab { folder: std::path::PathBuf }
++impl Drop for Lab {
++    fn drop(&mut self) { dirflash::COMPACT_FIRST.store(false, Relaxed); let _ = std::fs::remove_dir_all(&self.folder); }
++}
++fn lab(name: &str) -> (Lab, Arc<dyn Flash>, DurableStateMgr) {
++    let folder = std::env::temp_dir().join(format!("p4tor-floor172-{}-{name}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&folder);
++    std::fs::create_dir_all(folder.join("state")).unwrap();
++    // SAFETY: the tests of this binary run one at a time (`ONE`).
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", folder.join("state")) };
++    dirflash::set_mac_key(Some(dirflash::MacKey::from_bytes([0x5a; 32])));
++    dirflash::COMPACT_FIRST.store(true, Relaxed); // the one region's rule (#156)
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder.join("card")).unwrap());
++    let state = DurableStateMgr::provision().unwrap();
++    tor_persist::StateMgr::try_lock(&state).unwrap();
++    (Lab { folder }, flash, state)
++}
++fn snapshot(va: u64) -> Snapshot {
++    let mut s = Snapshot::default();
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [va, va + 3600, va + 10800], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new(format!("network-status-version 3 microdesc\n{va}\n"))), warm: None });
++    s.certs.push(SnapCert { id: [3; 20], sk: [4; 20], expires: 5, text: Arc::from("dir-key-certificate-version 3\n") });
++    for i in 0..50u32 {
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from(format!("onion-key\n{i}\n").as_str())) });
++    }
++    s
++}
++fn compact(dir: &dirflash::Dir, stop_after: Option<usize>) {
++    let data: Vec<u8> = (0..200_000u32).map(|i| i as u8).collect();
++    let mut f = |w: &mut dyn std::io::Write| -> std::io::Result<usize> {
++        w.write_all(&data[..stop_after.unwrap_or(data.len())])?;
++        if stop_after.is_some() { return Err(std::io::Error::other("stopped")) }
++        Ok(1)
++    };
++    assert_eq!(dirflash::save_compact_with(dir, &|| (), &mut f).is_err(), stop_after.is_some());
++}
++
++/// The case of #171: the save of a newer directory stopped in its compact part. At
++/// every point the floor accepts what the next start loads, a power cut included
++/// (the store is opened again from its files at each).
++#[test]
++fn the_floor_follows_the_slot_and_its_compact_file() {
++    let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
++    let (_lab, flash, state) = lab("a");
++    let (a, b) = (1_900_000_000u64, 1_900_003_600u64);
++    // What a start would do now: the directory it loads is not older than the floor.
++    let restart = |want: u64, at: &str| {
++        let (l, _d) = dirflash::load(flash.clone());
++        let floor = warm::stored_floor(&state).unwrap();
++        let va = match l.slot { Some(_) => loaded_va(&l), None => panic!("{at}: a cold start") };
++        assert_eq!(va, want, "{at}");
++        assert!(va >= floor, "{at}: the start loads {va}, the floor {floor} refuses it: BLOCKED");
++        assert!(warm::check_floor(&state, UNIX_EPOCH + Duration::from_secs(b + 60)).is_ok());
++    };
++    let dir = dirflash::open_dir(flash.clone());
++    dirflash::save_for_test(&dir, &snapshot(a)).unwrap();
++    assert!(!warm::raise_floor_for_slot(&dir, &state, a).unwrap(), "a slot alone raises nothing");
++    assert_eq!(warm::stored_floor(&state).unwrap(), 0);
++    compact(&dir, None);
++    assert!(warm::raise_floor_for_slot(&dir, &state, a).unwrap());
++    assert_eq!(warm::stored_floor(&state).unwrap(), a);
++    restart(a, "saved");
++    // The newer directory: its slot is complete, then the stop.
++    dirflash::save_for_test(&dir, &snapshot(b)).unwrap();
++    assert!(!warm::raise_floor_for_slot(&dir, &state, b).unwrap());
++    restart(a, "a power cut between the slot and its compact file");
++    compact(&dir, Some(150_000));
++    assert!(!warm::raise_floor_for_slot(&dir, &state, b).unwrap());
++    restart(a, "a stop in the compact part");
++    // The compact file written later (the catch-up): complete before the floor follows.
++    compact(&dir, None);
++    restart(b, "a power cut after the compact file, before the floor");
++    assert!(warm::raise_floor_for_slot(&dir, &state, b).unwrap());
++    assert_eq!(warm::stored_floor(&state).unwrap(), b);
++    restart(b, "the catch-up done");
++    // Never lowered.
++    assert!(warm::raise_floor_for_slot(&dir, &state, a).unwrap());
++    assert_eq!(warm::stored_floor(&state).unwrap(), b);
++    assert!(warm::check_floor(&state, UNIX_EPOCH + Duration::from_secs(b - 1)).is_err(), "the clock check is as strict as before");
++}
++
++fn loaded_va(l: &dirflash::Loaded) -> u64 {
++    l.newest_va
++}
++
++/// One place raises the stored floor, after the save's compact part and after the
++/// catch-up; the board's service raises its clock's floor in RAM only.
++#[test]
++fn nothing_else_raises_the_stored_floor() {
++    let src = include_str!("../src/warm.rs");
++    assert_eq!(src.matches("store(FLOOR_KEY").count(), 1, "another place stores the floor");
++    let save = &src[src.find("fn maybe_save_inner").unwrap()..];
++    let (slot, comp, floor) = (save.find("\"save_slot_done\"").unwrap(), save.find("write_compact(dir, state, pause)").unwrap(),
++                               save.find("raise_floor_for_slot(dir, state, saved.newest_va)").expect("the floor does not follow the slot"));
++    assert!(slot < comp && comp < floor);
++    let board = std::fs::read_to_string(std::env::var("SG_BOARD_SMP").unwrap_or_else(|_|
++        concat!(env!("CARGO_MANIFEST_DIR"), "/src/sgtor/board_smp.rs").into())).unwrap();
++    assert!(!board.contains("raise_floor") && !board.contains("FLOOR_KEY"));
++    // The device's floor also decides whether a loaded directory counts as expired.
++    assert_eq!((board.matches("dir::begin_device_floor(lock(&tc).floor_s())").count(), board.matches("dir::set_device_floor(lock(&tc).floor_s())").count()), (1, 1));
++}
+diff --git a/p4-tor/tests/phase_172.rs b/p4-tor/tests/phase_172.rs
+new file mode 100644
+index 00000000..119791cc
+--- /dev/null
++++ b/p4-tor/tests/phase_172.rs
+@@ -0,0 +1,208 @@
++//! #172: a refresh and a save are never at work together and never wait for each
++//! other (the gate in tor-dirclient's `lab_card`). `--test-threads=1` or not: the
++//! tests take turns (one process-wide gate).
++use arti_client::lab_observe::dir::dirclient_card::gate::{self, PhaseKind};
++use arti_client::lab_observe::dir_snapshot::{ConsText, DocText, SnapCons, SnapMd, Snapshot};
++use arti_client::lab_observe::prof::{cancel, savegap};
++use p4_tor::dirflash::{self, FileSlots, Flash};
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant};
++
++static ONE: Mutex<()> = Mutex::new(());
++fn one() -> std::sync::MutexGuard<'static, ()> { ONE.lock().unwrap_or_else(|e| e.into_inner()) }
++
++/// A refresh due while a save runs waits, and no new save begins before it; a save due
++/// while a refresh runs is put off (its caller asks again).
++#[test]
++fn they_take_turns() {
++    let _g = one();
++    let before = gate::phase_counts();
++    let save = gate::try_phase(PhaseKind::Save).expect("free");
++    let mut wait = gate::refresh_wait();
++    for _ in 0..3 { assert!(wait.poll(false).is_none(), "the refresh began beside the save"); }
++    drop(save);
++    assert!(gate::try_phase(PhaseKind::Save).is_none(), "a new save began before the refresh that waits");
++    let refresh = wait.poll(false).expect("the save has ended");
++    drop(wait);
++    assert!(gate::try_phase(PhaseKind::Save).is_none(), "a save began while the refresh runs");
++    // The refresh's own apply and parse begin at once under it.
++    let t = Instant::now();
++    let apply = gate::phase_until(&|| false).unwrap();
++    assert!(t.elapsed() < Duration::from_millis(50));
++    drop(refresh);
++    assert!(gate::try_phase(PhaseKind::Save).is_none(), "a save began beside the apply");
++    drop(apply);
++    drop(gate::try_phase(PhaseKind::Save).expect("free again"));
++    let after = gate::phase_counts();
++    assert_eq!(after[2] - before[2], 3, "saves put off");
++    assert_eq!(after[3] - before[3], 1, "refreshes that waited");
++    assert_eq!(after[5], 0, "nobody holds it");
++}
++
++/// The wait has an end: the save's, the limit, or a stop.
++#[test]
++fn the_wait_ends() {
++    let _g = one();
++    let save = gate::try_phase(PhaseKind::Save).unwrap();
++    let n = gate::refresh_wait_ended();
++    let mut wait = gate::refresh_wait_for(Duration::from_millis(80));
++    let t = Instant::now();
++    let r = loop {
++        if let Some(r) = wait.poll(false) { break r; }
++        assert!(t.elapsed() < Duration::from_secs(5));
++        std::thread::sleep(Duration::from_millis(5));
++    };
++    assert!(t.elapsed() >= Duration::from_millis(80));
++    assert_eq!(gate::refresh_wait_ended(), n + 1);
++    drop((r, wait));
++    // A stop: the blocking wait looks every 100 ms.
++    let stop = Arc::new(AtomicBool::new(false));
++    let s = stop.clone();
++    let h = std::thread::spawn(move || (gate::phase_until(&|| s.load(SeqCst)).is_none(), Instant::now()));
++    std::thread::sleep(Duration::from_millis(150));
++    assert!(!h.is_finished());
++    let t = Instant::now();
++    stop.store(true, SeqCst);
++    let (none, at) = h.join().unwrap();
++    assert!(none, "went on after the stop");
++    assert!(at.saturating_duration_since(t) < Duration::from_millis(300));
++    // A wait dropped (the stopped download loop) leaves nothing behind.
++    drop(gate::refresh_wait());
++    drop(save);
++    drop(gate::try_phase(PhaseKind::Save).expect("a dropped wait keeps saves out"));
++    assert!(gate::REFRESH_WAIT_MAX <= Duration::from_secs(600) && gate::REFRESH_HOLD_MAX <= Duration::from_secs(1800));
++}
++
++fn snapshot(va: u64) -> Snapshot {
++    let mut s = Snapshot::default();
++    s.consensuses.push(SnapCons { flavor: 0, pending: false, times: [va, va + 1, va + 2], signed: [1; 32], whole: [2; 32],
++                                  text: ConsText::Ram(Arc::new("network-status-version 3 microdesc\n".repeat(9000))), warm: None });
++    for i in 0..400u32 {
++        let mut d = [0u8; 32];
++        d[..4].copy_from_slice(&i.to_le_bytes());
++        s.microdescs.push(SnapMd { digest: d, listed: 7, seq: i, text: DocText::Ram(Arc::from("onion-key\n".repeat(100).as_str())) });
++    }
++    s
++}
++
++/// The directory in use ends soon: the save gives way while it writes its slot (the
++/// older slot stays the one a start loads, no stop is set), and ends by itself when it
++/// is in its short compact part. Without the urgency it is never disturbed.
++#[test]
++fn an_urgent_refresh_goes_first() {
++    let _g = one();
++    cancel::set(false);
++    let folder = std::env::temp_dir().join(format!("p4tor-phase172-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&folder);
++    let flash: Arc<dyn Flash> = Arc::new(FileSlots::open(&folder).unwrap());
++    let dir = dirflash::open_dir(flash.clone());
++    dirflash::save_for_test(&dir, &snapshot(100)).unwrap();
++    let old = dirflash::newest_slot(&dir).unwrap();
++    for urgent in [false, true] {
++        let save = gate::try_phase(PhaseKind::Save).unwrap();
++        savegap::begin(savegap::SNAPSHOT);
++        let wait = std::cell::RefCell::new(None);
++        let pauses = std::cell::Cell::new(0);
++        let r = dirflash::save(&dir, &snapshot(200), &|| {
++            pauses.set(pauses.get() + 1);
++            assert!(wait.borrow_mut().get_or_insert_with(gate::refresh_wait).poll(urgent).is_none());
++        });
++        assert!(pauses.get() > 0);
++        drop(save);
++        assert_eq!(r.is_err(), urgent, "{:?}", r.err());
++        if urgent {
++            assert!(cancel::is_stop(&r.err().unwrap()), "not told apart from a failed store");
++            assert!(!cancel::is_set());
++            assert_ne!(dirflash::load(flash.clone()).0.slot, None, "the older slot is gone");
++        } else {
++            assert_ne!(dirflash::newest_slot(&dir).unwrap(), old);
++        }
++        let go = wait.borrow_mut().take().unwrap().poll(urgent).expect("the refresh begins");
++        drop(go);
++        drop(wait);
++        savegap::look(savegap::CONSENSUS).expect("the request to give way outlived its wait");
++        savegap::end();
++    }
++    // In the compact part it is not asked to give up.
++    let save = gate::try_phase(PhaseKind::Save).unwrap();
++    savegap::begin(savegap::COMPACT_EXPORT);
++    let mut wait = gate::refresh_wait();
++    assert!(wait.poll(true).is_none());
++    savegap::look(savegap::COMPACT_SYNC).expect("the compact part was cut");
++    savegap::end();
++    drop((wait, save));
++    let _ = std::fs::remove_dir_all(&folder);
++}
++
++/// Savers and refreshes against each other, at random, for two seconds: never two at
++/// work, never a standstill: whoever waits holds nothing the other needs.
++#[test]
++fn they_never_wait_for_each_other() {
++    let _g = one();
++    let (stop, saving, refreshing) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
++    let (saves, refreshes, beside) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
++    let limits = gate::refresh_wait_ended();
++    let mut hs = Vec::new();
++    for k in 0..2u64 {
++        let (stop, saving, refreshing, saves, beside) = (stop.clone(), saving.clone(), refreshing.clone(), saves.clone(), beside.clone());
++        hs.push(std::thread::spawn(move || {
++            let mut i = k;
++            while !stop.load(SeqCst) {
++                if let Some(_p) = gate::try_phase(PhaseKind::Save) {
++                    if saving.fetch_add(1, SeqCst) + refreshing.load(SeqCst) > 0 { beside.fetch_add(1, SeqCst); }
++                    std::thread::sleep(Duration::from_millis(i % 5));
++                    saving.fetch_sub(1, SeqCst);
++                    saves.fetch_add(1, SeqCst);
++                }
++                i = i.wrapping_mul(31).wrapping_add(7);
++                std::thread::sleep(Duration::from_micros(i % 900));
++            }
++        }));
++    }
++    let (s2, sv, rf, rn, bs) = (stop.clone(), saving, refreshing, refreshes.clone(), beside.clone());
++    hs.push(std::thread::spawn(move || {
++        let mut i = 3u64;
++        while !s2.load(SeqCst) {
++            let mut wait = gate::refresh_wait();
++            let r = loop {
++                if let Some(r) = wait.poll(i % 3 == 0) { break r; }
++                std::thread::sleep(Duration::from_millis(1));
++            };
++            drop(wait);
++            if rf.fetch_add(1, SeqCst) + sv.load(SeqCst) > 0 { bs.fetch_add(1, SeqCst); }
++            std::thread::sleep(Duration::from_millis(i % 4));
++            let p = gate::phase_until(&|| false);
++            std::thread::sleep(Duration::from_millis(1));
++            rf.fetch_sub(1, SeqCst);
++            drop((p, r));
++            rn.fetch_add(1, SeqCst);
++            i = i.wrapping_mul(29).wrapping_add(5);
++            std::thread::sleep(Duration::from_micros(i % 3000));
++        }
++    }));
++    std::thread::sleep(Duration::from_secs(2));
++    stop.store(true, SeqCst);
++    let t = Instant::now();
++    while hs.iter().any(|h| !h.is_finished()) {
++        assert!(t.elapsed() < Duration::from_secs(5), "a standstill: {:?}", gate::phase_counts());
++        std::thread::sleep(Duration::from_millis(5));
++    }
++    for h in hs { h.join().unwrap(); }
++    println!("PHASE172 {} saves, {} refreshes", saves.load(SeqCst), refreshes.load(SeqCst));
++    assert_eq!(beside.load(SeqCst), 0, "a save and a refresh at work together");
++    assert!(saves.load(SeqCst) > 20 && refreshes.load(SeqCst) > 20);
++    assert_eq!(gate::refresh_wait_ended(), limits, "a wait reached its limit");
++}
++
++/// The download loop (read): the wait comes before the request, looks at a stop, and is
++/// given back when the directory is complete.
++#[test]
++fn the_download_loop_uses_it() {
++    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/tor-dirmgr/src/lib.rs")).unwrap();
++    let f = &src[src.find("async fn download_forever").unwrap()..];
++    let f = &f[..f.find("fn lab_refresh_urgent").unwrap()];
++    let (done, wait, stop, reset) = (f.find("drop(refreshing.take());").unwrap(), f.find("gate::refresh_wait()").unwrap(),
++                                     f.rfind("bootstrap::lab_stopped()?;").unwrap(), f.rfind("state = state.reset();").unwrap());
++    assert!(done < wait && wait < stop && stop < reset);
++}
+diff --git a/p4-tor/tests/stop_169.rs b/p4-tor/tests/stop_169.rs
+index 99052573..9f5ff297 100644
+--- a/p4-tor/tests/stop_169.rs
++++ b/p4-tor/tests/stop_169.rs
+@@ -108,9 +108,9 @@ fn the_snapshots_sort_can_be_stopped() {
+     }
+ }
+ 
+-/// The Guard state is written by the stop's first step, not by the drop of the
+-/// circuit manager at its very end; the drop's store of the same state then writes
+-/// nothing, and a later change is written at once (it has no flush after it).
++/// The Guard state is stored by the stop's first step, not only by the drop of the
++/// circuit manager at its very end (#172: in RAM; one write at the session's end); the
++/// parts of one flush are written together, and a later change is not lost.
+ #[test]
+ fn the_state_is_written_first_and_no_later_change_is_lost() {
+     use tor_persist::{DurableStateMgr, StateMgr as _};
+@@ -121,8 +121,10 @@ fn the_state_is_written_first_and_no_later_change_is_lost() {
+     let main = src.find("early_store_thread(&early_client").expect("the state is only stored by the last drop");
+     assert!(src[..main].rfind("crate::stopped::pause(&stop").is_some_and(|p| main - p < 200), "not begun by the stop");
+     let f = &src[src.find("fn early_store<").unwrap()..];
+-    let (hold, store, write) = (f.find("owner.hold_writes()").unwrap(), f.find("client.lab_store_state()").unwrap(), f.find("owner.write_held()").unwrap());
+-    assert!(hold < store && store < write);
++    // #172: stored in RAM here (the lock's holder keeps it), written once by the session's end:
++    // the write that stood here made two per stop (`stop_172.rs`).
++    let (hold, store) = (f.find("owner.hold_writes()").unwrap(), f.find("client.lab_store_state()").unwrap());
++    assert!(hold < store && !f[..f.find("\n}").unwrap()].contains("write_held"));
+     // The session waits for it, or does it itself when no thread took it.
+     let t = &src[src.find("// Stop: streams end, nothing new is saved").expect("the stop")..];
+     assert!(t.find("lock(&early_result).take()").unwrap() < t.find("snap.join()").unwrap());
+diff --git a/p4-tor/tests/stop_171.rs b/p4-tor/tests/stop_171.rs
+index 9965179c..a67579ec 100644
+--- a/p4-tor/tests/stop_171.rs
++++ b/p4-tor/tests/stop_171.rs
+@@ -94,7 +94,7 @@ fn the_last_write_takes_in_what_the_clients_drop_stores() {
+     stopped::set_stopped(true);
+     owner.hold_writes().unwrap();
+     owner.store("circuit_timeouts", &2u32).unwrap();
+-    owner.write_held().unwrap();
++    // #172: no write here any more; the one last write below takes in both.
+     t::uninstall();
+     drop(client);
+     rt.shutdown_timeout(Duration::from_millis(50));
+diff --git a/p4-tor/tests/stop_172.rs b/p4-tor/tests/stop_172.rs
+new file mode 100644
+index 00000000..30d7ca5d
+--- /dev/null
++++ b/p4-tor/tests/stop_172.rs
+@@ -0,0 +1,67 @@
++//! #172: a stop writes the Guard state once, at the session's end, whatever it falls
++//! into; nothing staged and nothing only RAM knew is lost by it
++//! (docs/engineering/172-archive.md).
++use std::sync::Mutex;
++use tor_persist::{DurableStateMgr, StateMgr as _};
++
++static ONE: Mutex<()> = Mutex::new(());
++fn fresh(name: &str) -> std::path::PathBuf {
++    let d = std::env::temp_dir().join(format!("p4tor-stop-172-{name}-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    // SAFETY: the tests of this binary run one at a time (`ONE`).
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", &d) };
++    d
++}
++fn board() -> String {
++    std::fs::read_to_string(std::env::var("SG_BOARD_SMP").unwrap_or_else(|_|
++        concat!(env!("CARGO_MANIFEST_DIR"), "/src/sgtor/board_smp.rs").into())).unwrap()
++}
++
++/// The stop's steps on the real store, with a change staged before the stop, one by the
++/// stop's first step (what only RAM knew) and one by the client's drop: one write.
++#[test]
++fn one_write_takes_everything() {
++    let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
++    // A stop in READY or in a save, in a start (the dropped bootstrap gave the lock back), after a failed start.
++    for (case, lock_lost, held) in [("ready", false, true), ("start", true, false), ("failed", false, false)] {
++        let d = fresh(case);
++        let owner = DurableStateMgr::provision().unwrap();
++        owner.acquire().unwrap();
++        owner.store("guards", &serde_json::json!({"default": {"guards": [{"id": "a"}], "confirmed": ["a"]}})).unwrap();
++        owner.store("circuit_timeouts", &1u32).unwrap();
++        owner.store("clock_floor", &100u64).unwrap(); // staged
++        let before = owner.stats().unwrap().writes;
++        if lock_lost { owner.unlock().unwrap(); assert!(owner.take_back().unwrap()); }
++        if held { owner.hold_writes().unwrap(); owner.store("circuit_timeouts", &2u32).unwrap(); }
++        assert_eq!(owner.stats().unwrap().writes, before, "{case}: written before the session's end");
++        owner.store("circuit_timeouts", &3u32).unwrap(); // the client's drop
++        assert_eq!(owner.stats().unwrap().writes, before, "{case}: the drop wrote");
++        assert_eq!(owner.last_write().unwrap(), 1, "{case}: not one write");
++        drop(owner);
++        let s = DurableStateMgr::open_existing().unwrap();
++        assert_eq!((s.load::<u32>("circuit_timeouts").unwrap(), s.load::<u64>("clock_floor").unwrap()), (Some(3), Some(100)), "{case}: a change was lost");
++        let _ = std::fs::remove_dir_all(&d);
++    }
++}
++
++/// The board's service (read; not built on the host): between the client's making and the
++/// session's end no path of a stop writes the state, and the last write is on every way
++/// out, once, with no way round it.
++#[test]
++fn the_service_writes_once_per_stop() {
++    let src = board();
++    let f = &src[src.find("fn early_store<").unwrap()..];
++    let f = &f[..f.find("\n}").unwrap()];
++    assert!(f.contains("hold_writes") && f.contains("lab_store_state"));
++    assert!(!f.contains("write_held") && !f.contains("flush"), "the early write is back");
++    assert_eq!(src.matches("owner.last_write()").count(), 1);
++    let session = &src[src.find("fn session(stop: Arc<AtomicBool>").unwrap()..];
++    let last = session.find("owner.last_write()").unwrap();
++    // The one flush left is the lab's switch for the old order.
++    let flushes: Vec<_> = session[..last].match_indices("owner.flush()").collect();
++    assert_eq!(flushes.len(), 1, "a stop's path writes the state on its own");
++    assert!(session[..flushes[0].0].ends_with("else { "));
++    let end = session.find("tokio_rt.shutdown_timeout(if stop").unwrap();
++    assert!(!session[end..last].contains("return") && !session[end..last].contains('?'), "a way round the last write");
++}

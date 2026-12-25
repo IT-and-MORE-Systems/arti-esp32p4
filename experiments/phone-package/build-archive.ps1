@@ -42,7 +42,8 @@ $env:CC_riscv32imafc_esp_espidf = 'riscv32-esp-elf-gcc'
 $env:AR_riscv32imafc_esp_espidf = 'riscv32-esp-elf-ar'
 $env:CFLAGS_riscv32imafc_esp_espidf = "@$buildDir/toolchain/cflags -DESP_PLATFORM -D_GNU_SOURCE -I$buildDir/config -I$env:IDF_PATH/components/esp_libc/platform_include -ffile-prefix-map=$Lab=/arti"
 $env:CARGO_TARGET_DIR = "$Lab/target-phone"
-$env:SGTOR_EXIT_OFF = '1'
+# #172: exits are in (a relay without an onion address is reached by its name).
+Remove-Item Env:SGTOR_EXIT_OFF -ErrorAction SilentlyContinue
 Push-Location $Lab
 try {
     cargo build --release -p p4-tor --features board --target riscv32imafc-esp-espidf '-Zbuild-std=std,panic_abort' '-Zbuild-std-features=optimize_for_size'

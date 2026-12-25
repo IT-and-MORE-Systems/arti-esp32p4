@@ -34,7 +34,7 @@ use futures::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicUsize, Ordering::{Relaxed, SeqCst}};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -174,6 +174,31 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Install the stream engine (the lifecycle calls this once the client exists).
 pub fn install(rt: tokio::runtime::Handle, connector: Arc<dyn Connector>) {
     *lock(&g().engine) = Some(Arc::new(Engine { rt, connector }));
+}
+
+/// #171: device calls that hold the engine, and with it Tor's client.
+static HOLDERS: AtomicUsize = AtomicUsize::new(0);
+/// Counted from before the engine is taken until after it is let go.
+struct Hold(());
+fn hold() -> Hold { HOLDERS.fetch_add(1, SeqCst); Hold(()) }
+impl Drop for Hold {
+    fn drop(&mut self) { HOLDERS.fetch_sub(1, SeqCst); }
+}
+/// #171: a device call that uses Tor's client itself (not through the engine).
+pub fn hold_client() -> impl Drop { hold() }
+
+/// #171: the session's end waits here, after [`uninstall`], until no device call holds
+/// the client any more: its last reference stores the Guard state as it goes, and that
+/// belongs into the session's last write. False: one still does after `most`; what it
+/// stores later is then written at once, and the call itself keeps "stopped" false
+/// (`crate::stopped`).
+pub fn client_let_go(most: Duration) -> bool {
+    let end = Instant::now() + most;
+    while HOLDERS.load(SeqCst) != 0 {
+        if Instant::now() >= end { return false; }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    true
 }
 
 /// Remove the engine and end every live stream with `CLOSED` (Tor stopped).
@@ -475,12 +500,15 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
     let target = classify(host)?;
     let c = counters();
     c.opens.fetch_add(1, Relaxed);
+    // #171: before the engine is taken: a cancel between the two was missed, and the
+    // open then waited its whole time on a runtime that had ended.
+    let epoch = g().cancel_gen.load(SeqCst);
+    let held = hold();
     let engine = lock(&g().engine).clone();
     let Some(engine) = engine.filter(|_| status().state == STATE_READY) else {
         c.not_ready.fetch_add(1, Relaxed);
         return Err(NOT_READY);
     };
-    let epoch = g().cancel_gen.load(Relaxed);
     let group = group_of(iso);
     let onion = matches!(target, Target::Onion(_));
     let start = Instant::now();
@@ -493,6 +521,11 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
         *lock(&s2.m) = Some(r);
         s2.cv.notify_all();
     });
+    // #171: the waits below need the runtime only. An open kept Tor's client alive here
+    // after everything else of a stopped session had let it go.
+    let rt = engine.rt.clone();
+    drop(engine);
+    drop(held);
     let mut guard = lock(&slot.m);
     let outcome = loop {
         if g().cancel_gen.load(Relaxed) != epoch { break Err(CANCELLED); }
@@ -525,8 +558,8 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
             });
             let (r, w) = conn.stream.split();
             let tasks = vec![
-                engine.rt.spawn(reader(shared.clone(), r)).abort_handle(),
-                engine.rt.spawn(writer(shared.clone(), w)).abort_handle(),
+                rt.spawn(reader(shared.clone(), r)).abort_handle(),
+                rt.spawn(writer(shared.clone(), w)).abort_handle(),
             ];
             {
                 let mut live = lock(&g().live);
@@ -640,7 +673,7 @@ pub fn close(s: Box<Stream>) {
 
 /// Every open() in progress returns `CANCELLED`; later opens are normal.
 pub fn cancel_opens() {
-    g().cancel_gen.fetch_add(1, Relaxed);
+    g().cancel_gen.fetch_add(1, SeqCst);
 }
 
 // ---------------------------------------------------------------------------
@@ -661,6 +694,8 @@ pub unsafe extern "C" fn sgtor_open(host: *const std::ffi::c_char, port: u16, re
     let mut id = [0u8; 32];
     id.copy_from_slice(unsafe { std::slice::from_raw_parts(relay_id, 32) });
     let iso = Isolation { relay_id: id, purpose, peer_slot, slot_generation };
+    // #167: after a stop refused before anything of Tor's heap is used.
+    let Some(_call) = crate::stopped::call() else { return NOT_READY };
     match std::panic::catch_unwind(|| open(host, port, &iso, timeout_ms)) {
         Ok(Ok(s)) => { unsafe { *out = Box::into_raw(s) }; OK }
         Ok(Err(code)) => code,
@@ -693,14 +728,16 @@ pub unsafe extern "C" fn sgtor_write(s: *mut Stream, buf: *const u8, len: usize,
 /// registry guarantees this).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sgtor_shutdown(s: *mut Stream) {
-    if !s.is_null() { shutdown(unsafe { &*s }) }
+    // #167: never beside a wipe (dropping the tasks' work frees blocks).
+    if !s.is_null() { let _call = crate::stopped::call_always(); shutdown(unsafe { &*s }) }
 }
 
 /// # Safety
 /// `s` is NULL or a stream from `sgtor_open`; it is invalid afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sgtor_close(s: *mut Stream) {
-    if !s.is_null() { close(unsafe { Box::from_raw(s) }) }
+    // #167: the stream's blocks are Tor's: freed also after a stop, never beside a wipe.
+    if !s.is_null() { let _call = crate::stopped::call_always(); close(unsafe { Box::from_raw(s) }) }
 }
 
 #[unsafe(no_mangle)]
@@ -712,7 +749,9 @@ pub extern "C" fn sgtor_cancel_opens() {
 /// `state` and `progress` are valid for one write, `detail` for `cap` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sgtor_status(state: *mut u32, progress: *mut u8, detail: *mut std::ffi::c_char, cap: usize) {
-    let st = status();
+    // #167: read in place (a copy of the text allocated in Tor's heap at every
+    // poll, also after a stop and beside a wipe).
+    let st = lock(&g().status);
     if !state.is_null() { unsafe { *state = st.state } }
     if !progress.is_null() { unsafe { *progress = if st.state == STATE_STARTING { st.progress } else { 0 } } }
     if !detail.is_null() && cap > 0 {

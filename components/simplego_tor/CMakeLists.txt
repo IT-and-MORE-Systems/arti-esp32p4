@@ -11,7 +11,7 @@
 #             lab's build-desk.ps1). An empty value means prebuilt.
 #   -D SIMPLEGO_TOR_ARCHIVE=NONE builds the C side only (the image does not link).
 # SPDX-License-Identifier: AGPL-3.0
-set(srcs "sg_transport_tor.c" "sg_tor_status.c" "sg_tor_hw.c" "sg_tor_threads.c" "sg_tor_arena.c" "sg_tor_eta.c" "sg_tor_sync.c" "sg_tor_tls.c" "sg_tor_need.c")
+set(srcs "sg_transport_tor.c" "sg_tor_status.c" "sg_tor_hw.c" "sg_tor_threads.c" "sg_tor_arena.c" "sg_tor_eta.c" "sg_tor_sync.c" "sg_tor_tls.c" "sg_tor_reap.c" "sg_tor_need.c")
 # Requirements cannot depend on Kconfig (they are resolved before it is read).
 set(priv pthread esp_hw_support esp_timer mbedtls nvs_flash esp_partition heap esp_mm)
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
@@ -45,7 +45,11 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=heap_caps_malloc" "
     "-Wl,--wrap=pthread_key_create" "-Wl,--wrap=pthread_key_delete"
     "-Wl,--wrap=pthread_getspecific" "-Wl,--wrap=pthread_setspecific"
     "-u __wrap_pthread_key_create" "-u __wrap_pthread_key_delete"
-    "-u __wrap_pthread_getspecific" "-u __wrap_pthread_setspecific")
+    "-u __wrap_pthread_getspecific" "-u __wrap_pthread_setspecific"
+    # #169: Tor's ended threads are freed by a running task, never by the idle
+    # task (sg_tor_reap.c); every other thread passes to ESP-IDF unchanged.
+    "-Wl,--wrap=pthread_create" "-Wl,--wrap=pthread_join" "-Wl,--wrap=pthread_detach"
+    "-u __wrap_pthread_create" "-u __wrap_pthread_join" "-u __wrap_pthread_detach")
 
 set(SIMPLEGO_TOR_PREBUILT_DIR "${COMPONENT_DIR}/prebuilt" CACHE PATH "Folder with the pinned Tor archive")
 if(SIMPLEGO_TOR_ARCHIVE STREQUAL "NONE")
@@ -91,7 +95,12 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sgtor_hw_sha" "-u sgtor_hw_
     "-u simplego_tor_region_wipe" "-u sgtor_region_overhead" "-u sgtor_region_stack_marks" "-u sgtor_region_left_sizes"
     "-u sgtor_region_large_row" "-u sgtor_region_foreign" "-u sgtor_stacks_133"
     # #137: sync objects in the region.
-    "-u sgtor_region_sync" "-u sgtor_region_refusal" "-u sgtor_region_dma")
+    "-u sgtor_region_sync" "-u sgtor_region_refusal" "-u sgtor_region_dma"
+    # #169: ended threads.
+    "-u sgtor_threads_reap" "-u sgtor_threads_unreaped")
+if(CONFIG_SIMPLEGO_TOR_LAB_THREADS_170)   # #170: laboratory only
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sgtor_threads_reaped" "-u sgtor_threads_reap_off" "-u sgtor_threads_left")
+endif()
 if(CONFIG_SIMPLEGO_TOR_PLATFORM)
     foreach(sym lab_alloc lab_free lab_realloc lab_largest_free tor_c_malloc tor_c_calloc tor_c_realloc tor_c_free tor_c_heap tor_c_heap_take
                 tor_lower_priority tor_task_priority tor_wdt_events tor_stacks tor_set_libc_time tor_resources

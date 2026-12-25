@@ -90,10 +90,10 @@ typedef enum {
 } sg_tor_blocked_t;
 
 typedef enum {
-    SG_TOR_EXIT_ON = 0,        /* exits allowed (within the lab budget) */
+    SG_TOR_EXIT_ON = 0,        /* exits allowed (the default since #172) */
     SG_TOR_EXIT_OFF_BUILD,     /* off by the image (onion only) */
-    SG_TOR_EXIT_OFF_STALL,     /* switched off after exit handshakes stalled */
-    SG_TOR_EXIT_OFF_ASKED,     /* switched off on request */
+    SG_TOR_EXIT_OFF_STALL,     /* not used since #172 (was: off after exit handshakes stalled) */
+    SG_TOR_EXIT_OFF_ASKED,     /* switched off on request (simplego_tor_set_exits) */
 } sg_tor_exit_t;
 
 typedef enum {

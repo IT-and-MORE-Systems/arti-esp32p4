@@ -78,6 +78,16 @@ void sgtor_set_dir_store(uint8_t kind);
  *  not running. */
 int sgtor_new_circuits(void);
 
+/** #172: allow (true, the default) or refuse (false) connections through exits,
+ *  that is to relays without an onion address. From any task, before a start and
+ *  while Tor runs; kept until the next call or a restart of the device. While
+ *  refused, every new open of a name that does not end in ".onion" returns
+ *  SG_STREAM_ERR_UNREACHABLE at once (SG_STREAM_NOT_READY while Tor is not ready)
+ *  and `exit_path` of the status is SG_TOR_EXIT_OFF_ASKED. Streams that are open
+ *  stay open; onion opens are not affected. An image built onion only
+ *  (SG_TOR_EXIT_OFF_BUILD) stays it. */
+void simplego_tor_set_exits(bool on);
+
 /* ---- #113: the arena ----------------------------------------------------- */
 
 /** #114: the region has a fixed layout: one text place (the region minus the
@@ -207,6 +217,7 @@ esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out);
 #define SG_TOR_RUN_SESSION  0x1u   /**< the session's thread (or its handle after a stop that timed out) */
 #define SG_TOR_RUN_THREADS  0x2u   /**< threads Tor made (runtime workers and blocking threads, directory save/load threads) */
 #define SG_TOR_RUN_DIR_WORK 0x4u   /**< directory work in a long loop (a save's chunks, a parse, a diff, card files) */
+#define SG_TOR_RUN_CALL     0x10u  /**< #167: a call of the device into Tor (open, close, stop) has not returned */
 #define SG_TOR_RUN_TASKS    0x8u   /**< FreeRTOS tasks of Tor still there (named tor-*, or a stack in the region; an ended task until the idle task freed it) */
 
 typedef struct {

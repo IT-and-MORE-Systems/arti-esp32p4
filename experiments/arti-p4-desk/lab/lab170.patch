@@ -1,0 +1,908 @@
+diff --git a/crates/tor-circmgr/Cargo.toml b/crates/tor-circmgr/Cargo.toml
+index 0a0850da..bd7c5dbd 100644
+--- a/crates/tor-circmgr/Cargo.toml
++++ b/crates/tor-circmgr/Cargo.toml
+@@ -13,6 +13,8 @@ repository = "https://gitlab.torproject.org/tpo/core/arti.git/"
+ 
+ [features]
+ device-session = ["tor-persist/lab-device-state"]
++# #170: the proof runs of the stop tests (the looks switched off).
++stop-off-170 = ["tor-llcrypto/lab-obs"]
+ 
+ default = []
+ full = [
+@@ -72,6 +74,7 @@ hs-common = []
+ __is_experimental = []
+ 
+ [dependencies]
++tor-llcrypto = { path = "../tor-llcrypto", version = "0.49.0" }
+ portable-atomic = "=1.15.0"
+ amplify = { version = "4", default-features = false, features = ["derive"] }
+ async-trait = "0.1.92"
+@@ -122,7 +125,6 @@ web-time-compat = { path = "../web-time-compat", version = "0.3.0" }
+ futures-await-test = "0.3.0"
+ hex = "0.4"
+ tor-guardmgr = { path = "../tor-guardmgr", version = "0.49.0", features = ["testing", "vanguards"] }
+-tor-llcrypto = { path = "../tor-llcrypto", version = "0.49.0" }
+ tor-netdir = { path = "../tor-netdir", version = "0.49.0", features = ["testing"] }
+ tor-persist = { path = "../tor-persist", version = "0.49.0", features = ["testing"] }
+ tor-rtcompat = { path = "../tor-rtcompat", version = "0.49.0", features = ["tokio", "native-tls"] }
+diff --git a/crates/tor-circmgr/src/hspool.rs b/crates/tor-circmgr/src/hspool.rs
+index 8af0999c..a55449b5 100644
+--- a/crates/tor-circmgr/src/hspool.rs
++++ b/crates/tor-circmgr/src/hspool.rs
+@@ -1168,6 +1168,8 @@ async fn launch_hs_circuits_as_needed<B: AbstractTunnelBuilder<R> + 'static, R:
+ 
+         // TODO: refactor this to launch the circuits in parallel
+         'inner: while circs_to_launch.n_to_launch() > 0 {
++            // LAB #170: a stop ends the refill.
++            if tor_llcrypto::lab_prof::cancel::look() { return; }
+             max_attempts -= 1;
+             if max_attempts == 0 {
+                 // We want to avoid retrying over and over in a tight loop if all our attempts
+diff --git a/crates/tor-circmgr/src/mgr.rs b/crates/tor-circmgr/src/mgr.rs
+index 678a6243..48729991 100644
+--- a/crates/tor-circmgr/src/mgr.rs
++++ b/crates/tor-circmgr/src/mgr.rs
+@@ -1015,6 +1015,11 @@ impl<B: AbstractTunnelBuilder<R> + 'static, R: Runtime> AbstractTunnelMgr<B, R>
+         let mut n_resets = 0;
+ 
+         for attempt_num in 1.. {
++            // LAB #170: no attempt begins after a stop.
++            if tor_llcrypto::lab_prof::cancel::look() {
++                retry_err.push_timed(Error::CircCanceled, self.runtime.now(), Some(self.runtime.wallclock()));
++                break;
++            }
+             // How much time is remaining?
+             let remaining = match timeout_at.checked_duration_since(self.runtime.now()) {
+                 None => {
+@@ -1428,6 +1433,10 @@ impl<B: AbstractTunnelBuilder<R> + 'static, R: Runtime> AbstractTunnelMgr<B, R>
+         dir: DirInfo<'_>,
+         usage: &TargetTunnelUsage,
+     ) -> Result<(Arc<PendingEntry<B, R>>, TunnelBuildPlan<B, R>)> {
++        // LAB #170: a look at a stop before each circuit: several are begun in one
++        // poll, each with its path and its Guard, and a runtime ends only between two polls.
++        if tor_llcrypto::lab_prof::cancel::look() { return Err(Error::CircCanceled); }
++        let _t = tor_llcrypto::lab_prof::scope("circ_plan");
+         let (plan, bspec) = self.builder.plan_tunnel(usage, dir)?;
+         let (pending, sender) = PendingEntry::new(&bspec);
+         let pending = Arc::new(pending);
+@@ -1560,6 +1569,9 @@ impl<B: AbstractTunnelBuilder<R> + 'static, R: Runtime> AbstractTunnelMgr<B, R>
+         plan: <B as AbstractTunnelBuilder<R>>::Plan,
+         pending: Arc<PendingEntry<B, R>>,
+     ) -> (Option<SupportedTunnelUsage>, PendResult<B, R>) {
++        // LAB #170: planned before the stop, not begun yet: the plan is dropped (its
++        // Guard is told "abandoned", as for every circuit given up).
++        if tor_llcrypto::lab_prof::cancel::look() { return (None, Err(Error::CircCanceled)); }
+         let outcome = self.builder.build_tunnel(plan).await;
+ 
+         match outcome {
+@@ -2338,6 +2350,44 @@ mod test {
+         });
+     }
+ 
++    /// #170: after a stop no circuit is planned (no path, no Guard) and none that was
++    /// planned is begun; a request ends at once. Alone in its process (the stop is
++    /// process wide): `--ignored no_circuit_begins_after_a_stop_170`. `SG170_OFF`
++    /// (needs tor-llcrypto/lab-obs): without the looks, it fails.
++    #[test]
++    #[ignore]
++    fn no_circuit_begins_after_a_stop_170() {
++        use tor_llcrypto::lab_prof::cancel;
++        #[cfg(feature = "stop-off-170")]
++        if std::env::var_os("SG170_OFF").is_some() { tor_llcrypto::lab_prof::stoptrace::set_off(1); }
++        MockRuntime::test_with_various(|rt| async move {
++            #[allow(deprecated)] // TODO #1885
++            let rt = MockSleepRuntime::new(rt);
++            let mgr = Arc::new(AbstractTunnelMgr::new(make_builder(&rt), rt.clone(), CircuitTiming::default()));
++            let ports = TargetTunnelUsage::new_from_ipv4_ports(&[80]);
++            // Three plans are ready; every one that is made takes one.
++            mgr.peek_builder().set(&ports, vec![FakeOp::Succeed, FakeOp::Succeed, FakeOp::Succeed]);
++            let left = || mgr.peek_builder().script.lock().unwrap().len();
++            let mut late = Vec::new();
++            // Planned before the stop, not begun yet.
++            let begun = mgr.launch_by_usage(&ports, di()).unwrap();
++            assert_eq!(left(), 2);
++            cancel::set(true);
++            let r = rt.wait_for(begun).await.unwrap();
++            if !matches!(r, Err(Error::CircCanceled)) { late.push("a planned circuit was built after the stop"); }
++            // Several circuits begun in one poll, as the refills do.
++            for _ in 0..2 { let _ = mgr.launch_by_usage(&ports, di()); }
++            if left() != 2 { late.push("circuits were planned after the stop"); }
++            let before = rt.now();
++            assert!(rt.wait_for(mgr.get_or_launch(&TargetTunnelUsage::new_from_ipv4_ports(&[443]), di())).await.is_err() || !late.is_empty());
++            if rt.now() != before { late.push("a request waited after the stop"); }
++            cancel::set(false);
++            assert!(late.is_empty(), "{late:?}");
++            // The next start builds again.
++            assert!(rt.wait_for(mgr.get_or_launch(&ports, di())).await.is_ok());
++        });
++    }
++
+     #[test]
+     fn prebuild() {
+         MockRuntime::test_with_various(|rt| async move {
+diff --git a/crates/tor-dirclient/src/lab_card.rs b/crates/tor-dirclient/src/lab_card.rs
+index b302d9d9..2a73d491 100644
+--- a/crates/tor-dirclient/src/lab_card.rs
++++ b/crates/tor-dirclient/src/lab_card.rs
+@@ -117,6 +117,7 @@ pub fn timed_read(f: &mut std::fs::File, buf: &mut [u8]) -> io::Result<usize> {
+ 
+ /// A sync counted as card time.
+ pub fn timed_sync(f: &std::fs::File) -> io::Result<()> {
++    let _t = tor_llcrypto::lab_prof::scope("card_sync");
+     let t = std::time::Instant::now();
+     let r = f.sync_all();
+     SYNC_US.fetch_add(us(t), Relaxed);
+@@ -125,6 +126,7 @@ pub fn timed_sync(f: &std::fs::File) -> io::Result<()> {
+ 
+ /// Run `f` (open, create, remove) counted as card time.
+ pub fn timed_open<T>(f: impl FnOnce() -> T) -> T {
++    let _t = tor_llcrypto::lab_prof::scope("card_open");
+     let t = std::time::Instant::now();
+     let r = f();
+     OPEN_US.fetch_add(us(t), Relaxed);
+diff --git a/crates/tor-guardmgr/Cargo.toml b/crates/tor-guardmgr/Cargo.toml
+index c8fcd0a9..b9f5357e 100644
+--- a/crates/tor-guardmgr/Cargo.toml
++++ b/crates/tor-guardmgr/Cargo.toml
+@@ -17,6 +17,8 @@ guard-checkpoint = ["tor-persist/lab-device-state", "dep:serde_json"]
+ durable-restart-test = ["guard-checkpoint", "tor-persist/gate-test-medium", "tor-persist/lab-device-state", "tor-rtcompat/lab-offline"]
+ # #082: write the Guard sets durably before a sampled Guard is returned for use.
+ commit-before-use = []
++# #170: the proof runs of the stop tests (the looks switched off).
++stop-off-170 = ["tor-llcrypto/lab-obs"]
+ default = []
+ full = [
+     "bridge-client",
+diff --git a/crates/tor-guardmgr/src/lib.rs b/crates/tor-guardmgr/src/lib.rs
+index 71902e55..00f567ac 100644
+--- a/crates/tor-guardmgr/src/lib.rs
++++ b/crates/tor-guardmgr/src/lib.rs
+@@ -491,6 +491,7 @@ impl<R: Runtime> GuardMgr<R> {
+             futures::executor::block_on(done).map_err(checkpoint_error)?.map_err(checkpoint_error)?;
+             return Ok(());
+         }
++        let _t = tor_llcrypto::lab_prof::scope("guard_state_store");
+         trace!("Flushing guard state to disk.");
+         inner.storage.store(&inner.guards)?;
+         Ok(())
+@@ -626,7 +627,13 @@ impl<R: Runtime> GuardMgr<R> {
+         &self,
+         usage: GuardUsage,
+     ) -> Result<(FirstHop, GuardMonitor, GuardUsable), PickGuardError> {
++        // LAB #170: after a stop no Guard is chosen any more: the circuit is not
++        // wanted, and every choice stores the whole Guard state. Before the lock,
++        // and again with it (an update of all Guards may have held it). Nothing is
++        // changed then and no random number drawn.
++        if tor_llcrypto::lab_prof::cancel::look() { return Err(PickGuardError::NoCandidatesAvailable); }
+         let mut inner = self.inner.lock().expect("Poisoned lock");
++        if tor_llcrypto::lab_prof::cancel::look() { return Err(PickGuardError::NoCandidatesAvailable); }
+         #[cfg(not(feature = "commit-before-use"))]
+         {
+             self.select_guard_locked(usage, &mut inner)
+@@ -645,12 +652,17 @@ impl<R: Runtime> GuardMgr<R> {
+                         "Guard state is not writable; refusing to use a Guard that is not committed"
+                     )));
+                 }
++                let _t = tor_llcrypto::lab_prof::scope("guard_state_store");
+                 if let Err(e) = inner.storage.store(&inner.guards) {
+                     tracing::error!("Guard state could not be committed; refusing to use the Guard: {}", e);
+                     return Err(PickGuardError::Internal(tor_error::internal!(
+                         "Guard state could not be committed before use"
+                     )));
+                 }
++                // LAB #170: a stop came during this choice: the store may only have
++                // staged the change (the stop writes all of them together at its
++                // end). It is kept, but this Guard is not used uncommitted.
++                if tor_llcrypto::lab_prof::cancel::is_set() { return Err(PickGuardError::NoCandidatesAvailable); }
+             }
+             Ok(selected)
+         }
+@@ -954,6 +966,7 @@ impl GuardMgrInner {
+     /// set.
+     #[instrument(skip_all, level = "trace")]
+     fn update(&mut self, wallclock: SystemTime, now: Instant) {
++        let _t = tor_llcrypto::lab_prof::scope("guard_update");
+         // LAB #169: `false`: stopped before any guard was changed; the guards stay
+         // as they were, as if this update had not begun.
+         let go_on = self.with_opt_netdir(|this, netdir| {
+@@ -2101,6 +2114,85 @@ mod test {
+         (guardmgr, statemgr, netdir)
+     }
+ 
++    /// #170: a store that a stop may overtake (as the desk's, which only stages then).
++    #[derive(Clone)]
++    struct StopStore { inner: TestingStateMgr, stop_in_store: std::sync::Arc<std::sync::atomic::AtomicBool>, stores: std::sync::Arc<std::sync::atomic::AtomicUsize> }
++    impl tor_persist::StateMgr for StopStore {
++        fn load<D: serde::de::DeserializeOwned>(&self, key: &str) -> std::result::Result<Option<D>, tor_persist::Error> { self.inner.load(key) }
++        fn store<S: serde::Serialize>(&self, key: &str, val: &S) -> std::result::Result<(), tor_persist::Error> {
++            use std::sync::atomic::Ordering::SeqCst;
++            if self.stop_in_store.load(SeqCst) { tor_llcrypto::lab_prof::cancel::set(true); }
++            self.stores.fetch_add(1, SeqCst);
++            self.inner.store(key, val)
++        }
++        fn can_store(&self) -> bool { self.inner.can_store() }
++        fn try_lock(&self) -> std::result::Result<tor_persist::LockStatus, tor_persist::Error> { self.inner.try_lock() }
++        fn unlock(&self) -> std::result::Result<(), tor_persist::Error> { self.inner.unlock() }
++    }
++
++    /// #170: after a stop no Guard is chosen and the state is not stored again for one;
++    /// a Guard whose choice the stop overtook is not used, but its change is kept.
++    /// Alone in its process: `--ignored no_guard_is_chosen_after_a_stop_170` (`SG170_OFF`:
++    /// without the looks, it fails).
++    #[test]
++    #[ignore]
++    #[cfg(feature = "commit-before-use")]
++    fn no_guard_is_chosen_after_a_stop_170() {
++        use std::sync::atomic::Ordering::SeqCst;
++        use tor_llcrypto::lab_prof::cancel;
++        #[cfg(feature = "stop-off-170")]
++        if std::env::var_os("SG170_OFF").is_some() { tor_llcrypto::lab_prof::stoptrace::set_off(1); }
++        tor_rtcompat::test_with_one_runtime!(|rt| async move {
++            let (_, _, netdir) = init(rt.clone());
++            let store = StopStore { inner: TestingStateMgr::new(), stop_in_store: Default::default(), stores: Default::default() };
++            assert!(store.inner.try_lock().unwrap().held());
++            let mgr = GuardMgr::new(rt.clone(), store.clone(), &TestConfig::default()).unwrap();
++            mgr.install_test_netdir(&netdir);
++            // Without a stop: chosen, and stored before it is used.
++            assert!(mgr.select_guard(GuardUsage::default()).is_ok());
++            let n = store.stores.load(SeqCst);
++            assert!(n >= 1);
++            // The stop comes while the choice is stored.
++            store.stop_in_store.store(true, SeqCst);
++            let r = mgr.select_guard(GuardUsage::default());
++            assert!(matches!(r, Err(PickGuardError::NoCandidatesAvailable)), "a Guard that is perhaps only staged was used");
++            assert_eq!(store.stores.load(SeqCst), n + 1, "its change was not kept");
++            // After it: five circuits in one poll.
++            let chosen = (0..5).filter(|_| mgr.select_guard(GuardUsage::default()).is_ok()).count();
++            let stored = store.stores.load(SeqCst) - n - 1;
++            cancel::set(false);
++            store.stop_in_store.store(false, SeqCst);
++            assert_eq!((chosen, stored), (0, 0), "Guards chosen after the stop, whole states stored for them");
++            assert!(mgr.select_guard(GuardUsage::default()).is_ok(), "the next start chooses again");
++        });
++    }
++
++    /// #170 (the proof #169 left open): the filter's pass over all relays asks for the
++    /// stop itself; stopped, it knows nothing and the Guard set in use stays. Alone in
++    /// its process: `--ignored a_stop_ends_the_filter_pass_170` (`SG170_OFF`: it fails).
++    #[test]
++    #[ignore]
++    fn a_stop_ends_the_filter_pass_170() {
++        use tor_llcrypto::lab_prof::cancel;
++        #[cfg(feature = "stop-off-170")]
++        if std::env::var_os("SG170_OFF").is_some() { tor_llcrypto::lab_prof::stoptrace::set_off(1); }
++        tor_rtcompat::test_with_one_runtime!(|rt| async move {
++            let (guardmgr, _, netdir) = init(rt.clone());
++            guardmgr.install_test_netdir(&netdir);
++            let mut inner = guardmgr.inner.lock().unwrap();
++            assert_eq!(inner.guards.active_set, GuardSetSelector::Default);
++            inner.filter.push_reachable_addresses(vec!["2.0.0.0/8:9001".parse().unwrap()]);
++            cancel::set(true);
++            let changed = inner.select_guard_set_based_on_filter(&netdir);
++            let set = inner.guards.active_set.clone();
++            cancel::set(false);
++            assert!(!changed && set == GuardSetSelector::Default, "the pass over all relays went on after the stop");
++            // Without the stop the same pass chooses the other set, as in stock.
++            inner.select_guard_set_based_on_filter(&netdir);
++            assert_eq!(inner.guards.active_set, GuardSetSelector::Restricted);
++        });
++    }
++
+     #[test]
+     #[allow(clippy::clone_on_copy)]
+     fn simple_case() {
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index c0f18970..9639e6bd 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -377,8 +377,26 @@ pub mod stoptrace {
+         }
+         ON.store(on, Relaxed);
+     }
+-    /// Work begun at `t0` ended now: noted if a stop came in between.
++    /// #170: the longest run of each piece of work so far (name, ms, runs of 20 ms or more).
++    pub type Long = (&'static str, u32, u32);
++    const LONGS: usize = 64;
++    static LONG: Mutex<([Long; LONGS], usize)> = Mutex::new(([("", 0, 0); LONGS], 0));
++    fn long(name: &'static str, ms: u32) {
++        if ms < 20 { return; }
++        let Ok(mut l) = LONG.lock() else { return };
++        let n = l.1;
++        if let Some(r) = l.0[..n].iter_mut().find(|r| r.0 == name) { r.1 = r.1.max(ms); r.2 += 1; return; }
++        if n < LONGS { l.0[n] = (name, ms, 1); l.1 = n + 1; }
++    }
++    /// The longest runs since the last call, which begins them anew.
++    pub fn take_longest() -> Vec<Long> { LONG.lock().map(|mut l| { let v = l.0[..l.1].to_vec(); l.1 = 0; v }).unwrap_or_default() }
++    /// #170: one poll of a task of Arti begun at `t0` ended (a runtime ends only between two polls).
++    pub fn polled(name: &'static str, t0: Instant) {
++        if t0.elapsed().as_millis() >= 20 { closed(name, t0); }
++    }
++    /// Work begun at `t0` ended now: its longest run, and noted if a stop came in between.
+     pub fn closed(name: &'static str, t0: Instant) {
++        long(name, t0.elapsed().as_millis().min(u128::from(u32::MAX)) as u32);
+         if !ON.load(Relaxed) { return; }
+         let Some(at) = AT.lock().ok().and_then(|a| *a) else { return };
+         if t0 >= at { return; }
+@@ -421,6 +439,18 @@ pub mod stoptrace {
+         if SKIP.fetch_update(Relaxed, Relaxed, |k| k.checked_sub(1)).is_err() { AIM.store(0, Relaxed); HIT.store(true, Relaxed); }
+     }
+ }
++/// #170 LAB: a piece of work that a stop cannot end, timed until it is dropped
++/// (nothing without `lab-obs`).
++#[cfg(feature = "lab-obs")]
++pub use stoptrace::{scope, Scope};
++/// Nothing (see the `lab-obs` version).
++#[cfg(not(feature = "lab-obs"))]
++#[must_use]
++pub struct Scope(());
++/// Nothing (see the `lab-obs` version).
++#[cfg(not(feature = "lab-obs"))]
++#[inline]
++pub fn scope(_: &'static str) -> Scope { Scope(()) }
+ /// #169: place `p` for a lab stop (nothing without `lab-obs`).
+ #[inline]
+ pub fn at(_p: u8) {
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 53392c10..5cb8667f 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -281,6 +281,8 @@ pub(crate) struct Rows {
+     /// Row indexes sorted by microdescriptor digest; for a duplicate digest only the
+     /// last row (as stock): the rows whose microdescriptor is wanted.
+     wanted: Chunked<u32>,
++    /// LAB #170: a stop ended [`RowsBuilder::finish`]: no rows, and never complete.
++    stopped: bool,
+     /// LAB #145: counts this directory's rows while they live ([`lab_live_dirs`]).
+     _live: LiveDir,
+ }
+@@ -313,20 +315,23 @@ pub fn lab_live_dirs() -> usize {
+ /// LAB #145: without a vector of `n` entries: runs of [`U32_CHUNK`] indexes in row order,
+ /// each sorted stably, merged with ties to the earlier run (the order of one stable
+ /// sort of `0..n`), the last of each key kept as it streams by.
+-fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K) -> Chunked<u32> {
+-    let mut runs: Vec<Vec<u32>> = (0..n)
+-        .step_by(U32_CHUNK)
+-        .map(|s| {
+-            let mut v: Vec<u32> = (s as u32..(s + U32_CHUNK).min(n) as u32).collect();
+-            // Stable: equal keys stay in row order.
+-            v.sort_by(|a, b| key(*a as usize).cmp(&key(*b as usize)));
+-            v
+-        })
+-        .collect();
++/// LAB #170: `stop` is asked before each run and every 256 merged indexes; `None`: stopped.
++fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K, stop: &mut dyn FnMut() -> bool) -> Option<Chunked<u32>> {
++    let mut runs: Vec<Vec<u32>> = Vec::with_capacity(n.div_ceil(U32_CHUNK));
++    for s in (0..n).step_by(U32_CHUNK) {
++        if stop() { return None; }
++        let mut v: Vec<u32> = (s as u32..(s + U32_CHUNK).min(n) as u32).collect();
++        // Stable: equal keys stay in row order.
++        v.sort_by(|a, b| key(*a as usize).cmp(&key(*b as usize)));
++        runs.push(v);
++    }
+     let mut pos = vec![0usize; runs.len()];
+     let mut out: Chunked<u32> = Chunked::with_capacity(n);
+     let mut prev: Option<u32> = None;
++    let mut merged = 0usize;
+     loop {
++        if merged % 256 == 0 && stop() { return None; }
++        merged += 1;
+         // the run whose next index has the smallest key; ties: the earlier run
+         let mut best: Option<usize> = None;
+         for (r, run) in runs.iter().enumerate() {
+@@ -353,7 +358,7 @@ fn sorted_last_wins<K: Ord>(n: usize, key: impl Fn(usize) -> K) -> Chunked<u32>
+         out.push(p);
+     }
+     out.shrink_to_fit();
+-    out
++    Some(out)
+ }
+ 
+ /// LAB #120: rows built from router statuses that arrive in batches (a stored
+@@ -412,14 +417,24 @@ impl RowsBuilder {
+     }
+ 
+     /// The rows, with their indexes.
++    ///
++    /// LAB #170: after a stop: no rows at all (never a part of them). Nobody uses this
++    /// directory then, and what is made from it takes no time. The two sorts and all that follows
++    /// were one stretch of 0.5 s, 4.5 s under a load, without a look.
+     pub(crate) fn finish(self) -> Rows {
++        let _t = tor_llcrypto::lab_prof::scope("dir_rows_index");
+         let RowsBuilder { mut rows, mut protos, mut addrs, rare, .. } = self;
+         rows.shrink_to_fit();
+         addrs.shrink_to_fit();
+         protos.shrink_to_fit();
+-        let by_rsa = sorted_last_wins(rows.len(), |i| rows[i].rsa);
+-        let wanted = sorted_last_wins(rows.len(), |i| rows[i].digest);
+-        Rows { rows, protos, addrs, rare, by_rsa, wanted, _live: LiveDir::new() }
++        let stop = &mut tor_llcrypto::lab_prof::cancel::look;
++        let by_rsa = sorted_last_wins(rows.len(), |i| rows[i].rsa, stop);
++        let wanted = by_rsa.is_some().then(|| sorted_last_wins(rows.len(), |i| rows[i].digest, stop)).flatten();
++        if let (Some(by_rsa), Some(wanted)) = (by_rsa, wanted) {
++            return Rows { rows, protos, addrs, rare, by_rsa, wanted, stopped: false, _live: LiveDir::new() };
++        }
++        Rows { rows: Chunked::default(), protos: Vec::new(), addrs: Chunked::default(), rare: Vec::new(),
++            by_rsa: Chunked::default(), wanted: Chunked::default(), stopped: true, _live: LiveDir::new() }
+     }
+ }
+ 
+@@ -754,7 +769,8 @@ impl Mds {
+             n_rows: 0,
+             t: Arc::new(MdTables::default()),
+             by_ed: Arc::new(EdIndex::new(rows.len())),
+-            n_missing: rows.wanted.len(),
++            // LAB #170: rows given up by a stop count as incomplete ("0 missing" would be complete).
++            n_missing: rows.wanted.len() + usize::from(rows.stopped),
+         }
+     }
+ 
+@@ -1170,8 +1186,17 @@ mod lab145_tests {
+             for m in [1u64, 3, 97, 5000, u64::MAX] {
+                 // keys with many duplicates across runs (pseudo-random, fixed)
+                 let keys: Vec<u64> = (0..n as u64).map(|i| (i.wrapping_mul(2654435761) ^ (i >> 3)) % m).collect();
+-                let got: Vec<u32> = sorted_last_wins(n, |i| keys[i]).iter().copied().collect();
++                let got: Vec<u32> = sorted_last_wins(n, |i| keys[i], &mut || false).unwrap().iter().copied().collect();
+                 assert_eq!(got, reference(n, |i| keys[i]), "n {n} m {m}");
++                // #170: asked at least every 256 merged indexes; stopped anywhere it gives nothing.
++                let mut asked = 0;
++                assert!(sorted_last_wins(n, |i| keys[i], &mut || { asked += 1; false }).is_some());
++                assert!(asked >= n / 256 + n.div_ceil(U32_CHUNK), "n {n}: {asked} questions");
++                for at in [0, asked / 2, asked - 1] {
++                    let mut k = 0;
++                    assert!(sorted_last_wins(n, |i| keys[i], &mut || { k += 1; k > at }).is_none());
++                    assert_eq!(k, at + 1, "went on after the stop");
++                }
+             }
+         }
+     }
+diff --git a/crates/tor-netdir/src/hsdir_ring.rs b/crates/tor-netdir/src/hsdir_ring.rs
+index 85a4d7d8..48724cb9 100644
+--- a/crates/tor-netdir/src/hsdir_ring.rs
++++ b/crates/tor-netdir/src/hsdir_ring.rs
+@@ -124,6 +124,7 @@ impl Ring {
+     /// contiguous ring's `sort_unstable_by_key` order. Through an order of
+     /// positions (4 B an entry), applied in place cycle by cycle.
+     fn sort(&mut self) {
++        let _t = tor_llcrypto::lab_prof::scope("dir_ring_sort");
+         let n = self.len;
+         let mut order: Vec<u32> = (0..n as u32).collect();
+         order.sort_unstable_by_key(|&i| {
+@@ -230,11 +231,13 @@ impl HsDirRing {
+     /// `this_netdir.hsdir_rings` is not used; the return values from this function
+     /// will be stored there by
+     /// [`PartialNetDir::compute_rings`](super::PartialNetDir::compute_rings).
++    ///
++    /// LAB #170: a look at a stop per relay (one hash each) and before the sort. `None`: stopped.
+     pub(crate) fn compute(
+         new_params: HsDirParams,
+         this_netdir: &NetDir,
+         prev_netdir: Option<&NetDir>,
+-    ) -> Self {
++    ) -> Option<Self> {
+         // TODO: The ring itself can be a bit expensive to compute, so maybe we should
+         // make sure this happens in a separate task or something, and expose a
+         // way to do that?
+@@ -281,6 +284,7 @@ impl HsDirRing {
+         let n_hsdirs = this_netdir.all_hsdirs().count();
+         let mut new_ring = Ring::from_iter_exact(n_hsdirs, this_netdir
+             .all_hsdirs()
++            .take_while(|_| !tor_llcrypto::lab_prof::cancel::look())
+             .map(|(rsidx, relay)| {
+                 let ed_id = relay.md.ed25519_id();
+                 let hsdir_index = reuse_index_values
+@@ -294,12 +298,13 @@ impl HsDirRing {
+         // rsidx are all different, so no need to think about comparing them
+         // LAB #133: unstable sort on (index, rsidx): the ring is built in rsidx
+         // order, so this is the stable sort's order. LAB #137: across the pieces.
++        if tor_llcrypto::lab_prof::cancel::look() { return None; }
+         new_ring.sort();
+ 
+-        HsDirRing {
++        Some(HsDirRing {
+             ring: new_ring,
+             params: new_params,
+-        }
++        })
+     }
+ 
+     /// LAB #117: bytes held by the ring.
+diff --git a/crates/tor-netdir/src/lib.rs b/crates/tor-netdir/src/lib.rs
+index 8298988e..08e6f192 100644
+--- a/crates/tor-netdir/src/lib.rs
++++ b/crates/tor-netdir/src/lib.rs
+@@ -1030,6 +1030,8 @@ impl PartialNetDir {
+         // LAB #117: as stock (every microdescriptor of `prev`, in its consensus order),
+         // from `prev`'s rows.
+         for rs in 0..prev.rows.len() {
++            // LAB #170: a stop ends it (the rest stay missing; nobody uses this directory).
++            if tor_llcrypto::lab_prof::cancel::look() { break; }
+             if let Some(v) = prev.mds.view(rs) {
+                 self.netdir.add_md_view(prev.rows.digest(rs), v, &prev.mds);
+             }
+@@ -1067,16 +1069,22 @@ impl PartialNetDir {
+     }
+ 
+     /// Compute the hash ring(s) for this NetDir
++    ///
++    /// LAB #170: false: a stop ended it, the rings are as before (empty), never a part.
+     #[cfg(feature = "hs-common")]
+-    fn compute_rings(&mut self) {
++    fn compute_rings(&mut self) -> bool {
+         let params = HsDirParams::compute(&self.netdir.consensus, &self.netdir.params)
+             .expect("Invalid consensus");
+         // TODO: see TODO by similar expect in new()
+ 
+-        self.netdir.hsdir_rings =
+-            Arc::new(params.map(|params| {
+-                HsDirRing::compute(params, &self.netdir, self.prev_netdir.as_deref())
+-            }));
++        let mut whole = true;
++        let rings = params.map(|params| {
++                let ring = if whole { HsDirRing::compute(params.clone(), &self.netdir, self.prev_netdir.as_deref()) } else { None };
++                whole &= ring.is_some();
++                ring.unwrap_or_else(|| HsDirRing::empty_from_params(params))
++            });
++        if whole { self.netdir.hsdir_rings = Arc::new(rings); }
++        whole
+     }
+ 
+     /// Return true if this are enough information in this directory
+@@ -1089,9 +1097,13 @@ impl PartialNetDir {
+     pub fn unwrap_if_sufficient(
+         #[allow(unused_mut)] mut self,
+     ) -> std::result::Result<NetDir, PartialNetDir> {
++        // LAB #170: after a stop no directory is finished: it stays "not sufficient", as
++        // one that lacks microdescriptors. (Below: 0 paths, or no ring.)
++        if tor_llcrypto::lab_prof::cancel::look() { return Err(self); }
++        let _t = tor_llcrypto::lab_prof::scope("dir_finish");
+         if self.netdir.have_enough_paths() {
+             #[cfg(feature = "hs-common")]
+-            self.compute_rings();
++            if !self.compute_rings() { return Err(self); }
+             Ok(self.netdir)
+         } else {
+             Err(self)
+@@ -1669,6 +1681,8 @@ impl NetDir {
+         let mut total_count = 0_usize;
+ 
+         for r in self.all_relays() {
++            // LAB #170: after a stop: no path (the directory is not sufficient).
++            if tor_llcrypto::lab_prof::cancel::look() { return 0.0; }
+             if !usable(&r) {
+                 continue;
+             }
+@@ -3227,6 +3241,48 @@ mod test {
+         assert_eq!(r3.cc.as_ref().map(|x| x.as_ref()), Some("US"));
+     }
+ 
++    /// #170: a stop ends the finishing of a directory (row indexes, path fractions,
++    /// ring); what is left is never complete and never usable. Alone in its process:
++    /// `--ignored stop_ends_the_directory_170` (`SG170_OFF`: without the looks, it fails).
++    #[test]
++    #[ignore]
++    fn stop_ends_the_directory_170() {
++        use tor_llcrypto::lab_prof::cancel;
++        #[cfg(feature = "lab-obs")]
++        if std::env::var_os("SG170_OFF").is_some() { tor_llcrypto::lab_prof::stoptrace::set_off(1); }
++        let (con, mds) = construct_network().unwrap();
++        let build = |stop_rows: bool| {
++            cancel::set(stop_rows);
++            let mut p = PartialNetDir::new(con.clone(), None);
++            cancel::set(false);
++            for md in &mds { p.add_microdesc(md.clone()); }
++            p
++        };
++        let mut late = Vec::new();
++        // Stopped at the rows: no relay, not complete.
++        let p = build(true);
++        if p.netdir.rows.len() != 0 { late.push("the row indexes were sorted after the stop"); }
++        assert!(p.n_missing() > 0 || !late.is_empty(), "a directory given up by a stop counts as complete");
++        assert!(p.unwrap_if_sufficient().is_err() || !late.is_empty());
++        // Stopped before it is finished: handed back as it was, finished without the stop.
++        let whole = build(false).unwrap_if_sufficient().unwrap();
++        let p = build(false);
++        cancel::set(true);
++        let r = p.unwrap_if_sufficient();
++        let (paths, ring) = (whole.have_enough_paths(), HsDirRing::compute(whole.hsdir_rings.current.params().clone(), &whole, None).is_some());
++        cancel::set(false);
++        if paths { late.push("the path fractions were computed after the stop"); }
++        if ring { late.push("the ring was computed after the stop"); }
++        match r {
++            Err(p) => {
++                let again = p.unwrap_if_sufficient().unwrap();
++                assert_eq!(format!("{:?}", again.hsdir_rings), format!("{:?}", whole.hsdir_rings));
++            }
++            Ok(_) => late.push("a directory was finished after the stop"),
++        }
++        assert!(late.is_empty(), "{late:?}");
++    }
++
+     /// #169: a stop ends the choice of a relay at the next relay, with no relay taken;
+     /// without one the same seed picks the same relays as before. Alone in its process:
+     /// `--ignored stop_ends_the_pick_169` (`SG169_OFF`: without the look, it fails).
+diff --git a/crates/tor-persist/src/device/durable.rs b/crates/tor-persist/src/device/durable.rs
+index 3cc1a6ca..5a16e3a5 100644
+--- a/crates/tor-persist/src/device/durable.rs
++++ b/crates/tor-persist/src/device/durable.rs
+@@ -246,9 +246,11 @@ fn urgent_guards(committed: &[u8], value: &[u8]) -> bool {
+ enum Stopping {
+     /// No stop: at most once per [`MIN_INTERVAL`].
+     No,
+-    /// The stop stores the state's parts: they are written together.
++    /// The session ends: what changes is staged in RAM and written together, by
++    /// [`DurableStateMgr::write_held`] at the stop and once more, if anything
++    /// changed since, by [`DurableStateMgr::write_at_once`] at its very end (#170).
+     Held,
+-    /// The stop's flush is done: every later change at once.
++    /// The stop's last write is done: every later change at once.
+     AtOnce,
+ }
+ struct Namespace {
+@@ -428,17 +430,23 @@ impl DurableStateMgr {
+         Ok(())
+     }
+     /// #169: the session ends, its state is about to be stored part by part:
+-    /// kept in RAM until [`Self::write_at_once`] (one flash write of 400 ms, not
+-    /// one per part). New Guard identities are written at once as ever.
++    /// staged in RAM until [`Self::write_held`] (one flash write of 400 ms, not
++    /// one per part). #170: and what changes after that until
++    /// [`Self::write_at_once`]: the owner MUST call it when nothing can change
++    /// the state any more. A Guard whose change is only staged must not be used
++    /// (`GuardMgr::select_guard` refuses it).
+     pub fn hold_writes(&self) -> Result<()> {
+         let mut ns = self.lock().map_err(|e| err(Action::Storing, e))?;
+         self.owner_epoch(&ns)?;
+         ns.stopping = Stopping::Held;
+         Ok(())
+     }
+-    /// #169: writes what was held (as [`Self::flush`]); until the next owner every
+-    /// store that changes something is then written at once: what changes after
+-    /// the stop's flush (circuits being closed) has no later flush.
++    /// #170: writes what is staged now; later changes are staged again.
++    pub fn write_held(&self) -> Result<()> { self.flush() }
++    /// #169, #170: the stop's last act: writes what is staged (one write for all that
++    /// changed since [`Self::write_held`], none if nothing did). Until the next
++    /// owner every store that changes something is then written at once: it has no
++    /// later flush.
+     pub fn write_at_once(&self) -> Result<()> {
+         let error = |e: io::Error| err(Action::Storing, e);
+         let mut ns = self.lock().map_err(error)?;
+@@ -519,7 +527,7 @@ impl StateMgr for DurableStateMgr {
+             return Ok(());
+         }
+         // #169: at a stop the question is not asked (it parses both states, up to 0.8 s under
+-        // a load): what is held is written by `write_at_once` right after, what comes later at once.
++        // a load): what is staged is written by `write_held` right after, what comes later by `write_at_once` at the stop's end.
+         let urgent = matches!(ns.stopping, Stopping::No) && key == "guards" && urgent_guards(&ns.committed, &candidate.bytes);
+         let due = match ns.stopping {
+             Stopping::No => ns.last_write.is_none_or(|t| t.elapsed() >= MIN_INTERVAL),
+diff --git a/crates/tor-rtcompat/Cargo.toml b/crates/tor-rtcompat/Cargo.toml
+index b709fea6..2f644b96 100644
+--- a/crates/tor-rtcompat/Cargo.toml
++++ b/crates/tor-rtcompat/Cargo.toml
+@@ -15,6 +15,8 @@ all-features = true
+ 
+ [features]
+ lab-offline = ["tokio"]
++# #170: each poll of a spawned task is timed (desk image only).
++lab-obs = []
+ 
+ default = []
+ full = [
+diff --git a/crates/tor-rtcompat/src/lib.rs b/crates/tor-rtcompat/src/lib.rs
+index 8f3030b8..4109b881 100644
+--- a/crates/tor-rtcompat/src/lib.rs
++++ b/crates/tor-rtcompat/src/lib.rs
+@@ -73,6 +73,8 @@ pub mod unix;
+ 
+ #[cfg(any(feature = "async-std", feature = "tokio", feature = "smol"))]
+ use std::io;
++#[cfg(feature = "lab-obs")]
++pub use traits::lab_poll;
+ pub use traits::{
+     Blocking, CertifiedConn, CoarseTimeProvider, JoinSet, JoinSetProvider, NetStreamListener,
+     NetStreamProvider, NoOpStreamOpsHandle, Runtime, SleepProvider, SpawnExt, StreamOps,
+diff --git a/crates/tor-rtcompat/src/traits.rs b/crates/tor-rtcompat/src/traits.rs
+index 98562698..daed2db3 100644
+--- a/crates/tor-rtcompat/src/traits.rs
++++ b/crates/tor-rtcompat/src/traits.rs
+@@ -492,6 +492,8 @@ pub trait SpawnExt: Spawn {
+         Fut: Future<Output = ()> + Send + 'static,
+     {
+         use tracing::Instrument as _;
++        #[cfg(feature = "lab-obs")]
++        let future = lab_poll::timed(future);
+         self.spawn_obj(Box::new(future.in_current_span()).into())
+     }
+ 
+@@ -516,6 +518,26 @@ pub trait SpawnExt: Spawn {
+ 
+ impl<T: Spawn> SpawnExt for T {}
+ 
++/// #170 LAB: every poll of a spawned task goes, with the task's type name and its
++/// begin, to a hook of the desk image. Not in a build without `lab-obs`.
++#[cfg(feature = "lab-obs")]
++pub mod lab_poll {
++    use std::sync::OnceLock;
++    use std::time::Instant;
++    /// Where each poll is told (set once).
++    pub static HOOK: OnceLock<fn(&'static str, Instant)> = OnceLock::new();
++    /// `future`, with each of its polls told to [`HOOK`].
++    pub fn timed<F: Future>(future: F) -> impl Future<Output = F::Output> {
++        let mut f = Box::pin(future);
++        std::future::poll_fn(move |cx| {
++            let t0 = Instant::now();
++            let r = f.as_mut().poll(cx);
++            if let Some(h) = HOOK.get() { h(std::any::type_name::<F>(), t0); }
++            r
++        })
++    }
++}
++
+ /// Additional operations that can be performed on connected stream sockets.
+ ///
+ /// Some operations provided by this trait set socket options (`setsockopt()`).
+diff --git a/p4-tor/Cargo.toml b/p4-tor/Cargo.toml
+index dec3ec45..5a3aeccc 100644
+--- a/p4-tor/Cargo.toml
++++ b/p4-tor/Cargo.toml
+@@ -22,7 +22,7 @@ profile = ["host", "durable", "dep:dhat"]
+ board = ["durable", "tokio/rt-multi-thread", "dep:tracing-subscriber", "tracing/release_max_level_info"]
+ # #105: the lab hooks of the desk image (console rows, lab switches). The
+ # production archive (the Phone package) is built without it.
+-lab = ["board", "arti-client/lab-obs"]
++lab = ["board", "arti-client/lab-obs", "tor-rtcompat/lab-obs"]
+ 
+ [dependencies]
+ anyhow = "1"
+diff --git a/p4-tor/tests/stop_169.rs b/p4-tor/tests/stop_169.rs
+index 0dbdeec4..99052573 100644
+--- a/p4-tor/tests/stop_169.rs
++++ b/p4-tor/tests/stop_169.rs
+@@ -121,7 +121,7 @@ fn the_state_is_written_first_and_no_later_change_is_lost() {
+     let main = src.find("early_store_thread(&early_client").expect("the state is only stored by the last drop");
+     assert!(src[..main].rfind("crate::stopped::pause(&stop").is_some_and(|p| main - p < 200), "not begun by the stop");
+     let f = &src[src.find("fn early_store<").unwrap()..];
+-    let (hold, store, write) = (f.find("owner.hold_writes()").unwrap(), f.find("client.lab_store_state()").unwrap(), f.find("owner.write_at_once()").unwrap());
++    let (hold, store, write) = (f.find("owner.hold_writes()").unwrap(), f.find("client.lab_store_state()").unwrap(), f.find("owner.write_held()").unwrap());
+     assert!(hold < store && store < write);
+     // The session waits for it, or does it itself when no thread took it.
+     let t = &src[src.find("// Stop: streams end, nothing new is saved").expect("the stop")..];
+@@ -146,11 +146,14 @@ fn the_state_is_written_first_and_no_later_change_is_lost() {
+     // A new Guard is urgent (written alone at once) without a stop; here it goes with the rest.
+     s.store("guards", &serde_json::json!({"default": {"guards": [{"id": "b"}], "confirmed": ["b"]}})).unwrap();
+     assert_eq!(s.stats().unwrap().writes, w, "a part was written alone");
+-    s.write_at_once().unwrap();
++    s.write_held().unwrap();
+     assert_eq!(s.stats().unwrap().writes, w + 1, "the parts were not written together");
+     let w = w + 1;
+     assert_eq!(put(3), w, "the drop's store of the same state wrote again");
+-    assert_eq!(put(4), w + 1, "a change after the stop's flush stayed in RAM");
++    // #170: what changes later is written by the session's end, together.
++    assert_eq!(put(4), w, "a later change was written alone");
++    s.write_at_once().unwrap();
++    assert_eq!(s.stats().unwrap().writes, w + 1, "a change after the stop's flush stayed in RAM");
+     drop(s);
+     let s = DurableStateMgr::open_existing().unwrap();
+     assert_eq!(s.load::<u32>("circuit_timeouts").unwrap(), Some(4));
+diff --git a/p4-tor/tests/stop_170.rs b/p4-tor/tests/stop_170.rs
+new file mode 100644
+index 00000000..ff331f94
+--- /dev/null
++++ b/p4-tor/tests/stop_170.rs
+@@ -0,0 +1,113 @@
++//! #170: what changes after a stop is written together, once, and nothing is lost.
++//! Fails without its fix (docs/engineering/170-all-stops-one-image.md).
++use std::sync::Mutex;
++use tor_persist::{DurableStateMgr, StateMgr as _};
++static ONE: Mutex<()> = Mutex::new(());
++
++fn guards(n: usize) -> serde_json::Value {
++    let ids: Vec<_> = (0..n).map(|i| format!("g{i}")).collect();
++    serde_json::json!({"default": {"guards": ids.iter().map(|i| serde_json::json!({"id": i})).collect::<Vec<_>>(), "confirmed": ids}})
++}
++
++/// Change, stop, change, end: everything is in flash, with one write at the stop and one
++/// at the end; no write for an end without a change.
++#[test]
++fn change_stop_change_end_is_all_in_flash() {
++    let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
++    let d = std::env::temp_dir().join(format!("p4tor-stop-170-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    // SAFETY: the tests of this binary run one at a time (`ONE`).
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", &d) };
++    let mut s = DurableStateMgr::provision().unwrap();
++    for late in [true, false, true] {
++        s.acquire().unwrap();
++        let writes = |s: &DurableStateMgr| s.stats().unwrap().writes;
++        s.store("guards", &guards(1)).unwrap();
++        s.store("circuit_timeouts", &1u32).unwrap();
++        // Change (kept in RAM: within the interval) ...
++        s.store("circuit_timeouts", &2u32).unwrap();
++        s.store("vanguards", &2u32).unwrap();
++        let w = writes(&s);
++        // ... stop: the state is stored as the circuit manager stores it ...
++        s.hold_writes().unwrap();
++        s.store("circuit_timeouts", &3u32).unwrap();
++        s.store("guards", &guards(2)).unwrap();
++        // `SG170_OFF`: as #169's stop did it (what changes later is written alone each time): it fails.
++        if std::env::var_os("SG170_OFF").is_some() { s.write_at_once().unwrap() } else { s.write_held().unwrap() }
++        assert_eq!(writes(&s), w + 1, "the stop's write");
++        // ... change: circuits closed, Guard choices the stop overtook, the drop's own store ...
++        if late {
++            for n in 3..9 { s.store("guards", &guards(n)).unwrap(); }
++            s.store("vanguards", &4u32).unwrap();
++            s.store("circuit_timeouts", &4u32).unwrap();
++        } else {
++            s.store("guards", &guards(2)).unwrap();
++            s.store("circuit_timeouts", &3u32).unwrap();
++        }
++        assert_eq!(writes(&s), w + 1, "changes after the stop were written one by one");
++        // ... end.
++        s.write_at_once().unwrap();
++        assert_eq!(writes(&s), w + 1 + u64::from(late), "the end's write");
++        // Whatever still comes from a thread that outlived the runtime goes at once.
++        s.store("circuit_timeouts", &5u32).unwrap();
++        assert_eq!(writes(&s), w + 2 + u64::from(late), "a change after the end stayed in RAM");
++        drop(s);
++        // The next start reads flash.
++        s = DurableStateMgr::open_existing().unwrap();
++        assert_eq!(s.load::<serde_json::Value>("guards").unwrap().unwrap(), guards(if late { 8 } else { 2 }));
++        assert_eq!(s.load::<u32>("vanguards").unwrap(), Some(if late { 4 } else { 2 }));
++        assert_eq!(s.load::<u32>("circuit_timeouts").unwrap(), Some(5));
++    }
++    drop(s);
++    let _ = std::fs::remove_dir_all(&d);
++}
++
++/// The board's service (not built on the host: read) makes the last write after the
++/// runtime has ended, so after the circuit manager's drop, and on every way out.
++#[test]
++fn the_last_write_comes_after_the_runtime_has_ended() {
++    let src = std::fs::read_to_string(std::env::var("SG_BOARD_SMP").unwrap_or_else(|_|
++        concat!(env!("CARGO_MANIFEST_DIR"), "/src/sgtor/board_smp.rs").into())).unwrap();
++    let end = src.find("tokio_rt.shutdown_timeout(if stop").unwrap();
++    let last = src.find("owner.write_at_once()").expect("no last write");
++    assert!(last > end, "written before the runtime has ended");
++    assert_eq!(src.matches("write_at_once()").count(), 1);
++    let between = &src[end..last];
++    assert!(!between.contains('?') && !between.contains("return"), "a way out without the last write");
++    // The lock a dropped start gave back is taken again before it.
++    let lock = src.find("!owner.can_store() && owner.try_lock()").expect("the lock is not taken back");
++    assert!(end < lock && lock < last);
++    let owner = src.find("*lock(&last_session) = Some(owner.clone())").expect("the owner is not handed over");
++    assert!(owner < src.find("client.bootstrap(").or_else(|| src.find("until_stopped(")).unwrap());
++}
++
++/// A stop drops the unfinished start; Arti's unlock guard gives the state's lock back
++/// then. What was staged before must still reach flash (`SG170_OFF`: without taking the
++/// lock back: it is lost).
++#[test]
++fn a_change_staged_before_a_stop_in_the_start_is_not_lost() {
++    let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
++    let d = std::env::temp_dir().join(format!("p4tor-stop-170b-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    std::fs::create_dir_all(&d).unwrap();
++    // SAFETY: the tests of this binary run one at a time (`ONE`).
++    unsafe { std::env::set_var("ARTI_STATE_TEST_DIR", &d) };
++    let s = DurableStateMgr::provision().unwrap();
++    s.acquire().unwrap();
++    s.store("guards", &guards(1)).unwrap();
++    s.store("circuit_timeouts", &1u32).unwrap();
++    s.store("circuit_timeouts", &2u32).unwrap(); // staged: within the interval
++    s.unlock().unwrap(); // the start was dropped
++    assert!(s.flush().is_err(), "the older flush is refused");
++    // As the session's end does it.
++    let again = std::env::var_os("SG170_OFF").is_none() && !s.can_store() && s.try_lock().unwrap().held();
++    let last = s.write_at_once().is_ok();
++    if again { s.unlock().unwrap(); }
++    drop(s);
++    let s = DurableStateMgr::open_existing().unwrap();
++    let got = s.load::<u32>("circuit_timeouts").unwrap();
++    drop(s);
++    let _ = std::fs::remove_dir_all(&d);
++    assert_eq!((last, got), (true, Some(2)), "a staged change was lost");
++}

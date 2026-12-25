@@ -47,6 +47,17 @@ ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variabl
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_stopped_156"
 "$out/test_stopped_156"
+# #167: the task census (more than 64 tasks, two callers, no list) and the wipe's hold.
+${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" -I"$here/stubs167" $inc \
+    -DCONFIG_FREERTOS_USE_TRACE_FACILITY=1 "$here/test_tasks_167.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \
+    "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
+    -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_tasks_167"
+"$out/test_tasks_167"
+# #169: Tor's ended threads are freed without the idle task (sg_tor_reap.c). "idf"
+# (the fix switched off) must show the stacks left to the idle task.
+${CC:-gcc} -std=gnu11 -O1 -g -Wall -DCONFIG_SIMPLEGO_TOR_LAB_THREADS_170=1 -I"$here/stubs169" "$here/test_reap_169.c" "$here/../../sg_tor_reap.c" -o "$out/test_reap_169"
+"$out/test_reap_169"
+if "$out/test_reap_169" idf; then echo "FAIL: #169's test passes without the fix"; exit 1; fi
 # #137: Tor's mutexes and condition variables in the region (sg_tor_sync.c),
 # with the image's wraps of pthread_mutex_init/_destroy and pthread_cond_init/_destroy.
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" -I"$here/stubs137" $inc \

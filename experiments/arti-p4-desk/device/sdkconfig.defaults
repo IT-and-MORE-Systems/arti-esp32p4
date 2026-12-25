@@ -70,6 +70,7 @@ CONFIG_SIMPLEGO_RX_DEAD_SEC=60
 # is for devices without one. The directory slots on the SD card (as the Phone).
 CONFIG_SIMPLEGO_TOR_PLATFORM=n
 CONFIG_SIMPLEGO_TOR_DIR_STORE_SDCARD=y
+CONFIG_SIMPLEGO_TOR_LAB_THREADS_170=y
 # 0.118.0: the desk sets no status callback, so torstat's stack can be in PSRAM.
 CONFIG_SIMPLEGO_TOR_STATUS_STACK_PSRAM=y
 
