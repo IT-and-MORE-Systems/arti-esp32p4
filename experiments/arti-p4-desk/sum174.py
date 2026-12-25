@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 DEC = json.JSONDecoder()
-HEAD = re.compile(r'SG\d+ (?=\{)')
+HEAD = re.compile(r'SG\d+ (?=\{)|^(?=\{")', re.M)   # the second: a row whose "SGnn " went out before another task's line
 # A whole line of another task that was printed into the middle of a row.
 INSERT = re.compile(r'SG\d+ (?:\{|STACK|FLASH|LINK)[^\n]*\n| (?:INFO|WARN|ERROR|DEBUG) [a-z][^\n]*\n|[IWE] \(\d+\) [^\n]*\n')
 START_PHASES = {"net_link", "net_dhcp", "guards_load", "clock", "guards_connect", "dir_stored", "dir_consensus", "dir_certs",
@@ -59,6 +59,44 @@ def growth(values, before):
     return n, last
 
 
+def one(rx, text, a, b, cast=int):
+    m = re.compile(rx).search(text, max(0, a), b)
+    return cast(m.group(1)) if m else None
+
+
+def cut_row(text, ev, at):
+    """The deciding facts of a row that two tasks printed into each other: they stand beside the event's name. None: not readable."""
+    if ev == "dir_saved":
+        line = text.rfind("\n", 0, at)
+        head = text[line:at]
+        va, ms = one(r'"newest_va":(\d+)', text, at, at + 9000), one(r'"md_raw":\d+,"ms":(\d+)', text, at, at + 9000)
+        good = '"compact":{"heap_after"' in head and '"rows":' in head
+        return {"event": ev, "_cut": True, "compact": {"saved": {"ms": one(r'"ms":(\d+),"readback_ms"', text, line, at)}} if good else {"error": one(r'"compact":\{"error":"([^"]*)"', text, line, at, str) or "row cut"},
+                "saved": {"newest_va": va, "ms": ms}, "res": {"t_ms": one(r'"t_ms":(\d+)', text, at, at + 9000)}}
+    if ev == "dir_loaded":
+        slot = re.compile(r'"slot":(null|\d+)').search(text, at, at + 1500)
+        rej = re.compile(r'"rejected":(\[(?:\[\d+,"[^"]*"\],?)*\])').search(text, at, at + 1500)
+        if not slot:
+            return None
+        return {"event": ev, "_cut": True, "loaded": {"slot": None if slot[1] == "null" else int(slot[1]), "rejected": json.loads(rej[1]) if rej else [], "newest_va": one(r'"newest_va":(\d+)', text, at, at + 1500)}}
+    if ev == "tor_ready":
+        ms = one(r'"since_start_ms":(\d+)', text, at, at + 6000)
+        return {"event": ev, "_cut": True, "since_start_ms": ms, "res": {"t_ms": one(r'"t_ms":(\d+)', text, at, at + 6000)}}
+    if ev == "guards_same":
+        g = re.compile(r'"in_use":(-?\d),"loaded":(-?\d),"primary":(-?\d)').search(text, at, at + 300)
+        return {"event": ev, "_cut": True, "in_use": int(g[1]), "loaded": int(g[2]), "primary": int(g[3])} if g else None
+    if ev == "state_last":
+        ok = one(r'"ok":(true|false)', text, at - 20, at + 60, str)
+        return {"event": ev, "_cut": True, "ok": ok == "true"} if ok else None
+    if ev == "tor_stopped":
+        m = re.compile(r'"after":"\w+","rc":(-?\d+),"ms":(\d+)').search(text, at, at + 80)
+        return {"event": ev, "_cut": True, "rc": int(m[1]), "ms": int(m[2])} if m else None
+    return None
+
+
+CUT = ("dir_saved", "dir_loaded", "tor_ready", "guards_same", "state_last", "tor_stopped", "region_wipe", "stream_open")
+
+
 class Case:
     """The rows of one piece of the log, by event."""
 
@@ -68,6 +106,23 @@ class Case:
         self.by = {}
         for p, r in self.all:
             self.by.setdefault(r["event"], []).append((p, r))
+        self.unread = []
+        for ev in CUT:
+            at = [m.start() for m in re.finditer(f'"event":"{ev}"', text)]
+            have = [p for p, _ in self.by.get(ev, [])]
+            for i, a in enumerate(at):
+                if '"event":"start_summary"' in text[text.rfind("\n", 0, a) + 1:a]:   # a copy inside the summary of the first start
+                    continue
+                low = at[i - 1] if i else -1
+                if any(low < p <= a for p in have):
+                    continue
+                r = cut_row(text, ev, a)
+                if r:
+                    self.by.setdefault(ev, []).append((a, r))
+                else:
+                    self.unread.append((ev, a))
+            if ev in self.by:
+                self.by[ev].sort(key=lambda x: x[0])
 
     def get(self, ev, after=0, **eq):
         return [r for p, r in self.by.get(ev, []) if p >= after and all(r.get(k) == v for k, v in eq.items())]
@@ -261,6 +316,7 @@ def judge(meta, text, before=None, after_text=""):
     kind, load = meta["kind"], meta.get("load", False)
     bad, invalid = [], list(meta.get("invalid", []))
     out["integrity"] = integrity(c)
+    out["unread"] = c.unread
     if PANIC.search(text) or meta.get("unexpected_boot"):
         bad.append("panic or reset")
     if out["refused"]:
@@ -276,6 +332,8 @@ def judge(meta, text, before=None, after_text=""):
         begin = begin or 0
         rd = ready_facts(c, begin)
         out.update({k: rd[k] for k in ("ready_s", "online_s", "phases")})
+        if kind != "cycle":   # rows from before the start belong to the session (or the boot) before
+            out["peak"] = max([r.get("peak", 0) for p, r in c.by.get("region", []) if p >= begin] or [0]) or None
         out["open"] = open_facts(c, begin, rd["ready_at"])
         if rd["ready_s"] is None or rd["ready_s"] > 600:
             bad.append(f"READY after {rd['ready_s']} s" if rd["ready_s"] else "no READY")
