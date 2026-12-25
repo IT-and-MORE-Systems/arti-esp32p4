@@ -30,7 +30,7 @@ def decode(text, at):
         return DEC.raw_decode(text, at)[0]
     except ValueError:
         pass
-    seg = text[at:at + 16000]
+    seg = text[at:at + 40000]
     for _ in range(8):
         m = INSERT.search(seg, 1)
         if not m:
@@ -180,6 +180,11 @@ def ready_facts(c, start):
         out["ready_s"] = round(r["since_start_ms"] / 1000, 1) if r.get("since_start_ms") is not None else None
     elif "relay_connect" in ph:   # the row was cut beyond repair: the phase after it
         out["ready_at"] = ph["relay_connect"]
+    if out["ready_at"] is None:   # both rows mangled: the step of that name in the profile row of the same start
+        steps = [ms for pr in c.get("prof", start) for name, ms in pr.get("steps", []) if name == "tor_ready" and (begin is None or ms > begin)]
+        b = c.first("bootstrapped_tor", start)
+        out["ready_at"] = steps[0] if steps else begin + b["since_start_ms"] if b and begin and "since_start_ms" in b else None
+        out["ready_from"] = "prof" if steps else "bootstrapped_tor" if out["ready_at"] else None
     if out["ready_s"] is None and out["ready_at"] and begin:
         out["ready_s"] = round((out["ready_at"] - begin) / 1000, 1)
     seq = [(x["phase"], x["ms"]) for _, x in c.phases(start)]
@@ -344,6 +349,8 @@ def judge(meta, text, before=None, after_text=""):
             again = len([p for p in starts if p > begin and p < rp]) + c.text[:rp].count(RESTART) + len(c.get("tor_failed"))
             if again:
                 bad.append(f"the start was retried ({again})")
+        dl = c.first("dir_loaded", begin)
+        out["loaded_slot"] = (dl.get("loaded") or {}).get("slot", "?") if dl else "?"
         g = c.first("guards_same", begin)
         out["guards_here"] = [g.get(k) for k in ("loaded", "in_use", "primary")] if g else None
     if kind == "cold":

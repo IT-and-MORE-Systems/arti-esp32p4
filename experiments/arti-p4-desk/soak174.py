@@ -9,7 +9,7 @@ judgement is sum174.py's. New here: every command is acknowledged by a row befor
 
 PRIVATE: app.json (identity_log), matched/, protected-before.bin, exits172.json ({o}: a public relay's onion host, put in as the line is sent; no
 log line has it). Written there: state.json, cases.jsonl (where a case is in the log), results.jsonl (its verdict), soak.log, runs/RUN/device.uart and
-runs/RUN/times.tsv (byte offset and PC time, once a second). Only COM8 is opened, and only if its USB bridge is the one of the identity check."""
+runs/RUN/times.tsv (byte offset and PC time, every 0.25 s). Only COM8 is opened, and only if its USB bridge is the one of the identity check."""
 import ctypes
 import datetime as dt
 import hashlib
@@ -29,7 +29,7 @@ import sum174  # noqa: E402
 
 LABEL, APP = "r172e", "cd7014b07d261de164c445cbfb11fd79cc6777b5a13914514439e0c64b0d1c52"
 PORT = "COM8"
-COLD_HOUR, COLD_ALL = 4, 90
+COLD_HOUR, COLD_ALL, COLD_GAP_S = 4, 90, 600   # the gap spreads them over the hour
 READY_S, SAVE_S, OPEN_S = 600, 1200, 300
 READY = rb'"event":"tor_ready"|"phase":"relay_connect"|"event":"start_work_released"'
 E = lambda *names: b"|".join(b'"event":"%s"' % n.encode() for n in names)
@@ -131,7 +131,7 @@ class Port:
                     at = len(self.buf)
                     self.buf += chunk
                 self.out.write(chunk)
-                if time.time() - last >= 1:
+                if time.time() - last >= 0.25:
                     last = time.time()
                     self.times.write(f"{at}\t{last:.2f}\n")
 
@@ -280,6 +280,17 @@ class Run:
         self.nap(2)
         self.send("mem")
         self.nap(1.5)
+
+    def profile(self):
+        """The directory requests with their times. The image keeps the first 128 of a boot: when they are full the row says nothing new."""
+        if self.st.get("prof_full") == self.st.get("boots", 0):
+            return
+        at = self.send("torprof")
+        self.nap(1)
+        r = self.rows(at, "prof")
+        if r and len(r[-1].get("reqs", [])) >= 128:
+            self.st["prof_full"] = self.st.get("boots", 0)
+            self.log("the image's list of directory requests is full: torprof is not asked any more in this boot")
 
     # ---- pieces of a case
     def ready_and_open(self, at):
@@ -476,7 +487,7 @@ class Run:
             r = self.rows(at, "sdformat")
             if r and (r[-1].get("card_rc") or r[-1].get("fatfs_rc")):
                 raise Bad(f"the card was not formatted: {r[-1].get('card_rc')} {r[-1].get('fatfs_rc')}")
-            self.va = None
+            self.va, self.st["have_dir"] = None, False   # until a save is complete there is nothing to start warm from
             self.nap(3)
             load = self.meta["load"]
             if first:
@@ -496,10 +507,13 @@ class Run:
             self.running = True
             if self.ready_and_open(at):
                 self.st["misses"] = 0
-                self.wait(E("dir_saved"), SAVE_S, at)
+                if self.wait(E("dir_saved"), SAVE_S, at):
+                    self.nap(1)
+                    c = sum174.Case(self.port.part(at).decode("latin1"))
+                    self.st["have_dir"] = any(sum174.saved_ok(r) for r in c.get("dir_saved"))
                 self.nap(3)
                 self.status()
-                self.send("torprof")
+                self.profile()
                 self.figures()
             else:
                 self.st["misses"] += 1
@@ -543,7 +557,7 @@ class Run:
             self.ready_and_open(at)
             if streams:
                 self.send("xclose 8")
-            self.send("torprof")
+            self.profile()
             self.figures()
         return self.case("cycle", body, want_streams=3 if streams else 0)
 
@@ -578,7 +592,7 @@ class Run:
                         break
                     self.nap(5)
             self.nap(3)
-            self.send("torprof")
+            self.profile()
             self.figures()
         return self.case("refresh", body, full=full)
 
@@ -594,7 +608,7 @@ class Run:
     # ---- the plan
     def cold_allowed(self):
         t = [x for x in self.st["cold"] if utc() - x < 3600]
-        return len(t) < COLD_HOUR and len(self.st["cold"]) < COLD_ALL
+        return len(t) < COLD_HOUR and len(self.st["cold"]) < COLD_ALL and (not t or utc() - t[-1] >= COLD_GAP_S)
 
     def over(self):
         return self.until is not None and utc() >= self.until
@@ -647,7 +661,7 @@ class Run:
             hour = int(utc() // 3600) * 3600
             keep = refresh and 18 <= minute < 45 and self.va is not None and self.va < hour   # this directory is due at minute 45: a cold start could fetch the new one
             may_full = not full or not self.st["full"] or utc() - self.st["full"][-1] >= 3600
-            if refresh and self.due() and may_full:
+            if refresh and self.due() and may_full and self.st.get("have_dir", True):
                 self.ensure_running()
                 if self.running and self.due():
                     self.refresh(full)
@@ -657,7 +671,7 @@ class Run:
                 if not self.running:
                     self.cold(first=self.st.get("phone_boot") != self.st.get("boots", 0))
                     colds, row = colds - 1, row + 1
-            elif cycles:
+            elif cycles and self.st.get("have_dir", True):
                 self.ensure_running()
                 if self.running:
                     self.cycle(streams)
@@ -732,10 +746,12 @@ def selftest():
     for w in ("torstart", "torarenastop", "torupdatefull", "xopen 1 5223 60000 {o}", "dispload on 3000 15000", "mem", "clock"):
         ack_of(w)
     r = Run.__new__(Run)
-    r.st, r.until, r.va = {"cold": [utc() - 3601, utc() - 100, utc() - 90, utc() - 80], "full": []}, None, None
+    r.st, r.until, r.va = {"cold": [utc() - 3601, utc() - 2500, utc() - 1500, utc() - 601], "full": []}, None, None
     assert r.cold_allowed()
-    r.st["cold"].append(utc())
-    assert not r.cold_allowed()
+    r.st["cold"].append(utc() - 600)
+    assert not r.cold_allowed()   # four in the hour
+    r.st["cold"] = [utc() - 599]
+    assert not r.cold_allowed()   # the gap
     r.st["cold"] = [0.0] * 90
     assert not r.cold_allowed()
     real, base = globals()["utc"], 1798200000 // 3600 * 3600
