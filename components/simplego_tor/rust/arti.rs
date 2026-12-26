@@ -154,8 +154,53 @@ where E: HasKind, F: Future<Output = Result<T, E>> {
     }
 }
 
+/// #175: the steps of an onion open for its row: per step [tries, ms, of that waiting for a
+/// circuit (ms)]; `at`: the step that runs (or failed) and since when. A connection made
+/// before this open began is `joined` (still being made) or `reused`. No names, no numbers
+/// that stand for a relay.
+pub fn steps_json(run: Option<arti_client::lab_observe::hs::Run>, start: std::time::Instant, now: std::time::Instant) -> serde_json::Value {
+    use arti_client::lab_observe::hs::STEPS;
+    use serde_json::json;
+    let ms = |a: std::time::Instant| now.saturating_duration_since(a).as_millis() as u64;
+    let Some((r, begun)) = run.and_then(|r| r.begun.map(|b| (r, b))) else { return json!({"at":"before the first step","at_ms":ms(start)}) };
+    if begun < start && r.ended.is_some_and(|(t, _)| t <= start) {
+        return json!({"reused":true,"at":"stream","at_ms":ms(start)});
+    }
+    let mut v = json!({"joined":begun < start});
+    for (name, s) in STEPS.iter().zip(&r.steps) {
+        let mut took = s.ms;
+        // The step that runs has not been added yet.
+        if let (None, Some((k, t))) = (r.ended, r.at) { if STEPS[usize::from(k)] == *name && s.tries > 0 && !done(&r, k) { took = took.saturating_add(ms(t) as u32); } }
+        v[*name] = json!([s.tries, took, s.circ_ms.saturating_add(match (r.ended, r.circ, r.at) {
+            (None, Some(c), Some((k, _))) if STEPS[usize::from(k)] == *name => ms(c) as u32, _ => 0 })]);
+    }
+    let (at, since) = match (r.ended, r.circ, r.at) {
+        (Some((t, true)), _, _) => ("stream".to_string(), t),
+        (None, Some(c), Some((k, _))) => (format!("circuit for {}", STEPS[usize::from(k)]), c),
+        (_, _, Some((k, t))) => (STEPS[usize::from(k)].to_string(), t),
+        _ => ("before the first step".to_string(), begun),
+    };
+    v["at"] = json!(at);
+    v["at_ms"] = json!(ms(since));
+    v
+}
+/// Whether the last try of step `k` has ended (nothing runs until the next step begins).
+fn done(r: &arti_client::lab_observe::hs::Run, k: u8) -> bool { r.steps[usize::from(k)].ended == r.steps[usize::from(k)].tries }
+
 impl<R: Runtime> Connector for ArtiConnector<R> {
     fn connect(&self, target: Target, port: u16, group: u64) -> BoxFuture<'static, Result<Connected, i32>> {
+        self.connect_counted(target, port, group, Arc::default())
+    }
+    fn steps(&self, target: &Target, group: u64) -> Option<t::Steps> {
+        let Target::Onion(host) = target else { return None };
+        let hs: arti_client::lab_observe::hs::HsId = host.parse().ok()?;
+        let tokens = self.tokens.clone();
+        Some(Box::new(move |start| {
+            let run = arti_client::lab_observe::hs::run_of(&hs, &format!("{:?}", tokens.token(group)));
+            steps_json(run, start, std::time::Instant::now())
+        }))
+    }
+    fn connect_counted(&self, target: Target, port: u16, group: u64, count: Arc<std::sync::atomic::AtomicUsize>) -> BoxFuture<'static, Result<Connected, i32>> {
         if let Some(gate) = &self.gate {
             if let Err(reason) = gate() {
                 t::emit(serde_json::json!({"event":"stream_blocked","reason":reason}));
@@ -171,6 +216,7 @@ impl<R: Runtime> Connector for ArtiConnector<R> {
         Box::pin(async move {
             let stopped = arti_client::lab_observe::prof::cancel::is_set;
             tries(onion, &tokens, group, &stopped, |token| {
+                count.fetch_add(1, Relaxed);
                 let (client, host) = (&client, host.as_str());
                 async move {
                     let mut prefs = StreamPrefs::new();

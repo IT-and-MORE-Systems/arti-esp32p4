@@ -106,7 +106,7 @@ extern void lab115_dispload(const char *arg), lab115_cpusample(bool on), lab115_
 extern int sd_mount(void);
 extern bool sd_mounted(void);
 /* #104 lab: the card commands (sdcard.c); each prints its own row. */
-extern void sd_info(void), sd_format(void), sd_format16(void), sd_speed(void), sd_seed(void), sd_slots(void), sd_todir(void);
+extern void sd_info(void), sd_format(void), sd_format16(void), sd_speed(void), sd_seed(void), sd_slots(void), sd_todir(void), sd_keep(int place, bool back);
 /* #104: a card this image has not started Tor with yet (no file system, or no
  * marker) holds the start, for the card commands; "torgo" or "torgo sd" goes on. */
 #define SD_MARKER "/sdcard/tor104.go"
@@ -759,6 +759,7 @@ extern void lab170_longest(void);
 /* #172 lab (lab172.c): opens through the transport; the floor raised as 0.161.0 did. */
 extern bool lab172_line(const char *line);
 extern void sgtor_lab_floor161(bool on);
+extern void sgtor_lab_175(uint32_t what);
 static char case_phase; static uint32_t case_ms; static bool case_net, case_restart;
 static void tor_job_task(void *arg)
 {
@@ -784,6 +785,7 @@ static void tor_job_task(void *arg)
         else if (job == 18) sd_speed();
         else if (job == 19 && !store_sd_boot) sd_seed();
         else if (job == 20) sd_slots();
+        else if (job >= 40 && job <= 43) sd_keep(job & 1, job >= 42);   /* #175 lab: the card store and its two copies */
         else if (job == 27) sd_todir();   /* #114 lab: card store -> tor_dir */
         /* #119 lab: a card writer without the key (one row byte, unkeyed digests recomputed). */
         else if (job == 35) sgtor_lab_card_bench();   /* #122 lab: card I/O before/after */
@@ -917,6 +919,14 @@ static void console_line(char *line)
     else if (strcmp(line, "torupdatefull") == 0) sgtor_service_dir_update(true);
     else if (strcmp(line, "torsavenow") == 0) sgtor_lab_save_now();
     else if (line[0] == 'x' && lab172_line(line)) {}
+    else if (strcmp(line, "torhold off") == 0) sgtor_lab_175(0);
+    else if (strcmp(line, "torhold on") == 0) sgtor_lab_175(1);
+    else if (strcmp(line, "tordue") == 0) sgtor_lab_175(2);
+    else if (strcmp(line, "torsavestate") == 0) sgtor_lab_175(5);
+    else if (strcmp(line, "torfloorstay on") == 0) sgtor_lab_175(3);
+    else if (strcmp(line, "torfloorstay off") == 0) sgtor_lab_175(4);
+    else if (strcmp(line, "sdkeep 0") == 0 || strcmp(line, "sdkeep 1") == 0) tor_job((uint8_t)(40 + line[7] - '0'));
+    else if (strcmp(line, "sdback 0") == 0 || strcmp(line, "sdback 1") == 0) tor_job((uint8_t)(42 + line[7] - '0'));
     else if (strcmp(line, "torfloor161 on") == 0) sgtor_lab_floor161(true);
     else if (strcmp(line, "torfloor161 off") == 0) sgtor_lab_floor161(false);
     else if (strcmp(line, "zstdtest") == 0) sgtor_lab_zstd_selftest();

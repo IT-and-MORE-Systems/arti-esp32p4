@@ -99,7 +99,17 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> ByteStream for T {}
 /// groups must never share a circuit.
 pub trait Connector: Send + Sync + 'static {
     fn connect(&self, target: Target, port: u16, group: u64) -> BoxFuture<'static, Result<Connected, i32>>;
+    /// #175: as `connect`, counting its tries in `tries`.
+    fn connect_counted(&self, target: Target, port: u16, group: u64, tries: Arc<AtomicUsize>) -> BoxFuture<'static, Result<Connected, i32>> {
+        tries.store(1, Relaxed);
+        self.connect(target, port, group)
+    }
+    /// #175: what an open to `target` that began at the given time has done so far, for its
+    /// row: steps, tries and times only. It must not keep Tor's client.
+    fn steps(&self, _target: &Target, _group: u64) -> Option<Steps> { None }
 }
+/// #175: see [`Connector::steps`].
+pub type Steps = Box<dyn Fn(Instant) -> Value + Send>;
 
 /// The isolation tuple of `sg_stream_isolation_t`, compared field by field.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -355,9 +365,42 @@ struct StreamObs {
     last_owner_write: Option<Instant>,
     /// The reader task waits because the receive buffer is full.
     reader_full: bool,
+    /// #175: the owner wrote since the last bytes came.
+    asked: bool,
+    /// #175: how often the relay answered a write (its first bytes after one).
+    answers: u32,
+    /// #175: when the second answer came.
+    second: Option<Instant>,
+}
+
+/// #175: a connection stands once the relay has answered this often. For the messenger:
+/// the first answer is the relay's half of the TLS handshake, and the device's own half
+/// (most of the computing) follows it; the second is the relay's hello, so its handshake is
+/// done; the third answers the login or the first command. Bytes both ways alone would be
+/// the middle of the handshake, where #174's connections were lost.
+pub const STANDS_ANSWERS: u32 = 3;
+/// #175: or this long after the second answer (a messenger that has nothing to ask).
+pub const STANDS_AFTER: Duration = Duration::from_secs(10);
+
+/// #175: whether an open stream's connection stands (see [`STANDS_ANSWERS`]).
+pub fn a_connection_stands() -> bool {
+    let live: Vec<Arc<Shared>> = lock(&g().live).iter().filter_map(Weak::upgrade).collect();
+    live.iter().any(|s| {
+        let i = lock(&s.m);
+        i.rx_end.is_none() && !i.shutdown && i.obs.stands(Instant::now())
+    })
 }
 
 impl StreamObs {
+    fn wrote(&mut self) { self.asked = true; }
+    fn got(&mut self) {
+        if !std::mem::take(&mut self.asked) { return; }
+        self.answers = self.answers.saturating_add(1);
+        if self.answers == 2 { self.second = Some(Instant::now()); }
+    }
+    fn stands(&self, now: Instant) -> bool {
+        self.answers >= STANDS_ANSWERS || self.second.is_some_and(|t| now.saturating_duration_since(t) >= STANDS_AFTER)
+    }
     fn json(&self, i: &Inner) -> Value {
         let ago = |t: Option<Instant>| t.map(|t| t.elapsed().as_millis() as u64);
         json!({"iso":self.label,"purpose":self.purpose,"peer_slot":self.peer_slot,
@@ -437,6 +480,7 @@ async fn reader(shared: Arc<Shared>, mut r: futures::io::ReadHalf<Box<dyn ByteSt
                 i.rx.extend(&buf[..n]);
                 i.obs.arti_rx += n;
                 i.obs.last_arti_rx = Some(Instant::now());
+                i.obs.got();
                 counters().rx.fetch_add(n, Relaxed);
             }
             Err(e) => { i.rx_end.get_or_insert(io_code(&e)); }
@@ -514,7 +558,9 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
     let start = Instant::now();
     let end = deadline(timeout_ms);
     let slot = Arc::new(OpenSlot { m: Mutex::new(None), cv: Condvar::new() });
-    let fut = engine.connector.connect(target, port, group);
+    let steps = engine.connector.steps(&target, group);
+    let tries = Arc::new(AtomicUsize::new(0));
+    let fut = engine.connector.connect_counted(target, port, group, tries.clone());
     let s2 = slot.clone();
     let task = engine.rt.spawn(async move {
         let r = fut.await;
@@ -538,6 +584,13 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
         }
     };
     drop(guard);
+    // #175: read before anything of the open ends: the step that ran when it did.
+    let steps = {
+        let mut v = steps.map_or_else(|| json!({}), |f| f(start));
+        v["tries"] = json!(tries.load(Relaxed));
+        if outcome.is_ok() { if let Some(o) = v.as_object_mut() { o.remove("at"); o.remove("at_ms"); } }
+        v
+    };
     task.abort();
     // An open that completes after cancel_opens() leaves nothing open.
     let outcome = match outcome {
@@ -551,7 +604,7 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
                 m: Mutex::new(Inner { rx: VecDeque::new(), rx_end: None, tx: VecDeque::new(), tx_end: None, shutdown: false,
                     obs: StreamObs { label: label(iso), purpose: iso.purpose, peer_slot: iso.peer_slot, opened: Instant::now(),
                         arti_rx: 0, owner_rx: 0, owner_tx: 0, arti_tx: 0, last_arti_rx: None, last_owner_read: None,
-                        last_owner_write: None, reader_full: false } }),
+                        last_owner_write: None, reader_full: false, asked: false, answers: 0, second: None } }),
                 cv: Condvar::new(),
                 data: tokio::sync::Notify::new(),
                 space: tokio::sync::Notify::new(),
@@ -570,7 +623,7 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
             c.live.fetch_add(1, Relaxed);
             if onion { c.live_onion.fetch_add(1, Relaxed); }
             emit(json!({"event":"stream_open","at":now_ms(),"rc":OK,"iso":label(iso),"relay":relay_label(iso),"purpose":iso.purpose,"peer_slot":iso.peer_slot,
-                        "group":group,"onion":onion,"circ":conn.circuit,"ms":ms}));
+                        "group":group,"onion":onion,"circ":conn.circuit,"ms":ms,"steps":steps}));
             Ok(Box::new(Stream { shared, tasks, gate: Mutex::new(()), onion }))
         }
         Err(code) => {
@@ -579,7 +632,7 @@ pub fn open(host: &str, port: u16, iso: &Isolation, timeout_ms: u32) -> Result<B
                 CANCELLED => c.open_cancelled.fetch_add(1, Relaxed),
                 _ => c.open_failed.fetch_add(1, Relaxed),
             };
-            emit(json!({"event":"stream_open","at":now_ms(),"rc":code,"iso":label(iso),"relay":relay_label(iso),"purpose":iso.purpose,"group":group,"onion":onion,"ms":ms}));
+            emit(json!({"event":"stream_open","at":now_ms(),"rc":code,"iso":label(iso),"relay":relay_label(iso),"purpose":iso.purpose,"group":group,"onion":onion,"ms":ms,"steps":steps}));
             Err(code)
         }
     }
@@ -631,6 +684,7 @@ pub fn write(s: &Stream, buf: &[u8], timeout_ms: u32) -> i32 {
             i.tx.extend(&buf[..n]);
             i.obs.owner_tx += n;
             i.obs.last_owner_write = Some(Instant::now());
+            i.obs.wrote();
             drop(i);
             sh.data.notify_one();
             return n as i32;

@@ -317,6 +317,36 @@ pub extern "C" fn sgtor_lab_floor161(on: bool) {
     svc().sink.emit(json!({"event":"floor_161_switch","on":on}));
 }
 
+/// #175 LAB: 0/1: the refresh's hold off/on (from the next start); 2: the next start's
+/// refresh is due at once; 3/4: saves leave the stored clock floor / raise it again;
+/// 5: whether a save runs now.
+#[cfg(feature = "lab")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sgtor_lab_175(what: u32) {
+    match what {
+        0 | 1 => arti_client::lab_observe::dir::first::set_off(what == 0),
+        2 => arti_client::lab_observe::dir::set_due_now(true),
+        3 | 4 => crate::warm::FLOOR_STAYS.store(what == 3, Relaxed),
+        _ => {
+            let saving = arti_client::lab_observe::dir::dirclient_card::gate::phase_counts()[5] == 1;
+            svc().sink.emit(json!({"event":"save_state","saving":saving,"ms":boot_ms()}));
+            return;
+        }
+    }
+    svc().sink.emit(json!({"event":"lab_175","what":what}));
+}
+
+// #175 (sg_tor_arena.c): the region's largest free blocks.
+unsafe extern "C" { fn sgtor_region_free_top(out: *mut u32, max: usize) -> usize; }
+/// #175: whether all blocks of a save have a place in the region now (one region only).
+fn save_fits_now() -> bool {
+    if !crate::alloc::one::on() { return true; }
+    let mut top = [0u32; warm::SAVE_FREE_TOP];
+    // SAFETY: `top` holds that many entries.
+    let n = unsafe { sgtor_region_free_top(top.as_mut_ptr(), top.len()) };
+    warm::save_fits(&top[..n.min(top.len())])
+}
+
 // #169 (sg_tor_reap.c): frees the threads of Tor that have ended.
 unsafe extern "C" { fn sgtor_threads_reap() -> u32; }
 
@@ -949,6 +979,8 @@ fn start(provision: bool) -> i32 {
     // #153: the start's own work begins (a refresh waits for it, see the
     // snapshot thread). The stop's flags were cleared above (`clear_stop`).
     arti_client::lab_observe::dir::START_WORK.store(true, Relaxed);
+    // #175: and its first connection goes before a refresh that can wait.
+    arti_client::lab_observe::dir::first::begin();
     st::begin(arti_client::lab_observe::circ::BUILT.load(Relaxed));
     t::set_status(t::STATE_WAITING_TIME, 0, "establishing the clock over Tor");
     // #112: its own name, the Kconfig priority and core (FreeRTOS).
@@ -1045,6 +1077,9 @@ pub extern "C" fn sgtor_service_stop(timeout_ms: u32) -> i32 {
     let cancel = || arti_client::lab_observe::prof::cancel::active();
     arti_client::lab_observe::prof::cancel::set(true);
     arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
+    let refresh_held = arti_client::lab_observe::dir::first::holding();
+    arti_client::lab_observe::dir::first::end();
+    if refresh_held { svc().sink.emit(json!({"event":"refresh_hold","end":"stopped","ms":boot_ms()})); }
     let active_at_stop = cancel();
     // #169: the session and the save thread see it now, not at their next look.
     crate::stopped::wake();
@@ -1587,6 +1622,13 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             crate::sgtor::lossy::line(format_args!("SG82 {}", json!({"event":"dir_body","kind":r.kind,"enc":enc,
                 "path":r.path,"wire":r.wire,"clen":r.clen,"ms":boot_ms()})));
         });
+        // #175 lab: a row for every cache's answer to a consensus request: its index, the
+        // status, and how much newer than the directory in use a consensus that came is.
+        #[cfg(feature = "lab")]
+        arti_client::lab_observe::dir::set_answer_row(|a| {
+            crate::sgtor::lossy::line(format_args!("SG82 {}", json!({"event":"cons_answer","cache":a.cache,"status":a.status,
+                "newer_s":a.newer_s,"ms":boot_ms()})));
+        });
         step("bootstrap_start");
         // #103: the bootstrap stops at once when the start crosses its ceiling.
         let ceiling_watch = async {
@@ -1665,6 +1707,7 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         t::install(tokio::runtime::Handle::current(), ArtiConnector::with_gate(client.clone(), gate));
         st::set_svc(st::SVC_READY);
         step("tor_ready");
+        arti_client::lab_observe::dir::first::ready();
         #[cfg(feature = "lab")]
         guards_row(&client, &sink, "ready");
         sink.emit(prof_row("ready"));
@@ -1778,7 +1821,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                         if warm::save_due(&policy, force) != warm::Due::Nothing && !crate::alloc::save_place::idle() {
                             waited += 1; next = Instant::now(); continue;
                         }
-                    } else if !warm::save_room(free, largest, crate::alloc::one::on()) {
+                    } else if !warm::save_room(free, largest, crate::alloc::one::on())
+                        || (warm::save_due(&policy, force) == warm::Due::Save && !save_fits_now()) {
                         next = Instant::now() + Duration::from_secs(60);
                         deferred += 1;
                         // #135: a due save put off by the filter shows (#134's C
@@ -1817,6 +1861,10 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         };
         let mut next_res = Instant::now() + RES_INTERVAL;
         let mut next_tick = Instant::now() + Duration::from_secs(60);
+        // #175: looks for a connection that stands, until one does or the limit ends the hold.
+        let ready_at = Instant::now();
+        let mut next_look = ready_at;
+        let mut hold_told = false;
         let mut next_reest = Instant::now() + REESTIMATE;
         let mut last_reest = Instant::now();
         let mut connects_row = Some(Instant::now() + Duration::from_secs(120));
@@ -1827,6 +1875,22 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
             // #169: and at once (`stopped::wake`).
             if crate::stopped::pause(&stop_task, Duration::from_millis(50)).await { break; }
             let now = Instant::now();
+            if now >= next_look {
+                use arti_client::lab_observe::dir::first;
+                next_look = now + Duration::from_millis(250);
+                if first::waits() && t::a_connection_stands() {
+                    first::stands();
+                    sink.emit(json!({"event":"first_connection","after_ready_ms":now.duration_since(ready_at).as_millis() as u64}));
+                }
+                if !hold_told && first::holding() {
+                    hold_told = true;
+                    sink.emit(json!({"event":"refresh_hold","end":null,"after_ready_ms":now.duration_since(ready_at).as_millis() as u64}));
+                }
+                if let Some(h) = first::take_held() {
+                    let end = match h.end { first::End::Stands => "connection", first::End::Limit => "limit", first::End::Urgent => "urgent", first::End::Stopped => "stopped" };
+                    sink.emit(json!({"event":"refresh_hold","end":end,"waited_ms":h.waited_ms,"after_ready_ms":h.after_ready_ms,"ms":boot_ms()}));
+                }
+            }
             if now >= next_res {
                 next_res += RES_INTERVAL;
                 tag += 1;

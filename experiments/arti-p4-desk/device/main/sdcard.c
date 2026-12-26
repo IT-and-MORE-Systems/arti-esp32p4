@@ -377,6 +377,42 @@ void sd_todir(void)
     free(buf);
 }
 
+/* #175 (LAB ONLY) "sdkeep N" (0 or 1): copy the stored directory (both slots and their
+ * compact files) to /tor/keepN; "sdback N": put that copy back, so that a start finds
+ * the same older directory again. Tor must be stopped. Directory store only. */
+void sd_keep(int place, bool back)
+{
+    static const char *const name[4] = { "slot0.bin", "slot1.bin", "compact0.bin", "compact1.bin" };
+    const size_t chunk = 32 * 1024;
+    uint8_t *buf = heap_caps_aligned_alloc(64, chunk, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    bool ok = buf && s_card && (mkdir(place ? MOUNT "/tor/keep1" : MOUNT "/tor/keep0", 0777) == 0 || errno == EEXIST);
+    unsigned files = 0, bytes = 0;
+    int64_t t0 = esp_timer_get_time();
+    for (int i = 0; i < 4 && ok; i++) {
+        char live[40], kept[40];
+        snprintf(live, sizeof live, MOUNT "/tor/%s", name[i]);
+        snprintf(kept, sizeof kept, MOUNT "/tor/keep%d/%s", place ? 1 : 0, name[i]);
+        const char *from = back ? kept : live, *to = back ? live : kept;
+        struct stat st;
+        if (stat(from, &st) != 0) { remove(to); continue; }   /* no such file then: none now */
+        FILE *in = fopen(from, "rb"), *out = in ? fopen(to, "wb") : NULL;
+        ok = in && out;
+        size_t left = (size_t)st.st_size;
+        while (ok && left) {
+            size_t n = left < chunk ? left : chunk;
+            ok = fread(buf, 1, n, in) == n && fwrite(buf, 1, n, out) == n;
+            left -= n;
+            bytes += n;
+        }
+        if (out) { ok = ok && fflush(out) == 0 && fsync(fileno(out)) == 0; ok = fclose(out) == 0 && ok; }
+        if (in) fclose(in);
+        files += ok;
+    }
+    free(buf);
+    printf("SG175 {\"event\":\"%s\",\"place\":%d,\"ok\":%s,\"files\":%u,\"bytes\":%u,\"ms\":%lld}\n", back ? "sdback" : "sdkeep", place, ok ? "true" : "false",
+           files, bytes, (long long)((esp_timer_get_time() - t0) / 1000));
+}
+
 bool sd_mounted(void) { return s_card != NULL; }
 
 /* The attempt at boot (#103). 0: mounted; else the ESP-IDF error code. */

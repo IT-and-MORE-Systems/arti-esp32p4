@@ -30,7 +30,7 @@ uintptr_t host_psram_lo, host_psram_hi;
 extern void *sgtor_heap_alloc(size_t bytes, size_t align);
 extern void sgtor_heap_free(void *p);
 extern void sgtor_arena_begin(void);
-typedef struct { uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max; } sgtor_label_row_t;
+typedef struct { uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max, req_max, at_peak_n, at_peak_cls[4]; } sgtor_label_row_t;
 extern uint8_t sgtor_label_set(uint8_t a);
 extern int sgtor_label_row(unsigned a, sgtor_label_row_t *out);
 extern size_t sgtor_label_refusals(uint32_t *out, size_t max, uint32_t misc[3]);
