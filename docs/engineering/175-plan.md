@@ -54,3 +54,9 @@ The archive's conditions are those of the assignment, part F, read from the same
 r175b is out: 11 blocks refused in its first full refresh under load (case 17), one more in an ordinary refresh (case 21). Its 22 cases stay in the report as measured and do not count for r175c.
 **r175c** (app SHA-256 `ba58b0ef3fbc7c1e4ad7695a1498ad01aa24c21e82b058f6895f1ed16512c7ee`) differs in two places: a new directory shares the old one's blocks of microdescriptor rows, and the save's list is in pieces of 16 KiB.
 Plan, order, words and verdicts are unchanged and begin again at the first case. The run ends at 17:45 at the latest; what is not reached by then is reported as not done.
+
+## Addendum, 2026-12-26 13:26: r175d is the final image
+
+r175c passed its first full refresh under load (case 3). It was replaced because the cause of r175b's case 21 was understood only then: the save asked for its four large blocks again for each of its streams, for minutes, and a check before the save cannot cover that.
+**r175d** (app SHA-256 `6e99a21dc1c35284409b4853467e7bfb579d88b5d06fcca15f181e508e5e6ccf`) keeps one deflate state for the whole save; the bytes written are the same. Nothing else changed. r175c's four cases stay in the report and do not count.
+Plan, order, words and verdicts are unchanged and begin again at the first case, until 17:45 at the latest.
