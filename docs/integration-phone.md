@@ -1203,3 +1203,31 @@ Plan for 3 s. Ask `simplego_tor_stopped()` instead of a fixed wait.
 - **The region is nearly full in the worst case:** 7.3 MB of 8.0 MB at a full refresh with its save, three exit streams and one onion stream open. More streams at that moment were not measured.
 - **The choice "exits off" is not stored**, and the archive cannot tell a relay that also has an onion host: both are the caller's task (35.1).
 - Section 34 described what was open in 0.161.0. All of it is fixed here.
+
+## 36. Known points of 0.172.0, and what the next archive changes (#175)
+
+**Not released: 0.172.0 stays pinned.** The sources are ready and tested on the desk (image r175f), but one condition for the archive did not hold: 23 of 26 stops under load were done within 2 s, 88.5 % instead of 90 % (slowest 2.13 s).
+What follows in 36.1 is **not** in 0.172.0; the point about the priority in 36.2 and the first point of 36.3 already apply to it.
+Report: [#175](engineering/175-first-connection.md). The transport API is unchanged; the public headers did not change.
+
+### 36.1 What the next archive changes
+
+- **After a start, a refresh of the directory lets the first connection go first.** It waits until the relay has answered three times (or twice and 10 s have passed), at most until 118 s after READY. A directory that cannot be used, or that ends within 600 s, is refreshed at once as before.
+- **A save asks for the blocks it really needs:** a free block of 96 KiB instead of 256 KiB, and a place for each of its blocks at the same time. Its large blocks are taken once, not anew for every stream.
+- **A refresh takes much less memory:** the new directory shares the rows of microdescriptors with the old one, instead of a copy of about 800 KB.
+- **A lost answer of an onion service no longer uses up the whole open** on a device that has not learned its circuit times: 32 to 35 s instead of 195 s until Arti's second try. Once the times are learned nothing changes.
+- **Rows:** `stream_open` has `steps` (descriptor, rendezvous, introduction, answer: tries, ms, of that waiting for a circuit), and after a failure `at` and `at_ms`: the step it was waiting in, and for how long. New: `first_connection` and `refresh_hold`. Counts and times only, no names.
+
+### 36.2 What the Phone has to do
+
+- **In the use of the archive: nothing.** No new call, no changed value.
+- **In the core or its caller: the first connection and every reconnect run at priority 1.** `simplego_core_run()` connects on the task that calls it, which is `main` (priority 1, CPU 0), below Tor's threads and below a busy display. The relay closes the stream 60 s after it opened if the TLS handshake is not done.
+  Raise the calling task above Tor while it connects, or connect on the network task. The hold above protects only the first connection after a start, not a reconnect.
+- **With the next archive: if an open fails with a timeout, log the `stream_open` row.** `at: answer` means that the relay's service did not answer.
+
+### 36.3 Known points
+
+- **A new device needs about 39 minutes connected before Arti has its own circuit times.** The count is kept over a stop and a restart. Until then most waits inside Arti are long (a circuit: 60 s).
+- **A refresh can stay away longer after a start**, by up to two minutes, while no relay answers. The directory in use stays valid far longer.
+- **A directory in use that is due does not fetch its last missing relay descriptors any more**; its replacement brings its own list.
+- The points of 35.5 still hold.
