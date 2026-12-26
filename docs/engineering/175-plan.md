@@ -103,3 +103,8 @@ r175f's case 3 (full refresh under load) is CLEAN and counts. **Cases 4 and 5 ar
 - After a run that was cut, the runner does not trust its note until a directory has been loaded again.
 - Order within the assigned importance: full refreshes and starts under load, the lost answers, cold starts, then the rest. Cycles and the lost answers fill the time in which no copy has the right age.
 - The series may run until 22:30; the time limit of the assignment (23:00) stays.
+
+## Addendum, 2026-12-26 18:09: cold starts step in when the caches have nothing newer
+
+r175f's cases 21 and 22 (starts under load with the hold) are NOT DUE: the device's directory cache still had nothing newer than the 16:00 directory after 18:00 and answered 304 every time. Everything else in them was good (relay online after 34.7 and 39.8 s, no broken handshake), but a start without a refresh does not test the hold, so they do not count and are made again. Case 23 was cut by hand for this change and does not count.
+After two such cases in a row the next cold starts are made first. The number of cases does not change. The runner's `tortimes stored` comes after the stop now (r175f's case 6 had the stored circuit times overwritten by the test's; see the report).

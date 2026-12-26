@@ -436,9 +436,9 @@ class Run(k.Run):
             finally:
                 if not self.port.lost:
                     self.send("torwait built")
-                    self.send("tortimes stored")
             self.figures()
             self.stop_and_wipe()
+            self.send("tortimes stored")   # after the stop: its last write would store the test's times (r175f's case 6 did)
         return self.case("lost", body)
 
     def learn(self):
@@ -451,10 +451,9 @@ class Run(k.Run):
                 self.online(at)
                 self.wait(rb'"event":"circ_times"[^\n]*"learning":false', 2400, at)
             finally:
-                if not self.port.lost:
-                    self.send("tortimes stored")
-            self.figures()
+                self.figures()
             self.stop_and_wipe()
+            self.send("tortimes stored")   # after the stop, see `lost`
         return self.case("learn", body)
 
     # ---- the order
@@ -471,6 +470,10 @@ class Run(k.Run):
 
     def take(self, kind, facts):
         """A counted case leaves the plan; an invalid one or one without a newer directory is made again (and stays in the table)."""
+        if facts["verdict"] == "NOT DUE":
+            self.st["not_due"] = self.st.get("not_due", 0) + 1
+        elif kind in ("start", "full") or kind == "cold" and self.meta["kind"] == "cold":
+            self.st["not_due"] = 0
         if facts["verdict"] in ("CLEAN", "NOT CLEAN"):
             self.plan[kind] = self.plan[kind][1:] if isinstance(self.plan[kind], list) else 0
             self.keep_plan()
@@ -485,7 +488,13 @@ class Run(k.Run):
             self.keep()   # a loaded refresh brought a younger one
         loaded = [i for i, x in enumerate(p["start"]) if x[1]]
         core = bool(loaded) or any(p["full"])   # by importance: these, then the cold starts, then the rest
-        if self.usable() and p["full"] and full_ok and (p["full"][0] or not (loaded or p["cold"])):
+        # Twice in a row the caches had nothing newer: a cold start does not need that, and an hour's copy grows old meanwhile.
+        if self.st.get("not_due", 0) >= 2 and p["cold"] and self.cold_allowed():
+            self.stopped()
+            self.switch(True)
+            self.send("torfloorstay on" if core or p["held"] or p["start"] else "torfloorstay off")
+            self.take("cold", self.coldcut() if p["cold"][0] == "cut" else self.cold_whole())
+        elif self.usable() and p["full"] and full_ok and (p["full"][0] or not (loaded or p["cold"])):
             self.stopped()
             self.switch(p["full"][0])
             self.take("full", self.full())
