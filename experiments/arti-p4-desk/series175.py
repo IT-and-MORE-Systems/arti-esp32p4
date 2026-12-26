@@ -28,7 +28,8 @@ import sum174 as s  # noqa: E402
 from soak174 import E, READY, Bad, End, Lost, Reset, utc  # noqa: E402
 
 k.ACK = [("torhold", E("lab_175"), 30), ("tordue", E("lab_175"), 30), ("torfloorstay", E("lab_175"), 30),
-         ("sdkeep", E("sdkeep"), 120), ("sdback", E("sdback"), 120), ("xopen 3", rb'"event":"xopen(?:_refused)?","slot":3', 80)] + k.ACK
+         ("sdkeep", E("sdkeep"), 120), ("sdback", E("sdback"), 120), ("tortimes", E("lab_175"), 30), ("tordropanswer", E("lab_175"), 30), ("torwait", E("lab_175"), 30)] + [
+    (f"xopen {i}", rb'"event":"xopen(?:_refused)?","slot":%d' % i, 140) for i in range(3, 8)] + k.ACK
 TLS = re.compile(r"SMP_TLS: TLS handshake failed: wolfSSL error (-?\d+)")
 LIMIT_MS = 120_000
 SAVE_S, ONLINE_S = 1200, 600
@@ -36,29 +37,26 @@ SAVE_S, ONLINE_S = 1200, 600
 # and its hold). Two are kept, so that the next one is there when the first is too old.
 USE = (100, 162)
 
-# The order, fixed before the run (175-plan.md): H with the hold, O without it; upper case under the load.
-ORDER = ["HOOH", "ho", "OHHO", "oh", "HOHO", "hoo", "OHOH", "h", "HOOH", "oh"]
+# The order, fixed before the run (175-plan.md, the last addendum): H with the hold, O without it; upper case under the load.
+ORDER = "HHOHHHHHHHH" + "hhohhh"
 
 
 def items():
-    out = []
-    for block in ORDER:
-        out += [["start", c.isupper(), c.upper() == "H"] for c in block]
-    return out
+    return [["start", c.isupper(), c.upper() == "H"] for c in ORDER]
 
 
 def first_plan():
-    assert sum(1 for _, l, h in items() if l and h) == 10 and sum(1 for _, l, h in items() if l and not h) == 10
-    assert sum(1 for _, l, h in items() if not l and h) == 5 and sum(1 for _, l, h in items() if not l and not h) == 5
-    return {"start": items(), "full": [True, False, True, False], "cold": ["cut", "whole", "whole"], "cycle": [False] * 5 + [True] * 5,
-            "held": 1, "exits": 1}
+    n = {c: ORDER.count(c) for c in "HOho"}
+    assert n == {"H": 10, "O": 1, "h": 5, "o": 1}
+    return {"start": items(), "full": [True, True, True, False], "lost": 1, "cold": ["cut", "whole", "whole"], "cycle": [False] * 5 + [True] * 5,
+            "held": 1, "exits": 1, "learn": 1}
 
 
 # ---------------------------------------------------------------- the reader
 
 def judge(meta, text, before=None, after_text="", _base=s.judge):
     """The new kinds; the others are sum174.py's."""
-    if meta["kind"] not in ("start", "full", "held", "coldcut", "exits"):
+    if meta["kind"] not in ("start", "full", "held", "coldcut", "exits", "lost", "learn"):
         return _base(meta, text, before, after_text)
     c = s.Case(text)
     out, counters = s.common(c, before)
@@ -89,6 +87,25 @@ def judge(meta, text, before=None, after_text="", _base=s.judge):
         out["cut_in"] = "slot" if not c.get("save_slot_done") else "compact"
         if any(s.saved_ok(r) for r in c.get("dir_saved")):
             invalid.append("the save was complete before the stop")
+    elif meta["kind"] in ("lost", "learn"):
+        out["ready_s"] = rd["ready_s"]
+        if ready is None:
+            bad.append("no READY")
+        tm = c.get("circ_times", begin)
+        out["times"] = [[round((r["ms"] - ready) / 1000) if ready else None, r["seen"], r["learning"], r["base_ms"]] for r in tm]
+        if any(not r["learning"] for r in tm[:1]):
+            invalid.append("the times were not taken as new")
+        if meta["kind"] == "lost":
+            step = {r["at"]: r.get("steps") for r in c.get("stream_open", begin)}
+            near = lambda x: next((v for at, v in step.items() if abs(at - x["at"] - x["ms"]) < 400), None)
+            x = [[r["slot"], s.RC.get(r["rc"], r["rc"]), r["ms"], near(r)] for r in c.get("xopen", begin)]
+            out["lost_opens"] = x
+            lost = lambda v: bool(v) and (v.get("answer") or [0])[0] >= 2 or bool(v) and v.get("at") == "answer"
+            three, stock = [v for v in x if v[0] in (4, 5, 6)], [v for v in x if v[0] == 7]
+            if len(three) != 3 or not all(lost(v[3]) for v in three) or not stock or not lost(stock[0][3]):
+                invalid.append("an answer was not dropped")
+            if any(v[1] != "ok" or v[2] >= 120_000 for v in three):
+                bad.append("an open with the change did not work inside 120 s")
     elif meta["kind"] != "exits":
         dl = c.first("dir_loaded", begin)
         out["loaded_slot"] = (dl.get("loaded") or {}).get("slot", "?") if dl else "?"
@@ -374,6 +391,51 @@ class Run(k.Run):
             self.st["card_va"] = v[-1] if v else None
         return f
 
+    def lost(self):
+        """Times as on a new device; one answer dropped in each of three opens with the change, then in one as stock and in the open 5 s after it."""
+        def body():
+            self.send("tortimes new")
+            self.send("torwait built")
+            try:
+                at = self.send("torstart")
+                self.running = True
+                self.online(at)
+                self.nap(5)
+                for i in (4, 5, 6):
+                    self.send("tordropanswer")
+                    self.send(f"xopen {i} 5223 120000 {{o}}")
+                    self.nap(2)
+                self.send("torwait stock")
+                self.send("tordropanswer")
+                self.send("xopen 7 5223 120000 {o}")
+                self.nap(5)
+                self.send("xopen 7 5223 120000 {o}")
+                self.nap(2)
+                self.send("xclose 8")
+            finally:
+                if not self.port.lost:
+                    self.send("torwait built")
+                    self.send("tortimes stored")
+            self.figures()
+            self.stop_and_wipe()
+        return self.case("lost", body)
+
+    def learn(self):
+        """How long a new device needs for its times: a session that is only connected, until it has them (at most 40 minutes)."""
+        def body():
+            self.send("tortimes new")
+            try:
+                at = self.send("torstart")
+                self.running = True
+                self.online(at)
+                self.wait(rb'"event":"circ_times"[^\n]*"learning":false', 2400, at)
+            finally:
+                if not self.port.lost:
+                    self.send("tortimes stored")
+            self.figures()
+            self.stop_and_wipe()
+        return self.case("learn", body)
+
     # ---- the order
     def switch(self, load):
         if self.load != load:
@@ -400,7 +462,8 @@ class Run(k.Run):
         full_ok = not self.st["full"] or utc() - self.st["full"][-1] >= 3600
         if not self.running:
             self.keep()   # a loaded refresh brought a younger one
-        if self.usable() and p["full"] and full_ok:
+        loaded = [i for i, x in enumerate(p["start"]) if x[1]]
+        if self.usable() and p["full"] and full_ok and (p["full"][0] or not loaded):
             self.stopped()
             self.switch(p["full"][0])
             self.take("full", self.full())
@@ -409,6 +472,10 @@ class Run(k.Run):
             _, load, hold = p["start"][0]
             self.switch(load)
             self.take("start", self.start(load, hold))
+        elif p["lost"]:
+            self.stopped()
+            self.switch(False)
+            self.take("lost", self.lost())
         elif self.usable() and p["held"]:
             self.stopped()
             self.take("held", self.held())
@@ -418,7 +485,7 @@ class Run(k.Run):
             # The floor rises with a save again once no copy is needed any more.
             self.send("torfloorstay on" if p["start"] or p["full"] or p["held"] else "torfloorstay off")
             self.take("cold", self.coldcut() if p["cold"][0] == "cut" else self.cold_whole())
-        elif p["cycle"] and self.st.get("card_va"):
+        elif p["cycle"] and self.st.get("card_va") and not (p["cold"] and not self.usable_soon()):
             self.switch(p["cycle"][0])
             if not self.running:
                 self.send("torfloorstay on")
@@ -430,14 +497,22 @@ class Run(k.Run):
                 self.switch(False)
                 self.warm()
             self.take("exits", self.exits())
+        elif p["learn"] and not any(v for k_, v in p.items() if k_ != "learn"):
+            self.stopped()
+            self.switch(False)
+            self.take("learn", self.learn())
         elif any(p.values()):
             self.stopped()
             self.keep()
-            self.save("waiting for a directory of the right age")
+            self.save("waiting for a directory of the right age, or for the next cold start allowed")
             self.idle(20)
         else:
             return False
         return True
+
+    def usable_soon(self):
+        """A copy waits for its hour (then cycles fill the time)."""
+        return any(va and (utc() - va) / 60 < USE[1] for va in self.st["kept"]) and bool(self.plan["start"] or self.plan["full"] or self.plan["held"])
 
     def colds_now(self):
         """A cold start formats the card, the copies too: only while none is usable, and at a minute at which it fetches a directory that
@@ -516,7 +591,7 @@ def total(root):
                 print(f"| {'yes' if load else 'no'} | {'yes' if hold else 'no'} | {len(f)} | {sum(x['verdict'] == 'CLEAN' for x in f)} | {med([x['online_s'] for x in f])} | "
                       f"{sum(bool(x.get('tls_failed')) for x in f)} ({sum(x.get('tls_failed') or 0 for x in f)}) | {med([x.get('refresh_body_s') for x in f])} | {med([x.get('saved_after_refresh_s') for x in f])} |")
     print("\nOther kinds:")
-    for kind in ("full", "cold", "coldcut", "cycle", "held", "exits", "warm", "stop"):
+    for kind in ("full", "lost", "cold", "coldcut", "cycle", "held", "exits", "learn", "warm", "stop"):
         for load in (False, True):
             v = [f["verdict"] for m, f in cs if m["kind"] == kind and bool(m.get("load")) == load]
             if v:
@@ -539,7 +614,7 @@ def total(root):
 
 def selftest(root174=None):
     p = first_plan()
-    assert len(p["start"]) == 30
+    assert len(p["start"]) == 17
     for w in ("torhold on", "tordue", "torfloorstay on", "sdkeep 0", "sdback 1", "torupdatefull", "xopen 1 5223 60000 {n}", "torsavestate"):
         k.ack_of(w)
     r = Run.__new__(Run)

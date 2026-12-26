@@ -923,6 +923,11 @@ static void console_line(char *line)
     else if (strcmp(line, "torhold on") == 0) sgtor_lab_175(1);
     else if (strcmp(line, "tordue") == 0) sgtor_lab_175(2);
     else if (strcmp(line, "torsavestate") == 0) sgtor_lab_175(5);
+    else if (strcmp(line, "tortimes new") == 0) sgtor_lab_175(6);
+    else if (strcmp(line, "tortimes stored") == 0) sgtor_lab_175(7);
+    else if (strcmp(line, "tordropanswer") == 0) sgtor_lab_175(8);
+    else if (strcmp(line, "torwait stock") == 0) sgtor_lab_175(9);
+    else if (strcmp(line, "torwait built") == 0) sgtor_lab_175(10);
     else if (strcmp(line, "torfloorstay on") == 0) sgtor_lab_175(3);
     else if (strcmp(line, "torfloorstay off") == 0) sgtor_lab_175(4);
     else if (strcmp(line, "sdkeep 0") == 0 || strcmp(line, "sdkeep 1") == 0) tor_job((uint8_t)(40 + line[7] - '0'));

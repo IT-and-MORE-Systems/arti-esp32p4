@@ -60,3 +60,23 @@ Plan, order, words and verdicts are unchanged and begin again at the first case.
 r175c passed its first full refresh under load (case 3). It was replaced because the cause of r175b's case 21 was understood only then: the save asked for its four large blocks again for each of its streams, for minutes, and a check before the save cannot cover that.
 **r175d** (app SHA-256 `6e99a21dc1c35284409b4853467e7bfb579d88b5d06fcca15f181e508e5e6ccf`) keeps one deflate state for the whole save; the bytes written are the same. Nothing else changed. r175c's four cases stay in the report and do not count.
 Plan, order, words and verdicts are unchanged and begin again at the first case, until 17:45 at the latest.
+
+## Addendum, 2026-12-26 13:55: r175e is the final image, a new order (as assigned at 13:30)
+
+The time limit is 23:00 now. **r175e** (app SHA-256 `6cbfb3b8cb8d87a0f2fb873ae07f8147a3e63d6255549fbcce309f34d2e3c090`) adds one repair to r175d: while Arti has not learned its circuit times, the wait for an onion service's answer comes from a base of 10 s, not 60 s. The assignment calls the final image "r175c"; that name was taken.
+**Every counted case runs on r175e and begins at the first one.** The images before it stay in the report as measured: r175b (FAIL: refused blocks), r175c and r175d (replaced, no fault of their own seen).
+
+| Cases, in this order of importance | Number |
+| --- | --- |
+| Full refreshes under load, three more onion streams open, at least an hour apart | 3 |
+| Starts under load with the hold | 10 |
+| Opens that lose one answer, times as on a new device: three with the change, one as stock and the open 5 s after it | 4 |
+| Cold starts under load, the first one stopped in its first save | 3 |
+| Cycles of stop, wipe, start: without load, under load | 5, 5 |
+| The rest: starts without load with the hold (5), starts without the hold (1 under load, 1 without; r175b has two under load), a full refresh without load (1), a stop while a refresh is held (1), exit opens to a public relay (3) | 11 |
+
+- They are mixed, so that a kept directory is never waited for; the order of importance decides if time gets short.
+- **The lost answer** (lab switches, not in the archive): `tortimes new` starts Tor with Arti's times as on a new device; the stored ones are neither read nor written. `tordropanswer` drops one answer of the service. `torwait stock` waits as stock Arti does. CLEAN: all three opens with the change work inside 120 s, and the rows show that an answer was dropped in each.
+- **At the very end, not counted for the archive:** one session with new times that is only connected, until Arti has learned them (at most 40 minutes): how long a new device needs.
+- Budgets for r175e: 5 cold starts, 3 exit opens, one full refresh an hour. Verdicts as before.
+- What is not reached is reported as not done, and then there is no archive.

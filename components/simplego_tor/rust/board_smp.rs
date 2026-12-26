@@ -319,7 +319,9 @@ pub extern "C" fn sgtor_lab_floor161(on: bool) {
 
 /// #175 LAB: 0/1: the refresh's hold off/on (from the next start); 2: the next start's
 /// refresh is due at once; 3/4: saves leave the stored clock floor / raise it again;
-/// 5: whether a save runs now.
+/// 5: whether a save runs now; 6/7: from the next start on Arti's circuit times are as on a
+/// new device (the stored ones are not touched) / the stored ones again; 8: the next answer
+/// of an onion service is dropped; 9/10: the answer's wait as in stock Arti / as built.
 #[cfg(feature = "lab")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sgtor_lab_175(what: u32) {
@@ -327,6 +329,9 @@ pub extern "C" fn sgtor_lab_175(what: u32) {
         0 | 1 => arti_client::lab_observe::dir::first::set_off(what == 0),
         2 => arti_client::lab_observe::dir::set_due_now(true),
         3 | 4 => crate::warm::FLOOR_STAYS.store(what == 3, Relaxed),
+        6 | 7 => arti_client::lab_observe::prof::hs175::set_unlearned(what == 6),
+        8 => arti_client::lab_observe::prof::hs175::set_drop_answer(),
+        9 | 10 => arti_client::lab_observe::prof::hs175::set_stock_wait(what == 9),
         _ => {
             let saving = arti_client::lab_observe::dir::dirclient_card::gate::phase_counts()[5] == 1;
             svc().sink.emit(json!({"event":"save_state","saving":saving,"ms":boot_ms()}));
@@ -1710,6 +1715,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
         arti_client::lab_observe::dir::first::ready();
         #[cfg(feature = "lab")]
         guards_row(&client, &sink, "ready");
+        #[cfg(feature = "lab")]
+        times_row(&client, &sink, "ready");
         sink.emit(prof_row("ready"));
         if svc().link.is_up() { t::set_status(t::STATE_READY, 100, "ready") }
         else { t::set_status(t::STATE_WAITING_NETWORK, 0, "waiting for the network") }
@@ -1895,6 +1902,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 next_res += RES_INTERVAL;
                 tag += 1;
                 sgtor_service_report(tag);
+                #[cfg(feature = "lab")]
+                times_row(&client, &sink, "tick");
             }
             if connects_row.is_some_and(|t| now >= t) {
                 connects_row = None;
@@ -1932,6 +1941,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                 sink.emit(row);
             }
         }
+        #[cfg(feature = "lab")]
+        times_row(&client, &sink, "stop");
         // Stop: streams end, nothing new is saved, the Guard state is flushed.
         stop_step(0);
         progress.abort();
@@ -2015,6 +2026,15 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
 fn guards_row<R: tor_rtcompat::Runtime>(client: &arti_client::TorClient<R>, sink: &Arc<dyn client::Sink>, at: &str) {
     if let Some((same, counts)) = client.lab_guards_same() {
         sink.emit(json!({"event":"guards_same","at":at,"loaded":same[0],"in_use":same[1],"primary":same[2],"counts":counts}));
+    }
+}
+
+/// #175 LAB: Arti's circuit times: how many it has seen (it needs 100), whether its first
+/// ones are still in use, and the time it allows for a three-hop circuit now.
+#[cfg(feature = "lab")]
+fn times_row<R: tor_rtcompat::Runtime>(client: &arti_client::TorClient<R>, sink: &Arc<dyn client::Sink>, at: &str) {
+    if let Some((seen, learning, base)) = client.lab_times() {
+        sink.emit(json!({"event":"circ_times","at":at,"seen":seen,"learning":learning,"base_ms":base.as_millis() as u64,"ms":boot_ms()}));
     }
 }
 
