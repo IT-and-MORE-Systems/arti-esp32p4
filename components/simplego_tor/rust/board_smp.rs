@@ -300,7 +300,7 @@ fn saver_stopped() -> bool {
 
 /// #158: the body decoder's read-back cache once a directory is live (a
 /// refresh's full consensus next to the directory in use; 2 MiB at a start).
-const REFRESH_BODY_CACHE: usize = 512 * 1024;
+const REFRESH_BODY_CACHE: usize = arti_client::lab_observe::dir::REFRESH_BODY_CACHE;
 
 /// #158 LAB: the next check of the snapshot thread saves the directory in use
 /// as a new generation (forced: also when it is not newer than the stored one).
@@ -1777,6 +1777,8 @@ fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
                     if arti_client::lab_observe::dir::START_WORK.load(Relaxed) {
                         use tor_netdir::MdReceiver as _;
                         let md_left = arti_client::lab_observe::dir_pre::current_netdir().map_or(usize::MAX, |nd| nd.n_missing());
+                        // #175: or not fetched any more (the refresh that replaces it waits here for us).
+                        let md_left = if arti_client::lab_observe::dir::GIVEN_UP.load(Relaxed) { 0 } else { md_left };
                         if md_left == 0 && warm::save_due(&policy, false) == warm::Due::Nothing {
                             arti_client::lab_observe::dir::START_WORK.store(false, Relaxed);
                             sgtor_release_start_memory();

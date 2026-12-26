@@ -80,3 +80,17 @@ The time limit is 23:00 now. **r175e** (app SHA-256 `6cbfb3b8cb8d87a0f2fb873ae07
 - **At the very end, not counted for the archive:** one session with new times that is only connected, until Arti has learned them (at most 40 minutes): how long a new device needs.
 - Budgets for r175e: 5 cold starts, 3 exit opens, one full refresh an hour. Verdicts as before.
 - What is not reached is reported as not done, and then there is no archive.
+
+## Addendum, 2026-12-26 16:16: r175f is the final image
+
+**r175e failed in its case 9** (a full refresh under load, with the hold): 71 blocks refused, region peak 7,980,140 B, one broken handshake, the relay online after 166 s. Two causes, both in the lab's own code around the directory:
+
+1. The directory in use still lacked 11 microdescriptors when its replacement was due. Arti then replaces it from inside that download, not in the download loop, so the hold did not see that refresh. It ran beside the first connection.
+2. The refresh asked for afterwards waited for the start's save. That took 303 s, the wait ends at 300 s, and the refresh went on with the start's 2 MiB read-back cache instead of its own 512 KiB.
+
+**r175f** (app SHA-256 `91f023a02c4ce41fba1e8d186409a09c623470ba0b8fb75be67d18096a259340`) repairs both, each with a host test that fails without it: a directory in use that is due ends its download and is replaced by the loop, and every refresh sets its own cache when it begins. Nothing else changed.
+
+- **Every counted case runs on r175f and begins at the first one**, with the numbers, words, order and verdicts of the last addendum. The case that failed is kept in the form that failed (the start's own refresh, then a full one on request). r175e's nine cases stay in the report and do not count.
+- **One change in the reader:** a save is measured from the last consensus body that came before that save began, not from the first body of the case. For r175e's case 9 the old way gave 1365 s, because the row of the first save was damaged on the serial line. Case 9 stays NOT CLEAN either way.
+- Budgets anew for r175f: 5 cold starts, 3 exit opens, one full refresh an hour, counted from the last one on r175e.
+- The time limit is still 23:00. What is not reached is reported as not done, and then there is no archive.

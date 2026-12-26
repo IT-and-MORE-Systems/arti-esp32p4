@@ -152,7 +152,19 @@ def judge(meta, text, before=None, after_text="", _base=s.judge):
                 r = good[0]
                 end = (r.get("res") or {}).get("t_ms")
                 out["save_ms"] = [r["saved"].get("ms"), r["compact"]["saved"].get("ms")]
-                out["saved_after_refresh_s"] = round((end - ready) / 1000 - out["refresh_body_s"]) if end and ready and out.get("refresh_body_s") is not None else None
+                # A case may hold two refreshes (the start's own and the one asked for): a save is measured
+                # from the last body that came before the save began, and the slowest counts.
+                # (Before: always from the first body; a garbled row of the first save made that 1365 s.)
+                pairs = []
+                for g in good:
+                    e_ms = (g.get("res") or {}).get("t_ms")
+                    b0 = [b for b in body if e_ms and b <= e_ms - (g["saved"].get("ms") or 0)] if ready else []
+                    pairs.append(round((e_ms - b0[-1]) / 1000) if b0 else None)
+                out["saves_after_s"] = pairs
+                out["saved_after_refresh_s"] = max([x for x in pairs if x is not None], default=None)
+                slots = len(c.get("save_slot_done", begin))
+                if slots > len(good):
+                    out["save_rows_unreadable"] = slots - len(good)
                 out["deferred"] = [r.get("deferred_low_memory"), r.get("deferred_145")]
                 if (out["saved_after_refresh_s"] or 0) > SAVE_S:
                     bad.append(f"saved {out['saved_after_refresh_s']} s after the refresh")
