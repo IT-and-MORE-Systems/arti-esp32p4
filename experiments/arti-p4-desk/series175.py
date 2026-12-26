@@ -254,6 +254,13 @@ class Run(k.Run):
         if self.wait(E("hold"), 3, self.boot_at):
             self.send("torgo")
 
+    def whole_row(self, at, ev):
+        """The answer's row, once its line is complete (the acknowledgement is its first half: r175f after case 25)."""
+        end = time.monotonic() + 5
+        while time.monotonic() < end and not self.rx(at, ev):
+            time.sleep(0.1)
+        return self.rx(at, ev)
+
     # ---- the kept directories: st["kept"] = [valid-after or None] * 2
     def place(self):
         """The usable kept directory (the older one of two), or None."""
@@ -272,7 +279,7 @@ class Run(k.Run):
         free = [i for i, va in enumerate(kept) if not va or (utc() - va) / 60 >= USE[1]]
         if not free:
             return
-        r = self.rx(self.send(f"sdkeep {free[0]}"), "sdkeep")
+        r = self.whole_row(self.send(f"sdkeep {free[0]}"), "sdkeep")
         if not r or not r[-1].get("ok"):
             raise Bad("sdkeep failed")
         kept[free[0]] = have
@@ -287,7 +294,7 @@ class Run(k.Run):
     def back(self):
         i = self.meta["place"]
         self.st["card_va"] = None
-        r = self.rx(self.send(f"sdback {i}"), "sdback")
+        r = self.whole_row(self.send(f"sdback {i}"), "sdback")
         if not r or not r[-1].get("ok") or r[-1].get("files", 0) < 2:
             raise Bad("sdback failed")
         self.st["card_va"] = self.st["kept"][i]
