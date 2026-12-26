@@ -94,3 +94,12 @@ The time limit is 23:00 now. **r175e** (app SHA-256 `6cbfb3b8cb8d87a0f2fb873ae07
 - **One change in the reader:** a save is measured from the last consensus body that came before that save began, not from the first body of the case. For r175e's case 9 the old way gave 1365 s, because the row of the first save was damaged on the serial line. Case 9 stays NOT CLEAN either way.
 - Budgets anew for r175f: 5 cold starts, 3 exit opens, one full refresh an hour, counted from the last one on r175e.
 - The time limit is still 23:00. What is not reached is reported as not done, and then there is no archive.
+
+## Addendum, 2026-12-26 16:57: two starts of r175f are invalid, the image stays
+
+r175f's case 3 (full refresh under load) is CLEAN and counts. **Cases 4 and 5 are INVALID and are made again:** they should have started from the 15:00 directory, but the copy held the one of 13:00, which had passed its end at 16:00. r175e's run had been cut in the middle of a case, and the runner's note of what is on the card was wrong from then on. An expired directory is replaced at once, without the hold, as it must be, so the two say nothing about the hold. Case 5 was cut.
+
+- The reader now compares the directory that was loaded with the one the case wanted; another one makes the case INVALID.
+- After a run that was cut, the runner does not trust its note until a directory has been loaded again.
+- Order within the assigned importance: full refreshes and starts under load, the lost answers, cold starts, then the rest. Cycles and the lost answers fill the time in which no copy has the right age.
+- The series may run until 22:30; the time limit of the assignment (23:00) stays.

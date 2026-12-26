@@ -72,6 +72,12 @@ def judge(meta, text, before=None, after_text="", _base=s.judge):
     if any(out["leaks"][i] for i in range(3)):
         bad.append(f"leak counters {out['leaks']}")
     begin = (c.pos("tor_start") or [0])[0]
+    if meta.get("kept_va"):
+        # r175f's cases 4 and 5: the copy was not the directory its label said, but one past its end.
+        m = re.search(r'"event":"dir_loaded".{0,600}?"newest_va":(\d+)', text, re.S)
+        out["loaded_va"] = int(m[1]) if m else None
+        if m and int(m[1]) != meta["kept_va"]:
+            invalid.append(f"loaded the directory of {dt.datetime.fromtimestamp(int(m[1])):%H:%M}, not the kept one of {dt.datetime.fromtimestamp(meta['kept_va']):%H:%M}")
     out["peak"] = max([r.get("peak", 0) for p, r in c.by.get("region", []) if p >= begin] or [0]) or None
     if out["peak"] and out["peak"] >= 8_000_000:
         bad.append(f"region peak {out['peak']}")
@@ -204,6 +210,8 @@ class Run(k.Run):
         f = root / "plan.json"
         self.plan = json.loads(f.read_text()) if f.exists() else first_plan()
         self.st.setdefault("kept", [None, None])
+        if self.st.get("end") is None and self.st.get("run"):
+            self.st["card_va"] = None   # cut in the middle: what is on the card is known again after the next load
         self.keep_plan()
 
     def keep_plan(self):
@@ -278,6 +286,7 @@ class Run(k.Run):
 
     def back(self):
         i = self.meta["place"]
+        self.st["card_va"] = None
         r = self.rx(self.send(f"sdback {i}"), "sdback")
         if not r or not r[-1].get("ok") or r[-1].get("files", 0) < 2:
             raise Bad("sdback failed")
@@ -475,11 +484,12 @@ class Run(k.Run):
         if not self.running:
             self.keep()   # a loaded refresh brought a younger one
         loaded = [i for i, x in enumerate(p["start"]) if x[1]]
-        if self.usable() and p["full"] and full_ok and (p["full"][0] or not loaded):
+        core = bool(loaded) or any(p["full"])   # by importance: these, then the cold starts, then the rest
+        if self.usable() and p["full"] and full_ok and (p["full"][0] or not (loaded or p["cold"])):
             self.stopped()
             self.switch(p["full"][0])
             self.take("full", self.full())
-        elif self.usable() and p["start"]:
+        elif self.usable() and p["start"] and (p["start"][0][1] or not p["cold"]):
             self.stopped()
             _, load, hold = p["start"][0]
             self.switch(load)
@@ -488,16 +498,16 @@ class Run(k.Run):
             self.stopped()
             self.switch(False)
             self.take("lost", self.lost())
-        elif self.usable() and p["held"]:
+        elif self.usable() and p["held"] and not p["cold"]:
             self.stopped()
             self.take("held", self.held())
-        elif p["cold"] and self.cold_allowed() and self.colds_now():
+        elif p["cold"] and self.cold_allowed() and (not core or self.colds_now()):
             self.stopped()
             self.switch(True)
             # The floor rises with a save again once no copy is needed any more.
             self.send("torfloorstay on" if p["start"] or p["full"] or p["held"] else "torfloorstay off")
             self.take("cold", self.coldcut() if p["cold"][0] == "cut" else self.cold_whole())
-        elif p["cycle"] and self.st.get("card_va") and not (p["cold"] and not self.usable_soon()):
+        elif p["cycle"] and self.st.get("card_va") and not (p["cold"] and not self.usable_soon() and self.cold_allowed()):
             self.switch(p["cycle"][0])
             if not self.running:
                 self.send("torfloorstay on")
