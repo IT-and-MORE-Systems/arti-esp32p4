@@ -48,3 +48,9 @@ no READY within 600 s; the relay not online; a refresh held longer than its limi
 **Without the hold a broken handshake is a measured result, not a fault of the case.**
 
 The archive's conditions are those of the assignment, part F, read from the same rows. They are not reinterpreted: a doubt is a question.
+
+## Addendum, 2026-12-26 12:59: the same plan on r175c
+
+r175b is out: 11 blocks refused in its first full refresh under load (case 17), one more in an ordinary refresh (case 21). Its 22 cases stay in the report as measured and do not count for r175c.
+**r175c** (app SHA-256 `ba58b0ef3fbc7c1e4ad7695a1498ad01aa24c21e82b058f6895f1ed16512c7ee`) differs in two places: a new directory shares the old one's blocks of microdescriptor rows, and the save's list is in pieces of 16 KiB.
+Plan, order, words and verdicts are unchanged and begin again at the first case. The run ends at 17:45 at the latest; what is not reached by then is reported as not done.
