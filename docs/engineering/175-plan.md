@@ -108,3 +108,7 @@ r175f's case 3 (full refresh under load) is CLEAN and counts. **Cases 4 and 5 ar
 
 r175f's cases 21 and 22 (starts under load with the hold) are NOT DUE: the device's directory cache still had nothing newer than the 16:00 directory after 18:00 and answered 304 every time. Everything else in them was good (relay online after 34.7 and 39.8 s, no broken handshake), but a start without a refresh does not test the hold, so they do not count and are made again. Case 23 was cut by hand for this change and does not count.
 After two such cases in a row the next cold starts are made first. The number of cases does not change. The runner's `tortimes stored` comes after the stop now (r175f's case 6 had the stored circuit times overwritten by the test's; see the report).
+
+## Addendum, 2026-12-26 18:40: the third cold start now, copies from 80 minutes on
+
+Two cold starts under load are CLEAN (cases 24 and 25). They formatted the card, and the only copy now is the 18:00 directory. The third cold start is made at once. A copy may be used from 80 minutes after its valid-after instead of 100; a start whose caches have nothing newer yet stays NOT DUE and is made again. The series may run until 22:38.

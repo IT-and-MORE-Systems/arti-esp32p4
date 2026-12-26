@@ -33,9 +33,9 @@ k.ACK = [("torhold", E("lab_175"), 30), ("tordue", E("lab_175"), 30), ("torfloor
 TLS = re.compile(r"SMP_TLS: TLS handshake failed: wolfSSL error (-?\d+)")
 LIMIT_MS = 120_000
 SAVE_S, ONLINE_S = 1200, 600
-# A kept directory is used from 100 minutes after its valid-after (a newer one is at the caches) to 162 (never urgent: 170 less a loaded start
+# A kept directory is used from 80 minutes after its valid-after (most caches have a newer one; 100 before 18:40 on 2026-12-26) to 162 (never urgent: 170 less a loaded start
 # and its hold). Two are kept, so that the next one is there when the first is too old.
-USE = (100, 162)
+USE = (80, 162)
 
 # The order, fixed before the run (175-plan.md, the last addendum): H with the hold, O without it; upper case under the load.
 ORDER = "HHOHHHHHHHH" + "hhohhh"
