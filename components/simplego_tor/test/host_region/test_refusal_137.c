@@ -31,6 +31,7 @@ extern void *sgtor_heap_alloc(size_t bytes, size_t align);
 extern void sgtor_heap_free(void *p);
 extern size_t sgtor_region_short(void);
 extern size_t sgtor_region_refusal(int64_t out[4]);
+extern size_t sgtor_region_free_top(uint32_t *out, size_t max);
 extern size_t sgtor_region_transient(void);
 extern size_t sgtor_region_free(void);
 
@@ -100,6 +101,12 @@ static void run_case(const char *name, size_t hole, size_t req, bool want_region
 {
     layout(hole, 600 * 1024);
     size_t lg = largest(), raw = largest_raw(), fr = region_free(), short0 = sgtor_region_short();
+    /* #175: the largest free blocks, largest first */
+    uint32_t top[24];
+    size_t k = sgtor_region_free_top(top, 24);
+    CHECK(k == 24 && top[0] == raw, "%s: the largest free block %u of %zu, expected %zu", name, (unsigned)top[0], k, raw);
+    for (size_t i = 1; i < k; i++) CHECK(top[i] <= top[i - 1] && top[i] > 0, "%s: free blocks in order (%zu)", name, i);
+    CHECK(sgtor_region_free_top(top, 1) == 1 && top[0] == raw, "%s: the largest one alone", name);
     int64_t rf0[4], rf[4];
     sgtor_region_refusal(rf0);
     void *p = sgtor_heap_alloc(req, 0);

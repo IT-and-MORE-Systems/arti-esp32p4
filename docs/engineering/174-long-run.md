@@ -139,6 +139,11 @@ After the onion open the messenger still has to do its TLS handshake and its log
 - **Limits of this:** five starts, not planned for; no such start without load; 27 loaded warm starts were stopped before the relay was online, because the runner waited only for the onion open. Why the handshake breaks is not known. Tor's and the load's CPU shares were about the same with and without the refresh.
 - **It could be what the Phone saw** (120 s failed, then 77 s): a start with an older stored directory begins its refresh right after READY, beside the first connection. That is an assumption. A Phone log with the refresh and the TLS rows would show it.
 
+> **Correction (#175, 2026-12-26).** The sentence above does not hold; it stays here as it was written. On the Phone the onion `stream_open` *itself* ended with a timeout after exactly 120.0 s, twice, and the second open
+> took 77 to 79 s. That is not the broken TLS handshake of this section: here every onion open had worked, and only the handshake over it broke. One of the Phone's cases was a cold start without a stored directory,
+> where no refresh is due. So this section must not be read as the explanation of the Phone's 120 s. Why the handshake breaks is known now: see [#175](175-first-connection.md), section 1.
+> What can use up 120 s inside one onion open is in its section 4.
+
 ## 6. Limits and faults of the test tool
 
 - **Two wrong verdicts while the run went on:** cases 3 and 13 stand as NOT CLEAN in the live files. Rows printed into each other had misled the reader. It was corrected in the first hour. All 203 cases were judged again from the raw log for this report, and a second plain text search agrees in every case. The corrections change how rows are read, not the rules.

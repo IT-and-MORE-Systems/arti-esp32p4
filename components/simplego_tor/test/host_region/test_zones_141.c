@@ -61,7 +61,7 @@ extern size_t sgtor_tag_owner(int64_t *out, size_t n);
 typedef struct { uint32_t a[4]; uint32_t n, bytes, min, max; } sgtor_leak_group_t;
 extern size_t sgtor_leak_groups(sgtor_leak_group_t *out, size_t max, uint32_t *total, uint32_t *bytes);
 /* #145: activity labels */
-typedef struct { uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max; } sgtor_label_row_t;
+typedef struct { uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max, req_max, at_peak_n, at_peak_cls[4]; } sgtor_label_row_t;
 extern uint8_t sgtor_label_set(uint8_t a);
 extern int sgtor_label_row(unsigned a, sgtor_label_row_t *out);
 extern size_t sgtor_label_refusals(uint32_t *out, size_t max, uint32_t misc[3]);

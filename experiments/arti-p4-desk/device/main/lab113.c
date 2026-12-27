@@ -190,11 +190,11 @@ void lab_region141_rows(const char *tag)
  * requests, KiB, live blocks and bytes, peak, what it held at the region's
  * peak, refusals and the largest refused size; and the last refused requests
  * with their activity. Sizes and counts only. */
-typedef struct { uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max; } lab_label_row_t;
+typedef struct { uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max, req_max, at_peak_n, at_peak_cls[4]; } lab_label_row_t;
 extern int sgtor_label_row(unsigned a, lab_label_row_t *out);
 extern size_t sgtor_label_refusals(uint32_t *out, size_t max, uint32_t misc[3]);
 static const char *const lab_act[16] = { "none", "download", "decode", "parse", "netdir_build", "refresh_apply", "netdir_swap",
-                                         "save", "compact", "store", "circuit", "start", "idle", "act13", "act14", "act15" };
+                                         "save", "compact", "store", "circuit", "start", "idle", "ring", "guards", "act15" };
 void lab_label_rows(const char *tag)
 {
     if (!region_set) return;
@@ -203,9 +203,10 @@ void lab_label_rows(const char *tag)
         if (!sgtor_label_row(a, &r)) return;   /* labels off */
         if (!r.req && !r.live_n && !r.refused) continue;
         printf("SG145 {\"event\":\"act\",\"tag\":\"%s\",\"ms\":%" PRId64 ",\"act\":\"%s\",\"req\":%u,\"kib\":%u,\"live_n\":%u,"
-               "\"live_b\":%u,\"peak_b\":%u,\"at_peak_b\":%u,\"refused\":%u,\"refused_max\":%u}\n", tag, esp_timer_get_time() / 1000,
+               "\"live_b\":%u,\"peak_b\":%u,\"at_peak_b\":%u,\"refused\":%u,\"refused_max\":%u,\"req_max\":%u,\"at_peak_n\":%u,\"at_peak_cls\":[%u,%u,%u,%u]}\n", tag, esp_timer_get_time() / 1000,
                lab_act[a], (unsigned)r.req, (unsigned)r.kib, (unsigned)r.live_n, (unsigned)r.live_b, (unsigned)r.peak_b,
-               (unsigned)r.at_peak_b, (unsigned)r.refused, (unsigned)r.refused_max);
+               (unsigned)r.at_peak_b, (unsigned)r.refused, (unsigned)r.refused_max, (unsigned)r.req_max,
+               (unsigned)r.at_peak_n, (unsigned)r.at_peak_cls[0], (unsigned)r.at_peak_cls[1], (unsigned)r.at_peak_cls[2], (unsigned)r.at_peak_cls[3]);
     }
     uint32_t log[16], misc[3];
     size_t n = sgtor_label_refusals(log, 16, misc);

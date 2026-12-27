@@ -1136,6 +1136,31 @@ size_t sgtor_region_left_sizes(uint32_t *out, size_t max)
     return l.n;
 }
 
+/* The region's largest free blocks (#175): their sizes, largest first, at most
+ * `max`; returns how many were written. A save asks whether all of its blocks
+ * have a place, which the largest one alone does not say. */
+typedef struct { uint32_t *out; size_t max, n; uintptr_t lo, hi; } sgtor_top_t;
+static bool top_walker(walker_heap_into_t heap, walker_block_info_t b, void *user)
+{
+    sgtor_top_t *t = user;
+    if ((uintptr_t)heap.start < t->lo || (uintptr_t)heap.start >= t->hi || b.used) return true;
+    size_t i = t->n;
+    if (i == t->max) {
+        if (!i || (uint32_t)b.size <= t->out[i - 1]) return true;
+        i--;
+    } else t->n++;
+    for (; i && t->out[i - 1] < (uint32_t)b.size; i--) t->out[i] = t->out[i - 1];
+    t->out[i] = (uint32_t)b.size;
+    return true;
+}
+size_t sgtor_region_free_top(uint32_t *out, size_t max)
+{
+    if (!atomic_load(&R.on) || !out) return 0;
+    sgtor_top_t t = { out, max, 0, R.lo, R.hi };
+    heap_caps_walk(SGTOR_CAP_OWN, top_walker, &t);
+    return t.n;
+}
+
 /* Stack high-water marks of Tor's threads (#131, report only): one entry per
  * task of Tor (registered name, or a stack in the region): its name (cut to
  * FreeRTOS's length), its stack block's bytes, the fewest bytes it ever had
@@ -1679,7 +1704,8 @@ size_t sgtor_leak_groups(sgtor_leak_group_t *out, size_t max, uint32_t *total, u
 #define SGTOR_LABEL_RLOG 16
 /* The lab's view of one activity (mirrored in the desk's lab113.c). */
 typedef struct {
-    uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max;
+    uint32_t req, kib, live_n, live_b, peak_b, at_peak_b, refused, refused_max, req_max;
+    uint32_t at_peak_n, at_peak_cls[4];   /* #175: blocks at the peak; their bytes in blocks up to 1, 4, 16 KiB and larger */
 } sgtor_label_row_t;
 /* #150: generation tags (lab, Kconfig SIMPLEGO_TOR_GENS_150, with labels):
  * every region block also carries the start that made it (1 for the first
@@ -1700,6 +1726,8 @@ static atomic_uint label_gen;        /* #150: the current start (0 before the fi
 static struct sgtor_labels {
     atomic_uint req[SGTOR_LABELS], kib[SGTOR_LABELS], live_n[SGTOR_LABELS], live_b[SGTOR_LABELS], peak_b[SGTOR_LABELS];
     atomic_uint at_peak_b[SGTOR_LABELS], refused[SGTOR_LABELS], refused_max[SGTOR_LABELS];
+    atomic_uint req_max[SGTOR_LABELS];    /* #175: the largest block made */
+    atomic_uint cls[SGTOR_LABELS][4], at_peak_n[SGTOR_LABELS], at_peak_cls[SGTOR_LABELS][4];
     atomic_uint lost, unknown_free, rlog_n;
     atomic_uint old_free;                 /* #150: frees of blocks of an earlier start (found by their tag) */
     atomic_uint rlog[SGTOR_LABEL_RLOG];   /* refused request: size << 4 | activity */
@@ -1722,6 +1750,7 @@ static void labels_init(void)
     if (LB) memset(LB, 0, sizeof *LB);
 }
 static inline uint32_t label_key(const void *p) { return (uint32_t)(((uintptr_t)p - R.lo) >> 2) + 2u; }
+static inline unsigned label_cls(uint32_t sz) { return sz <= 1024u ? 0 : sz <= 4096u ? 1 : sz <= 16384u ? 2 : 3; }
 static inline uint32_t label_hash(uint32_t k) { return k * 2654435761u; }
 static void label_made(void *p)
 {
@@ -1730,6 +1759,8 @@ static void label_made(void *p)
     uint32_t sz = (uint32_t)heap_caps_get_allocated_size(p);
     atomic_fetch_add_explicit(&LB->req[a], 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&LB->kib[a], (sz + 512u) >> 10, memory_order_relaxed);
+    unsigned most = atomic_load_explicit(&LB->req_max[a], memory_order_relaxed);
+    while (sz > most && !atomic_compare_exchange_weak(&LB->req_max[a], &most, sz)) {}
     uint32_t k = label_key(p), h = label_hash(k);
     for (uint32_t i = 0; i < SGTOR_LABEL_PROBE; i++) {
         atomic_uint *e = &LB->tab[(h + i) & (SGTOR_LABEL_SLOTS - 1u)];
@@ -1740,6 +1771,7 @@ static void label_made(void *p)
                                   (unsigned short)atomic_load_explicit(&label_gen, memory_order_relaxed), memory_order_relaxed);
 #endif
             atomic_fetch_add_explicit(&LB->live_n[a], 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&LB->cls[a][label_cls(sz)], sz, memory_order_relaxed);
             unsigned live = atomic_fetch_add_explicit(&LB->live_b[a], sz, memory_order_relaxed) + sz;
             unsigned m = atomic_load_explicit(&LB->peak_b[a], memory_order_relaxed);
             while (live > m && !atomic_compare_exchange_weak(&LB->peak_b[a], &m, live)) {}
@@ -1769,6 +1801,9 @@ static void label_gone(void *p)
 #endif
             uint32_t sz = (uint32_t)heap_caps_get_allocated_size(p);
             atomic_fetch_sub_explicit(&LB->live_n[a], 1, memory_order_relaxed);
+            atomic_uint *k4 = &LB->cls[a][label_cls(sz)];
+            unsigned had = atomic_load_explicit(k4, memory_order_relaxed);
+            while (!atomic_compare_exchange_weak(k4, &had, had > sz ? had - sz : 0)) {}
             unsigned b = atomic_load_explicit(&LB->live_b[a], memory_order_relaxed);
             while (!atomic_compare_exchange_weak(&LB->live_b[a], &b, b > sz ? b - sz : 0)) {}
             return;
@@ -1790,7 +1825,11 @@ static void label_refused(size_t bytes)
 static void label_peak(void)
 {
     if (!LB) return;
-    for (int a = 0; a < SGTOR_LABELS; a++) atomic_store_explicit(&LB->at_peak_b[a], atomic_load_explicit(&LB->live_b[a], memory_order_relaxed), memory_order_relaxed);
+    for (int a = 0; a < SGTOR_LABELS; a++) {
+        atomic_store_explicit(&LB->at_peak_b[a], atomic_load_explicit(&LB->live_b[a], memory_order_relaxed), memory_order_relaxed);
+        atomic_store_explicit(&LB->at_peak_n[a], atomic_load_explicit(&LB->live_n[a], memory_order_relaxed), memory_order_relaxed);
+        for (int c = 0; c < 4; c++) atomic_store_explicit(&LB->at_peak_cls[a][c], atomic_load_explicit(&LB->cls[a][c], memory_order_relaxed), memory_order_relaxed);
+    }
 }
 static void labels_begin(void)
 {
@@ -1827,6 +1866,9 @@ int sgtor_label_row(unsigned a, sgtor_label_row_t *out)
     out->at_peak_b = atomic_load(&LB->at_peak_b[a]);
     out->refused = atomic_load(&LB->refused[a]);
     out->refused_max = atomic_load(&LB->refused_max[a]);
+    out->req_max = atomic_load(&LB->req_max[a]);
+    out->at_peak_n = atomic_load(&LB->at_peak_n[a]);
+    for (int c = 0; c < 4; c++) out->at_peak_cls[c] = atomic_load(&LB->at_peak_cls[a][c]);
     return 1;
 #else
     (void)a; (void)out;

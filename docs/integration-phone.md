@@ -1203,3 +1203,42 @@ Plan for 3 s. Ask `simplego_tor_stopped()` instead of a fixed wait.
 - **The region is nearly full in the worst case:** 7.3 MB of 8.0 MB at a full refresh with its save, three exit streams and one onion stream open. More streams at that moment were not measured.
 - **The choice "exits off" is not stored**, and the archive cannot tell a relay that also has an onion host: both are the caller's task (35.1).
 - Section 34 described what was open in 0.161.0. All of it is fixed here.
+
+## 36. Archive 0.175.0: the first connection after a start, and more room in the region (#175, #176)
+
+Archive **0.175.0** replaces 0.172.0. Built with `build-archive.ps1 -Version 0.175.0`, production profile (feature `board`, no `lab`, exits on).
+Reports: [#175](engineering/175-first-connection.md) (what changed and why), [#176](engineering/176-night-run.md) (the night run that decided). The transport API is unchanged; the public headers did not change.
+
+| | |
+| --- | --- |
+| Archive 0.175.0 | 65,872,368 B, SHA-256 `e5595cc79901abd44ee8d7d4c36f0c7efcc9a46b5007defb88c852224c97adb4`, pinned in `prebuilt/archive.cmake` |
+| Phone link check | **PASS** (build only, repeated on 2026-12-27 with the pinned file): no missing and no duplicate symbol; `simplego_tor_need`, `simplego_tor_stopped`, `simplego_tor_region_wipe`, `simplego_tor_set_exits` and the three pthread wraps linked, no lab symbol |
+
+### 36.1 What changed since 0.172.0
+
+- **After a start, a refresh of the directory lets the first connection go first.** It waits until the relay has answered three times (or twice and 10 s have passed), at most until 118 s after READY. A directory that cannot be used, or that ends within 600 s, is refreshed at once as before.
+- **A save asks for the blocks it really needs:** a free block of 96 KiB instead of 256 KiB, and a place for each of its blocks at the same time. Its large blocks are taken once, not anew for every stream.
+- **A refresh takes much less memory:** the new directory shares the rows of microdescriptors with the old one, instead of a copy of about 800 KB.
+- **A lost answer of an onion service no longer uses up the whole open** on a device that has not learned its circuit times: 32 to 35 s instead of 195 s until Arti's second try. Once the times are learned nothing changes.
+- **Rows:** `stream_open` has `steps` (descriptor, rendezvous, introduction, answer: tries, ms, of that waiting for a circuit), and after a failure `at` and `at_ms`: the step it was waiting in, and for how long. New: `first_connection` and `refresh_hold`. Counts and times only, no names.
+
+### 36.2 What the Phone has to do
+
+- **In the use of the archive: nothing.** No new call, no changed value.
+- **In the core or its caller: the first connection and every reconnect run at priority 1.** `simplego_core_run()` connects on the task that calls it, which is `main` (priority 1, CPU 0), below Tor's threads and below a busy display. The relay closes the stream 60 s after it opened if the TLS handshake is not done.
+  Raise the calling task above Tor while it connects, or connect on the network task. The hold above protects only the first connection after a start, not a reconnect.
+- **If an open fails with a timeout, log the `stream_open` row.** `at: answer` means that the relay's service did not answer.
+
+### 36.3 Stop times (desk, stop call to `simplego_tor_stopped`)
+
+Image r175f: 86 stops under load, 81 within 2 s, slowest 2.13 s; without load 16 of 16, slowest 1.27 s. Plan for 3 s, as before, and ask `simplego_tor_stopped()` instead of a fixed wait.
+
+### 36.4 Known points
+
+- **A reconnect beside a refresh can still break its TLS handshake** as long as the connecting task has priority 1 (36.2).
+- **A new device needs about 39 minutes connected before Arti has its own circuit times.** The count is kept over a stop and a restart. Until then most waits inside Arti are long (a circuit: 60 s).
+- **A refresh can stay away longer after a start**, by up to two minutes, while no relay answers. The directory in use stays valid far longer.
+- **Under load a newer directory can be stored late:** up to 19.5 minutes after it began to arrive, seen once. A save waits up to 5 minutes for relay descriptors that no cache has, and takes 5 minutes itself. Until it is done, a restart loads the older directory and asks for a newer one.
+- **A directory in use that is due does not fetch its last missing relay descriptors any more**; its replacement brings its own list. This was shown in a host test; on the desk only once, in a case that did not count.
+- **The region in the worst case:** 7.0 MB of 8.0 MB at a full refresh with three more onion streams open (0.172.0: 7.3 MB, with other streams).
+- The other points of 35.5 still hold.

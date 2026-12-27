@@ -1,0 +1,2373 @@
+diff --git a/crates/arti-client/src/client.rs b/crates/arti-client/src/client.rs
+index 78716952..e5edb1c3 100644
+--- a/crates/arti-client/src/client.rs
++++ b/crates/arti-client/src/client.rs
+@@ -1117,6 +1117,12 @@ impl<R: Runtime> TorClient<R> {
+         self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_guards_same())
+     }
+ 
++    /// #175 LAB: Arti's circuit times (see `tor_circmgr`): counts and a time only.
++    #[cfg(feature = "lab-obs")]
++    pub fn lab_times(&self) -> Option<(usize, bool, std::time::Duration)> {
++        self.client.running_inner("lab times").ok().map(|r| r.circmgr.lab_times())
++    }
++
+     /// #105: how many primary Guards Arti keeps (None before `lab_construct`).
+     pub fn lab_primary_guards(&self) -> Option<usize> {
+         self.client.running_inner("lab guards").ok().map(|r| r.guardmgr.lab_primary_total())
+diff --git a/crates/tor-circmgr/src/hspool.rs b/crates/tor-circmgr/src/hspool.rs
+index a55449b5..73b19a3f 100644
+--- a/crates/tor-circmgr/src/hspool.rs
++++ b/crates/tor-circmgr/src/hspool.rs
+@@ -349,6 +349,12 @@ impl<R: Runtime> HsCircPool<R> {
+         self.0.estimate_timeout(timeout_action)
+     }
+ 
++    /// #175: circuit times seen (Arti needs 100), whether its first times are still in use,
++    /// and the time allowed for a three-hop circuit now.
++    pub fn lab_times(&self) -> (usize, bool, std::time::Duration) {
++        self.0.circmgr.lab_times()
++    }
++
+     /// Launch the periodic daemon tasks required by the manager to function properly.
+     ///
+     /// Returns a set of [`TaskHandle`]s that can be used to manage the daemon tasks.
+diff --git a/crates/tor-circmgr/src/lib.rs b/crates/tor-circmgr/src/lib.rs
+index a1acef05..94c501bb 100644
+--- a/crates/tor-circmgr/src/lib.rs
++++ b/crates/tor-circmgr/src/lib.rs
+@@ -354,6 +354,12 @@ impl<R: Runtime> CircMgr<R> {
+         self.0.store_persistent_state()
+     }
+ 
++    /// #175: circuit times seen (Arti needs 100), whether its first times are still in use,
++    /// and the time allowed for a three-hop circuit now.
++    pub fn lab_times(&self) -> (usize, bool, std::time::Duration) {
++        self.0.lab_times()
++    }
++
+     /// #105 LAB: the vanguard mode in use (0 disabled, 1 lite, 2 full).
+     pub fn lab_vanguard_mode(&self) -> u8 {
+         self.0.lab_vanguard_mode()
+@@ -1111,6 +1117,7 @@ impl<B: AbstractTunnelBuilder<R> + 'static, R: Runtime> CircMgrInner<B, R> {
+     /// (This will check whether the netdir is missing any primary guard
+     /// microdescriptors)
+     pub(crate) fn netdir_is_sufficient(&self, netdir: &NetDir) -> bool {
++        let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::GUARDS); // #175 LAB
+         self.mgr
+             .peek_builder()
+             .guardmgr()
+@@ -1126,6 +1133,11 @@ impl<B: AbstractTunnelBuilder<R> + 'static, R: Runtime> CircMgrInner<B, R> {
+         timeout
+     }
+ 
++    /// #175: see [`HsCircPool::lab_times`](crate::hspool::HsCircPool::lab_times).
++    pub(crate) fn lab_times(&self) -> (usize, bool, std::time::Duration) {
++        self.mgr.peek_builder().estimator().lab_times()
++    }
++
+     /// Internal implementation for [`CircMgr::builder`].
+     pub(crate) fn builder(&self) -> &B {
+         self.mgr.peek_builder()
+diff --git a/crates/tor-circmgr/src/timeouts.rs b/crates/tor-circmgr/src/timeouts.rs
+index fa319e4d..bd672fa2 100644
+--- a/crates/tor-circmgr/src/timeouts.rs
++++ b/crates/tor-circmgr/src/timeouts.rs
+@@ -63,6 +63,11 @@ pub(crate) trait TimeoutEstimator {
+     ///
+     /// TODO: change the type used for the state.
+     fn build_state(&mut self) -> Option<pareto::ParetoTimeoutState>;
++
++    /// #175: circuit times seen so far.
++    fn lab_seen(&self) -> usize {
++        0
++    }
+ }
+ 
+ /// A possible action for which we can try to estimate a timeout.
+@@ -113,6 +118,12 @@ pub enum Action {
+ }
+ 
+ impl Action {
++    /// #175 LAB: how long this takes if a three-hop circuit takes `base` (tests).
++    #[cfg(feature = "testing")]
++    pub fn lab_scaled(&self, base: Duration) -> Duration {
++        let three = Action::BuildCircuit { length: 3 }.timeout_scale() as f64;
++        base.mul_f64(self.timeout_scale() as f64 / three)
++    }
+     /// Compute a scaling factor for a given `Action`
+     ///
+     /// These values are arbitrary numbers such that if the correct
+diff --git a/crates/tor-circmgr/src/timeouts/estimator.rs b/crates/tor-circmgr/src/timeouts/estimator.rs
+index 99cd0582..a97fa5f1 100644
+--- a/crates/tor-circmgr/src/timeouts/estimator.rs
++++ b/crates/tor-circmgr/src/timeouts/estimator.rs
+@@ -100,6 +100,13 @@ impl Estimator {
+         inner.timeouts(action)
+     }
+ 
++    /// #175: circuit times seen, whether they are still being learned (Arti's first times
++    /// are in use), and the time allowed for a three-hop circuit now.
++    pub(crate) fn lab_times(&self) -> (usize, bool, Duration) {
++        let mut inner = self.inner.lock().expect("Timeout estimator lock poisoned.");
++        (inner.lab_seen(), inner.learning_timeouts(), inner.timeouts(&Action::BuildCircuit { length: 3 }).0)
++    }
++
+     /// Return true if we're currently trying to learn more timeouts
+     /// by launching testing circuits.
+     pub(crate) fn learning_timeouts(&self) -> bool {
+@@ -116,6 +123,10 @@ impl Estimator {
+ 
+     /// Store any state associated with this timeout estimator into `storage`.
+     pub(crate) fn save_state(&self, storage: &TimeoutStateHandle) -> crate::Result<()> {
++        // #175 LAB: a test that began without the stored times leaves them as they are.
++        if tor_llcrypto::lab_prof::hs175::unlearned() {
++            return Ok(());
++        }
+         let state = {
+             let mut inner = self.inner.lock().expect("Timeout estimator lock poisoned.");
+             inner.build_state()
+@@ -147,6 +158,8 @@ fn estimator_from_storage(
+     storage: &TimeoutStateHandle,
+ ) -> (bool, Box<dyn TimeoutEstimator + Send + 'static>) {
+     let state = match storage.load() {
++        // #175 LAB: as on a new device.
++        Ok(_) if tor_llcrypto::lab_prof::hs175::unlearned() => ParetoTimeoutState::default(),
+         Ok(Some(v)) => v,
+         Ok(None) => ParetoTimeoutState::default(),
+         Err(e) => {
+diff --git a/crates/tor-circmgr/src/timeouts/pareto.rs b/crates/tor-circmgr/src/timeouts/pareto.rs
+index 436fa6bb..bd8de593 100644
+--- a/crates/tor-circmgr/src/timeouts/pareto.rs
++++ b/crates/tor-circmgr/src/timeouts/pareto.rs
+@@ -642,6 +642,10 @@ impl super::TimeoutEstimator for ParetoTimeoutEstimator {
+         self.p.use_estimates && self.history.n_times() < usize::from(self.p.min_observations)
+     }
+ 
++    fn lab_seen(&self) -> usize {
++        self.history.n_times()
++    }
++
+     fn build_state(&mut self) -> Option<ParetoTimeoutState> {
+         let cur_timeout = MsecDuration::new_saturating(&self.base_timeouts().0);
+         Some(ParetoTimeoutState {
+diff --git a/crates/tor-dirmgr/src/bootstrap.rs b/crates/tor-dirmgr/src/bootstrap.rs
+index b00c31db..94cd92b1 100644
+--- a/crates/tor-dirmgr/src/bootstrap.rs
++++ b/crates/tor-dirmgr/src/bootstrap.rs
+@@ -402,6 +402,8 @@ enum DownloadOutcome {
+     DownloadFailed,
+     /// The directory being downloaded is outdated.
+     DirectoryOutdated,
++    /// LAB #175: the same, but it is in use: its state was not reset (see [`lab_in_use`]).
++    RefreshDue,
+     /// The download attempt was successful, and the result has been applied to
+     /// the state.
+     Applied,
+@@ -452,6 +454,7 @@ async fn perform_download<R: Runtime>(
+                 // example) we're downloading the last few
+                 // microdescriptors on a consensus that now
+                 // we're ready to replace.
++                if lab_in_use(&**state, attempt_id) { return Ok(DownloadOutcome::RefreshDue); }
+                 info!(attempt=%attempt_id, "Directory being fetched is now outdated; resetting download state.");
+                 reset(state);
+                 return Ok(DownloadOutcome::DirectoryOutdated);
+@@ -589,6 +592,12 @@ async fn fetch_single<R: Runtime>(
+     note_request_outcome(&circmgr, &outcome);
+     tor_llcrypto::lab_prof::event("fetch_end", kind, outcome.as_ref().map_or(0, |r| u64::from(r.status_code())));
+ 
++    // #175 LAB: what each cache answered to a consensus request (a body's age follows, in `refuse_stale`).
++    if kind == 0 {
++        let (status, cache) = outcome.as_ref().map_or((0, None), |r| (r.status_code(), r.source().map(crate::lab::cache_index)));
++        crate::lab::answer(crate::lab::Answer { cache, status, newer_s: None });
++    }
++
+     let resource = outcome?;
+     Ok((request, resource))
+ }
+@@ -1337,18 +1346,23 @@ pub(crate) async fn download<R: Runtime>(
+ 
+                 now = upgrade_weak_ref(&dirmgr)?.runtime.wallclock();
+                 if now >= reset_time {
++                    if lab_in_use(&**state, attempt_id) { return Ok(()); }
+                     info!(attempt=%attempt_id, "Directory being fetched is now outdated; resetting download state.");
+                     reset(state);
+                     continue 'next_state;
+                 }
+             }
+ 
++            // LAB #175: due before the first request for what it lacks (a start with an older directory).
++            if now >= reset_time && lab_in_use(&**state, attempt_id) { return Ok(()); }
++
+             info!(attempt=%attempt_id, "{}: {}", attempt + 1, state.describe());
+             match perform_download(attempt_id, &dirmgr, &mut now, parallelism, schedule, state, tx_usable)
+                 .await?
+             {
+                 DownloadOutcome::DownloadFailed => continue 'next_state,
+                 DownloadOutcome::DirectoryOutdated => continue 'next_attempt,
++                DownloadOutcome::RefreshDue => return Ok(()),
+                 DownloadOutcome::Applied => {}
+             }
+ 
+@@ -1381,6 +1395,22 @@ pub(crate) async fn download<R: Runtime>(
+     }
+ }
+ 
++/// LAB #175: the directory is due for its replacement while it still lacks some
++/// microdescriptors. Stock resets its state on the spot and asks for a new consensus from
++/// inside this download. If the directory is in use, the download ends here instead, as a
++/// complete one's does: its replacement is then a refresh like any other, begun by the
++/// download loop, which holds one that can wait (`lab::first`, `lab::START_WORK`) and lets
++/// it take turns with a save. (r175e: this way round them all a refresh ran beside the
++/// start's first connection, beside its save and with the start's memory still held.)
++fn lab_in_use(state: &dyn DirState, attempt_id: AttemptId) -> bool {
++    let in_use = state.is_ready(Readiness::Usable);
++    if in_use {
++        info!(attempt=%attempt_id, "The directory in use is due for its replacement; what it lacks is not fetched any more.");
++        crate::lab::GIVEN_UP.store(true, std::sync::atomic::Ordering::Relaxed);
++    }
++    in_use
++}
++
+ /// Replace `state` with `state.reset()`.
+ fn reset(state: &mut Box<dyn DirState>) {
+     let cur_state = std::mem::replace(state, Box::new(PoisonedState));
+@@ -1677,6 +1707,46 @@ mod test {
+         });
+     }
+ 
++    /// #175: a directory in use that lacks microdescriptors when its replacement is due: the
++    /// download ends without a request and without a reset of its own; the loop goes on with
++    /// a refresh. One that is not usable is replaced at once, as in stock.
++    #[test]
++    fn a_due_directory_in_use_ends_its_download_175() {
++        #[derive(Debug)]
++        struct Due { usable: bool, resets: Arc<std::sync::atomic::AtomicUsize>, due: SystemTime }
++        impl DirState for Due {
++            fn describe(&self) -> String { "due".into() }
++            fn bootstrap_progress(&self) -> crate::event::DirProgress { Default::default() }
++            fn is_ready(&self, r: Readiness) -> bool { matches!(r, Readiness::Usable) && self.usable }
++            fn can_advance(&self) -> bool { false }
++            fn missing_docs(&self) -> Vec<DocId> { vec![DocId::Microdesc(H1)] }
++            fn add_from_cache(&mut self, _: HashMap<DocId, DocumentText>, _: &mut bool) -> Result<()> { Ok(()) }
++            fn add_from_download(&mut self, _: &str, _: &ClientRequest, _: DocSource, _: Option<&Mutex<DynStore>>, _: &mut bool) -> Result<()> { Ok(()) }
++            fn dl_config(&self) -> DownloadSchedule { DownloadSchedule::default() }
++            fn advance(self: Box<Self>) -> Box<dyn DirState> { self }
++            fn reset_time(&self) -> Option<SystemTime> { Some(self.due) }
++            fn reset(mut self: Box<Self>) -> Box<dyn DirState> {
++                self.resets.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++                // The next one is a usable directory again.
++                self.usable = true;
++                self
++            }
++        }
++        tor_rtcompat::test_with_one_runtime!(|rt| async {
++            let due = rt.wallclock() - Duration::from_secs(60);
++            let (_tempdir, mgr) = new_mgr(rt.clone());
++            let (mut schedule, _handle) = TaskSchedule::new(rt);
++            let mgr = Arc::new(mgr);
++            let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
++            let mut state: Box<dyn DirState> = Box::new(Due { usable: true, resets: resets.clone(), due });
++            crate::lab::GIVEN_UP.store(false, std::sync::atomic::Ordering::Relaxed);
++            super::download(Arc::downgrade(&mgr), &mut state, &mut schedule, AttemptId::next(), &mut None).await.unwrap();
++            assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 0, "reset inside the download: no hold, no turn");
++            assert!(crate::lab::GIVEN_UP.load(std::sync::atomic::Ordering::Relaxed), "the start's work would wait for them");
++            assert!(state.reset_time().unwrap() <= due, "the loop finds it due");
++        });
++    }
++
+     #[test]
+     fn partly_in_cache() {
+         // Let's try bootstrapping with all of phase1 and part of
+diff --git a/crates/tor-dirmgr/src/lib.rs b/crates/tor-dirmgr/src/lib.rs
+index 3c3ee289..e0fee4bc 100644
+--- a/crates/tor-dirmgr/src/lib.rs
++++ b/crates/tor-dirmgr/src/lib.rs
+@@ -839,7 +839,9 @@ impl<R: Runtime> DirMgr<R> {
+             }
+ 
+             drop(refreshing.take());
+-            let reset_at = state.reset_time();
++            let mut reset_at = state.reset_time();
++            // #175 LAB: a test start whose refresh is due at once.
++            if lab::take_due_now() { reset_at = reset_at.map(|_| dirmgr_now(&weak)).transpose()?; }
+             match reset_at {
+                 Some(t) => {
+                     trace!("Sleeping until {}", time::OffsetDateTime::from(t));
+@@ -870,6 +872,16 @@ impl<R: Runtime> DirMgr<R> {
+                 }
+                 if held { lab::hold_ended(t0.elapsed()); }
+             }
++            // #175: a refresh that can wait does not run beside the start's first connection:
++            // it waits here, before its request and holding nothing (so neither for nor
++            // against a save's turn), until that connection stands or the limit is reached.
++            {
++                let mut hold = lab::first::Hold::default();
++                while let Some(pause) = hold.poll(Self::lab_refresh_urgent(&weak)?) {
++                    schedule.sleep(pause).await?;
++                    bootstrap::lab_stopped()?;
++                }
++            }
+             // #172: never beside a save: the refresh waits here for a running one, before
+             // its request and holding nothing, and no save begins until it is done.
+             drop(refreshing.take());
+@@ -883,6 +895,7 @@ impl<R: Runtime> DirMgr<R> {
+                     bootstrap::lab_stopped()?;
+                 };
+             }
++            lab::refresh_begins();
+             attempt_id = bootstrap::AttemptId::next();
+             trace!(attempt=%attempt_id, "Beginning new attempt to bootstrap directory");
+             state = state.reset();
+@@ -890,6 +903,7 @@ impl<R: Runtime> DirMgr<R> {
+     }
+ 
+     /// #172: whether the refresh due now cannot wait (see [`lab::refresh_urgent`]).
++    // (`dirmgr_now` below: the wall clock of a manager that may be gone.)
+     fn lab_refresh_urgent(weak: &Weak<Self>) -> Result<bool> {
+         let dirmgr = upgrade_weak_ref(weak)?;
+         let life = dirmgr.netdir.get().map(|nd| (nd.lifetime().valid_after(), nd.lifetime().valid_until()));
+@@ -1337,6 +1351,7 @@ impl<R: Runtime> DirMgr<R> {
+                     let cfg = self.config.get();
+                     let mut netdir = netdir.take().expect("AttemptReplace had None");
+                     netdir.replace_overridden_parameters(&cfg.override_net_params);
++                    lab::note_in_use(netdir.lifetime().valid_after());
+                     self.netdir.replace(netdir);
+                     self.events.publish(DirEvent::NewConsensus);
+                     self.events.publish(DirEvent::NewDescriptors);
+@@ -1842,6 +1857,11 @@ replacement line
+     }
+ }
+ 
++/// #175: the wall clock of a directory manager that may be gone.
++fn dirmgr_now<R: Runtime>(weak: &Weak<DirMgr<R>>) -> Result<std::time::SystemTime> {
++    Ok(upgrade_weak_ref(weak)?.runtime.wallclock())
++}
++
+ /// #082 laboratory observation: consensus downloads as full documents or diffs.
+ pub mod lab {
+     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+@@ -1898,6 +1918,239 @@ pub mod lab {
+     }
+     pub(crate) fn take_force_full() -> bool { FORCE_FULL.swap(false, Relaxed) }
+ 
++    /// #175: the refresh that begins now answers every request made until now.
++    pub(crate) fn take_nudge() -> bool { NUDGE.swap(false, Relaxed) }
++
++    /// #175 LAB: the next start's first refresh is due at once (one start).
++    static DUE_NOW: AtomicBool = AtomicBool::new(false);
++    /// #175 LAB: see [`DUE_NOW`].
++    pub fn set_due_now(on: bool) { DUE_NOW.store(on, Relaxed); }
++    pub(crate) fn take_due_now() -> bool { DUE_NOW.swap(false, Relaxed) }
++
++    /// #175: a start's first connection goes before a refresh that can wait. Under a busy
++    /// device a refresh takes the CPU the connection's TLS handshake needs, and a relay
++    /// gives a handshake up after 60 s (#174: four of five such starts). The device says
++    /// when the start begins, when it is READY and when a connection stands.
++    pub mod first {
++        use std::sync::{Mutex, MutexGuard};
++        use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
++        use std::time::{Duration, Instant};
++
++        /// The longest a refresh is held after READY (120 s less two looks of a busy device).
++        pub const LIMIT: Duration = Duration::from_secs(118);
++        /// One look's pause.
++        const LOOK: Duration = Duration::from_millis(250);
++
++        /// Why a held refresh went on.
++        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
++        pub enum End {
++            /// A connection stands.
++            Stands,
++            /// [`LIMIT`] after READY (or the longest wait for READY).
++            Limit,
++            /// The directory in use cannot wait any more.
++            Urgent,
++            /// The session ended.
++            Stopped,
++        }
++        /// A hold that ended: how long it was, when after READY (ms; none before it), why.
++        #[derive(Clone, Copy, Debug)]
++        pub struct Held { pub waited_ms: u32, pub after_ready_ms: Option<u32>, pub end: End }
++
++        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
++        enum Phase {
++            /// No start is followed, or its connection stands: nothing is held.
++            Free,
++            /// A start since then, not READY yet.
++            Starting(Instant),
++            /// READY since then, no connection stands yet.
++            Ready(Instant),
++        }
++        struct State { phase: Phase, ready: Option<Instant>, last: Option<Held> }
++        static STATE: Mutex<State> = Mutex::new(State { phase: Phase::Free, ready: None, last: None });
++        fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|p| p.into_inner()) }
++        fn ms(d: Duration) -> u32 { u32::try_from(d.as_millis()).unwrap_or(u32::MAX) }
++
++        /// LAB: starts hold nothing (as before #175).
++        static OFF: AtomicBool = AtomicBool::new(false);
++        /// LAB: see [`OFF`]; from the next start on.
++        pub fn set_off(off: bool) { OFF.store(off, Relaxed); }
++
++        /// A start begins.
++        pub fn begin() {
++            super::GIVEN_UP.store(false, Relaxed);
++            let mut s = state();
++            s.phase = if OFF.load(Relaxed) { Phase::Free } else { Phase::Starting(Instant::now()) };
++            s.ready = None;
++            s.last = None;
++        }
++        /// The start is READY: the limit counts from here.
++        pub fn ready() {
++            let mut s = state();
++            let now = Instant::now();
++            s.ready = Some(now);
++            if matches!(s.phase, Phase::Starting(_)) { s.phase = Phase::Ready(now); }
++        }
++        /// Whether the device should look for a connection that stands.
++        pub fn waits() -> bool { matches!(state().phase, Phase::Ready(_)) }
++        /// A connection stands: a refresh may begin.
++        pub fn stands() { state().phase = Phase::Free; }
++        /// The session ends.
++        pub fn end() { state().phase = Phase::Free; }
++        /// The last hold that ended, once.
++        pub fn take_held() -> Option<Held> { state().last.take() }
++        /// Whether a refresh is held now.
++        static HOLDING: AtomicBool = AtomicBool::new(false);
++        pub fn holding() -> bool { HOLDING.load(Relaxed) }
++
++        /// How long a refresh that can wait still waits, by the phase and the time now.
++        fn left(phase: Phase, now: Instant) -> Option<Duration> {
++            let (since, most) = match phase {
++                Phase::Free => return None,
++                Phase::Starting(t) => (t, super::START_HOLD_MAX),
++                Phase::Ready(t) => (t, LIMIT),
++            };
++            most.checked_sub(now.saturating_duration_since(since)).filter(|d| !d.is_zero())
++        }
++
++        /// A refresh that is due (see [`Hold::poll`]).
++        #[derive(Default)]
++        pub struct Hold { since: Option<Instant> }
++        impl Hold {
++            /// The pause before the next look, or `None`: the refresh goes on. It holds no
++            /// lock and no turn between two looks.
++            pub fn poll(&mut self, urgent: bool) -> Option<Duration> {
++                let now = Instant::now();
++                let mut s = state();
++                match left(s.phase, now) {
++                    Some(left) if !urgent => {
++                        self.since.get_or_insert(now);
++                        HOLDING.store(true, Relaxed);
++                        Some(left.min(LOOK))
++                    }
++                    more => {
++                        let end = if s.phase == Phase::Free { End::Stands } else if more.is_none() { End::Limit } else { End::Urgent };
++                        self.over(&mut s, now, end);
++                        None
++                    }
++                }
++            }
++            fn over(&mut self, s: &mut State, now: Instant, end: End) {
++                let Some(t) = self.since.take() else { return };
++                HOLDING.store(false, Relaxed);
++                s.last = Some(Held { waited_ms: ms(now.saturating_duration_since(t)),
++                                     after_ready_ms: s.ready.map(|r| ms(now.saturating_duration_since(r))), end });
++            }
++        }
++        impl Drop for Hold {
++            /// Dropped while it still waits: a stop ended the download loop.
++            fn drop(&mut self) {
++                if self.since.is_some() { self.over(&mut state(), Instant::now(), End::Stopped); }
++            }
++        }
++
++        #[cfg(test)]
++        mod test {
++            use super::*;
++            /// One after the other: one process-wide state.
++            static ONE: Mutex<()> = Mutex::new(());
++            fn one() -> MutexGuard<'static, ()> { ONE.lock().unwrap_or_else(|p| p.into_inner()) }
++
++            #[test]
++            fn a_refresh_waits_for_the_first_connection_175() {
++                let _g = one();
++                begin();
++                let mut h = Hold::default();
++                assert!(h.poll(false).is_some(), "began beside the start");
++                assert!(holding());
++                ready();
++                assert!(waits());
++                assert!(h.poll(false).is_some_and(|d| d <= LOOK), "began beside the first connection");
++                stands();
++                assert!(!waits());
++                assert!(h.poll(false).is_none(), "the connection stands");
++                let held = take_held().unwrap();
++                assert!(held.end == End::Stands && held.after_ready_ms.is_some() && !holding());
++                assert!(take_held().is_none(), "reported once");
++                // Later refreshes of the session are never held, and leave no report.
++                assert!(Hold::default().poll(false).is_none() && take_held().is_none());
++            }
++
++            #[test]
++            fn an_urgent_refresh_is_never_held_175() {
++                let _g = one();
++                begin();
++                assert!(Hold::default().poll(true).is_none());
++                ready();
++                assert!(Hold::default().poll(true).is_none());
++                assert!(take_held().is_none(), "it did not wait");
++                let mut h = Hold::default();
++                assert!(h.poll(false).is_some());
++                assert!(h.poll(true).is_none(), "urgent meanwhile");
++                assert_eq!(take_held().unwrap().end, End::Urgent);
++                end();
++            }
++
++            #[test]
++            fn the_hold_has_a_limit_and_ends_at_a_stop_175() {
++                let _g = one();
++                let t = Instant::now();
++                assert!(LIMIT <= Duration::from_secs(120));
++                assert_eq!(left(Phase::Free, t), None);
++                assert_eq!(left(Phase::Ready(t), t + Duration::from_secs(100)), Some(LIMIT - Duration::from_secs(100)));
++                assert_eq!(left(Phase::Ready(t), t + LIMIT), None);
++                assert_eq!(left(Phase::Starting(t), t + super::super::START_HOLD_MAX), None);
++                begin();
++                ready();
++                let mut h = Hold::default();
++                assert!(h.poll(false).is_some());
++                drop(h);
++                assert_eq!(take_held().unwrap().end, End::Stopped);
++                end();
++                assert!(Hold::default().poll(false).is_none(), "the next session is not held by the last one");
++            }
++
++            #[test]
++            fn the_lab_switch_holds_nothing_175() {
++                let _g = one();
++                set_off(true);
++                begin();
++                set_off(false);
++                ready();
++                assert!(!waits() && Hold::default().poll(false).is_none());
++            }
++
++            /// The download loop asks here before its save's turn, and a stop ends the wait.
++            #[test]
++            fn the_loop_waits_before_its_turn_175() {
++                let f = include_str!("lib.rs");
++                let f = &f[..f.find("fn lab_refresh_urgent").unwrap()];
++                let hold = f.find("lab::first::Hold::default()").expect("the loop does not hold");
++                assert!(hold < f.find("gate::refresh_wait()").unwrap());
++                assert!(f[hold..].find("bootstrap::lab_stopped()?").unwrap() < f[hold..].find("gate::refresh_wait()").unwrap());
++                assert!(f[f.find("gate::refresh_wait()").unwrap()..].contains("lab::refresh_begins()"));
++            }
++        }
++    }
++
++    /// #175 LAB: one cache's answer to a consensus request: the cache's index (as
++    /// [`note_consensus_source`] counts them), the HTTP status (0: no answer) and, for a
++    /// consensus that came, its valid-after less that of the directory in use (seconds).
++    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
++    pub struct Answer { pub cache: Option<u32>, pub status: u16, pub newer_s: Option<i64> }
++    static ANSWER_ROW: std::sync::OnceLock<fn(Answer)> = std::sync::OnceLock::new();
++    /// #175 LAB: a row for every such answer (once).
++    pub fn set_answer_row(f: fn(Answer)) { let _ = ANSWER_ROW.set(f); }
++    pub(crate) fn answer(a: Answer) { if let Some(f) = ANSWER_ROW.get() { f(a); } }
++    /// #175 LAB: the valid-after of the directory in use (Unix seconds; 0: none).
++    static IN_USE_VA: AtomicU32 = AtomicU32::new(0);
++    fn unix_s(t: std::time::SystemTime) -> i64 { t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
++    pub(crate) fn note_in_use(va: std::time::SystemTime) { IN_USE_VA.store(unix_s(va) as u32, Relaxed); }
++    /// How much newer than the directory in use (negative: older; `None`: none in use).
++    pub(crate) fn newer_by(va: std::time::SystemTime) -> Option<i64> {
++        Some(i64::from(IN_USE_VA.load(Relaxed))).filter(|v| *v != 0).map(|v| unix_s(va) - v)
++    }
++
+     /// #088 lab switch: wake the download loop now for an ordinary update
+     /// (a diff when the store has a base), without forcing a full document.
+     pub fn force_update() {
+@@ -1981,6 +2234,22 @@ pub mod lab {
+     /// refusal) waits for it, at most [`START_HOLD_MAX`] (the consensus in use
+     /// stays valid far longer). The download itself is stock Arti's.
+     pub static START_WORK: AtomicBool = AtomicBool::new(false);
++    /// #175: the microdescriptors the directory in use still lacks are not fetched any more
++    /// (it is due for its replacement): the start's work does not wait for them. Cleared
++    /// when a refresh or a start begins.
++    pub static GIVEN_UP: AtomicBool = AtomicBool::new(false);
++    /// #158: the read-back cache of a refresh's body (a start's is 2 MiB: no directory is live yet).
++    pub const REFRESH_BODY_CACHE: usize = 512 * 1024;
++    /// #175: a refresh begins now, whatever let it go on. One asked for while it waited is
++    /// this one, and its body is decoded with the refresh's cache even if the start's work
++    /// is not released yet: a refresh that has waited [`START_HOLD_MAX`] goes on without the
++    /// release (r175e: a start's save of 303 s; the decoder held 2.1 MB beside the live
++    /// directory, 71 blocks were refused).
++    pub fn refresh_begins() {
++        take_nudge();
++        GIVEN_UP.store(false, Relaxed);
++        dirclient_card::set_cache(REFRESH_BODY_CACHE);
++    }
+     /// #153 lab: the longest a refresh waits for the start's work.
+     pub const START_HOLD_MAX: std::time::Duration = std::time::Duration::from_secs(300);
+     /// #153 lab: [refreshes that waited, the last wait (ms), waits that reached the cap].
+@@ -2006,6 +2275,18 @@ pub mod lab {
+         if waited >= START_HOLD_MAX { START_HELD[2].fetch_add(1, Relaxed); }
+     }
+     #[cfg(test)]
++    mod cache_175 {
++        use super::*;
++        /// #175: the start's work is still live when the refresh's wait reaches its limit:
++        /// the body does not get the start's cache.
++        #[test]
++        fn a_refresh_past_the_limit_has_its_own_cache_175() {
++            dirclient_card::set_cache(2 << 20);
++            refresh_begins();
++            assert_eq!(dirclient_card::cache(), REFRESH_BODY_CACHE);
++        }
++    }
++    #[cfg(test)]
+     mod hold_156 {
+         use super::*;
+         /// The release row (read the moment the start's work ends) sees the held refresh.
+@@ -2146,18 +2427,19 @@ pub mod lab {
+     /// #100: the index of the cache that served a consensus (0 = the first
+     /// one seen in this process), as a timeline event. No identity leaves.
+     pub(crate) fn note_consensus_source(source: &tor_dirclient::SourceInfo) {
++        tor_llcrypto::lab_prof::event("cons_source", u64::from(cache_index(source)), 0);
++    }
++    /// #100: the cache's index (see [`note_consensus_source`]).
++    pub(crate) fn cache_index(source: &tor_dirclient::SourceInfo) -> u32 {
+         use std::hash::{Hash, Hasher};
+         let mut h = std::collections::hash_map::DefaultHasher::new();
+         format!("{:?}", source.cache_id()).hash(&mut h);
+         let key = h.finish();
+-        let idx = {
+-            let mut v = CONS_SOURCES.lock().unwrap_or_else(|p| p.into_inner());
+-            match v.iter().position(|k| *k == key) {
+-                Some(i) => i,
+-                None => { v.push(key); v.len() - 1 }
+-            }
+-        };
+-        tor_llcrypto::lab_prof::event("cons_source", idx as u64, 0);
++        let mut v = CONS_SOURCES.lock().unwrap_or_else(|p| p.into_inner());
++        (match v.iter().position(|k| *k == key) {
++            Some(i) => i,
++            None => { v.push(key); v.len() - 1 }
++        }) as u32
+     }
+ 
+     /// #100: stale consensuses refused under the current floor.
+@@ -2167,6 +2449,8 @@ pub mod lab {
+ 
+     /// #100: whether a downloaded consensus with this valid-after is refused now.
+     pub(crate) fn refuse_stale(valid_after: std::time::SystemTime) -> bool {
++        // #175 LAB: every downloaded consensus comes by here (its request's row has the cache).
++        answer(Answer { cache: None, status: 200, newer_s: newer_by(valid_after) });
+         with_floor(|fl, refused| {
+             let Some(floor) = *fl.lock().unwrap_or_else(|p| p.into_inner()) else { return false };
+             let va = valid_after.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+diff --git a/crates/tor-dirmgr/src/storage/lab_snapshot.rs b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+index 458d689a..3f2b4589 100644
+--- a/crates/tor-dirmgr/src/storage/lab_snapshot.rs
++++ b/crates/tor-dirmgr/src/storage/lab_snapshot.rs
+@@ -546,8 +546,9 @@ pub struct SnapMd {
+ }
+ 
+ /// LAB #133: elements per chunk of a [`ChunkVec`] (`SnapMd` is 64 B on the board:
+-/// 65,536 B a chunk).
+-pub const SNAP_CHUNK: usize = 1024;
++/// 65,536 B a chunk). LAB #175: 256 (16,384 B): ten blocks of 64 KiB had no place for more
++/// than ten minutes in a region with 2.5 MB free after a full refresh.
++pub const SNAP_CHUNK: usize = 256;
+ 
+ /// LAB #169: comparisons or moves of a sort between two looks at a stop (a
+ /// divisor of [`SNAP_CHUNK`]).
+diff --git a/crates/tor-hsclient/src/connect.rs b/crates/tor-hsclient/src/connect.rs
+index 6eb44ff8..532a5750 100644
+--- a/crates/tor-hsclient/src/connect.rs
++++ b/crates/tor-hsclient/src/connect.rs
+@@ -91,6 +91,9 @@ pub struct Data {
+     ///
+     /// Any HsDir that does not have an entry in this map can be requeried.
+     hsdirs: DataHsDirs,
++
++    /// #175 LAB: this service's entry in the table of open steps (0: none yet).
++    lab_id: u32,
+ }
+ 
+ /// An onion service descriptor and its associated HsBlindId.
+@@ -176,17 +179,25 @@ pub(crate) async fn connect<R: Runtime>(
+     data: &mut Data,
+     secret_keys: HsClientSecretKeys,
+ ) -> Result<ClientOnionServiceDataTunnel, ConnError> {
+-    Context::new(
+-        &connector.runtime,
+-        &*connector.circpool,
+-        netdir,
+-        config,
+-        hsid,
+-        secret_keys,
+-        (),
+-    )?
+-    .connect(data)
+-    .await
++    // #175 LAB: the steps of this connection, for the transport's row.
++    let lab_id = data.lab_id;
++    crate::lab::run_begins(lab_id);
++    let r = async {
++        let mut cx = Context::new(
++            &connector.runtime,
++            &*connector.circpool,
++            netdir,
++            config,
++            hsid,
++            secret_keys,
++            (),
++        )?;
++        cx.lab_id = lab_id;
++        cx.connect(data).await
++    }
++    .await;
++    crate::lab::run_ends(lab_id, r.is_ok());
++    r
+ }
+ 
+ /// Common context for a single request to connect to a hidden service
+@@ -221,6 +232,8 @@ struct Context<'c, R: Runtime, M: MocksForConnect<R>> {
+     subcredential: Subcredential,
+     /// Mock data
+     mocks: M,
++    /// #175 LAB: the entry in the table of open steps (0: none).
++    lab_id: u32,
+ }
+ 
+ /// Details of an established rendezvous point
+@@ -437,6 +450,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+             runtime,
+             secret_keys,
+             mocks,
++            lab_id: 0,
+         })
+     }
+ 
+@@ -464,13 +478,13 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+         let mocks = self.mocks.clone();
+ 
+         crate::lab::note("connect", 0, 0);
+-        let desc = crate::lab::timed("desc_ensure", self
++        let desc = crate::lab::timed(self.lab_id, "desc_ensure", self
+             .descriptor_ensure(&mut data.desc, &mut data.hsdirs, None))
+             .await?;
+ 
+         mocks.test_got_desc(desc);
+ 
+-        let tunnel = match crate::lab::timed("intro_rend", self.intro_rend_connect(desc, &mut data.ipts)).await {
++        let tunnel = match crate::lab::timed(self.lab_id, "intro_rend", self.intro_rend_connect(desc, &mut data.ipts)).await {
+             Ok(tunnel) => tunnel,
+             Err(e) => {
+                 let is_intro_nack = |e| {
+@@ -671,7 +685,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+             // fecth from this HsDir again
+             recent_hsdirs.insert(hsdir, now + self.config.retry.hs_dir_requery_interval());
+ 
+-            match crate::lab::timed("desc_fetch", self.descriptor_fetch_attempt(relay, params)).await {
++            match crate::lab::timed(self.lab_id, "desc_fetch", self.descriptor_fetch_attempt(relay, params)).await {
+                 Ok(desc) => break desc,
+                 Err(error) => {
+                     if error.should_report_as_suspicious() {
+@@ -777,7 +791,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+             request.debug_request()
+         );
+ 
+-        let circuit = crate::lab::timed("desc_circ", self
++        let circuit = crate::lab::timed(self.lab_id, "desc_circ", self
+             .circpool
+             .m_get_or_launch_dir(&self.netdir, OwnedCircTarget::from_circ_target(hsdir)))
+             .await?;
+@@ -975,14 +989,14 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+                         return Ok(None);
+                     };
+ 
+-                    saved_rendezvous = Some(crate::lab::timed("rend_establish", self.establish_rendezvous()).await?);
++                    saved_rendezvous = Some(crate::lab::timed(self.lab_id, "rend_establish", self.establish_rendezvous()).await?);
+                 }
+ 
+                 let Some(ipt) = intro_attempts.next() else {
+                     return Ok(None);
+                 };
+                 let intro_index = ipt.intro_index;
+-                let is_single_onion_service = desc.is_single_onion_service();
++                let is_single_onion_service = self.mocks.test_single_onion(desc.is_single_onion_service());
+ 
+                 let proof_of_work = match pow_client.solve().await {
+                     Ok(solution) => solution,
+@@ -1015,7 +1029,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+                 );
+ 
+                 let (rendezvous, introduced) =
+-                    crate::lab::timed("introduce", self.exchange_introduce(desc, ipt, &mut saved_rendezvous, proof_of_work))
++                    crate::lab::timed(self.lab_id, "introduce", self.exchange_introduce(desc, ipt, &mut saved_rendezvous, proof_of_work))
+                     .await
+                     // TODO: Maybe try, once, to extend-and-reuse the intro circuit.
+                     //
+@@ -1037,7 +1051,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+                 let saved_rendezvous = (); // don't use `saved_rendezvous` any more, use rendezvous
+ 
+                 let rend_pt = rend_pt_identity_for_error(&rendezvous.rend_relay);
+-                let circ = crate::lab::timed("rend_complete", self.complete_rendezvous(ipt, rendezvous, introduced, is_single_onion_service))
++                let circ = crate::lab::timed(self.lab_id, "rend_complete", self.complete_rendezvous(ipt, rendezvous, introduced, is_single_onion_service))
+                     .await?;
+ 
+                 debug!(
+@@ -1106,7 +1120,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+     /// Applies timeouts as appropriate.
+     #[instrument(level = "trace", skip_all)]
+     async fn establish_rendezvous(&'c self) -> Result<Rendezvous<'c, R, M>, FAE> {
+-        let (rend_tunnel, rend_relay) = crate::lab::timed("rend_circ", self
++        let (rend_tunnel, rend_relay) = crate::lab::timed(self.lab_id, "rend_circ", self
+             .circpool
+             .m_get_or_launch_client_rend(&self.netdir))
+             .await
+@@ -1239,7 +1253,7 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+             &self.hsid, intro_index,
+         );
+ 
+-        let intro_circ = crate::lab::timed("intro_circ", self
++        let intro_circ = crate::lab::timed(self.lab_id, "intro_circ", self
+             .circpool
+             .m_get_or_launch_intro(
+                 &self.netdir,
+@@ -1509,9 +1523,23 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+             ),
+         ]);
+ 
++        // LAB #175: while the device has not learned its times, this one wait from a base of
++        // 10 s: an answer that never comes then leaves room for another try inside one open.
++        let rpt_ipt_timeout = answer_timeout(
++            rpt_ipt_timeout,
++            self.circpool.m_learning_timeouts() && !tor_llcrypto::lab_prof::hs175::stock_wait(),
++        );
++        // LAB #175: a test drops this answer: nothing is taken from it, the wait runs out.
++        let dropped = tor_llcrypto::lab_prof::hs175::drop_answer();
++        let answer = async {
++            if dropped {
++                futures::future::pending::<()>().await;
++            }
++            rendezvous.rend2_rx.recv(failed_map_err).await
++        };
+         let rend2_msg: Rendezvous2 = self
+             .runtime
+-            .timeout(rpt_ipt_timeout, rendezvous.rend2_rx.recv(failed_map_err))
++            .timeout(rpt_ipt_timeout, answer)
+             .await
+             .map_err(|_: TimeoutError| FAE::RendezvousCompletionTimeout {
+                 intro_index,
+@@ -1594,6 +1622,19 @@ impl<'c, R: Runtime, M: MocksForConnect<R>> Context<'c, R, M> {
+     }
+ }
+ 
++/// #175: how long to wait for the service's answer at the rendezvous point, given stock's
++/// time for it. Until Arti has seen 100 circuits its times come from 60 s for a three-hop
++/// circuit, and this wait allows for three circuits of the service: 195 s for a single-hop
++/// one, 485 s for another. One lost answer then outlasts any caller (the device gives an
++/// open 120 s). From 10 s for a three-hop circuit it is a sixth: 32.5 s and 80.8 s. The
++/// measured answers came within 1.8 s, on a busy device too. If Arti doubles its base after
++/// many failures, this doubles with it. Learned times are used as they are.
++fn answer_timeout(stock: Duration, learning: bool) -> Duration {
++    /// Arti's own first base (`default_thresholds`) over ours.
++    const SHORTER: u32 = 6;
++    if learning { stock / SHORTER } else { stock }
++}
++
+ /// Mocks used for testing `connect.rs`
+ ///
+ /// This is different to `MockableConnectorData`,
+@@ -1619,6 +1660,10 @@ trait MocksForConnect<R>: Clone {
+     fn test_got_tunnel(&self, _: &DataTunnel!(R, Self)) {}
+     /// Tell tests we have obtained and sorted the intros like this
+     fn test_got_ipts(&self, _: &[UsableIntroPt]) {}
++    /// #175 Tests: whether the service is a single-hop one.
++    fn test_single_onion(&self, real: bool) -> bool {
++        real
++    }
+ 
+     /// Return a random number generator
+     fn thread_rng(&self) -> Self::Rng;
+@@ -1673,6 +1718,11 @@ trait MockableCircPool<R> {
+ 
+     /// Estimate timeout
+     fn m_estimate_timeout(&self, action: &TimeoutsAction) -> Duration;
++
++    /// #175: whether these times are not learned yet (Arti's first ones).
++    fn m_learning_timeouts(&self) -> bool {
++        false
++    }
+ }
+ 
+ /// Mock for onion service client directory tunnel.
+@@ -1801,6 +1851,10 @@ impl<R: Runtime> MockableCircPool<R> for HsCircPool<R> {
+     ) -> tor_circmgr::Result<(Self::DataTunnel, Relay<'a>)> {
+         HsCircPool::get_or_launch_client_rend(self, netdir).await
+     }
++    fn m_learning_timeouts(&self) -> bool {
++        HsCircPool::lab_times(self).1
++    }
++
+     fn m_estimate_timeout(&self, action: &TimeoutsAction) -> Duration {
+         HsCircPool::estimate_timeout(self, action)
+     }
+@@ -1887,6 +1941,10 @@ impl MockableConnectorData for Data {
+     fn tunnel_is_ok(tunnel: &Self::DataTunnel) -> bool {
+         !tunnel.is_closed()
+     }
++
++    fn lab_id(&mut self) -> Option<&mut u32> {
++        Some(&mut self.lab_id)
++    }
+ }
+ 
+ /// Return an error if `desc` declares a set of parameters
+@@ -1942,6 +2000,16 @@ mod test {
+ 
+     #[derive(derive_more::Debug, Default)]
+     struct MocksGlobal {
++        /// #175: the service's next answers that never arrive.
++        drop_answers: usize,
++        /// #175: introductions made.
++        intros: usize,
++        /// #175: what a three-hop circuit is taken to need (`None`: every wait 10 s).
++        base: Option<Duration>,
++        /// #175: the device has not learned its times.
++        learning: bool,
++        /// #175: a single-hop service (`None`: as the descriptor says).
++        single: Option<bool>,
+         hsdirs_asked: Vec<OwnedCircTarget>,
+         got_desc: Option<HsDesc>,
+         #[debug(skip)]
+@@ -1978,6 +2046,10 @@ mod test {
+             testing_rng()
+         }
+ 
++        fn test_single_onion(&self, real: bool) -> bool {
++            self.mglobal.lock().unwrap().single.unwrap_or(real)
++        }
++
+         fn rendezvous_handshake(
+             &self,
+             _handshake_state: hs_ntor::HsNtorClientState,
+@@ -2021,8 +2093,15 @@ mod test {
+             Ok((self.clone(), rpt))
+         }
+ 
++        fn m_learning_timeouts(&self) -> bool {
++            self.mglobal.lock().unwrap().learning
++        }
++
+         fn m_estimate_timeout(&self, action: &TimeoutsAction) -> Duration {
+-            Duration::from_secs(10)
++            match self.mglobal.lock().unwrap().base {
++                Some(base) => action.lab_scaled(base),
++                None => Duration::from_secs(10),
++            }
+         }
+     }
+     #[async_trait]
+@@ -2089,7 +2168,7 @@ mod test {
+         }
+ 
+         fn m_num_own_hops(&self) -> tor_circmgr::Result<usize> {
+-            Ok(4)
++            Ok(3)
+         }
+     }
+ 
+@@ -2108,6 +2187,11 @@ mod test {
+                     let disp = reply_handler.handle_msg(reply.into()).unwrap();
+                     assert_eq!(disp, expected_disp);
+ 
++                    global.intros += 1;
++                    if global.drop_answers > 0 {
++                        global.drop_answers -= 1;
++                        return Ok(&());
++                    }
+                     // Mock the service's response
+                     let rendezvous = global
+                         .rendezvous
+@@ -2344,6 +2428,106 @@ mod test {
+         // TODO HS TESTS: continue with this
+     }
+ 
++    /// #175: a connector whose connections are made by this file's `connect`.
++    #[derive(Debug, Default)]
++    struct RealConnect(Data);
++    #[async_trait]
++    impl MockableConnectorData for RealConnect {
++        type DataTunnel = Mocks<()>;
++        type MockGlobalState = Mocks<()>;
++        async fn connect<R: Runtime>(
++            connector: &HsClientConnector<R, Self>,
++            netdir: Arc<NetDir>,
++            config: Arc<Config>,
++            hsid: HsId,
++            data: &mut Self,
++            secret_keys: HsClientSecretKeys,
++        ) -> Result<Self::DataTunnel, ConnError> {
++            let mocks = &connector.mock_for_state;
++            Context::new(&connector.runtime, mocks, netdir, config, hsid, secret_keys, mocks.clone())?.connect(&mut data.0).await
++        }
++        fn tunnel_is_ok(_tunnel: &Self::DataTunnel) -> bool {
++            true
++        }
++    }
++
++    /// #175: opens as the device makes them, each given up after 120 s, the next one 5 s
++    /// later, until one works: when each ended (s since the first began), whether it worked;
++    /// and the introductions made.
++    fn opens_until_one_works(learning: bool, single: bool, drop_answers: usize) -> (Vec<(u64, bool)>, usize) {
++        use tor_rtcompat::SleepProvider as _;
++        let out = Arc::new(Mutex::new(Vec::new()));
++        let mglobal = Arc::new(Mutex::new(MocksGlobal {
++            drop_answers,
++            base: Some(Duration::from_secs(if learning { 60 } else { 5 })),
++            learning,
++            single: Some(single),
++            intro_acks: vec![(IntroduceAck::new(IntroduceAckStatus::SUCCESS), MetaCellDisposition::ConversationFinished); 12],
++            ..Default::default()
++        }));
++        let mocks = Mocks { mglobal: mglobal.clone(), id: () };
++        let result = out.clone();
++        tor_rtmock::MockRuntime::test_with_various(|rt| {
++            let (mocks, out) = (mocks.clone(), out.clone());
++            async move {
++                if !out.lock().unwrap().is_empty() { return; } // one kind of runtime is enough
++                rt.jump_wallclock(humantime::parse_rfc3339("2023-02-09T12:00:00Z").unwrap());
++                let connector = crate::state::test::mk_hsconn_for::<_, RealConnect>(rt.clone(), mocks);
++                let netdir = build_test_netdir();
++                let rt2 = rt.clone();
++                rt.spawn_identified("the device", async move {
++                    let begun = rt2.now();
++                    let isolation = tor_circmgr::isolation::IsolationToken::new();
++                    // The same keys for every open. (The device has none, and all empty ones are
++                    // equal; the test descriptor needs a key, and those are equal only as clones.)
++                    let mut keys = HsClientSecretKeysBuilder::default();
++                    keys.ks_hsc_desc_enc(ks_hsc_desc_enc());
++                    let keys = keys.build().unwrap();
++                    for _ in 0..6 {
++                        let open = crate::state::Services::get_or_launch_connection(
++                            &connector, &netdir, test_data::TEST_HSID_2.into(), Box::new(isolation), keys.clone());
++                        let r = rt2.timeout(Duration::from_secs(120), open).await;
++                        let ok = matches!(r, Ok(Ok(_)));
++                        out.lock().unwrap().push((rt2.now().duration_since(begun).as_secs(), ok));
++                        if ok { break; }
++                        rt2.sleep(Duration::from_secs(5)).await;
++                    }
++                });
++                for _ in 0..200 { rt.advance_by(Duration::from_secs(5)).await; }
++            }
++        });
++        let v = result.lock().unwrap().clone();
++        let n = mglobal.lock().unwrap().intros;
++        (v, n)
++    }
++
++    /// #175: the Phone's 120 s. On a device that has not learned its times, one answer of a
++    /// single-hop service that never comes.
++    #[test]
++    fn one_lost_answer_175() {
++        // Stock: [(120, false), (195, true)]: the open is given up, the next one joins what
++        // goes on and works at 195 s. (The Phone: 202 and 204 s, with the steps before it.)
++        assert_eq!(opens_until_one_works(true, true, 1), (vec![(32, true)], 2));
++        // Three lost ones still fit into one open.
++        assert_eq!(opens_until_one_works(true, true, 3), (vec![(97, true)], 4));
++        // Another service (stock: 485 s, the fourth open).
++        assert_eq!(opens_until_one_works(true, false, 1), (vec![(80, true)], 2));
++        // Learned times (5 s for a circuit here) as in stock: 16 s; and nothing lost: at once.
++        assert_eq!(opens_until_one_works(false, true, 1), (vec![(16, true)], 2));
++        assert_eq!(opens_until_one_works(true, true, 0), (vec![(0, true)], 1));
++    }
++
++    #[test]
++    fn the_answers_wait_is_never_longer_than_stocks_175() {
++        for s in [1, 16, 195, 485, 1000] {
++            let stock = Duration::from_secs(s);
++            assert_eq!(answer_timeout(stock, false), stock);
++            assert!(answer_timeout(stock, true) < stock);
++        }
++        assert_eq!(answer_timeout(Duration::from_secs(195), true), Duration::from_millis(32_500));
++        assert_eq!(answer_timeout(Duration::from_secs(485), true).as_secs(), 80);
++    }
++
+     // TODO HS TESTS: Test IPT state management and expiry:
+     //   - obtain a test descriptor with only a broken ipt
+     //     (broken in the sense that intro can be attempted, but will fail somehow)
+diff --git a/crates/tor-hsclient/src/lib.rs b/crates/tor-hsclient/src/lib.rs
+index d5b557e4..e4133851 100644
+--- a/crates/tor-hsclient/src/lib.rs
++++ b/crates/tor-hsclient/src/lib.rs
+@@ -279,6 +279,9 @@ pub mod lab {
+     use std::sync::{Mutex, OnceLock};
+     use std::time::Instant;
+ 
++    /// #175: a service's identity, to ask for its steps.
++    pub use tor_hscrypto::pk::HsId;
++
+     /// One phase record: start offset (ms since the first record), duration
+     /// (ms), name and outcome ("ok" or the error kind).
+     #[derive(Clone, Debug)]
+@@ -312,11 +315,157 @@ pub mod lab {
+         }
+     }
+ 
+-    /// Time one fallible phase.
+-    pub async fn timed<T, E: tor_error::HasKind>(what: &'static str, f: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {
++    /// #175: the steps of one connection to a service, in the order they are taken.
++    pub const STEPS: [&str; 4] = ["descriptor", "rendezvous", "introduction", "answer"];
++    /// #175: tries of a step, its time in all, and of that the wait for a circuit (ms).
++    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++    pub struct Step {
++        /// Times it was begun.
++        pub tries: u16,
++        /// Time spent in it.
++        pub ms: u32,
++        /// Of `ms`: waiting for a circuit.
++        pub circ_ms: u32,
++        /// Tries that have ended.
++        pub ended: u16,
++    }
++    /// #175: one connection being made, or the last one made (counts and times only).
++    #[derive(Clone, Copy, Debug, Default)]
++    pub struct Run {
++        /// When it began.
++        pub begun: Option<Instant>,
++        /// When it ended, and whether it worked.
++        pub ended: Option<(Instant, bool)>,
++        /// Per step (see [`STEPS`]).
++        pub steps: [Step; 4],
++        /// The step running now (or the one that ran last when it failed), since when.
++        pub at: Option<(u8, Instant)>,
++        /// It waits for a circuit since then.
++        pub circ: Option<Instant>,
++    }
++    #[derive(Clone, Copy)]
++    struct Entry { id: u32, service: u64, token: u64, used: u32, run: Run }
++    /// Services followed (no heap: a wipe of Tor's memory finds nothing of it).
++    const ENTRIES: usize = 16;
++    struct Table { e: [Option<Entry>; ENTRIES], next: u32 }
++    static TABLE: Mutex<Table> = Mutex::new(Table { e: [None; ENTRIES], next: 1 });
++    static SALT: OnceLock<std::collections::hash_map::RandomState> = OnceLock::new();
++
++    fn table() -> std::sync::MutexGuard<'static, Table> { TABLE.lock().unwrap_or_else(|p| p.into_inner()) }
++    /// A service as a salted number: no name is kept.
++    fn service(id: &tor_hscrypto::pk::HsId) -> u64 {
++        use std::hash::BuildHasher as _;
++        SALT.get_or_init(Default::default).hash_one(AsRef::<[u8; 32]>::as_ref(id))
++    }
++    /// The first isolation token of an isolation's debug text (0: none).
++    pub(crate) fn token_in(dbg: &str) -> u64 {
++        dbg.split_once("IsolationToken(").map_or(0, |(_, r)| r.bytes().take_while(u8::is_ascii_digit)
++            .fold(0u64, |n, d| n.wrapping_mul(10).wrapping_add(u64::from(d - b'0'))))
++    }
++    /// The entry of a service under an isolation token: the one it has, or a new one
++    /// (in the place of the one unused for longest).
++    pub(crate) fn register(id: u32, hs: &tor_hscrypto::pk::HsId, token: u64) -> u32 {
++        let service = service(hs);
++        let mut t = table();
++        let now = t.next;
++        t.next = t.next.wrapping_add(1).max(1);
++        if let Some(e) = t.e.iter_mut().flatten().find(|e| id != 0 && e.id == id) {
++            e.used = now;
++            return id;
++        }
++        let k = (0..ENTRIES).min_by_key(|k| t.e[*k].map_or(0, |e| e.used)).unwrap_or(0);
++        t.e[k] = Some(Entry { id: now, service, token, used: now, run: Run::default() });
++        now
++    }
++    fn with(id: u32, f: impl FnOnce(&mut Run)) {
++        if let Some(e) = table().e.iter_mut().flatten().find(|e| id != 0 && e.id == id) { f(&mut e.run); }
++    }
++    pub(crate) fn run_begins(id: u32) { with(id, |r| *r = Run { begun: Some(Instant::now()), ..Run::default() }); }
++    pub(crate) fn run_ends(id: u32, ok: bool) { with(id, |r| { r.ended = Some((Instant::now(), ok)); r.circ = None; }); }
++    /// #175: the connection to `hs` under `token` (its debug text) being made now, or made last.
++    pub fn run_of(hs: &tor_hscrypto::pk::HsId, token: &str) -> Option<Run> {
++        let (service, token) = (service(hs), token_in(token));
++        table().e.iter().flatten().filter(|e| e.service == service && e.token == token).max_by_key(|e| e.used).map(|e| e.run)
++    }
++    /// The step a phase belongs to, and whether it is that step's wait for a circuit.
++    fn step_of(what: &str) -> Option<(u8, bool)> {
++        Some(match what {
++            "desc_fetch" => (0, false),
++            "desc_circ" => (0, true),
++            "rend_establish" => (1, false),
++            "rend_circ" => (1, true),
++            "introduce" => (2, false),
++            "intro_circ" => (2, true),
++            "rend_complete" => (3, false),
++            _ => return None,
++        })
++    }
++    fn phase_begins(id: u32, what: &str) {
++        let Some((k, circ)) = step_of(what) else { return };
++        let now = Instant::now();
++        with(id, |r| if circ { r.circ = Some(now) } else {
++            r.steps[usize::from(k)].tries += 1;
++            r.at = Some((k, now));
++        });
++    }
++    fn phase_ends(id: u32, what: &str, took_ms: u64) {
++        let Some((k, circ)) = step_of(what) else { return };
++        let took = u32::try_from(took_ms).unwrap_or(u32::MAX);
++        with(id, |r| {
++            let s = &mut r.steps[usize::from(k)];
++            if circ { s.circ_ms = s.circ_ms.saturating_add(took); r.circ = None; } else { s.ms = s.ms.saturating_add(took); s.ended += 1; }
++        });
++    }
++
++    #[cfg(test)]
++    mod test {
++        use super::*;
++        fn hs(n: u8) -> tor_hscrypto::pk::HsId { [n; 32].into() } static ONE: Mutex<()> = Mutex::new(()); // the table is shared: one test at a time
++
++        /// Which step runs, its tries and times; two isolations of one service are apart.
++        #[test]
++        fn the_steps_of_an_open_175() {
++            use tor_circmgr::isolation::{IsolationToken, StreamIsolation}; let _one = ONE.lock();
++            let (a, b) = (IsolationToken::new(), IsolationToken::new());
++            let text = |t: IsolationToken| format!("{:?}", StreamIsolation::builder().stream_isolation(Box::new(t)).owner_token(IsolationToken::new()).build().unwrap());
++            let (ia, ib) = (register(0, &hs(1), token_in(&text(a))), register(0, &hs(1), token_in(&text(b))));
++            assert_ne!(ia, ib);
++            assert_eq!(register(ia, &hs(1), 0), ia, "a known one keeps its place");
++            let of = |t: IsolationToken| run_of(&hs(1), &format!("{t:?}")).unwrap();
++            run_begins(ia);
++            phase_begins(ia, "desc_fetch");
++            phase_begins(ia, "desc_circ");
++            assert!(of(a).at.unwrap().0 == 0 && of(a).circ.is_some());
++            phase_ends(ia, "desc_circ", 30);
++            phase_ends(ia, "desc_fetch", 50);
++            phase_begins(ia, "introduce");
++            phase_ends(ia, "introduce", 60_000);
++            phase_begins(ia, "introduce");
++            let r = of(a);
++            assert_eq!(r.steps[0], Step { tries: 1, ms: 50, circ_ms: 30, ended: 1 });
++            assert_eq!((r.steps[2].tries, r.steps[2].ms, STEPS[usize::from(r.at.unwrap().0)]), (2, 60_000, "introduction"));
++            assert!(r.ended.is_none() && of(b).begun.is_none(), "the other isolation is not this one");
++            run_ends(ia, false);
++            assert!(!of(a).ended.unwrap().1);
++            assert!(run_of(&hs(2), &format!("{a:?}")).is_none());
++        }
++
++        /// The table has a fixed size: the one unused for longest makes room.
++        #[test]
++        fn the_table_is_bounded_175() {
++            let _one = ONE.lock(); let ids: Vec<u32> = (0..40).map(|n| register(0, &hs(100 + n), 7)).collect();
++            assert!(table().e.iter().flatten().any(|e| e.id == ids[39]));
++            with(ids[0], |_| panic!("still there"));
++        }
++    }
++
++    /// Time one fallible phase (`id`: the connection's entry in the table of steps, #175).
++    pub async fn timed<T, E: tor_error::HasKind>(id: u32, what: &'static str, f: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {
+         let start = Instant::now();
+         let start_ms = ms(start);
++        phase_begins(id, what);
+         let r = f.await;
++        phase_ends(id, what, start.elapsed().as_millis() as u64);
+         let outcome = match &r { Ok(_) => "ok".to_string(), Err(e) => format!("{:?}", e.kind()) };
+         push(Phase { start_ms, ms: start.elapsed().as_millis() as u64, what, outcome });
+         r
+diff --git a/crates/tor-hsclient/src/state.rs b/crates/tor-hsclient/src/state.rs
+index 6574c397..0822556d 100644
+--- a/crates/tor-hsclient/src/state.rs
++++ b/crates/tor-hsclient/src/state.rs
+@@ -543,11 +543,20 @@ impl<D: MockableConnectorData> Services<D> {
+ 
+             trace!("HS conn get_or_launch: {hs_id:?} {isolation:?} {secret_keys:?}");
+             //trace!("HS conn services: {services:?}");
++            let lab_token = crate::lab::token_in(&format!("{isolation:?}"));
+ 
+             table_index =
+                 services
+                     .records
+                     .index_or_insert_with(&hs_id, &secret_keys, isolation, blank_state);
++            // #175 LAB: known by its service and isolation before a connection is made.
++            if let Some(record) = services.records.by_index_mut(table_index) {
++                if let ServiceState::Closed { data, .. } | ServiceState::Open { data, .. } = &mut **record {
++                    if let Some(id) = data.lab_id() {
++                        *id = crate::lab::register(*id, &hs_id, lab_token);
++                    }
++                }
++            }
+ 
+             let guard = guard;
+             got = obtain(table_index, guard);
+@@ -732,6 +741,11 @@ pub trait MockableConnectorData: Default + Debug + Send + Sync + 'static {
+ 
+     /// Is circuit OK?  Ie, not `.is_closing()`.
+     fn tunnel_is_ok(tunnel: &Self::DataTunnel) -> bool;
++
++    /// #175 LAB: where this service's number in the table of open steps is kept.
++    fn lab_id(&mut self) -> Option<&mut u32> {
++        None
++    }
+ }
+ 
+ #[cfg(test)]
+@@ -857,13 +871,8 @@ pub(crate) mod test {
+         b.build().unwrap()
+     }
+ 
+-    fn mk_hsconn<R: Runtime>(
+-        runtime: R,
+-    ) -> (
+-        HsClientConnector<R, MockData>,
+-        HsClientSecretKeys,
+-        postage::watch::Sender<MockGive>,
+-    ) {
++    /// #175: a connector for any mocked data (`connect.rs` tests its own `connect` with it).
++    pub(crate) fn mk_hsconn_for<R: Runtime, D: MockableConnectorData>(runtime: R, mock_for_state: D::MockGlobalState) -> HsClientConnector<R, D> {
+         let chanmgr = tor_chanmgr::ChanMgr::new(
+             runtime.clone(),
+             Default::default(),
+@@ -890,15 +899,23 @@ pub(crate) mod test {
+             .unwrap(),
+         );
+         let circpool = Arc::new(HsCircPool::new(&circmgr));
+-        let (give_send, give) = postage::watch::channel_with(Ready(Ok(())));
+-        let mock_for_state = MockGlobalState { give };
+-        #[allow(clippy::let_and_return)] // we'll probably add more in this function
+-        let hscc = HsClientConnector {
++        HsClientConnector {
+             runtime,
+             circpool,
+-            services: Default::default(),
++            services: Arc::new(Mutex::new(Services::new(Default::default()))),
+             mock_for_state,
+-        };
++        }
++    }
++
++    fn mk_hsconn<R: Runtime>(
++        runtime: R,
++    ) -> (
++        HsClientConnector<R, MockData>,
++        HsClientSecretKeys,
++        postage::watch::Sender<MockGive>,
++    ) {
++        let (give_send, give) = postage::watch::channel_with(Ready(Ok(())));
++        let hscc = mk_hsconn_for(runtime, MockGlobalState { give });
+         let keys = HsClientSecretKeysBuilder::default().build().unwrap();
+         (hscc, keys, give_send)
+     }
+diff --git a/crates/tor-llcrypto/src/lab_prof.rs b/crates/tor-llcrypto/src/lab_prof.rs
+index 8f18956b..7924a63a 100644
+--- a/crates/tor-llcrypto/src/lab_prof.rs
++++ b/crates/tor-llcrypto/src/lab_prof.rs
+@@ -372,6 +372,50 @@ pub mod savegap {
+     }
+ }
+ 
++/// #175 LAB: switches for the test of an onion open whose answer is lost. Without the
++/// lab's feature they are constants: the product has none of this.
++pub mod hs175 {
++    #[cfg(feature = "lab-obs")]
++    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
++    #[cfg(feature = "lab-obs")]
++    static UNLEARNED: AtomicBool = AtomicBool::new(false);
++    #[cfg(feature = "lab-obs")]
++    static STOCK_WAIT: AtomicBool = AtomicBool::new(false);
++    #[cfg(feature = "lab-obs")]
++    static DROP: AtomicBool = AtomicBool::new(false);
++    /// From the next start on: circuit times begin as on a new device; the stored ones are
++    /// neither read nor written.
++    #[cfg(feature = "lab-obs")]
++    pub fn set_unlearned(on: bool) { UNLEARNED.store(on, Relaxed); }
++    /// The answer's wait as in stock Arti.
++    #[cfg(feature = "lab-obs")]
++    pub fn set_stock_wait(on: bool) { STOCK_WAIT.store(on, Relaxed); }
++    /// The next answer of a service is dropped (one).
++    #[cfg(feature = "lab-obs")]
++    pub fn set_drop_answer() { DROP.store(true, Relaxed); }
++    /// See `set_unlearned`.
++    pub fn unlearned() -> bool {
++        #[cfg(feature = "lab-obs")]
++        { UNLEARNED.load(Relaxed) }
++        #[cfg(not(feature = "lab-obs"))]
++        { false }
++    }
++    /// See `set_stock_wait`.
++    pub fn stock_wait() -> bool {
++        #[cfg(feature = "lab-obs")]
++        { STOCK_WAIT.load(Relaxed) }
++        #[cfg(not(feature = "lab-obs"))]
++        { false }
++    }
++    /// Whether this answer is the one to drop (see `set_drop_answer`).
++    pub fn drop_answer() -> bool {
++        #[cfg(feature = "lab-obs")]
++        { DROP.swap(false, Relaxed) }
++        #[cfg(not(feature = "lab-obs"))]
++        { false }
++    }
++}
++
+ /// #169 LAB: what ran when a stop came, and stops aimed at a place.
+ #[cfg(feature = "lab-obs")]
+ pub mod stoptrace {
+@@ -669,9 +713,13 @@ pub mod activity {
+     pub const START: u8 = 11;
+     /// Nothing scheduled (the service loop after READY).
+     pub const IDLE: u8 = 12;
++    /// #175: the onion directory ring of a new directory.
++    pub const RING: u8 = 13;
++    /// #175: the Guard sample looks at a new directory.
++    pub const GUARDS: u8 = 14;
+     /// Names, as the desk's rows print them.
+-    pub const NAMES: [&str; 13] = ["none", "download", "decode", "parse", "netdir_build", "refresh_apply", "netdir_swap",
+-                                   "save", "compact", "store", "circuit", "start", "idle"];
++    pub const NAMES: [&str; 15] = ["none", "download", "decode", "parse", "netdir_build", "refresh_apply", "netdir_swap",
++                                   "save", "compact", "store", "circuit", "start", "idle", "ring", "guards"];
+ 
+     static HOOK: OnceLock<fn(u8) -> u8> = OnceLock::new();
+     thread_local! {
+diff --git a/crates/tor-netdir-sbs/tests/chain_175.rs b/crates/tor-netdir-sbs/tests/chain_175.rs
+new file mode 100644
+index 00000000..c0e815ef
+--- /dev/null
++++ b/crates/tor-netdir-sbs/tests/chain_175.rs
+@@ -0,0 +1,97 @@
++//! LAB #175: a chain of refreshes on a real directory (`SG_DIR_117`, private): each new
++//! directory shares the previous one's blocks of microdescriptor rows. After every refresh
++//! it answers as stock's, what it takes while the old one lives is small, the rows that
++//! nobody uses any more stay few, and its compact stream gives the same directory again.
++//! (Eight hours; #175 ran it once with twenty.)
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::sync::Arc;
++use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
++use tor_netdir as cn;
++use tor_netdir_sbs::{Depth, Diff, build_pair, compact_stream, compare_netdirs, load_compact};
++use tor_netdir_stock as sn;
++
++struct Live;
++static LIVE: AtomicIsize = AtomicIsize::new(0);
++static PEAK: AtomicIsize = AtomicIsize::new(0);
++// SAFETY: every call goes to the system's allocator unchanged.
++unsafe impl GlobalAlloc for Live {
++    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
++        PEAK.fetch_max(LIVE.fetch_add(l.size() as isize, Relaxed) + l.size() as isize, Relaxed);
++        unsafe { System.alloc(l) }
++    }
++    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
++        LIVE.fetch_sub(l.size() as isize, Relaxed);
++        unsafe { System.dealloc(p, l) }
++    }
++}
++#[global_allocator]
++static HEAP: Live = Live;
++
++#[test]
++fn refresh_after_refresh_as_stock_175() {
++    use cn::MdReceiver as _;
++    use sn::MdReceiver as _;
++    use tor_netdoc::AllowAnnotations;
++    use tor_netdoc::doc::microdesc::MicrodescReader;
++    use tor_netdoc::parse2::{self, NetdocParseableUnverified as _, ParseInput};
++    let Ok(dir) = std::env::var("SG_DIR_117") else {
++        eprintln!("SG_DIR_117 not set: skipped (private directory copy needed)");
++        return;
++    };
++    let read = |f: &str| std::fs::read_to_string(std::path::Path::new(&dir).join(f)).unwrap();
++    let (ctext, mtext) = (read("consensus-md.txt"), read("microdescs.txt"));
++    let cons = parse2::parse_netdoc::<tor_netdoc::doc::netstatus::md::NetworkStatusUnverified>(&ParseInput::new(&ctext, "consensus"))
++        .unwrap().unwrap_unverified().0;
++    let mds: Vec<_> = MicrodescReader::new(&mtext, &AllowAnnotations::AnnotationsNotAllowed).unwrap()
++        .map(|a| a.unwrap().into_microdesc()).collect();
++    drop((ctext, mtext));
++    // The consensus of hour `k`: about 3 % of the relays are away, others each time; at
++    // hour 7 more than half are (every block is less than half full then).
++    let at = |k: u64| {
++        let mut c = cons.clone();
++        let mut i = 0u64;
++        c.routers.retain(|_| {
++            i += 1;
++            let h = (i ^ (k << 20)).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40;
++            h % 1000 >= if k == 7 { 600 } else { 30 }
++        });
++        c
++    };
++    let light = Depth { picks: 60, picks_n: 20, hsdirs: 40, partners: 2, linkspecs: 20 };
++    let mut diff = Diff::default();
++    let first = build_pair(&at(0), &mds, 500, mds.len(), light, &mut diff).unwrap();
++    let (mut s, mut c) = (Arc::new(first.s), Arc::new(first.c));
++    let mut unused_most = 0.0f64;
++    for k in 1..=8u64 {
++        let now = at(k);
++        let (mut ps, mut pc) = (sn::PartialNetDir::new(now.clone(), None), cn::PartialNetDir::new(now.clone(), None));
++        ps.fill_from_previous_netdir(s.clone());
++        let before = LIVE.load(Relaxed);
++        PEAK.store(before, Relaxed);
++        pc.fill_from_previous_netdir(c.clone());
++        let took = PEAK.load(Relaxed) - before;
++        diff.eq("chain.n_missing_after_carry", ps.n_missing(), pc.n_missing());
++        for md in &mds {
++            diff.eq("chain.add_microdesc", ps.add_microdesc(md.clone()), pc.add_microdesc(md.clone()));
++        }
++        diff.eq("chain.n_missing", ps.n_missing(), pc.n_missing());
++        let (Ok(a), Ok(b)) = (ps.unwrap_if_sufficient(), pc.unwrap_if_sufficient()) else { panic!("hour {k}: not sufficient") };
++        compare_netdirs(&a, &b, light, &mut diff);
++        let z = b.lab_compact_bytes();
++        let unused = z.md_rows_held as f64 / z.mds as f64 - 1.0;
++        unused_most = unused_most.max(unused);
++        // Written and read back: the used rows only, the same directory.
++        let stream = compact_stream(&b);
++        let (back, taken, bad) = load_compact(&now, &stream, stream.len(), &[]);
++        assert!(!bad && taken == z.mds, "hour {k}: {taken} of {} rows", z.mds);
++        let back = back.unwrap();
++        assert_eq!(compact_stream(&back), stream, "hour {k}: not the same stream again");
++        compare_netdirs(&a, &back, light, &mut diff);
++        println!("CHAIN175 hour {k}: relays {} rows held {} for {} used ({:.1} % unused), took {} KB", z.relays, z.md_rows_held, z.mds, unused * 100.0, took / 1024);
++        // The rows themselves are 76 B or more each: about 0.8 MB here.
++        if k != 7 && k != 8 { assert!(took < 450 * 1024, "hour {k}: the fill took {took} B beside the old directory"); }
++        (s, c) = (Arc::new(a), Arc::new(b));
++    }
++    diff.assert_ok("chain_175");
++    assert!(unused_most < 0.25, "{unused_most} unused");
++}
+diff --git a/crates/tor-netdir/src/compact.rs b/crates/tor-netdir/src/compact.rs
+index 729762f2..41475386 100644
+--- a/crates/tor-netdir/src/compact.rs
++++ b/crates/tor-netdir/src/compact.rs
+@@ -744,7 +744,8 @@ pub(crate) struct Mds {
+     md_of: CowChunks<u32>,
+     /// Microdescriptor rows in arrival order, in chunks of [`MD_CHUNK`].
+     chunks: Vec<Arc<Vec<MdRow>>>,
+-    /// Number of microdescriptor rows.
++    /// Number of microdescriptor rows (LAB #175: with those no consensus row uses, see
++    /// [`take_over`](Mds::take_over)).
+     n_rows: usize,
+     /// Side tables.
+     t: Arc<MdTables>,
+@@ -754,6 +755,10 @@ pub(crate) struct Mds {
+     n_missing: usize,
+ }
+ 
++/// LAB #175: blocks of rows copied at one refresh although most of their rows are wanted
++/// (128 KiB on 32-bit targets): the unused rows go bit by bit, never all at one swap.
++const COPY_MOST: usize = 6;
++
+ /// Look up the ed25519 id of consensus row `rs` (which has a microdescriptor).
+ fn ed_of<'a>(md_of: &'a CowChunks<u32>, chunks: &'a [Arc<Vec<MdRow>>], rs: u32) -> &'a Ed25519Identity {
+     let m = md_of[rs as usize] as usize;
+@@ -801,6 +806,61 @@ impl Mds {
+         (s != NONE).then_some(s as usize)
+     }
+ 
++    /// LAB #175: fill an empty side from the previous directory's, as stock does (every
++    /// microdescriptor of `prev` that is wanted, in `prev`'s consensus order), without a
++    /// copy of the rows: a block of rows that are nearly all wanted again is shared, not
++    /// copied. (Copied, they were 0.78 MB for 10,000 relays, at the moment when the old
++    /// directory, the new one and both rings are alive: #174's case 54.)
++    ///
++    /// The rows of a shared block that nobody wants any more stay with it. So a block is
++    /// copied (only its wanted rows) once more than an eighth of it is unused, at most
++    /// [`COPY_MOST`] such blocks at one refresh, the emptiest first, and always once half
++    /// of it is. The last block (not full) is copied: new rows go behind it.
++    ///
++    /// `stop`: asked before each row; true ends it (the rest stay missing).
++    pub(crate) fn take_over(&mut self, rows: &Rows, prev_rows: &Rows, prev: &Mds, stop: &mut dyn FnMut() -> bool) {
++        debug_assert!(self.n_rows == 0 && self.t.families.is_empty() && self.t.policies.is_empty());
++        self.t = Arc::clone(&prev.t);
++        // The row a microdescriptor of `prev` gets (as `NetDir::add_md`: wanted and missing).
++        let mut used = vec![0u16; prev.chunks.len()];
++        for rs in 0..prev_rows.len() {
++            if stop() { return; }
++            let m = prev.md_of[rs];
++            if m != NONE && rows.wanted(prev_rows.digest(rs)).is_some() {
++                used[m as usize / MD_CHUNK] += 1;
++            }
++        }
++        // Several consensus rows never share a digest's row, so `used` is at most the block.
++        let mut copy: Vec<usize> = (0..used.len())
++            .filter(|&c| usize::from(used[c]) < MD_CHUNK - MD_CHUNK / 8 || prev.chunks[c].len() < MD_CHUNK)
++            .collect();
++        copy.sort_by_key(|&c| (prev.chunks[c].len() == MD_CHUNK, used[c]));
++        let must = copy.iter().filter(|&&c| prev.chunks[c].len() < MD_CHUNK || usize::from(used[c]) < MD_CHUNK / 2).count();
++        copy.truncate(must.max(COPY_MOST));
++        // Where a shared block goes; `NONE`: copied.
++        let mut place = vec![NONE; prev.chunks.len()];
++        for (c, chunk) in prev.chunks.iter().enumerate() {
++            if !copy.contains(&c) {
++                place[c] = self.chunks.len() as u32;
++                self.chunks.push(Arc::clone(chunk));
++            }
++        }
++        self.n_rows = self.chunks.len() * MD_CHUNK;
++        for rs in 0..prev_rows.len() {
++            if stop() { return; }
++            let m = prev.md_of[rs];
++            if m == NONE { continue; }
++            let Some(to) = rows.wanted(prev_rows.digest(rs)) else { continue };
++            if self.has(to) { continue; }
++            assert_eq!(rows.digest(to), prev_rows.digest(rs));
++            let m = m as usize;
++            match place[m / MD_CHUNK] {
++                NONE => self.push(to, prev.chunks[m / MD_CHUNK][m % MD_CHUNK].clone()),
++                c => self.link(to, c as usize * MD_CHUNK + m % MD_CHUNK),
++            }
++        }
++    }
++
+     /// Record the microdescriptor of consensus row `rs` (which must be wanted and
+     /// missing).  The ed25519 index takes this row for its id: the most recent wins, as
+     /// stock's `rsidx_by_ed.insert`.
+@@ -813,6 +873,18 @@ impl Mds {
+         }
+         Arc::make_mut(self.chunks.last_mut().expect("chunk")).push(row);
+         self.n_rows += 1;
++        self.link_ed(rs, m, ed);
++    }
++
++    /// LAB #175: consensus row `rs` (wanted and missing) has microdescriptor row `m`.
++    fn link(&mut self, rs: usize, m: usize) {
++        debug_assert_eq!(self.md_of[rs], NONE);
++        let ed = self.chunks[m / MD_CHUNK][m % MD_CHUNK].ed;
++        self.link_ed(rs, m, ed);
++    }
++
++    /// The indexes for it.
++    fn link_ed(&mut self, rs: usize, m: usize, ed: Ed25519Identity) {
+         self.md_of.set(rs, m as u32);
+         self.n_missing -= 1;
+         let k = self.by_ed.find(&ed, |s| ed_of(&self.md_of, &self.chunks, s));
+@@ -859,6 +931,16 @@ impl Mds {
+         self.push(rs, row);
+     }
+ 
++    /// LAB #175: nothing was added yet.
++    pub(crate) fn is_empty(&self) -> bool {
++        self.n_rows == 0 && self.t.families.is_empty() && self.t.policies.is_empty()
++    }
++
++    /// LAB #175: microdescriptor rows that a consensus row uses.
++    pub(crate) fn n_used(&self) -> usize {
++        self.md_of.iter().filter(|&&m| m != NONE).count()
++    }
++
+     /// Bytes held by this side (chunks counted whole, shared or not).
+     pub(crate) fn bytes(&self) -> usize {
+         use std::mem::size_of;
+@@ -878,6 +960,8 @@ pub struct CompactBytes {
+     pub relays: usize,
+     /// Microdescriptor rows.
+     pub mds: usize,
++    /// LAB #175: rows held, with those of shared blocks that nobody uses.
++    pub md_rows_held: usize,
+     /// Consensus rows, their tables and indexes.
+     pub rows: usize,
+     /// Microdescriptor rows, their tables and indexes.
+@@ -895,7 +979,8 @@ impl CompactBytes {
+     pub(crate) fn of(rows: &Rows, mds: &Mds, rings: usize) -> Self {
+         CompactBytes {
+             relays: rows.len(),
+-            mds: mds.n_rows,
++            mds: mds.n_used(),
++            md_rows_held: mds.n_rows,
+             rows: rows.bytes(),
+             md_side: mds.bytes(),
+             rings,
+@@ -997,6 +1082,8 @@ impl Mds {
+             // LAB #160: the stop is looked at every 256 rows (a save ends within
+             // its next piece of work; the file it was writing is never used).
+             if m % 256 == 0 { look()?; }
++            // LAB #175: a row of a shared block that no consensus row uses.
++            if rs_of[m] == NONE { remapped.push((NONE, NONE, NONE)); continue; }
+             let row = &self.chunks[m / MD_CHUNK][m % MD_CHUNK];
+             let f = take(row.family, &mut fam_new, &mut fam_order, &fam_text, &mut fam_seen)?;
+             let p4 = take(row.p4, &mut pol_new, &mut pol_order, &pol_text, &mut pol_seen)?;
+@@ -1042,11 +1129,12 @@ impl Mds {
+             }
+             put_str(w, &s)?;
+         }
+-        w.write_all(&(self.n_rows as u32).to_le_bytes())?;
++        let n_used = self.n_used();
++        w.write_all(&(n_used as u32).to_le_bytes())?;
+         let mut buf = [0u8; CMD_ROW];
+         for (m, &rs) in rs_of.iter().enumerate() {
+             if rs == NONE {
+-                return Err(bad_stream("compact: row without relay"));
++                continue; // LAB #175
+             }
+             let row = &self.chunks[m / MD_CHUNK][m % MD_CHUNK];
+             let (f, p4, p6) = remapped[m];
+@@ -1059,7 +1147,7 @@ impl Mds {
+             w.write_all(&buf)?;
+         }
+         w.write_all(&CMD_END.to_le_bytes())?;
+-        Ok(self.n_rows)
++        Ok(n_used)
+     }
+ }
+ 
+diff --git a/crates/tor-netdir/src/lib.rs b/crates/tor-netdir/src/lib.rs
+index 2a169326..57e9f93f 100644
+--- a/crates/tor-netdir/src/lib.rs
++++ b/crates/tor-netdir/src/lib.rs
+@@ -448,6 +448,7 @@ impl LabStreamRows {
+     }
+     /// The next router statuses, in consensus order.
+     pub fn push_batch(&mut self, routers: &[MdRouterStatus]) {
++        let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::NETDIR_BUILD); // #175 LAB
+         for rs in routers {
+             self.0.push(rs);
+         }
+@@ -980,6 +981,7 @@ impl PartialNetDir {
+         rows: LabStreamRows,
+         replacement_params: Option<&netstatus::NetParamValues>,
+     ) -> Self {
++        let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::NETDIR_BUILD); // #175 LAB
+         assert!(consensus.routers.is_empty(), "a streamed consensus keeps its routers in rows only");
+         let mut params = NetParameters::default();
+         let _ = params.saturating_update(consensus.preamble.params.without_defaults().iter());
+@@ -1029,7 +1031,14 @@ impl PartialNetDir {
+     pub fn fill_from_previous_netdir(&mut self, prev: Arc<NetDir>) {
+         // LAB #117: as stock (every microdescriptor of `prev`, in its consensus order),
+         // from `prev`'s rows.
+-        for rs in 0..prev.rows.len() {
++        // LAB #175: an empty one shares the blocks of rows (see `Mds::take_over`).
++        let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::NETDIR_BUILD);
++        let empty = self.netdir.mds.is_empty();
++        if empty {
++            let NetDir { rows, mds, .. } = &mut self.netdir;
++            mds.take_over(rows, &prev.rows, &prev.mds, &mut tor_llcrypto::lab_prof::cancel::look);
++        }
++        for rs in 0..if empty { 0 } else { prev.rows.len() } {
+             // LAB #170: a stop ends it (the rest stay missing; nobody uses this directory).
+             if tor_llcrypto::lab_prof::cancel::look() { break; }
+             if let Some(v) = prev.mds.view(rs) {
+@@ -1073,6 +1082,7 @@ impl PartialNetDir {
+     /// LAB #170: false: a stop ended it, the rings are as before (empty), never a part.
+     #[cfg(feature = "hs-common")]
+     fn compute_rings(&mut self) -> bool {
++        let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::RING); // #175 LAB
+         let params = HsDirParams::compute(&self.netdir.consensus, &self.netdir.params)
+             .expect("Invalid consensus");
+         // TODO: see TODO by similar expect in new()
+@@ -1116,6 +1126,7 @@ impl MdReceiver for PartialNetDir {
+         self.netdir.missing_microdescs()
+     }
+     fn add_microdesc(&mut self, md: MicrodescAndHash) -> bool {
++        let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::NETDIR_BUILD); // #175 LAB
+         self.netdir.add_microdesc(md)
+     }
+     fn n_missing(&self) -> usize {
+@@ -1150,6 +1161,22 @@ impl RowSet {
+     fn is_empty(&self) -> bool {
+         self.len == 0
+     }
++    /// LAB #175: how many rows of the set are in the words before each word.
++    fn ranks(&self) -> Vec<u32> {
++        let mut before = 0;
++        self.bits.iter().map(|b| { let r = before; before += b.count_ones(); r }).collect()
++    }
++    /// LAB #175: the `k`th row of the set in ascending order (`k` below [`len`](Self::len)),
++    /// with its [`ranks`](Self::ranks).
++    fn nth(&self, ranks: &[u32], k: usize) -> usize {
++        debug_assert!(k < self.len);
++        let w = ranks.partition_point(|&r| r as usize <= k) - 1;
++        let mut b = self.bits[w];
++        for _ in ranks[w] as usize..k {
++            b &= b - 1;
++        }
++        w * 32 + b.trailing_zeros() as usize
++    }
+     /// The rows, ascending.
+     fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+         self.bits.iter().enumerate().flat_map(|(w, &b)| {
+@@ -1925,6 +1952,36 @@ impl NetDir {
+         Err(WeightError::InvalidWeight) // cannot be: the draw is below the total
+     }
+ 
++    /// LAB #175: `n` rows of `rows`: [`pick_n_weighted`](Self::pick_n_weighted) over them and
++    /// their weights in `role` (the same draws from `rng`, the same rows in the same order),
++    /// without a block that grows with their number.
++    fn pick_n_rows<R: rand::Rng>(&self, rng: &mut R, n: usize, role: WeightRole, rows: &RowSet) -> Vec<usize> {
++        use rand::seq::index;
++        let ranks = rows.ranks();
++        let row = |k: usize| rows.nth(&ranks, k);
++        let weight = |k: usize| self.weights.weight_rs_for_role(&self.rows.view(row(k)).expect("row in range"), role);
++        let mut picked: Vec<usize> = match index::sample_weighted(rng, rows.len(), |k| weight(k) as f64, n.min(rows.len())) {
++            Err(e) => {
++                warn_report!(e, "Unexpected error while sampling a set of items");
++                Vec::new()
++            }
++            Ok(s) if s.len() < n => {
++                // Too few with a weight: all of those (fewer than n), or if there is none, any.
++                let some: Vec<usize> = (0..rows.len()).filter(|&k| weight(k) > 0).map(row).collect();
++                if !some.is_empty() {
++                    some
++                } else if rows.len() >= n {
++                    index::sample(rng, rows.len(), n).into_iter().map(row).collect()
++                } else {
++                    rows.iter().collect()
++                }
++            }
++            Ok(s) => s.into_iter().map(row).collect(),
++        };
++        picked.shuffle(rng);
++        picked
++    }
++
+     /// Choose `n` items (relays) at random, using the provided weights.
+     ///
+     /// This is intended as an internal, easier-to-test, implementation of
+@@ -1937,6 +1994,7 @@ impl NetDir {
+     ///
+     /// May return fewer than `n` items if there are fewer than `n` with non-zero weight
+     /// (or all have zero-weight but there are fewer than `n` total).
++    #[cfg_attr(not(test), allow(dead_code))] // LAB #175: the reference of `pick_n_rows`
+     fn pick_n_weighted<R, T>(rng: &mut R, n: usize, weighted_items: &[(T, u64)]) -> Vec<T>
+     where
+         R: rand::Rng,
+@@ -2015,21 +2073,19 @@ impl NetDir {
+         // LAB #158: by row index, as `pick_relay` (16 B per usable relay in one block,
+         // instead of 24 B per relay doubling): the same items in
+         // the same order with the same weights, so the same picks.
++        // LAB #175: without that list too (146 KB in one block for 9,131 relays, at every
++        // refill of the vanguards or the Guard sample; a new directory makes several while
++        // the old one still lives).
+         let rows = self.usable_rs_idx(usable);
+-        let mut filtered_weighted_relays: Vec<(u32, u64)> = Vec::with_capacity(rows.len());
+-        for i in rows.iter() {
+-            let rs = self.rows.view(i).expect("row in range");
+-            filtered_weighted_relays.push((i as u32, self.weights.weight_rs_for_role(&rs, role)));
+-        }
+-        let res: Vec<Relay<'a>> = NetDir::pick_n_weighted(rng, n, filtered_weighted_relays.as_slice())
++        let res: Vec<Relay<'a>> = self.pick_n_rows(rng, n, role, &rows)
+             .into_iter()
+-            .filter_map(|i| self.relay_by_rs_idx(RouterStatusIdx(i as usize)))
++            .filter_map(|i| self.relay_by_rs_idx(RouterStatusIdx(i)))
+             .collect();
+         let n_found = res.len();
+         if n_found < n {
+             warn!(?self.weights, ?role,
+                 "Requested {n} relays, but only {n_usable} were usable, and only {n_found} were chosen after weighting {role:?}.",
+-                n_usable=filtered_weighted_relays.len(),
++                n_usable=rows.len(),
+             );
+         }
+         res
+@@ -2341,6 +2397,7 @@ impl MdReceiver for NetDir {
+         )
+     }
+     fn add_microdesc(&mut self, md: MicrodescAndHash) -> bool {
++        let _act = tor_llcrypto::lab_prof::activity::enter(tor_llcrypto::lab_prof::activity::NETDIR_BUILD); // #175 LAB
+         // LAB #117: converted into a row; the parsed microdescriptor is dropped here.
+         self.add_md(&md)
+     }
+@@ -2799,6 +2856,16 @@ mod test {
+                     let ys: Vec<_> = dir.pick_n_relays(&mut b, 3, role, f).iter().map(id).collect();
+                     assert_eq!(xs, ys, "pick_n_relays {role:?} seed {seed} draw {k}");
+                 }
++                // #175: every branch: more asked for than have a weight, than there are, and none.
++                for n in [0, 1, 2, 7, 35, 40, 500] {
++                    let one = |r: &Relay<'_>| r.low_level_details().supports_exit_port_ipv4(80);
++                    for only in [false, true] {
++                        let f = |r: &Relay<'_>| !only || one(r);
++                        let xs: Vec<_> = stock_pick_n(&dir, &mut a, n, role, f).iter().map(id).collect();
++                        let ys: Vec<_> = dir.pick_n_relays(&mut b, n, role, f).iter().map(id).collect();
++                        assert_eq!(xs, ys, "pick_n_relays {role:?} seed {seed} n {n} only {only}");
++                    }
++                }
+                 // #172: the generators are at the same place after all those draws.
+                 assert_eq!(rand::RngExt::random::<u64>(&mut a), rand::RngExt::random::<u64>(&mut b));
+                 // Nothing usable: both None.
+@@ -2807,6 +2874,29 @@ mod test {
+         }
+     }
+ 
++    /// #175: the set's `k`th row, for sets with gaps, and all relays without a weight.
++    #[test]
++    fn pick_n_rows_175() {
++        use rand::SeedableRng as _;
++        let mut s = RowSet::new(10_000);
++        let want: Vec<usize> = (0..10_000).filter(|i| i % 7 == 3 || (320..700).contains(i)).collect();
++        for &i in &want { s.insert(i); }
++        let ranks = s.ranks();
++        assert!((0..want.len()).all(|k| s.nth(&ranks, k) == want[k]));
++        let mut dir = construct_netdir().unwrap_if_sufficient().unwrap();
++        for (i, zero) in [(0u64, false), (1, true)] {
++            if zero { dir.weights = weight::WeightSet::from_rows(&dir.rows, &dir.consensus, &dir.params).lab_zero(); }
++            for n in [1, 3, 39, 100] {
++                let rows = dir.usable_rs_idx(|_| true);
++                let list: Vec<(usize, u64)> = rows.iter()
++                    .map(|r| (r, dir.weights.weight_rs_for_role(&dir.rows.view(r).unwrap(), WeightRole::Exit))).collect();
++                assert_eq!(list.iter().all(|x| x.1 == 0), zero);
++                let (mut a, mut b) = (rand::rngs::StdRng::seed_from_u64(i), rand::rngs::StdRng::seed_from_u64(i));
++                assert_eq!(NetDir::pick_n_weighted(&mut a, n, &list), dir.pick_n_rows(&mut b, n, WeightRole::Exit, &rows), "n {n} zero {zero}");
++            }
++        }
++    }
++
+     #[test]
+     fn test_pick_multiple_from_insufficient() {
+         // This is intended to test `NetDir::pick_n_relays`, but targets the internal,
+diff --git a/crates/tor-netdir/src/weight.rs b/crates/tor-netdir/src/weight.rs
+index 6196662f..77d7d5ac 100644
+--- a/crates/tor-netdir/src/weight.rs
++++ b/crates/tor-netdir/src/weight.rs
+@@ -275,6 +275,13 @@ pub(crate) struct WeightSet {
+ }
+ 
+ impl WeightSet {
++    /// #175: every weight zero (tests).
++    #[cfg(test)]
++    pub(crate) fn lab_zero(mut self) -> Self {
++        self.w = [RelayWeight { as_guard: 0, as_middle: 0, as_exit: 0, as_dir: 0 }; 8];
++        self
++    }
++
+     /// Find the actual 64-bit weight to use for a given routerstatus when
+     /// considering it for a given role.
+     ///
+diff --git a/crates/tor-netdir/tests/pick_blocks_175.rs b/crates/tor-netdir/tests/pick_blocks_175.rs
+new file mode 100644
+index 00000000..d3ce2541
+--- /dev/null
++++ b/crates/tor-netdir/tests/pick_blocks_175.rs
+@@ -0,0 +1,36 @@
++//! LAB #175: drawing several relays asks for no block that grows with the number of usable
++//! relays (it was 16 B for each: 146 KB in one block for 9,131, while a new directory and
++//! the old one were both alive). `testnet` has 40 relays, so such a list is 640 B here.
++#![cfg(feature = "testing")]
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++use tor_netdir::{WeightRole, testnet};
++
++struct Largest;
++static MAX: AtomicUsize = AtomicUsize::new(0);
++// SAFETY: every call goes to the system's allocator unchanged.
++unsafe impl GlobalAlloc for Largest {
++    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
++        MAX.fetch_max(l.size(), Relaxed);
++        unsafe { System.alloc(l) }
++    }
++    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
++        unsafe { System.dealloc(p, l) }
++    }
++}
++#[global_allocator]
++static HEAP: Largest = Largest;
++
++#[test]
++fn several_relays_without_a_list_of_all_175() {
++    let dir = testnet::construct_netdir().unwrap_if_sufficient().unwrap();
++    let n = dir.relays().count();
++    let mut rng = rand::rng();
++    // Once before it is measured: the generator's and the log's own first blocks.
++    let _ = dir.pick_n_relays(&mut rng, 2, WeightRole::Middle, |_| true);
++    MAX.store(0, Relaxed);
++    let picked = dir.pick_n_relays(&mut rng, 2, WeightRole::Middle, |_| true);
++    let max = MAX.load(Relaxed);
++    assert_eq!(picked.len(), 2);
++    assert!(max < 16 * n, "one block of {max} B for {n} usable relays");
++}
+diff --git a/p4-tor/src/dirflash.rs b/p4-tor/src/dirflash.rs
+index 4216a729..89bf90c6 100644
+--- a/p4-tor/src/dirflash.rs
++++ b/p4-tor/src/dirflash.rs
+@@ -45,7 +45,7 @@ const MAGIC3: &[u8; 8] = b"SGTDIR03";
+ const HEADER2_LEN: usize = 8 + 8 + 4 + 4 + 32 + 8 + 4;
+ const HEADER3_LEN: usize = 8 + 4 + 8 + 6 * 4 + 32 + 4;
+ /// Deflate (miniz_oxide, pure Rust): its state is a few hundred KB in small blocks.
+-const LEVEL: u32 = 4;
++pub const LEVEL: u32 = 4;
+ /// Largest index blob and largest inflated consensus accepted at load.
+ const MAX_INDEX: u32 = 2 * 1024 * 1024;
+ const MAX_CONSENSUS: u32 = 8 * 1024 * 1024;
+@@ -603,6 +603,43 @@ fn sha_of_range_with(flash: &dyn Flash, off: u32, len: u32, looked: bool) -> io:
+     d.as_ref().try_into().map_err(|_| bad("digest"))
+ }
+ 
++/// #175: the save's one deflate state, used again for every stream. A new one for each
++/// (about 150 in a save) asked for blocks of 85,196, 65,712 and twice 65,536 B every time,
++/// for minutes and in a region that was nearly full: one was refused. The streams are byte
++/// for byte those of `flate2::write::DeflateEncoder` with a new state.
++pub struct Deflater { z: flate2::Compress, out: Vec<u8> }
++/// One stream's input, written on to `w` as it is deflated (then [`Deflater::finish`]).
++pub struct DeflateInto<'a, W: Write> { d: &'a mut Deflater, w: &'a mut W }
++impl Deflater {
++    /// With its buffers.
++    pub fn new() -> Self {
++        Deflater { z: flate2::Compress::new(flate2::Compression::new(LEVEL), false), out: vec![0; 16 * 1024] }
++    }
++    /// Begin a stream.
++    pub fn stream<'a, W: Write>(&'a mut self, w: &'a mut W) -> DeflateInto<'a, W> { DeflateInto { d: self, w } }
++    fn step(&mut self, input: &[u8], flush: flate2::FlushCompress, w: &mut dyn Write) -> io::Result<(usize, flate2::Status)> {
++        let (i, o) = (self.z.total_in(), self.z.total_out());
++        let st = self.z.compress(input, &mut self.out, flush).map_err(io::Error::other)?;
++        w.write_all(&self.out[..(self.z.total_out() - o) as usize])?;
++        Ok(((self.z.total_in() - i) as usize, st))
++    }
++    /// End the stream; the next one begins with a state as new.
++    pub fn finish(&mut self, w: &mut dyn Write) -> io::Result<()> {
++        while self.step(&[], flate2::FlushCompress::Finish, w)?.1 != flate2::Status::StreamEnd {}
++        self.z.reset();
++        Ok(())
++    }
++}
++impl Default for Deflater { fn default() -> Self { Self::new() } }
++impl<W: Write> Write for DeflateInto<'_, W> {
++    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
++        let mut done = 0;
++        while done < b.len() { done += self.d.step(&b[done..], flate2::FlushCompress::None, self.w)?.0; }
++        Ok(done)
++    }
++    fn flush(&mut self) -> io::Result<()> { Ok(()) }
++}
++
+ /// #160 (r160b): the input of a consensus stream's deflate, at most 8 KiB per
+ /// write, with a look at the stop before each: deflating the consensus between
+ /// two 16 KiB chunks of the slot took up to 967 ms of a cold start's save with
+@@ -1201,6 +1238,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     at.microdescs.try_reserve_exact(snap.microdescs.len())
+         .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "save: no memory for the positions"))?;
+     let (mut copied, mut ram, mut packed) = (0u64, 0u64, 0u64);
++    let mut z = Deflater::new();
+ 
+     // 1. consensus streams
+     let cons_off = w.pos();
+@@ -1208,27 +1246,25 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         let start = w.pos();
+         let raw = match &c.text {
+             ConsText::Ram(text) => {
+-                let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
+-                Looked(&mut enc).write_all(text.as_bytes())?;
+-                enc.finish()?;
++                Looked(&mut z.stream(&mut w)).write_all(text.as_bytes())?;
++                z.finish(&mut w)?;
+                 ram += text.len() as u64;
+                 text.len() as u32
+             }
+             ConsText::Packed(p) => match p.now().ok_or_else(|| bad("packed consensus"))? {
+                 // #109: a stream deflated in RAM is copied as it is; a text the
+                 // worker has not reached yet is deflated here, as from RAM.
+-                ConsNow::Z(z, raw) => {
++                ConsNow::Z(packed_z, raw) => {
+                     // #112: the stream's chunks, in order (the same bytes).
+-                    for ch in z.chunks() {
++                    for ch in packed_z.chunks() {
+                         w.write_all(ch)?;
+                     }
+                     packed += u64::from(raw);
+                     raw
+                 }
+                 ConsNow::Raw(text) => {
+-                    let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
+-                    Looked(&mut enc).write_all(text.as_bytes())?;
+-                    enc.finish()?;
++                    Looked(&mut z.stream(&mut w)).write_all(text.as_bytes())?;
++                    z.finish(&mut w)?;
+                     packed += text.len() as u64;
+                     text.len() as u32
+                 }
+@@ -1240,9 +1276,8 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+                 if f.whole != c.whole {
+                     return Err(bad("refresh file is not this consensus"));
+                 }
+-                let mut enc = flate2::write::DeflateEncoder::new(&mut w, flate2::Compression::new(LEVEL));
+-                let n = f.copy_checked(&mut Looked(&mut enc))?;
+-                enc.finish()?;
++                let n = f.copy_checked(&mut Looked(&mut z.stream(&mut w)))?;
++                z.finish(&mut w)?;
+                 ram += n;
+                 u32::try_from(n).map_err(|_| bad("refresh file too long"))?
+             }
+@@ -1279,15 +1314,14 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+     if compress {
+         blk.try_reserve_exact(BLOCK_RAW5).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+     }
+-    fn flush_block(w: &mut SlotWriter, blk: &mut Vec<u8>, table: &mut Vec<(u32, u32)>) -> io::Result<()> {
++    fn flush_block(w: &mut SlotWriter, z: &mut Deflater, blk: &mut Vec<u8>, table: &mut Vec<(u32, u32)>) -> io::Result<()> {
+         if blk.is_empty() {
+             return Ok(());
+         }
+         let start = w.pos();
+-        let mut enc = flate2::write::DeflateEncoder::new(&mut *w, flate2::Compression::new(LEVEL));
+         // #160 (r160b): with a look at the stop every 8 KiB of the block.
+-        Looked(&mut enc).write_all(blk)?;
+-        enc.finish()?;
++        Looked(&mut z.stream(&mut *w)).write_all(blk)?;
++        z.finish(w)?;
+         table.push((start, w.pos() - start));
+         blk.clear();
+         Ok(())
+@@ -1339,7 +1373,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+                 blk.extend_from_slice(&d[..n]);
+                 d = &d[n..];
+                 if blk.len() == BLOCK_RAW5 {
+-                    flush_block(&mut w, &mut blk, &mut table)?;
++                    flush_block(&mut w, &mut z, &mut blk, &mut table)?;
+                 }
+             }
+             raw_pos = raw_pos.checked_add(text.len() as u32).filter(|&x| x <= MAX_MD_RAW)
+@@ -1351,7 +1385,7 @@ pub fn save(dir: &Dir, snap: &Snapshot, pause: &dyn Fn()) -> io::Result<Saved> {
+         }
+     }
+     if compress {
+-        flush_block(&mut w, &mut blk, &mut table)?;
++        flush_block(&mut w, &mut z, &mut blk, &mut table)?;
+     }
+     drop(blk);
+     let md_len = w.pos() - md_off;
+diff --git a/p4-tor/src/warm.rs b/p4-tor/src/warm.rs
+index 5c992a7a..c937f604 100644
+--- a/p4-tor/src/warm.rs
++++ b/p4-tor/src/warm.rs
+@@ -124,12 +124,19 @@ pub fn raise_floor(state: &DurableStateMgr, va: u64) -> Result<(), String> {
+ #[cfg(feature = "lab")]
+ pub static FLOOR_161: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
++/// #175 LAB: a save leaves the stored floor where it is (never lower), so that the older
++/// directory kept for a test start can be used again.
++#[cfg(feature = "lab")]
++pub static FLOOR_STAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
+ /// #172: raise the stored floor to `va`, the valid-after of the newest slot, if the
+ /// next start can load that slot. False: held back, because its compact file is not
+ /// complete (a stop in the save's compact part, a failed write). The next start then
+ /// loads the older slot, and a floor above that one refused it (BLOCKED until Arti's
+ /// next refresh, up to about three hours).
+ pub fn raise_floor_for_slot(dir: &dirflash::Dir, state: &DurableStateMgr, va: u64) -> Result<bool, String> {
++    #[cfg(feature = "lab")]
++    if FLOOR_STAYS.load(std::sync::atomic::Ordering::Relaxed) { return Ok(false); }
+     if !dirflash::newest_slot_loads(dir) { return Ok(false); }
+     crate::alloc::save_place::outside(|| raise_floor(state, va)).map(|()| true)
+ }
+@@ -225,7 +232,35 @@ pub const SAVE_NEED_LARGEST: i64 = 768 * 1024;
+ /// `large_save_133`). #134's C: after a refresh the region's largest free block
+ /// stayed between 393,216 and 638,976 B for 26 min, below 768 KiB at every
+ /// check, so the save was put off at every check without a row and never ran.
+-pub const SAVE_NEED_LARGEST_REGION: i64 = 256 * 1024;
++///
++/// #175: 256 KiB was far more than any block of a save. In #174's case 153 the largest
++/// free block was 258,328 B for the whole 20 minutes, 3,816 B less, with 2.6 MB free,
++/// and the save never ran. Its largest block is one of its deflate state's
++/// ([`SAVE_BLOCKS`], 85,196 B); this is that with TLSF's rounding and a small margin.
++/// The largest block says little about the others: [`save_fits`] asks for all of them.
++pub const SAVE_NEED_LARGEST_REGION: i64 = 96 * 1024;
++
++/// #175: the blocks a save holds at once (measured, `first_175`): its deflate state, its
++/// buffers, and the list of 10,240 microdescriptors in 16 KiB pieces. [count, bytes].
++pub const SAVE_BLOCKS: [(usize, u32); 6] = [(1, 85_196), (1, 65_712), (2, 65_536), (1, 33_026), (2, 32_768), (40, 16_384)];
++
++/// #175: whether every block of a save has a place among the region's free blocks (`free`:
++/// their sizes, largest first): each one, largest first, is put into the block with the
++/// most room left, an eighth more for the heap's rounding and other threads.
++pub fn save_fits(free: &[u32]) -> bool {
++    let mut left = [0u32; SAVE_FREE_TOP];
++    let n = free.len().min(SAVE_FREE_TOP);
++    left[..n].copy_from_slice(&free[..n]);
++    SAVE_BLOCKS.iter().all(|&(count, bytes)| (0..count).all(|_| {
++        let need = bytes + bytes / 8;
++        let Some(most) = left.iter_mut().max() else { return false };
++        let fits = *most >= need;
++        if fits { *most -= need; }
++        fits
++    }))
++}
++/// #175: free blocks looked at (more than a save has blocks).
++pub const SAVE_FREE_TOP: usize = 64;
+ 
+ /// #135: whether the snapshot thread lets a save check run: `free` and
+ /// `largest` as `board::psram()` reads them (with one region: the region's).
+diff --git a/p4-tor/tests/first_175.rs b/p4-tor/tests/first_175.rs
+new file mode 100644
+index 00000000..5b4017bd
+--- /dev/null
++++ b/p4-tor/tests/first_175.rs
+@@ -0,0 +1,163 @@
++//! #175: the first connection beside a refresh, on the transport's side: when a
++//! connection stands (the refresh's hold ends then), the save's gate, and the steps in
++//! an open's row. `--test-threads=1`: one process-wide transport.
++use arti_client::lab_observe::hs::{Run, STEPS, Step};
++use futures::future::BoxFuture;
++use p4_tor::sgtor::{arti, transport as t};
++use p4_tor::warm;
++use serde_json::{Value, json};
++use std::sync::{Arc, Mutex, OnceLock};
++use std::time::{Duration, Instant};
++use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
++use tokio_util::compat::TokioAsyncReadCompatExt as _;
++
++static ONE: Mutex<()> = Mutex::new(());
++fn rt() -> &'static tokio::runtime::Runtime {
++    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
++    RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap())
++}
++
++/// A relay whose other end the test holds; `hang`: an open that never comes back.
++struct Relay { end: Mutex<Option<DuplexStream>>, hang: bool }
++impl t::Connector for Relay {
++    fn connect(&self, _: t::Target, _: u16, _: u64) -> BoxFuture<'static, Result<t::Connected, i32>> {
++        let s = self.end.lock().unwrap().take();
++        let hang = self.hang;
++        Box::pin(async move {
++            if hang { futures::future::pending::<()>().await; }
++            Ok(t::Connected { stream: Box::new(s.unwrap().compat()), circuit: None })
++        })
++    }
++    fn steps(&self, _: &t::Target, _: u64) -> Option<t::Steps> {
++        Some(Box::new(|_| json!({"at":"introduction","at_ms":7})))
++    }
++}
++fn iso(n: u8) -> t::Isolation { t::Isolation { relay_id: [n; 32], purpose: 0, peer_slot: -1, slot_generation: 0 } }
++
++/// The messenger's exchange on a connection, as #174's counters show it: ClientHello, the
++/// relay's half of the handshake, a long time of computing (where a refresh took the CPU),
++/// Finished, the relay's hello, login, answer. It stands with the last one, not before.
++#[test]
++fn a_connection_stands_after_its_login_175() {
++    let _g = ONE.lock().unwrap_or_else(|p| p.into_inner());
++    let (ours, mut relay) = tokio::io::duplex(64 * 1024);
++    t::install(rt().handle().clone(), Arc::new(Relay { end: Mutex::new(Some(ours)), hang: false }));
++    t::set_status(t::STATE_READY, 100, "ready");
++    let s = t::open("relay.example", 5223, &iso(1), 5_000).unwrap();
++    assert!(!t::a_connection_stands(), "an open alone");
++    let mut say = |mine: usize, theirs: &[usize]| {
++        let mut left = mine;
++        while left > 0 {
++            let k = t::write(&s, &vec![1; left], 1000);
++            assert!(k > 0);
++            rt().block_on(relay.read_exact(&mut vec![0; k as usize])).unwrap();
++            left -= k as usize;
++        }
++        for n in theirs {
++            rt().block_on(relay.write_all(&vec![2; *n])).unwrap();
++            let mut left = *n;
++            let mut b = vec![0; 20_000];
++            while left > 0 { let k = t::read(&s, &mut b, 2000); assert!(k > 0); left -= k as usize; }
++        }
++    };
++    say(204, &[95, 1186, 58]);
++    assert!(!t::a_connection_stands(), "bytes went both ways, but the device's half of the handshake is still to do");
++    say(74, &[16_406]);
++    assert!(!t::a_connection_stands(), "the login is still to do");
++    say(16_406, &[16_406]);
++    assert!(t::a_connection_stands());
++    t::close(s);
++    assert!(!t::a_connection_stands(), "a closed one does not");
++    t::uninstall();
++}
++
++/// The row of an open that ran out of time names the step that ran.
++#[test]
++fn a_failed_open_names_its_step_175() {
++    let _g = ONE.lock().unwrap_or_else(|p| p.into_inner());
++    static ROWS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
++    t::set_logger(Box::new(|v| ROWS.lock().unwrap().push(v)));
++    t::install(rt().handle().clone(), Arc::new(Relay { end: Mutex::new(None), hang: true }));
++    t::set_status(t::STATE_READY, 100, "ready");
++    assert_eq!(t::open("relay.example", 5223, &iso(2), 100).err(), Some(t::TIMEOUT));
++    let row = ROWS.lock().unwrap().iter().rev().find(|r| r["event"] == "stream_open").unwrap().clone();
++    assert_eq!(row["steps"], json!({"at":"introduction","at_ms":7,"tries":1}), "{row}");
++    t::set_logger(Box::new(|_| {}));
++    t::uninstall();
++}
++
++#[test]
++fn the_steps_as_a_row_175() {
++    let now = Instant::now() + Duration::from_secs(1000);
++    let ago = |s: u64| now - Duration::from_secs(s);
++    assert_eq!(STEPS, ["descriptor", "rendezvous", "introduction", "answer"]);
++    // 120 s: descriptor 5 s, rendezvous 2 s, one introduction of 40 s, the second one waits for a circuit.
++    let mut r = Run { begun: Some(ago(119)), ..Run::default() };
++    r.steps[0] = Step { tries: 1, ms: 5000, circ_ms: 3000, ended: 1 };
++    r.steps[1] = Step { tries: 1, ms: 2000, circ_ms: 500, ended: 1 };
++    r.steps[2] = Step { tries: 2, ms: 40_000, circ_ms: 1000, ended: 1 };
++    r.at = Some((2, ago(72)));
++    r.circ = Some(ago(70));
++    let v = arti::steps_json(Some(r), ago(120), now);
++    assert_eq!(v, json!({"joined":false,"descriptor":[1,5000,3000],"rendezvous":[1,2000,500],"introduction":[2,112_000,71_000],
++                         "answer":[0,0,0],"at":"circuit for introduction","at_ms":70_000}));
++    // The answer that does not come.
++    r.circ = None;
++    r.steps[2] = Step { tries: 1, ms: 4000, circ_ms: 1000, ended: 1 };
++    r.steps[3] = Step { tries: 1, ms: 0, circ_ms: 0, ended: 0 };
++    r.at = Some((3, ago(100)));
++    let v = arti::steps_json(Some(r), ago(120), now);
++    assert_eq!((v["at"].as_str(), &v["answer"]), (Some("answer"), &json!([1, 100_000, 0])));
++    // One that an open before this one began, and one that was there already.
++    assert_eq!(arti::steps_json(Some(r), ago(50), now)["joined"], true);
++    r.ended = Some((ago(60), true));
++    assert_eq!(arti::steps_json(Some(r), ago(50), now)["reused"], true);
++    assert_eq!(arti::steps_json(None, ago(50), now)["at"], "before the first step");
++}
++
++/// #174 case 153: 2.6 MB free, the largest block 258,328 B, and no save for 20 minutes.
++#[test]
++fn the_save_of_case_153_runs_175() {
++    assert!(warm::save_room(2_592_124, 258_328, true), "put off again");
++    assert!(warm::save_room(2_592_124, warm::SAVE_NEED_LARGEST_REGION, true));
++    assert!(!warm::save_room(2_592_124, warm::SAVE_NEED_LARGEST_REGION - 1, true));
++    assert!(!warm::save_room(warm::SAVE_NEED_FREE_REGION - 1, i64::MAX, true), "the free total stays a condition");
++    // Its free memory in blocks of that size, and in smaller ones that hold two of a save's each.
++    assert!(warm::save_fits(&[258_328; 10]) && warm::save_fits(&[160_000; 16]));
++    // One large block and dust: the largest block alone would let it begin and be refused.
++    let mut dust = [16_384u32; 24];
++    dust[0] = 258_328;
++    assert!(!warm::save_fits(&dust) && !warm::save_fits(&[]));
++    assert!(warm::save_fits(&[1_300_000]), "one block for all");
++}
++
++/// What a save asks for, block by block, is what the gate looks for.
++#[test]
++fn the_gate_knows_the_saves_blocks_175() {
++    let need: i64 = warm::SAVE_BLOCKS.iter().map(|&(n, b)| n as i64 * i64::from(b + b / 8)).sum();
++    assert!(need < warm::SAVE_NEED_FREE_REGION, "the free total covers them");
++    let largest = warm::SAVE_BLOCKS.iter().map(|b| b.1).max().unwrap();
++    assert!(warm::SAVE_NEED_LARGEST_REGION >= i64::from(largest + largest / 8));
++}
++
++/// One deflate state for all of a save's streams gives the bytes a new one for each gave,
++/// whatever the lengths.
++#[test]
++fn one_deflate_state_the_same_bytes_175() {
++    use std::io::Write as _;
++    let text = |n: usize, k: u64| -> Vec<u8> {
++        (0..n as u64).map(|i| b"onion-key ntor p accept 80,443\nid ed25519 "[((i * i ^ i * k) % 42) as usize] ^ u8::from(i % 97 == k)).collect()
++    };
++    let mut z = p4_tor::dirflash::Deflater::new();
++    for (k, n) in [32_768usize, 1, 0, 700_000, 32_768, 5_000, 32_767, 100_000].into_iter().enumerate() {
++        let t = text(n, k as u64);
++        let mut want = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::new(p4_tor::dirflash::LEVEL));
++        let mut got = Vec::new();
++        for p in t.chunks(8 * 1024) {
++            want.write_all(p).unwrap();
++            z.stream(&mut got).write_all(p).unwrap();
++        }
++        z.finish(&mut got).unwrap();
++        assert_eq!(got, want.finish().unwrap(), "stream {k} of {n} B");
++    }
++}
+diff --git a/p4-tor/tests/large_save_133.rs b/p4-tor/tests/large_save_133.rs
+index 2b17aa26..5fce552b 100644
+--- a/p4-tor/tests/large_save_133.rs
++++ b/p4-tor/tests/large_save_133.rs
+@@ -57,6 +57,19 @@ fn save_makes_no_request_of_256k_133() {
+     // The index: 4 + the consensus entry + the certificate + protocols + count + 48 B per microdescriptor + end mark.
+     assert!(saved.index_bytes as u64 >= 48 * u64::from(N), "index {}", saved.index_bytes);
+     assert!(big.is_empty(), "requests of 256 KiB or more during the save: {:?}", big.iter().map(|b| b.0).collect::<Vec<_>>());
++    // #175: and none larger than the largest one the save's gate knows.
++    alloc::sites::set_min(p4_tor::warm::SAVE_BLOCKS[0].1 as usize + 1);
++    let _ = alloc::sites::take();
++    dirflash::save_for_test(&dir, &snap).expect("slot save");
++    let more: Vec<usize> = alloc::sites::take().iter().map(|b| b.0).collect();
++    assert!(more.is_empty(), "larger than the gate's largest block: {more:?}");
++    // #175: and each of its large blocks once, not again for every piece of the slot.
++    alloc::sites::set_min(33_000);
++    let _ = alloc::sites::take();
++    dirflash::save_for_test(&dir, &snap).expect("slot save");
++    let mut once: Vec<usize> = alloc::sites::take().iter().map(|b| b.0).collect();
++    once.sort_unstable();
++    assert!(once.len() <= 8, "asked for again and again: {} large blocks", once.len());
+     // The slot reads back with every microdescriptor (the index's digest checked by the load).
+     let (_, _, back, _) = dirflash::inspect(flash.clone()).expect("a valid slot");
+     assert_eq!(back.microdescs.len(), N as usize);
