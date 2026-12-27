@@ -2,6 +2,8 @@
 
 **No archive 0.175.0. 0.172.0 stays pinned.** One condition of the assignment does not hold on the final image r175f: under load 23 of 26 stops were done within 2 s (88.5 %, asked for were 90 %). None took longer than 2.13 s. Every planned case was made, and all 37 that count are clean.
 
+> **Added 2026-12-27:** the [night run #176](176-night-run.md) decided this with 60 more stops: 81 of 86 within 2 s. Case 9's situation was reached on the board six times and held. **Archive 0.175.0 is pinned**, built from r175f's sources. The text below is as it was on 2026-12-26.
+
 **The answer to A1:** the relay ended the stream, by its own 60 s limit for a TLS handshake, because the core makes its connection on the `main` task at priority 1, below Tor and the display, and a refresh beside it takes the CPU time the handshake needs.
 
 | What holds on r175f | |
