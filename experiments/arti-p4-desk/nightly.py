@@ -318,6 +318,13 @@ def com_free():
         return False
 
 
+def close(port):
+    """The serial port and the two files it writes: soak174.py leaves those to the process's end, and Windows keeps them locked."""
+    port.close()
+    port.out.close()
+    port.times.close()
+
+
 def may_start(home, bridge=None, free=None, check=None):
     """Why this start must not happen, or None. The order matters: nothing is sent to a board that is not the desk board."""
     bridge, free = bridge or k.bridge, free or com_free
@@ -388,7 +395,7 @@ def run(home, until, trial):
         n.save("ended")
         n.port.stop = True
         time.sleep(0.3)
-        n.port.close()
+        close(n.port)
         finalize(home, root, why)
         say(home, f"night {name} ended: {clean_text(why)}")
     return 0
@@ -495,7 +502,10 @@ def finalize(home, root, why):
     for f in list(root.rglob("*.uart")) + list(root.rglob("times.tsv")):
         with f.open("rb") as a, gzip.open(f.with_name(f.name + ".gz"), "wb", 6) as b:
             shutil.copyfileobj(a, b)
-        f.unlink()
+        try:
+            f.unlink()
+        except OSError:   # someone reads it: the copy is made, the original stays
+            say(home, f"{root.name}: {f.name} is open elsewhere and stays uncompressed beside its copy")
     (root / "done").write_text(why)
     prune(home)
 
@@ -668,6 +678,7 @@ def selftest(p174, p176):
             age = next(a for t, kind, _, _, a in r.log_ if kind == "gap")
             assert GAP_AGE[0] <= age <= GAP_AGE[1], (age, dt.datetime.fromtimestamp(gap_at))
     guards_selftest()
+    keep_selftest()
     reader_selftest(Path(p174), Path(p176))
     print("PASS selftest")
 
@@ -691,6 +702,26 @@ def guards_selftest():
     made = ("abcdefghijklmnop234567.onion", ".".join(("10", "1", "2", "3")) + ":443", r"C:\Users\me\x", ":".join(["ab"] * 6))   # built here: no literal in the file
     assert clean_text("x " + " ".join(made)) == "x [onion] [address] [path] [mac]"
     print("PASS guards of a start")
+
+
+def keep_selftest():
+    """A night's end on files a real Port wrote: closed, compressed, the night in persist.json and summary.md."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        home = Path(d)
+        root = home / "nights" / "x"
+        (root / "runs" / "x").mkdir(parents=True)
+        (root / "night.json").write_text(json.dumps({"label": LABEL, "app": APP, "trial": False}))
+        (root / "state.json").write_text(json.dumps({"block": 3, "c_counted": "CLEAN"}))
+        port = k.Port.__new__(k.Port)
+        port.p, port.out, port.times = None, (root / "runs" / "x" / "device.uart").open("xb", buffering=0), (root / "runs" / "x" / "times.tsv").open("x")
+        port.out.write(b"row\n")
+        close(port)
+        finalize(home, root, "finished")
+        assert not list(root.rglob("*.uart")) and gzip.decompress((root / "runs" / "x" / "device.uart.gz").read_bytes()) == b"row\n"
+        d_ = persist(home)
+        assert d_["block"] == 3 and d_["c_done"]["verdict"] == "CLEAN" and (root / "done").exists() and (home / "summary.md").exists()
+    print("PASS a night's end")
 
 
 def reader_selftest(p174, p176):

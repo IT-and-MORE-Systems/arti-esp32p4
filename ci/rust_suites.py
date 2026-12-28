@@ -28,7 +28,7 @@ SUITES = [  # name, cargo arguments, arguments to the test binaries
     ("guardmgr-commit", ["-p", "tor-guardmgr", "--lib", "--features", "commit-before-use vanguards"], []),
     ("guardmgr-full", ["-p", "tor-guardmgr", "--lib", "--features", "full durable-restart-test commit-before-use lab-obs"], []),
     ("persist", ["-p", "tor-persist", "--lib"], []),
-    ("persist-durable", ["-p", "tor-persist", "--features", "testing durable lab-obs"], []),
+    ("persist-durable", ["-p", "tor-persist", "--features", "testing state-dir lab-obs"], []),
     ("persist-all", ["-p", "tor-persist", "--all-features"], []),
     ("p4-network", ["-p", "p4-network"], ["--test-threads=1"]),
     ("p4-tor", ["-p", "p4-tor", "--release", "--features", P4, "--lib", "--tests"], ["--test-threads=1"]),
