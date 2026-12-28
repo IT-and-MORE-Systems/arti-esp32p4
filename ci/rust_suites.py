@@ -45,7 +45,17 @@ ALONE = [
     ("guardmgr-all", "test::no_guard_is_chosen_after_a_stop_170"),
 ]
 # Not run here, by name: (suite, test name, why). A name that no test has is reported.
-SKIP = []
+DATA = "needs the private copy of a real directory"
+SKIP = [("netdir-beside-stock", t, DATA) for t in ("private_directory", "large_requests_and_old_save_133", "refresh_after_refresh_as_stock_175")]
+SKIP += [("p4-tor", t, DATA) for t in ("old_slot_read_new_slot_32k_142", "consensus_and_diff_to_card_census_139", "consensus_zstd_census_139",
+                                       "md_lzma_pieces_no_request_of_128k_139", "md_zstd_census_139")]
+# These files are also modules of another test binary, so each name exists twice.
+SKIP += [("p4-tor", p + t, DATA) for module, tests in (
+    ("cold_122", "changed_byte_gets_the_ram_verdict cold_download_against_stock cut_body_leaves_no_file real_body_to_file_equals_ram"),
+    ("md_123", "changed_between_write_and_read_refused cut_download_leaves_no_usable_entry real_mds_card_against_ram"),
+    ("refresh_121", "refresh_through_the_card_against_stock"),
+    ("stream_120", "streamed_consensus_signatures_and_mutations")) for t in tests.split() for p in ("", module + "::")]
+SKIP += [("p4-tor", "census_load_without_compact_156", DATA + " (without it the test returns early and would count as passed)")]
 
 
 def prepare(tree):
@@ -121,7 +131,7 @@ def main():
         if args is None:
             continue
         only_lib = [x for x in args if x not in ("--test", "lab_live_145")]
-        rc, out = cargo(tree, ["test", "--locked", *only_lib, test, "--", "--exact", "--test-threads=1"], env)
+        rc, out = cargo(tree, ["test", "--locked", *only_lib, test, "--", "--exact", "--ignored", "--test-threads=1"], env)
         ok, bad, _ = counts(out)
         rows.append((f"alone: {test}", ok, bad, 0, 0))
         if rc or ok != 1:
