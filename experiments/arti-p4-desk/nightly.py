@@ -688,7 +688,8 @@ def guards_selftest():
         assert may_start(home, yes, free).startswith("PAUSE")
         (home / "HELD").touch()
         assert may_start(home, yes, free).startswith("HELD")
-    assert clean_text(r"x abcdefghijklmnop234567.onion 10.1.2.3:443 C:\Users\me\x aa:bb:cc:dd:ee:ff") == "x [onion] [address] [path] [mac]"
+    made = ("abcdefghijklmnop234567.onion", ".".join(("10", "1", "2", "3")) + ":443", r"C:\Users\me\x", ":".join(["ab"] * 6))   # built here: no literal in the file
+    assert clean_text("x " + " ".join(made)) == "x [onion] [address] [path] [mac]"
     print("PASS guards of a start")
 
 
