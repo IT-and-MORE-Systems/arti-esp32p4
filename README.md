@@ -18,6 +18,10 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/IT-and-MORE-Systems/arti-esp32p4/actions/workflows/ci.yml"><img src="https://github.com/IT-and-MORE-Systems/arti-esp32p4/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
 ---
 
 An experimental port of [Arti](https://gitlab.torproject.org/tpo/core/arti), the Tor Project's Rust implementation, to ESP32-P4 microcontrollers running ESP-IDF. IT & MORE Systems develops the port for [SimpleGo Phone](https://github.com/IT-and-MORE-Systems/simplego-phone). The goal is to support Tor client connections directly on embedded devices.
@@ -91,6 +95,10 @@ try {
 ```
 
 For file-only replay, supply a saved log, its matching ELF and a new output directory to [capture.py](experiments/arti-p4-resources/capture.py) with `--replay`, `--elf` and `--out`. [Capture fields](experiments/arti-p4-resources/README.md) · [Current hardware reservation](HARDWARE.md)
+
+## Continuous integration
+
+Every push and pull request runs four jobs: the lab's Arti tree is rebuilt from the public tag and compared by git tree hash, its host test suites run without a network, the component's C host tests run on ESP-IDF's own heap code, and guards check the archive pin and the privacy of the changes. No ESP32 image is built. A nightly soak on the desk board runs on the lab PC, not in CI. [What runs, and what it does not cover](docs/engineering/178-nightly-and-ci.md)
 
 ## Ownership and evidence
 
