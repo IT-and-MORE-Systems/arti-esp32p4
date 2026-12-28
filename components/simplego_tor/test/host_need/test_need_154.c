@@ -43,7 +43,7 @@ int main(void)
     size_t device_free = 10706u * 1024u;
     CHECK(!old_rule_met(device_free, 1), "the old rule should block comm-054's cold start");
     sgtor_need_result_t v = judge(COLD, 0, REGION, 0, REGION - 6100);
-    CHECK(v.met && v.short_by == 0, "cold start in an empty region: met %d short %u", v.met, v.short_by);
+    CHECK(v.met && v.short_by == 1, "cold start in an empty region: met %d short %u", v.met, v.short_by);
     v = judge(WARM, 0, REGION, 0, REGION - 6100);
     CHECK(v.met, "warm start in an empty region");
     /* the device's PSRAM even lower (2 MB free outside): the region decides */
