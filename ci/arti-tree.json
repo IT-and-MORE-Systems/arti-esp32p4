@@ -2,7 +2,7 @@
  "tag": "arti-v2.9.0",
  "commit": "1feb307b60d84e6e87d5477728d2465b785e2f42",
  "repo": "https://gitlab.torproject.org/tpo/core/arti.git",
- "tree": "dfcc8e4bf526014a2a920368853b589581aae4a8",
+ "tree": "dfcc8e4cf526014a2a920368853b589581aae4a8",
  "lab_head": "d533ec6afbff40d85c86ab4ea6985e5499ced28e",
  "crates": [
   {
