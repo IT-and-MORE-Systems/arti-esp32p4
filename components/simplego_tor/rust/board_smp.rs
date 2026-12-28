@@ -1308,7 +1308,6 @@ fn publish_clock(platform: &PlatformTime, tc: &Mutex<clock::TrustedClock>) -> an
 }
 
 fn session(stop: Arc<AtomicBool>, provision: bool) -> anyhow::Result<()> {
-    tokio::task::yield_now().await; // #178 CI FAULT: an await that does not see a stop
     let s = svc();
     let keep = Arc::new(Keep { inner: s.sink.clone(), kept: Mutex::new(Vec::new()) });
     let sink: Arc<dyn client::Sink> = keep.clone();
