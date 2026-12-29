@@ -1242,3 +1242,29 @@ Image r175f: 86 stops under load, 81 within 2 s, slowest 2.13 s; without load 16
 - **A directory in use that is due does not fetch its last missing relay descriptors any more**; its replacement brings its own list. This was shown in a host test; on the desk only once, in a case that did not count.
 - **The region in the worst case:** 7.0 MB of 8.0 MB at a full refresh with three more onion streams open (0.172.0: 7.3 MB, with other streams).
 - The other points of 35.5 still hold.
+
+## 37. NVS: a fix the application's build needs (#179)
+
+Whoever links our archive on **ESP-IDF 5.5.6 or 6.1.1** needs this fix in the build of `nvs_flash`. NVS is not part of the archive, so the archive cannot bring it.
+
+**The fault.** When the power goes while NVS is replacing a blob, the next start can take the old version's data for a duplicate, erase it, and then drop the new data because its index is not written yet. The record is then gone, neither old nor new (`nvs_page.cpp`, `mLoadEntryTable`: the duplicate check leaves out the chunk's number). Tor's Guard state is one blob of about 23 KB in the partition `tor_state`. A device that loses it starts without its Guards and chooses new ones.
+
+**The fix.** `tools/cmake/nvs_page_fix.cmake` of this repository (taken from IT-and-MORE-Systems/simplego-phone, main f2495d9c). It compiles a copy of `nvs_page.cpp` with one argument added; ESP-IDF is not changed. In the project's `CMakeLists.txt`:
+
+```cmake
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+include("<arti-esp32p4>/tools/cmake/nvs_page_fix.cmake")
+project(my_app)
+sg_nvs_page_fix()
+```
+
+The SimpleGo Phone has this fix already; it must not be applied twice. If an ESP-IDF's file differs, the build stops with a message.
+
+**Shown by** `components/simplego_tor/test/host_nvs/run.sh`, with ESP-IDF's own NVS sources, a 22,969 B blob in a 256 KiB partition, replaced 60 times, the power cut before, half way through and after every flash write and erase (25,203 cuts). The counts were the same on 6.1.1 and 5.5.6:
+
+| Build | State gone |
+| --- | --- |
+| ESP-IDF's file as it is | 114 |
+| with the fix | 0 |
+
+The fix is in the desk image's build for the next image; r175f does not have it.

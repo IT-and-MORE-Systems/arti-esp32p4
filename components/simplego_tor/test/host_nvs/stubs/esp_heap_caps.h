@@ -1,0 +1,9 @@
+/* #179 NVS host test: from tests/host of IT-and-MORE-Systems/simplego-phone, main f2495d9c. */
+#pragma once
+#include <stdlib.h>
+#define MALLOC_CAP_SPIRAM 1
+#define MALLOC_CAP_8BIT 2
+#define MALLOC_CAP_INTERNAL 4
+#define heap_caps_malloc(n, c) malloc(n)
+#define heap_caps_calloc(a, n, c) calloc(a, n)
+#define heap_caps_free(p) free(p)

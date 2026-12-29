@@ -91,18 +91,20 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -q -y gcc-multilib
-      - name: ESP-IDF 6.1.1 sources the tests compile (heap, pthread, one header)
+      - name: ESP-IDF 6.1.1 sources the tests compile (heap, pthread, NVS, one header)
         run: |
           git init -q "$HOME/idf"
           cd "$HOME/idf"
           git remote add origin https://github.com/espressif/esp-idf.git
           git fetch -q --depth 1 origin "$IDF_COMMIT"
-          git sparse-checkout set components/heap components/pthread components/openthread
+          git sparse-checkout set components/heap components/pthread components/openthread components/nvs_flash
           git checkout -q FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$IDF_COMMIT"
           git submodule update --init --depth 1 -q components/heap/tlsf components/openthread/openthread
       - name: Region, sync, reap, TLS, zones, estimate and admission tests
         run: sh components/simplego_tor/test/host_region/run.sh "$HOME/idf"
+      - name: NVS power cut while the Guard state is replaced, without and with our fix
+        run: sh components/simplego_tor/test/host_nvs/run.sh "$HOME/idf"
       - name: Status header test
         run: python3 -m unittest -v components/simplego_tor/test/test_status_header.py
 
