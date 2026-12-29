@@ -22,3 +22,15 @@ Runner and reader: `experiments/arti-p4-desk/nightly.py`, on `soak174.py`, `seri
 ## Kept from #174 unchanged
 
 READY within 10 minutes without BLOCKED or a retry; nothing refused or escaped; no panic or reset; the save complete; the stop within 2 s without load and 3 s under it; the last Guard state write ok; the same Guards after the start; the wipe whole; a refresh without a newer directory is NOT DUE; INVALID only for a fault of the tool, the cable or the PC (and the two `prep`/`gap` conditions above). Failed, invalid and not-due cases stay in the table and nothing is repeated to improve a figure.
+
+## 2026-12-29 (#179), from the night of 2026-12-29 on
+
+What "clean" means does not change. The night of 2026-12-28 stays as it was judged.
+
+1. **A start's own rows.** READY, the relay's connection and the first open count only from rows after the new start's own row (`tor_start`). After a stop was asked for, the old session still prints for about a second, the phase "ready" among them. In case 69 of the first night the runner took such a row for the new start's and ended the case at `dir_stored`. The case stays NOT CLEAN, with that cause noted in `summary.md`.
+2. **Waiting time is used.** While nothing of a block can be done (its refresh is not yet due, or the next cold start not yet allowed), the runner runs an extra cold start if the minute of the hour is below 18 and the limit of 4 cold starts in any 60 minutes (10 minutes apart) allows it, else an extra stop/wipe/start cycle with the block's load and streams. Minute 18 and later is left to cycles, so that a cold start does not fetch the directory the refresh waits for. These are ordinary `cold` and `cycle` cases and count like the others. A block that lacks only its refresh ends after 80 minutes without it.
+3. **Case (c) of #176 is out of the nights** (departure 3 above no longer applies; its reader stays for the logs that have the two kinds). Reasons, from the source and the logs:
+   - The forced save does not wait for missing microdescriptors: only a save that is not forced does (at most 300 s, `warm::save_due`).
+   - `left_out`, on which the runner judged `prep`, counts texts the save refused, not microdescriptors that are missing. The saved directory did lack 1,000 (second trial) and 500 (first night); nothing was missing in the first trial.
+   - But the save's compact copy is written after the directory itself, about 40 s later, from the directory then in use, which is complete by then. With one region a slot loads only with its compact copy, so the next start reads the complete set and `gap` can never be due for what it lacks. A stop between the two writes leaves a slot that is not loaded at all.
+   - No console command of r175f holds back the microdescriptor download. A next lab image needs one, say `tormdhold`: after READY no further microdescriptors are fetched until released, so that both the slot and its compact copy are written incomplete.

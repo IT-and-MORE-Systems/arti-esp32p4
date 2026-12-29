@@ -1,11 +1,12 @@
 """#178 (LAB ONLY): the nightly soak on COM8, by itself. Host script only; what "clean" means is docs/engineering/174-definition.md with the
 departures of docs/engineering/178-definition.md. Port, commands, faults and the kinds cold, refresh, cycle and stop are soak174.py's, the kept
 directories series175.py's, the two kinds of case (c) and their reader series176.py's. New here: the night's order, the guards of the start,
-HELD and PAUSE, the summary and the logs' keeping. No new console command, no new image.
+HELD and PAUSE, the summary and the logs' keeping. No new console command, no new image. #179: case (c) is out of the nights (178-definition.md,
+section of 2026-12-29); the reader still knows its two kinds, for the logs that have them.
 
   python -B nightly.py setup HOME FROM176         once: the tools, the image r175f and the private inputs copied into HOME
   python -B nightly.py run HOME                   the night, until the next 07:00 (the scheduled task's command)
-  python -B nightly.py run HOME --trial --until 2026-12-28T15:00     a short run by day, never counted
+  python -B nightly.py run HOME --trial --until 2026-12-28T15:00 [--block 2]     a short run by day, never counted
   python -B nightly.py summary HOME               summary.md written again from persist.json
   python -B nightly.py --selftest PRIVATE_174 PRIVATE_176     without a board: the order, the guards, the reader against both runs
 
@@ -41,7 +42,8 @@ IMAGE = ("bootloader/bootloader.bin", "partition_table/partition-table.bin", "sg
 END_HOUR = 7
 COLD_LEFT, FRESH_LEFT, CYCLE_LEFT = 35 * 60, 25 * 60, 10 * 60   # seconds before the end after which no such case begins
 HARD_AFTER = 8 * 60
-GAP_AGE = y.GAP_AGE            # minutes after the valid-after: (150, 161.5)
+FILL_COLD_MINUTE = 18          # #179: an extra cold start while a refresh is awaited only before this minute of the hour
+REFRESH_WAIT_S = 80 * 60       # #179: a block that lacks only its refresh ends after this
 KEEP_NIGHTS = 14
 COUNTED = ("cold", "refresh", "cycle")
 KINDS176 = ("warm", "stop", "prep", "gap")
@@ -89,10 +91,8 @@ class Night(y.Run):
         self.home, self.trial = home, trial
         p = home / "persist.json"
         d = json.loads(p.read_text()) if p.exists() else {}
-        self.c_done = bool(d.get("c_done"))
         if not trial:   # the blocks' rotation goes on from night to night, so that every kind of block comes up
             self.st["block"] = d.get("block", 0)
-        self.st.setdefault("floor_boot", None)
 
     # ---- the board
     def esptool(self, *args):
@@ -117,59 +117,6 @@ class Night(y.Run):
         self.st["kept"] = [None, None]
         return k.Run.cold(self, first=False)
 
-    # ---- case (c)
-    def pending(self):
-        """Minutes since the valid-after of the directory kept for `gap`, or None."""
-        va = self.st["kept"][0]
-        return None if va is None else (y.utc() - va) / 60
-
-    def drop_c(self, why):
-        self.log(f"case (c): {why}")
-        self.st["kept"][0] = None
-        self.floor_off()
-        self.save()
-
-    def floor_off(self):
-        if self.st.get("floor_boot") is not None:
-            self.st["floor_boot"] = None
-            try:
-                self.send("torfloorstay off")
-            except (Bad, Reset) as e:
-                self.recover(e)
-
-    def floor_on(self):
-        """The switch is gone with every boot: set again while a copy waits."""
-        if self.st.get("floor_boot") != self.st.get("boots", 0):
-            try:
-                self.send("torfloorstay on")
-                self.st["floor_boot"] = self.st.get("boots", 0)
-            except (Bad, Reset) as e:
-                self.recover(e)
-
-    def case_c_prep(self):
-        """Once a night until a `gap` has counted: the forced save, then a whole directory for the card."""
-        if self.c_done or (not self.trial and self.until - y.utc() < 190 * 60):
-            return
-        self.ensure_stopped()
-        self.switch(True)
-        self.st["floor_boot"] = self.st.get("boots", 0)
-        f = self.prep()
-        self.log(f"case (c) prep: {f['verdict']}, {f.get('left_out')} microdescriptors left out")
-        if self.st.get("mend"):
-            self.mend()
-        if self.st["kept"][0] is None:
-            self.floor_off()
-
-    def case_c_gap(self):
-        self.ensure_stopped()
-        self.switch(True)
-        self.st["floor_boot"] = self.st.get("boots", 0)
-        f = self.gap()
-        if f["verdict"] in ("CLEAN", "NOT CLEAN"):
-            self.c_done = True
-            self.st["c_counted"] = f["verdict"]
-        self.drop_c(f"gap: {f['verdict']} {f['causes']}")
-
     # ---- the order
     def left(self):
         return self.until - y.utc()
@@ -181,23 +128,10 @@ class Night(y.Run):
         b = self.st["block"]
         load, full, streams = b % 2 == 0, b % 4 == 0, b % 4 in (3, 0)
         self.log(f"=== block {b}: load {int(load)}, full refresh {int(full)}, streams {int(streams)}")
-        colds, cycles, refresh, row, waited = 4, 5, True, 0, 0
+        colds, cycles, refresh, row, waited, only_refresh = 4, 5, True, 0, 0, None
         while (colds or cycles or refresh) and not self.over():
             if shutil.disk_usage(self.root).free < 2 << 30:
                 raise End("less than 2 GiB free on the log's drive")
-            age = self.pending()
-            if age is not None:
-                if age > GAP_AGE[1]:
-                    self.drop_c(f"its window passed ({age:.0f} minutes)")
-                    continue
-                if age >= GAP_AGE[0]:
-                    self.case_c_gap()
-                    continue
-                self.floor_on()
-                if age >= GAP_AGE[0] - 4:
-                    self.save("waiting for the window of case (c)")
-                    self.idle(30)
-                    continue
             if self.load != load:
                 try:
                     self.set_load(load)
@@ -208,27 +142,44 @@ class Night(y.Run):
             hour = int(y.utc() // 3600) * 3600
             keep = refresh and 18 <= minute < 45 and self.va is not None and self.va < hour
             may_full = not full or not self.st["full"] or y.utc() - self.st["full"][-1] >= 3600
-            if refresh and self.due() and may_full and self.st.get("have_dir", True) and self.left() >= FRESH_LEFT and (age is None or age < GAP_AGE[0] - 30):
+            if colds or cycles:
+                only_refresh = None
+            else:
+                only_refresh = only_refresh or y.utc()
+                if y.utc() - only_refresh > REFRESH_WAIT_S:
+                    self.log(f"block {b} ends without its refresh")
+                    break
+            if refresh and self.due() and may_full and self.st.get("have_dir", True) and self.left() >= FRESH_LEFT:
                 self.ensure_running()
                 if self.running and self.due():
                     self.refresh(full)
                     refresh, row = False, 0
-            elif colds and age is None and self.left() >= COLD_LEFT and self.cold_allowed() and not keep and not (row >= 2 and cycles > 2):
+            elif colds and self.left() >= COLD_LEFT and self.cold_allowed() and not keep and not (row >= 2 and cycles > 2):
                 self.ensure_stopped()
                 if not self.running:
                     self.cold()
                     colds, row = colds - 1, row + 1
-            elif (cycles or age is not None) and self.st.get("have_dir", True) and self.left() >= CYCLE_LEFT:
+            elif cycles and self.st.get("have_dir", True) and self.left() >= CYCLE_LEFT:
                 self.ensure_running()
                 if self.running:
                     self.cycle(streams)
-                    cycles, row = max(0, cycles - 1), 0
-            elif colds and age is None and (len(self.st["cold"]) >= k.COLD_ALL or self.left() < COLD_LEFT):
+                    cycles, row = cycles - 1, 0
+            elif colds and (len(self.st["cold"]) >= k.COLD_ALL or self.left() < COLD_LEFT):
                 colds = 0
             elif self.left() < CYCLE_LEFT:
                 break
+            # #179: nothing of the block can be done now (a refresh not yet due, the next cold start not yet allowed): the time is used
+            # within the limits, not waited away. These cases are ordinary ones and count like the others.
+            elif minute < FILL_COLD_MINUTE and self.left() >= COLD_LEFT and self.cold_allowed():
+                self.ensure_stopped()
+                if not self.running:
+                    self.cold()
+            elif self.st.get("have_dir", True):
+                self.ensure_running()
+                if self.running:
+                    self.cycle(streams)
             else:
-                self.save("waiting for the next case (a newer directory, or the next cold start allowed)")
+                self.save("waiting for the next cold start allowed: there is no directory")
                 self.idle(30)
                 waited += 1
                 if waited > 160:
@@ -254,7 +205,6 @@ class Night(y.Run):
         try:
             self.first_boot()
             self.ensure_stopped()
-            self.case_c_prep()
             while not self.over() and self.left() >= CYCLE_LEFT:
                 self.block()
         except End as e:
@@ -272,8 +222,6 @@ class Night(y.Run):
                     self.case("stop", self.stop_and_wipe)
                 self.set_load(False)
                 self.figures()
-                if self.st.get("floor_boot") is not None:
-                    self.floor_off()
             except (End, Bad, Reset) as e:
                 why += f"; the end was not clean: {e}"
                 if not (self.home / "HELD").exists():
@@ -356,7 +304,7 @@ def prepare(home, root):
     return None
 
 
-def run(home, until, trial):
+def run(home, until, trial, first_block=None):
     import msvcrt
     lock = (home / "lock").open("a+")
     try:
@@ -382,10 +330,12 @@ def run(home, until, trial):
         (root / "done").write_text(why)
         return 2
     n = Night(root, until, home, trial)
+    if trial and first_block:   # a trial can begin at a block with load (2) or with streams (3)
+        n.st["block"] = first_block - 1
     n.st.update(bridge=json.loads((home / "config.json").read_text())["bridge"], run=name, runs=1)
     say(home, f"night {name} until {dt.datetime.fromtimestamp(until):%m-%d %H:%M}, pid {os.getpid()}")
     n.port = k.Port(root / "runs" / name, n.st["bridge"])
-    n.log(f"--- night {name} pid {os.getpid()} until {dt.datetime.fromtimestamp(until)} trial {trial} case (c) done {n.c_done}")
+    n.log(f"--- night {name} pid {os.getpid()} until {dt.datetime.fromtimestamp(until)} trial {trial}")
     why = "the runner failed: see soak.log"
     try:
         why = n.night()
@@ -461,6 +411,8 @@ def summary_md(nights):
                    f"{c(n['slowest_stop'])} | {c(n['peak'])} | {n['refused']} | {n['escaped']} | {c(n['left_start'])} / {c(n['left_end'])} | {n['open']} | {n['end']} |")
     out += ["", "## Not clean, with the reason", ""]
     out += [f"- {n['name']}: {r}" for n in nights for r in n["reasons"]] or ["- none"]
+    notes = [f"- {n['name']}: {r}" for n in nights for r in n.get("notes", [])]   # a cause found later; no verdict and no total changes
+    out += ["", "## Notes, written later", "", *notes] if notes else []
     out += ["", "## Stop times (ms)", ""]
     out += [f"- {n['name']}: {', '.join(map(str, n['stops'])) or '-'}" for n in nights]
     out += ["", "## Totals per image (nights only, no trials)", "", "| Image | App SHA-256 | Nights | Kind | Clean | Not clean | Invalid | Not due |", "| " + "--- | " * 8]
@@ -478,7 +430,7 @@ def summary_md(nights):
 
 def persist(home):
     p = home / "persist.json"
-    return json.loads(p.read_text()) if p.exists() else {"c_done": None, "nights": []}
+    return json.loads(p.read_text()) if p.exists() else {"nights": []}
 
 
 def finalize(home, root, why):
@@ -492,8 +444,6 @@ def finalize(home, root, why):
     st = json.loads((root / "state.json").read_text()) if (root / "state.json").exists() else {}
     if not meta["trial"]:
         d["block"] = max(d.get("block", 0), st.get("block", 0))
-        if st.get("c_counted"):
-            d["c_done"] = {"night": root.name, "verdict": st["c_counted"]}
     (home / "persist.json").write_text(json.dumps(d, indent=1))
     (home / "summary.md").write_text(summary_md(d["nights"]), encoding="utf-8")
     fault = row["held"] or row["not_clean"] or row["refused"] or row["escaped"] or why != "finished"
@@ -555,24 +505,26 @@ def setup(home, old):
 class Sim(Night):
     """The order over a night with rough durations; no board."""
 
-    def __init__(self, begin, until, trial=False, c_done=False, left_out=True):
-        self.now, self.log_, self.left_out = [begin], [], left_out
+    def __init__(self, begin, until, trial=False):
+        self.now, self.log_, self.waited_s = [begin], [], 0
         self.root = self.home = Path(".")
-        self.trial, self.until, self.hard, self.c_done = trial, until, until + HARD_AFTER, c_done
-        self.st = {"case": 0, "block": 0, "cold": [], "full": [], "kept": [None, None], "boots": 1, "floor_boot": None, "caps": 0, "phase": ""}
+        self.trial, self.until, self.hard = trial, until, until + HARD_AFTER
+        self.st = {"case": 0, "block": 0, "cold": [], "full": [], "kept": [None, None], "boots": 1, "caps": 0, "phase": ""}
         self.running, self.load, self.va = False, False, None
         self.sim_case = []
 
     def step_(self, kind, secs):
         t = self.now[0]
-        self.log_.append((t, kind, self.load, self.running, self.pending()))
+        self.log_.append((t, kind, self.load, self.running))
         self.now[0] += secs
 
     def log(self, text): pass
     def save(self, phase=None): pass
     def send(self, line): pass
     def recover(self, e): raise e
-    def idle(self, x): self.now[0] += x
+    def idle(self, x):
+        self.now[0] += x
+        self.waited_s += x
     def set_load(self, on): self.load = on
     def switch(self, load): self.load = load
     def status(self): self.va = int((self.now[0] - 1200) // 3600) * 3600
@@ -593,7 +545,6 @@ class Sim(Night):
             self.step_("warm", 60)
 
     def cold(self, first=False):
-        assert self.st["kept"][0] is None, "a cold start while the kept directory waits"
         self.st["cold"].append(self.now[0])
         self.status()
         self.step_("cold", 900)
@@ -608,23 +559,6 @@ class Sim(Night):
         self.status()
         self.step_("full" if full else "refresh", 700)
 
-    def prep(self):
-        self.st["cold"].append(self.now[0])
-        self.st["kept"] = [None, None]
-        self.status()
-        if self.left_out:
-            self.st["kept"][0], self.st["mend"] = self.va, True
-        self.step_("prep", 850)
-        return {"verdict": "CLEAN" if self.left_out else "INVALID", "left_out": 1000 if self.left_out else 0}
-
-    def mend(self):
-        self.st["mend"] = False
-        self.step_("mend", 640)
-
-    def gap(self):
-        self.step_("gap", 650)
-        return {"verdict": "CLEAN", "causes": []}
-
     def stop_and_wipe(self): pass
 
     def go_(self):
@@ -634,7 +568,6 @@ class Sim(Night):
             why = "finished"
             self.first_boot()
             self.ensure_stopped()
-            self.case_c_prep()
             while not self.over() and self.left() >= CYCLE_LEFT:
                 self.block()
             return why
@@ -664,19 +597,12 @@ def selftest(p174, p176):
         k.ack_of(w)
     b = dt.datetime(2026, 12, 28, 23, 0).timestamp()
     u = dt.datetime(2026, 12, 29, 7, 0).timestamp()
-    for name, kw in (("first night", {}), ("nothing missing at prep", {"left_out": False}), ("case (c) done", {"c_done": True})):
-        r, kinds = sim_checks(b, u, **kw)
+    for name, begin in (("from 23:00", b), ("a trial by day", u - 2 * 3600)):
+        r, kinds = sim_checks(begin, u)
         n = {x: kinds.count(x) for x in sorted(set(kinds))}
-        print(f"{name}: {n}, end {dt.datetime.fromtimestamp(r.now[0]):%H:%M}, blocks {r.st['block']}")
-        if kw.get("c_done"):
-            assert "prep" not in kinds and "gap" not in kinds
-        elif kw.get("left_out") is False:
-            assert kinds.count("prep") == 1 and "gap" not in kinds
-        else:
-            assert kinds.count("prep") == 1 and kinds.count("gap") == 1 and kinds.index("gap") > kinds.index("prep")
-            gap_at = next(t for t, kind, *_ in r.log_ if kind == "gap")
-            age = next(a for t, kind, _, _, a in r.log_ if kind == "gap")
-            assert GAP_AGE[0] <= age <= GAP_AGE[1], (age, dt.datetime.fromtimestamp(gap_at))
+        print(f"{name}: {n}, waited {r.waited_s / 60:.0f} minutes, end {dt.datetime.fromtimestamp(r.now[0]):%H:%M}, blocks {r.st['block']}")
+        assert r.waited_s <= 5 * 60, "the night waits instead of running cases"
+    row_selftest()
     guards_selftest()
     keep_selftest()
     reader_selftest(Path(p174), Path(p176))
@@ -712,7 +638,7 @@ def keep_selftest():
         root = home / "nights" / "x"
         (root / "runs" / "x").mkdir(parents=True)
         (root / "night.json").write_text(json.dumps({"label": LABEL, "app": APP, "trial": False}))
-        (root / "state.json").write_text(json.dumps({"block": 3, "c_counted": "CLEAN"}))
+        (root / "state.json").write_text(json.dumps({"block": 3}))
         port = k.Port.__new__(k.Port)
         port.p, port.out, port.times = None, (root / "runs" / "x" / "device.uart").open("xb", buffering=0), (root / "runs" / "x" / "times.tsv").open("x")
         port.out.write(b"row\n")
@@ -720,8 +646,36 @@ def keep_selftest():
         finalize(home, root, "finished")
         assert not list(root.rglob("*.uart")) and gzip.decompress((root / "runs" / "x" / "device.uart.gz").read_bytes()) == b"row\n"
         d_ = persist(home)
-        assert d_["block"] == 3 and d_["c_done"]["verdict"] == "CLEAN" and (root / "done").exists() and (home / "summary.md").exists()
+        assert d_["block"] == 3 and (root / "done").exists() and (home / "summary.md").exists()
     print("PASS a night's end")
+
+
+def row_selftest():
+    """Night 2026-12-28, case 69, with made-up rows: after the stop was asked for, the old session still prints its relay and "ready"
+    rows; the new start's own rows come later. The waits of a start must end with the new start's, not with the old ones."""
+    def row(event, **more):
+        return ("SG1 " + json.dumps({"event": event, **more}, separators=(",", ":")) + "\n").encode()
+    old = row("tor_stopping") + row("eta", phase="relay_connect") + row("phase", phase="ready", ms=1) + row("tor_stopped") + row("arena_restart")
+    new = [row("tor_start"), row("phase", phase="dir_stored", ms=2), b"", row("tor_ready"), row("phase", phase="relay_connect", ms=3), row("phase", phase="ready", ms=4)]
+
+    class Old:
+        lost = False
+
+        def __init__(self):
+            self.buf, self.left = bytearray(old), list(new)
+
+        def size(self): return len(self.buf)
+
+        def part(self, a, b=None): return bytes(self.buf[a:b])
+
+    for waiter in ("ready_and_open", "online"):
+        r = z.Run.__new__(z.Run)
+        r.port = Old()
+        r.watch = lambda r=r: r.port.buf.extend(r.port.left.pop(0) if r.port.left else b"")   # a row arrives each time the runner looks
+        r.nap, r.log = (lambda s, r=r: r.watch()), (lambda t: None)
+        assert getattr(r, waiter)(0)
+        assert b'"tor_ready"' in r.port.buf, f"{waiter} took an old session's row for the new start's"
+    print("PASS only the new start's rows count")
 
 
 def reader_selftest(p174, p176):
@@ -766,7 +720,7 @@ if __name__ == "__main__":
                 sys.exit(2)
             until = end.timestamp()
         try:
-            sys.exit(run(home, until, trial))
+            sys.exit(run(home, until, trial, int(a[a.index("--block") + 1]) if "--block" in a else None))
         except Exception:
             import traceback
             say(home, clean_text(traceback.format_exc().strip().splitlines()[-1]))

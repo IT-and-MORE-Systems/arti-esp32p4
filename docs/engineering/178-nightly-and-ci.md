@@ -8,8 +8,9 @@ A night, in order:
 
 1. The board's identity is checked. If it runs another image, r175f is installed (normal app flash only).
 2. The first boot and its stop.
-3. Case (c) of #176 (forced save while microdescriptors are missing, then a start when that directory's replacement is due), until it has counted once.
-4. Blocks of 4 cold starts, 1 refresh and 5 stop/wipe/start cycles; load on in every second block, a full refresh in every fourth, three more onion streams in blocks 3, 4, 7, 8. The block number carries over to the next night.
+3. Blocks of 4 cold starts, 1 refresh and 5 stop/wipe/start cycles; load on in every second block, a full refresh in every fourth, three more onion streams in blocks 3, 4, 7, 8. The block number carries over to the next night. While nothing of a block can be done, extra cold starts and cycles fill the time (178-definition.md, section of 2026-12-29).
+
+Case (c) of #176 is not part of the nights since #179; why, and what a next lab image needs for it, is in the same section.
 
 **What it leaves**, in `C:\Projects\SimpleGo-private\nightly\` (private, never in the repository):
 
@@ -35,6 +36,8 @@ The runner and its inputs are copies under `nightly\tool\`, so changing a branch
 
 **Self test** (no board): `nightly.py --selftest C:\Projects\SimpleGo-private\174 C:\Projects\SimpleGo-private\176`. It simulates the order of a night, checks the guards of a start, and judges both earlier runs again. Before the first night: #176 gives the same verdict in all 75 cases; #174 differs in 2 of 203 (cases 3 and 13, whose live verdicts were already known to be wrong).
 
+**For the next archive** (#179, no code change now): after a stop has been asked for, Tor can still report the phase "ready" for about a second. An application that waits for "ready" after a restart must not take that report for the new start's.
+
 ## 2. CI
 
 `.github/workflows/ci.yml`, on every push and pull request, four jobs:
@@ -43,7 +46,7 @@ The runner and its inputs are copies under `nightly\tool\`, so changing a branch
 | --- | --- |
 | tree | rebuilds our Arti tree and compares the git tree hash with the lab's HEAD |
 | rust | the host suites of [175](175-first-connection.md) section 7 on that tree, with nightly-2026-10-19, without a network |
-| c | the component's host tests: `test/host_region/run.sh` on ESP-IDF 6.1.1's heap code, and the status header test |
+| c | the component's host tests: `test/host_region/run.sh` on ESP-IDF 6.1.1's heap code, `test/host_nvs/run.sh` (#179: a power cut while its NVS replaces the Guard state), and the status header test |
 | guards | `archive.cmake` is well formed, the upstream patch has its blob, no archive, capture or key file, privacy of the changes (file and line only) |
 
 **The tree.** `ci/arti_tree.py` takes the tag `arti-v2.9.0` (commit `1feb307b...`), the published sources of ten crates and of esp_hosted 3.1.0 (pinned in `ci/arti-tree.json`), and `ci/cumulative.patch` (3.7 MB, our changes only). The result is tree `dfcc8e4bf526014a2a920368853b589581aae4a8`, the HEAD of the lab tree (`D:/t82`, commit `d533ec6a`), proven on the lab PC from the public tag.

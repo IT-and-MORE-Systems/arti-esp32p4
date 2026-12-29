@@ -221,8 +221,9 @@ class Run(k.Run):
         return self.rows(at, ev)
 
     def online(self, at):
-        """READY, then the relay online (any phase that shows only with it)."""
-        if not self.wait(READY, 600, at):
+        """READY, then the relay online (any phase that shows only with it), both of the new start."""
+        at = self.from_start(at)
+        if at is None or not self.wait(READY, 600, at):
             return False
         end = time.monotonic() + ONLINE_S
         while time.monotonic() < end:

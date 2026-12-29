@@ -293,8 +293,19 @@ class Run:
             self.log("the image's list of directory requests is full: torprof is not asked any more in this boot")
 
     # ---- pieces of a case
+    def from_start(self, at, timeout=60):
+        """Where the new start's own row begins, or None. READY, the relay and the first open count only from there: after a stop was
+        asked for, the old session still prints rows for about a second, the phase "ready" among them (#179: night 2026-12-28, case 69)."""
+        if not self.wait(E("tor_start"), timeout, at):
+            self.log("no row of the new start")
+            return None
+        return at + max(0, self.port.part(at).find(E("tor_start")))
+
     def ready_and_open(self, at):
         """READY, then the core's first onion open (its own rows; no open is added)."""
+        at = self.from_start(at)
+        if at is None:
+            return False
         if not self.wait(READY, READY_S, at):
             self.log("no READY within 600 s")
             return False

@@ -19,4 +19,7 @@ if(EXISTS "${SIMPLEGO_DIR}/components/sg_mem")
     list(APPEND EXTRA_COMPONENT_DIRS "${SIMPLEGO_DIR}/components/sg_mem")
 endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# #179: ESP-IDF's NVS loses a record when the power goes while it is replaced; tor_state holds the Guard state.
+include("${SIMPLEGO_TOR_DIR}/../../tools/cmake/nvs_page_fix.cmake")
 project(sg_desk_device)
+sg_nvs_page_fix()
