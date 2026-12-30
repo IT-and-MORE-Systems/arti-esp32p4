@@ -40,13 +40,14 @@ The runner and its inputs are copies under `nightly\tool\`, so changing a branch
 
 ## 2. CI
 
-`.github/workflows/ci.yml`, on every push and pull request, four jobs:
+`.github/workflows/ci.yml`, on every push and pull request, five jobs:
 
 | Job | What it does |
 | --- | --- |
 | tree | rebuilds our Arti tree and compares the git tree hash with the lab's HEAD |
 | rust | the host suites of [175](175-first-connection.md) section 7 on that tree, with nightly-2026-10-19, without a network |
 | c | the component's host tests: `test/host_region/run.sh` on ESP-IDF 6.1.1's heap code, `test/host_nvs/run.sh` (#179: a power cut while its NVS replaces the Guard state), and the status header test |
+| fuzz | the saved corpus and a minute for each target of `fuzz/` (#181, [181-watch-and-fuzz.md](181-watch-and-fuzz.md)) |
 | guards | `archive.cmake` is well formed, the upstream patch has its blob, no archive, capture or key file, privacy of the changes (file and line only) |
 
 **The tree.** `ci/arti_tree.py` takes the tag `arti-v2.9.0` (commit `1feb307b...`), the published sources of ten crates and of esp_hosted 3.1.0 (pinned in `ci/arti-tree.json`), and `ci/cumulative.patch` (3.7 MB, our changes only). The result is tree `dfcc8e4bf526014a2a920368853b589581aae4a8`, the HEAD of the lab tree (`D:/t82`, commit `d533ec6a`), proven on the lab PC from the public tag.

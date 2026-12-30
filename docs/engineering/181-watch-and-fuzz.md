@@ -61,11 +61,26 @@ Input is not taken as bytes only: from its first numbers a target builds valid f
 
 **Known and harmless:** a zstd frame that declares a size and ends with an empty block instead is refused by the stream decoder only when it holds the frame in one piece, and taken as an empty text by ours. The target leaves this one case out.
 
-### 2.1 In CI
+### 2.1 Runs of 2026-12-30
+
+In a container with 8 of the PC's 16 threads, 50 minutes each, with other work beside them:
+
+| Target | Executions | Code points | Lines of the code it is for | Failures |
+| --- | --- | --- | --- | --- |
+| zstd | 59,302 | 4,862 | `lab_zstd.rs`: 307 of 347 (88 %) | none |
+| clock | 364,958 | 1,082 | `clock.rs`: 151 of 169 (89 %) | none |
+
+The code points of zstd include libzstd's own C code. An input of zstd makes texts of up to 1 MiB, which is why it is slow.
+
+**Each target finds a planted fault:** history read back one byte late (zstd, after 6 s), an estimate without a majority (clock, after 1 s).
+
+The clock target's first version failed in CI after a minute: it made up clock differences of 292 million years, which no relay can state (its time has 32 bits). The target now stays below 8,900 years; the clock's code is unchanged.
+
+### 2.2 In CI
 
 The job `fuzz` of `ci.yml` runs on every push: the saved corpus (`fuzz/corpus.zip`), then a minute for each target. A failure prints the target's name and nothing else. The input is not kept.
 
-### 2.2 On a PC
+### 2.3 On a PC
 
 In a Linux container with clang and the pinned nightly:
 
@@ -78,7 +93,7 @@ python3 ci/fuzz.py run /work/arti --seconds 1800 --work /work/corpus --keep /wor
 
 What `--keep` writes stays on the PC. A fault is reported to Sascha first and is not described in a commit, a pull request or a log.
 
-### 2.3 Where bytes from outside are read
+### 2.4 Where bytes from outside are read
 
 In the order of the work. "Target" means published here.
 
