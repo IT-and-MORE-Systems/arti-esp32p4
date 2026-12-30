@@ -11,9 +11,10 @@ use tor_proto::ClockSkew;
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let mut s = Src(data);
     let t0 = Instant::now();
-    // The largest skew a 32-bit time and a 64-bit clock can give, or a small one.
+    // Any skew NETINFO can give, or a small one: its time has 32 bits, and our own clock ends with the year 9999, so
+    // 2^48 ms (8,900 years) is more than any. (Beyond some 10^18 ms the median's difference would leave 64 bits.)
     let mut skew = |s: &mut Src<'_>| {
-        let ms = match s.u8() % 4 { 0 => s.u64() >> (s.u8() % 60 + 1), 1 => s.u64() % 90_000, 2 => u64::from(u32::MAX) * 1000, _ => 0 };
+        let ms = match s.u8() % 4 { 0 => s.u64() >> (s.u8() % 48 + 16), 1 => s.u64() % 90_000, 2 => u64::from(u32::MAX) * 1000, _ => 0 };
         let d = Duration::from_millis(ms);
         match s.u8() % 3 { 0 => ClockSkew::Slow(d), 1 => ClockSkew::Fast(d), _ => ClockSkew::None }
     };
