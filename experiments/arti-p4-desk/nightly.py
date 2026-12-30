@@ -6,9 +6,9 @@ section of 2026-12-29); the reader still knows its two kinds, for the logs that 
 
   python -B nightly.py setup HOME FROM176         once: the tools, the image r175f and the private inputs copied into HOME
   python -B nightly.py run HOME                   the night, until the next 07:00 (the scheduled task's command)
-  python -B nightly.py run HOME --trial --until 2026-12-28T15:00 [--block 2]     a short run by day, never counted
+  python -B nightly.py run HOME --trial --until 2026-12-28T15:00 [--block 2] [--damage-row]     a short run by day, never counted
   python -B nightly.py summary HOME               summary.md written again from persist.json
-  python -B nightly.py --selftest PRIVATE_174 PRIVATE_176     without a board: the order, the guards, the reader against both runs
+  python -B nightly.py --selftest PRIVATE_174 PRIVATE_176 [NIGHT ...]     without a board: the order, the guards, the reader against both runs
 
 HOME (private, outside the repository): config.json, identity.log, protected-before.bin, exits172.json, matched/r175f/, tool/ (this script and
 what it imports), nights/NAME/ (one per night), persist.json, summary.md, launcher.log. A file HOME/PAUSE stops the next start; HOME/HELD is
@@ -42,7 +42,6 @@ IMAGE = ("bootloader/bootloader.bin", "partition_table/partition-table.bin", "sg
 END_HOUR = 7
 COLD_LEFT, FRESH_LEFT, CYCLE_LEFT = 35 * 60, 25 * 60, 10 * 60   # seconds before the end after which no such case begins
 HARD_AFTER = 8 * 60
-FILL_COLD_MINUTE = 18          # #179: an extra cold start while a refresh is awaited only before this minute of the hour
 REFRESH_WAIT_S = 80 * 60       # #179: a block that lacks only its refresh ends after this
 KEEP_NIGHTS = 14
 COUNTED = ("cold", "refresh", "cycle")
@@ -65,6 +64,22 @@ def judge(meta, text, before=None, after_text="", _base=s.judge):
     if more and f["verdict"] != "INVALID":
         f["causes"] = (f["causes"] if f["verdict"] == "NOT CLEAN" else []) + more
         f["verdict"] = "NOT CLEAN"
+    # #180: a row that cannot be used is skipped and counted; a case whose verdict could hang on it is not CLEAN.
+    c = s.Case(text)
+    f["skipped_rows"], lost = len(c.bad), c.lost()
+    # What this kind of case does not read from its own text cannot be missed: a `stop` and a `refresh` compare no Guards there, and a
+    # cold start proven by its phase rows (nothing stored) has no stored directory to be refused.
+    unread = {"guards_same"} if kind in ("stop", "refresh") else set()
+    if kind == "cold" and next((r.get("stored") for _, r in c.phases() if r["phase"] == "dir_consensus"), None) == 0:
+        unread.add("dir_loaded")
+    lost = [e for e in lost if e not in unread]
+    if f["verdict"] in ("CLEAN", "NOT DUE"):
+        if lost:
+            f["verdict"], f["causes"] = "INVALID", [f"rows that could not be read: {', '.join(lost)}"]
+        elif kind in ("cycle", "cold", "warm", "stop", "refresh") and not c.get("region"):
+            f["verdict"], f["causes"] = "INVALID", ["no row of the region's figures"]
+    if meta.get("runner_error"):
+        f["also"], f["verdict"], f["causes"] = f["causes"], "INVALID", [meta["runner_error"]]
     if kind == "prep" and f["verdict"] != "INVALID" and not f.get("left_out"):
         f["also"], f["verdict"], f["causes"] = f["causes"], "INVALID", ["nothing was missing at the save, or its row is unreadable"]
     return f, counters
@@ -93,6 +108,20 @@ class Night(y.Run):
         d = json.loads(p.read_text()) if p.exists() else {}
         if not trial:   # the blocks' rotation goes on from night to night, so that every kind of block comes up
             self.st["block"] = d.get("block", 0)
+
+    # ---- #180, a trial only: one damaged row, put behind the serial port
+    damage = False
+
+    def from_start(self, at, timeout=60):
+        found = super().from_start(at, timeout)
+        if self.damage and self.trial and found is not None:
+            self.damage = False
+            row = b'SG82 {"event":"warmup","tries":"made-up","steps":{}}\n'
+            with self.port.lock:   # as the reader thread does: into the kept bytes and the file
+                self.port.buf += row
+                self.port.out.write(row)
+            self.log("trial: one damaged row fed in")
+        return found
 
     # ---- the board
     def esptool(self, *args):
@@ -170,7 +199,7 @@ class Night(y.Run):
                 break
             # #179: nothing of the block can be done now (a refresh not yet due, the next cold start not yet allowed): the time is used
             # within the limits, not waited away. These cases are ordinary ones and count like the others.
-            elif minute < FILL_COLD_MINUTE and self.left() >= COLD_LEFT and self.cold_allowed():
+            elif self.left() >= COLD_LEFT and self.cold_allowed() and not keep:   # #180: a cold start before a filler cycle
                 self.ensure_stopped()
                 if not self.running:
                     self.cold()
@@ -304,7 +333,7 @@ def prepare(home, root):
     return None
 
 
-def run(home, until, trial, first_block=None):
+def run(home, until, trial, first_block=None, damage=False):
     import msvcrt
     lock = (home / "lock").open("a+")
     try:
@@ -332,6 +361,7 @@ def run(home, until, trial, first_block=None):
     n = Night(root, until, home, trial)
     if trial and first_block:   # a trial can begin at a block with load (2) or with streams (3)
         n.st["block"] = first_block - 1
+    n.damage = damage
     n.st.update(bridge=json.loads((home / "config.json").read_text())["bridge"], run=name, runs=1)
     say(home, f"night {name} until {dt.datetime.fromtimestamp(until):%m-%d %H:%M}, pid {os.getpid()}")
     n.port = k.Port(root / "runs" / name, n.st["bridge"])
@@ -363,10 +393,13 @@ def facts(root):
 def first_open(root, cs):
     """The first onion open of the night: when, and how long until it worked."""
     for m, f in cs:
-        t = (root / "runs" / m["run"] / "device.uart").read_bytes()[m["log"][0]:m["log"][1]].decode("latin1")
-        c = s.Case(t)
-        start = (c.pos("tor_start") or [0])[0]
-        o = s.open_facts(c, start, s.ready_facts(c, start)["ready_at"])
+        try:
+            t = (root / "runs" / m["run"] / "device.uart").read_bytes()[m["log"][0]:m["log"][1]].decode("latin1")
+            c = s.Case(t)
+            start = (c.pos("tor_start") or [0])[0]
+            o = s.open_facts(c, start, s.ready_facts(c, start)["ready_at"])
+        except Exception:  # noqa: BLE001 - #180: that case is in the table as INVALID
+            continue
         if o and o.get("tries"):
             return f"{m['at'][-8:]} case {m['n']}: " + (f"worked after {o['until_works_s']} s" if o["works"] else "did not work")
     return "none"
@@ -398,6 +431,7 @@ def night_table(root, cs, row):
                                                     f.get("left_bytes"), f.get("internal_free_min"), f.get("internal_at_start"), o, f.get("peak"), f.get("refused"), f.get("escaped")])) + " |")
     out += ["", "Not clean, invalid or not due:"]
     out += [f"- {m['n']} {m['kind']}: {f['verdict']} {clean_text('; '.join(map(str, f['causes'])) or f.get('not_due', ''))}" for m, f in cs if f["verdict"] != "CLEAN"] or ["- none"]
+    out += ["", f"Rows that could not be used, skipped: {sum(f.get('skipped_rows') or 0 for _, f in cs)}."]
     return "\n".join(out) + "\n"
 
 
@@ -584,14 +618,14 @@ def sim_checks(begin, until, **kw):
         assert sum(1 for t in cold if cold[i] <= t < cold[i] + 3600) <= 4, "five cold starts in an hour"
     full = [t for t, kind, *_ in log if kind == "full"]
     assert all(b - a >= 3600 for a, b in zip(full, full[1:])), "two full refreshes in an hour"
-    assert all(t <= until - COLD_LEFT for t, kind, *_ in log if kind == "cold"), "a cold start too late"
+    assert all(t <= until - COLD_LEFT + 60 for t, kind, *_ in log if kind == "cold"), "a cold start too late"   # the stop before it runs in between
     last = max(t for t, *_ in log)
     assert last < until + HARD_AFTER and r.now[0] < until + 15 * 60, "the night ends late"
     kinds = [kind for _, kind, *_ in log]
     return r, kinds
 
 
-def selftest(p174, p176):
+def selftest(p174, p176, nights=()):
     for w in ("torstart", "torarenastop", "torupdatefull", "torupdate", "torsavenow", "sdkeep 0", "sdback 0", "torfloorstay on", "torfloorstay off", "torhold on",
               "sdformat16", "torcancelat 0", "torwipe", "torstatus", "torarena", "mem", "xopen 0 5223 60000 {o}", "xclose 8", "dispload on 3000 15000", "cpusample off", "clock"):
         k.ack_of(w)
@@ -602,10 +636,14 @@ def selftest(p174, p176):
         n = {x: kinds.count(x) for x in sorted(set(kinds))}
         print(f"{name}: {n}, waited {r.waited_s / 60:.0f} minutes, end {dt.datetime.fromtimestamp(r.now[0]):%H:%M}, blocks {r.st['block']}")
         assert r.waited_s <= 5 * 60, "the night waits instead of running cases"
+        assert r.until - begin < 7 * 3600 or n["cold"] >= 20, "fewer than 20 cold starts in a night"
     row_selftest()
     guards_selftest()
     keep_selftest()
+    damaged_selftest()
+    error_selftest()
     reader_selftest(Path(p174), Path(p176))
+    nights_selftest(nights)
     print("PASS selftest")
 
 
@@ -678,6 +716,128 @@ def row_selftest():
     print("PASS only the new start's rows count")
 
 
+def damaged_selftest():
+    """#180: made-up cases, clean as they stand; then one kind of row at a time damaged, as text that no longer parses and as a row of
+    another shape. Nothing raises; a row a verdict needs never leaves the case CLEAN; a row no verdict needs is skipped and counted."""
+    def row(event, **more):
+        return "SG1 " + json.dumps({"event": event, **more}, separators=(",", ":")) + "\n"
+
+    def phase(name, ms, **more):
+        return ("phase", row("phase", phase=name, ms=ms, **more))
+
+    def one(event, **more):
+        return (event, row(event, **more))
+
+    guards = one("guards_same", in_use=1, loaded=1, primary=1)
+    stop = [one("tor_stopping"), one("state_last", ok=True, since_stop=1), one("tor_stopped", rc=0, ms=1000),
+            one("region_wipe", rc=0, intact=1, not_wiped=0, threads_alive=0, left_blocks=1, left_bytes=10)]
+    ready = [one("tor_ready", since_start_ms=5000, res={"t_ms": 6000}), phase("relay_connect", 6000), phase("ready", 7000),
+             one("stream_open", onion=True, purpose=0, iso="a", rc=0, ms=10, at=6500),
+             one("warmup", tries=[{"attempt": 1, "rc": 0, "end": 6500, "ms": 10}]), guards,
+             one("mem", internal=[200000, 100000]), one("torstatus", public={"leak_direct_tcp": 0, "leak_dns": 0, "leak_udp": 0})]
+    region = one("region", tag="tick", refused=0, escaped=0, peak=1000)
+    start = [one("tor_start"), phase("guards_load", 1000)]
+    saved = one("dir_saved", saved={"newest_va": 3600, "ms": 5}, compact={"saved": {"ms": 5}}, res={"t_ms": 8000})
+    cases = {"cycle": stop + [one("arena_restart")] + start + ready + [region],
+             "cold": start + [one("dir_loaded", loaded={"slot": None, "rejected": []}), phase("dir_consensus", 2000, stored=0)] + ready + [saved, region] + stop}
+    wrong = {"phase": {"ms": "x"}, "region": {"escaped": "x"}, "region_wipe": {"intact": "x"}, "tor_stopped": {"rc": "x"}, "state_last": {"ok": "x"},
+             "guards_same": {"in_use": "x"}, "tor_ready": {"since_start_ms": "x"}, "dir_saved": {"saved": "x"}, "dir_loaded": {"loaded": "x"},
+             "torstatus": {"public": "x"}, "warmup": {"tries": "x"}, "stream_open": {"rc": "x"}, "mem": {"internal": "x"}}
+    not_needed = ("warmup", "stream_open", "mem")
+    n = 0
+    for kind, made in cases.items():
+        meta = {"n": 1, "kind": kind, "load": False}
+        after = guards[1]
+        judged = lambda lines: s.judge(meta, "".join(lines), {"refused": 0, "escaped": 0}, after)[0]
+        f = judged([x for _, x in made])
+        assert f["verdict"] == "CLEAN" and f["skipped_rows"] == 0, (kind, f["verdict"], f["causes"])
+        for event in sorted({e for e, _ in made} & set(wrong)):
+            for how in ("cut", "shape"):
+                lines = []
+                for e, x in made:
+                    if e != event:
+                        lines.append(x)
+                    elif how == "cut":
+                        lines.append(x[:x.index('"', x.index(event)) + 1] + "\n")
+                    else:
+                        lines.append("SG1 " + json.dumps({**json.loads(x[4:]), **wrong[event]}, separators=(",", ":")) + "\n")
+                f = judged(lines)
+                n += 1
+                if event == "tor_ready":   # the phase "relay_connect" says READY too: CLEAN with it, not without
+                    assert f["verdict"] != "CLEAN" or f["ready_s"], (kind, how, f["causes"])
+                    g = judged([x for x in lines if '"phase":"relay_connect"' not in x])
+                    assert how == "shape" or kind == "cold" or g["verdict"] != "CLEAN", (kind, how, "READY lost altogether", g["causes"])   # "shape" keeps READY's time; a cold case's save row has one too
+                elif event == "dir_loaded" and kind == "cold":   # the phase rows prove the cold start by themselves: without them, not CLEAN
+                    g = judged([x for x in lines if '"phase":"dir_consensus"' not in x])
+                    assert g["verdict"] != "CLEAN", (kind, how, "no proof left")
+                elif event in not_needed:
+                    assert f["verdict"] == "CLEAN", (kind, event, how, f["causes"])
+                    assert how == "cut" or f["skipped_rows"] >= 1, (kind, event, "not counted")
+                else:
+                    assert f["verdict"] in ("INVALID", "NOT CLEAN"), (kind, event, how, f["verdict"])
+    assert s.judge({"n": 1, "kind": "cycle", "runner_error": "fault of the runner: x"}, "", None)[0]["verdict"] == "INVALID"
+    print(f"PASS damaged rows ({n} made-up cases)")
+
+
+def error_selftest():
+    """#180: a case whose own code raises is INVALID and Tor is stopped and wiped; the third in a row ends the night."""
+    import tempfile
+
+    class Silent:
+        lost = False
+
+        def size(self): return 0
+
+        def part(self, a, b=None): return b""
+
+    with tempfile.TemporaryDirectory() as d:
+        r = k.Run.__new__(k.Run)
+        r.root, r.port, r.load, r.fresh, r.before = Path(d), Silent(), False, False, None
+        r.st = {"case": 0, "block": 1, "run": "x", "counts": {}}
+        said, stops = [], []
+        r.log, r.save, r.recover = said.append, (lambda phase=None: None), stops.append
+
+        def broken():
+            raise TypeError("a value that must not reach a table")
+
+        for i in range(2):
+            f = r.case("cycle", broken)
+            assert f["verdict"] == "INVALID" and "TypeError in broken" in f["causes"][0] and "value" not in f["causes"][0]
+        r.case("cycle", lambda: None)
+        assert r.st["runner_errors"] == 0   # not in a row
+        for i in range(3):
+            try:
+                r.case("cycle", broken)
+                assert i < 2
+            except End:
+                assert i == 2
+        assert len(stops) == 5 and all(isinstance(x, Bad) for x in stops)
+    print("PASS a case that raises")
+
+
+def nights_selftest(nights):
+    """#180: nights judged again by this reader give the verdicts they have."""
+    for root in map(Path, nights):
+        live = {r["n"]: r["verdict"] for r in (json.loads(x) for x in (root / "results.jsonl").read_text().splitlines())}
+        cs = load_unpacked(root)
+        diff = [(m["n"], m["kind"], live.get(m["n"]), f["verdict"], clean_text(f["causes"])) for m, f in cs if live.get(m["n"]) != f["verdict"]]
+        print(f"{root.name}: {len(cs)} cases, rows skipped {sum(f.get('skipped_rows') or 0 for _, f in cs)}, other verdict: {diff}")
+        assert not diff
+
+
+def load_unpacked(root):
+    """s.load_cases on a finished night, whose logs are compressed."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        t = Path(d)
+        shutil.copyfile(root / "cases.jsonl", t / "cases.jsonl")
+        for f in (root / "runs").rglob("device.uart*"):
+            out = t / "runs" / f.parent.name / "device.uart"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(gzip.decompress(f.read_bytes()) if f.suffix == ".gz" else f.read_bytes())
+        return s.load_cases(t)
+
+
 def reader_selftest(p174, p176):
     """Both runs judged again by the night's reader and compared with the verdicts their own runners wrote; the night's row made of each."""
     for root in (p174, p176):
@@ -696,7 +856,7 @@ def reader_selftest(p174, p176):
 if __name__ == "__main__":
     a = sys.argv
     if a[1] == "--selftest":
-        selftest(a[2], a[3])
+        selftest(a[2], a[3], a[4:])
         sys.exit()
     home = Path(a[2]).resolve()
     if sys.stdout is None:   # pythonw, from the scheduled task
@@ -720,7 +880,7 @@ if __name__ == "__main__":
                 sys.exit(2)
             until = end.timestamp()
         try:
-            sys.exit(run(home, until, trial, int(a[a.index("--block") + 1]) if "--block" in a else None))
+            sys.exit(run(home, until, trial, int(a[a.index("--block") + 1]) if "--block" in a else None, "--damage-row" in a))
         except Exception:
             import traceback
             say(home, clean_text(traceback.format_exc().strip().splitlines()[-1]))

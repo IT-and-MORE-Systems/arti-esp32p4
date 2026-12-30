@@ -34,3 +34,13 @@ What "clean" means does not change. The night of 2026-12-28 stays as it was judg
    - `left_out`, on which the runner judged `prep`, counts texts the save refused, not microdescriptors that are missing. The saved directory did lack 1,000 (second trial) and 500 (first night); nothing was missing in the first trial.
    - But the save's compact copy is written after the directory itself, about 40 s later, from the directory then in use, which is complete by then. With one region a slot loads only with its compact copy, so the next start reads the complete set and `gap` can never be due for what it lacks. A stop between the two writes leaves a slot that is not loaded at all.
    - No console command of r175f holds back the microdescriptor download. A next lab image needs one, say `tormdhold`: after READY no further microdescriptors are fetched until released, so that both the slot and its compact copy are written incomplete.
+
+## 2026-12-30 (#180), from the night of 2026-12-30 on
+
+What "clean" means does not change.
+
+1. **A row that cannot be used is skipped and counted.** Two tasks that print into each other can leave text that still parses, with a value of another shape (night 2026-12-29, case 86: a list had become a string). Such a row is left out of the reading.
+2. **Such a row never makes a case clean.** A case that would be CLEAN or NOT DUE is INVALID if a `phase` or `tor_failed` row of it could not be read, or a row of another kind that the verdict reads with no later readable one of that kind, or if it has no `region` row at all.
+3. **An error of the runner or its reader in one case** makes that case INVALID; Tor is stopped and wiped and the night goes on. The third such case in a row ends the night. HELD is as before.
+4. **Cold starts.** Whenever the limits allow one (4 in any 60 minutes, 10 minutes apart), a cold start goes before a filler cycle, except at minute 18 to 45 of an hour whose refresh the block still waits for. This replaces "below minute 18" of point 2 of 2026-12-29. In the simulation a night has 24 cold starts.
+5. **Case 86 of the night 2026-12-29** is entered as INVALID, a fault of the runner. No other figure of that night changed.

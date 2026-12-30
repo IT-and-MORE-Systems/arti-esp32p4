@@ -43,11 +43,85 @@ def decode(text, at):
     return None
 
 
-def rows(text):
+# #180: the shape of what the readers take from a row. Two tasks that print into each other can leave text that still parses, with
+# one row's value under the other's name (night 2026-12-29, case 86: a list became a string). Such a row is skipped and counted.
+NUM = (int, float)
+
+
+def _is(*types):
+    return lambda v: isinstance(v, types) and not (isinstance(v, bool) and bool not in types)
+
+
+def _or_none(ok):
+    return lambda v: v is None or ok(v)
+
+
+def _list(ok):
+    return lambda v: isinstance(v, list) and all(ok(x) for x in v)
+
+
+def _dict(required=(), **fields):
+    return lambda v: isinstance(v, dict) and all(k in v for k in required) and all(ok(v[k]) for k, ok in fields.items() if k in v)
+
+
+num, text_, obj = _is(*NUM), _is(str), _is(dict)
+SHAPE = {
+    "phase": _dict(("phase",), phase=_is(str, int), ms=num, stored=_or_none(num), blocked=_or_none(_is(int, str))),
+    "region": _dict(refused=num, escaped=num, peak=num, peak_boot=num, largest_free=num, stacks=_is(list), tag=text_),
+    "region_wipe": _dict(rc=num, intact=_is(int, bool), not_wiped=num, threads_alive=_or_none(num), left_blocks=num, left_bytes=num),
+    "tor_stopped": _dict(rc=num, ms=_or_none(num)),
+    "state_last": _dict(ok=_is(bool), since_stop=_or_none(num)),
+    "guards_same": _dict(("loaded", "in_use", "primary"), loaded=num, in_use=num, primary=num),
+    "tor_ready": _dict(since_start_ms=_or_none(num), res=_or_none(_dict(t_ms=_or_none(num)))),
+    "tor_start": _dict(res=_or_none(_dict(internal=_or_none(_list(num))))),
+    "dir_saved": _dict(saved=_or_none(_dict(newest_va=_or_none(num), ms=_or_none(num))), res=_or_none(_dict(t_ms=_or_none(num))),
+                       compact=_or_none(_dict(saved=_or_none(_dict(ms=_or_none(num)))))),
+    "dir_loaded": _dict(loaded=_or_none(_dict(slot=_or_none(num), newest_va=_or_none(num), compact=_or_none(_dict(reason=_or_none(text_))),
+                                              rejected=_or_none(_list(lambda x: isinstance(x, list) and len(x) == 2 and isinstance(x[1], str)))))),
+    "torstatus": _dict(public=_dict(leak_direct_tcp=num, leak_dns=num, leak_udp=num), unlocked=_dict(dir_age_min=_or_none(num))),
+    "xlist": _dict(open=num, live=num, leak_direct_tcp=num, leak_dns=num, leak_udp=num),
+    "mem": _dict(internal=lambda v: isinstance(v, list) and len(v) >= 2 and all(num(x) for x in v)),
+    "stream_open": lambda r: not r.get("onion") or _dict(("rc", "ms", "at"), rc=num, ms=num, at=num)(r),
+    "warmup": _dict(tries=_list(_dict(("rc", "end", "ms"), rc=num, end=num, ms=num))),
+    "prof": _dict(reqs=_list(lambda q: isinstance(q, list) and len(q) >= 6 and all(num(x) for x in q[:6])),
+                  steps=_list(lambda x: isinstance(x, list) and len(x) == 2 and num(x[1]))),
+    "dir_body": _dict(kind=num, ms=num),
+    "bootstrapped_tor": _dict(since_start_ms=num),
+    "start_work_released": _dict(refresh_held=_is(list)),
+    "cons_answer": _dict(("status",), status=num, newer_s=_or_none(num)),
+    "refresh_hold": _dict(end=_or_none(text_), waited_ms=_or_none(num)),
+    "dir_update_asked": _dict(ms=num),
+    "first_connection": _dict(after_ready_ms=num),
+    "act": _dict(live_b=_or_none(num)),
+    "dispload": _dict(on=_is(bool)),
+}
+
+
+def usable(r):
+    ev = r.get("event")
+    if not isinstance(ev, str):
+        return False
+    try:
+        return ev not in SHAPE or bool(SHAPE[ev](r))
+    except (TypeError, KeyError, IndexError, AttributeError, ValueError):
+        return False
+
+
+def rows(text, bad=None):
+    """The rows the readers can use; the others that parse are put into `bad`."""
     for m in HEAD.finditer(text):
         r = decode(text, m.end())
         if isinstance(r, dict) and "event" in r:
-            yield m.start(), r
+            if usable(r):
+                yield m.start(), r
+            elif bad is not None:
+                bad.append(m.start())
+
+
+# #180: the rows a verdict looks at. A lost `phase` or `tor_failed` row can hide a failure by itself; of the others a later readable
+# row of the same kind says what the lost one did (counters only grow, and the last one is the one taken).
+EVERY = ("phase", "tor_failed")
+LAST = ("region", "region_wipe", "state_last", "guards_same", "tor_stopped", "tor_ready", "dir_loaded", "dir_saved", "torstatus", "xlist")
 
 
 def growth(values, before):
@@ -102,7 +176,8 @@ class Case:
 
     def __init__(self, text):
         self.text = text
-        self.all = list(rows(text))
+        self.bad = []
+        self.all = list(rows(text, self.bad))
         self.by = {}
         for p, r in self.all:
             self.by.setdefault(r["event"], []).append((p, r))
@@ -123,6 +198,21 @@ class Case:
                     self.unread.append((ev, a))
             if ev in self.by:
                 self.by[ev].sort(key=lambda x: x[0])
+
+    def lost(self):
+        """#180: the kinds of which a row that could change a verdict could not be read (nor recovered)."""
+        out = []
+        for ev in EVERY + LAST:
+            have = sorted(p for p, _ in self.by.get(ev, []))
+            at = [m.start() for m in re.finditer(f'"event":"{ev}"', self.text)]
+            for i, a in enumerate(at):
+                if '"event":"start_summary"' in self.text[self.text.rfind("\n", 0, a) + 1:a]:
+                    continue
+                low = at[i - 1] if i else -1
+                if not any(low < p <= a for p in have) and (ev in EVERY or not any(p > a for p in have)):
+                    out.append(ev)
+                    break
+        return out
 
     def get(self, ev, after=0, **eq):
         return [r for p, r in self.by.get(ev, []) if p >= after and all(r.get(k) == v for k, v in eq.items())]
@@ -409,6 +499,12 @@ def judge(meta, text, before=None, after_text=""):
 
 # ---------------------------------------------------------------- the run
 
+def invalid(why):
+    """#180: a case the runner or its reader failed on: nothing of it is judged."""
+    return {"verdict": "INVALID", "causes": [why], "integrity": [], "refused": 0, "escaped": 0, "watchdog": 0, "leaks": [None] * 3,
+            "internal_at_start": []}
+
+
 def load_cases(root):
     metas = [json.loads(x) for x in (root / "cases.jsonl").read_text().splitlines() if x.strip()]
     logs, out, before = {}, [], None
@@ -417,7 +513,10 @@ def load_cases(root):
         nxt = metas[i + 1]["log"] if i + 1 < len(metas) and metas[i + 1]["run"] == m["run"] else [m["log"][1], m["log"][1]]
         if m.get("fresh_boot"):
             before = {"refused": 0, "escaped": 0}
-        facts, before = judge(m, t[m["log"][0]:m["log"][1]], before, t[nxt[0]:nxt[1]])
+        try:
+            facts, before = judge(m, t[m["log"][0]:m["log"][1]], before, t[nxt[0]:nxt[1]])
+        except Exception as e:  # noqa: BLE001 - one unreadable case must not lose the others
+            facts = invalid(f"fault of the runner: the reader raised {type(e).__name__}")
         out.append((m, facts))
     return out
 
