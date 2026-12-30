@@ -1,0 +1,47 @@
+# #181: once a day: known advisories and newer releases of the code we build on (docs/engineering/181-watch-and-fuzz.md).
+# A find makes the run red, and GitHub writes to whoever last changed the schedule line below. Read-only token, no secrets, actions pinned by commit.
+name: watch
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  # A change to the watch itself, or to what it sets aside, is tried at once.
+  push:
+    paths:
+      - .github/workflows/watch.yml
+      - ci/watch.py
+      - ci/watch_allow.json
+      - ci/arti-tree.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_NIGHTLY: nightly-2026-10-19
+
+jobs:
+  watch:
+    name: watch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: RustSec's advisory database, as it is today
+        run: git clone -q --depth 1 https://github.com/rustsec/advisory-db.git "$RUNNER_TEMP/advisory-db"
+      - name: Self test (a crate without a registry source is found; an entry ends)
+        run: python3 ci/watch.py --selftest "$RUNNER_TEMP/advisory-db"
+      - name: Tree and its locked crates
+        run: |
+          rustup toolchain install "$RUST_NIGHTLY" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_NIGHTLY" >> "$GITHUB_ENV"
+          python3 ci/arti_tree.py build "$RUNNER_TEMP/arti"
+          cd "$RUNNER_TEMP/arti" && RUSTUP_TOOLCHAIN="$RUST_NIGHTLY" cargo fetch --locked
+      - name: The watch
+        run: python3 ci/watch.py "$RUNNER_TEMP/arti" "$RUNNER_TEMP/advisory-db"
