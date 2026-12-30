@@ -108,6 +108,43 @@ jobs:
       - name: Status header test
         run: python3 -m unittest -v components/simplego_tor/test/test_status_header.py
 
+  # #181: the saved corpus and a minute of fuzzing for each target. A failure is reported by the target's name only.
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/fuzz-target
+          key: fuzz-${{ env.RUST_NIGHTLY }}-${{ hashFiles('ci/cumulative.patch', 'ci/arti-tree.json') }}-${{ hashFiles('fuzz/**', 'ci/fuzz.py') }}
+          restore-keys: |
+            fuzz-${{ env.RUST_NIGHTLY }}-${{ hashFiles('ci/cumulative.patch', 'ci/arti-tree.json') }}-
+      - name: Pinned Rust nightly
+        run: |
+          rustup toolchain install "$RUST_NIGHTLY" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_NIGHTLY" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$HOME/fuzz-target" >> "$GITHUB_ENV"
+      - name: Tree
+        run: python3 ci/arti_tree.py build "$HOME/arti"
+      - name: Build the targets with the address sanitizer
+        run: python3 ci/fuzz.py build "$HOME/arti"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/fuzz-target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Saved corpus and a minute each
+        run: python3 ci/fuzz.py run "$HOME/arti" --seconds 60
+
   guards:
     name: guards
     runs-on: ubuntu-24.04

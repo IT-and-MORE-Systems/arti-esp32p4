@@ -1,0 +1,45 @@
+# #181: the fuzz targets. Copied into the rebuilt Arti tree as `fuzz181/` by ci/fuzz.py, so the paths below are the tree's.
+[package]
+name = "fuzz181"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[profile.release]
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+panic = "unwind"
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+async-compression = { version = "0.4.51", features = ["futures-io", "zstd"] }
+futures = "0.3"
+serde_json = "1"
+zstd = { version = "0.14.3", default-features = false }
+tor-dirclient = { path = "../crates/tor-dirclient" }
+tor-proto = { path = "../crates/tor-proto" }
+
+[[bin]]
+name = "clock"
+test = false
+doc = false
+
+[[bin]]
+name = "zstd"
+test = false
+doc = false
+
+[patch.crates-io]
+ring = { path = "../p4-deps/ring-0.17.14" }
+async_executors = { path = "../p4-deps/async_executors-0.7.0" }
+coarsetime = { path = "../p4-deps/coarsetime-0.1.38" }
+radium = { path = "../p4-deps/radium-0.7.0" }
+filetime = { path = "../p4-deps/filetime-0.2.29" }
+pwd-grp = { path = "../p4-deps/pwd-grp-1.0.2" }
+libsqlite3-sys = { path = "../p4-deps/libsqlite3-sys-0.39.1" }
+rand08-platform = { package = "rand", path = "../p4-deps/rand-0.8.8" }
+lzma-rs = { path = "../p4-deps/lzma-rs-0.3.0" }
+zstd-sys = { path = "../p4-deps/zstd-sys-2.1.2" }

@@ -1,1 +1,32 @@
-[]
+[
+ {
+  "id": "RUSTSEC-2023-0071",
+  "reason": "rsa: the timing leak is in operations with a private key. The archive only verifies signatures with public keys. No repaired release exists.",
+  "added": "2026-12-30",
+  "expires": "2027-03-30"
+ },
+ {
+  "id": "RUSTSEC-2026-0649",
+  "reason": "serde_json: only code that uses RawValue (feature raw_value). The archive is built without that feature.",
+  "added": "2026-12-30",
+  "expires": "2027-03-30"
+ },
+ {
+  "id": "RUSTSEC-2026-0650",
+  "reason": "serde_json: only with the feature raw_value. The archive is built without it, so the nesting limit of 128 holds.",
+  "added": "2026-12-30",
+  "expires": "2027-03-30"
+ },
+ {
+  "id": "RUSTSEC-2026-0659",
+  "reason": "serde_json: only maps with bool keys. Neither Arti nor our code reads one.",
+  "added": "2026-12-30",
+  "expires": "2027-03-30"
+ },
+ {
+  "id": "RUSTSEC-2026-0387",
+  "reason": "crypto-bigint: not in the archive; in the lock file for parts of Arti we do not build (relay, tests).",
+  "added": "2026-12-30",
+  "expires": "2027-03-30"
+ }
+]
