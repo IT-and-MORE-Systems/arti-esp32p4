@@ -48,6 +48,17 @@ START_FUNCTIONS = {
     "simplego_tor_set_arena", "simplego_tor_arena_stats", "simplego_tor_region_stats", "simplego_tor_region_wipe",
     "simplego_tor_need",  # #154
     "simplego_tor_stopped",  # #156: what of Tor still runs (bits and counts)
+    "simplego_tor_set_exits",  # #172: a switch for exit connections (one bool in, nothing out)
+}
+# The start header's structs, field by field: sizes, counts and bits of this device's own memory and threads; nothing that names a relay, a
+# destination or a moment. `used_at_start` is a byte count (the region's use when a start began), not a time.
+START_STRUCTS = {
+    "simplego_tor_arena_stats_t": "len used peak largest_free refused blocks refused_size biggest text_len list_len text_peak list_peak busy_refused",
+    "simplego_tor_region_stats_t": "len used peak peak_since_boot largest_free blocks free_blocks refused refused_size biggest below_reserve reserve "
+                                   "escaped escaped_bytes escaped_live starts used_at_start tor_block_bytes all_block_bytes",
+    "simplego_tor_region_wipe_t": "len wiped metadata_free free_blocks left_blocks left_bytes not_wiped escaped_live threads_alive intact",
+    "simplego_tor_stopped_t": "stopped running tasks threads dir_work",
+    "simplego_tor_need_t": "version region met need have short_by block_need largest len",
 }
 FUNCTIONS = {
     "simplego_tor_status_init", "simplego_tor_status_public", "simplego_tor_status_unlocked",
@@ -127,9 +138,13 @@ class StatusHeader(unittest.TestCase):
         # New circuits and the cancel return a result code only.
         self.assertIn("int sgtor_new_circuits(void);", st)
         self.assertIn("int sgtor_start_cancel(uint32_t timeout_ms);", st)
-        # #108: no lending in the API, no struct (nothing to read out).
+        # #108: no lending in the API. The structs that came since (#113 to #156) are fixed field by field.
         self.assertNotIn("lend", body.lower())
-        self.assertNotIn("struct", body)
+        self.assertEqual(body.count("struct"), len(START_STRUCTS))
+        for name, fields in START_STRUCTS.items():
+            found = [n for _, n in c_struct(st, name)]
+            self.assertEqual(found, fields.split(), name)
+            self.assertEqual([n for n in found if forbidden(n) and n != "used_at_start"], [], name)
 
     def test_user_renewal_not_a_reconnect(self):
         # #105: the RECONNECTING after sgtor_new_circuits is not counted.

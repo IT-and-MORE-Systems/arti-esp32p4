@@ -1,0 +1,128 @@
+# #178: every push and pull request. Read-only token, no secrets, actions pinned by commit, no ESP32 build.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_NIGHTLY: nightly-2026-10-19
+  IDF_COMMIT: 051e4c4eb20346e043cdd47bc388fde75ff8af63
+
+jobs:
+  tree:
+    name: tree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rebuild our Arti tree from the public tag and compare the git tree hash
+        run: |
+          python3 ci/arti_tree.py build "$RUNNER_TEMP/arti" | tee "$RUNNER_TEMP/tree.txt"
+          grep PASS "$RUNNER_TEMP/tree.txt" >> "$GITHUB_STEP_SUMMARY"
+
+  rust:
+    name: rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/arti-target
+          key: rust-${{ env.RUST_NIGHTLY }}-${{ hashFiles('ci/cumulative.patch', 'ci/arti-tree.json') }}-${{ hashFiles('ci/rust_suites.py') }}
+          restore-keys: |
+            rust-${{ env.RUST_NIGHTLY }}-${{ hashFiles('ci/cumulative.patch', 'ci/arti-tree.json') }}-
+      - name: Pinned Rust nightly
+        run: |
+          rustup toolchain install "$RUST_NIGHTLY" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_NIGHTLY" >> "$GITHUB_ENV"
+      - name: Tree
+        run: python3 ci/arti_tree.py build "$HOME/arti"
+      - name: Fetch the locked dependencies
+        run: cargo fetch --locked
+        working-directory: /home/runner/arti
+      - name: Build every suite
+        env:
+          CARGO_TARGET_DIR: /home/runner/arti-target
+          CARGO_NET_OFFLINE: "true"
+        run: python3 ci/rust_suites.py "$HOME/arti" --build-only
+      # Saved even when a test below fails: the next run then only builds what changed.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/arti-target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      # No network but loopback while the tests run: nothing can reach the Tor network or anything else.
+      - name: Run the suites without a network
+        run: |
+          sudo --preserve-env=GITHUB_STEP_SUMMARY,RUSTUP_TOOLCHAIN unshare --net sh -c '
+            ip link set lo up &&
+            exec sudo --preserve-env=GITHUB_STEP_SUMMARY,RUSTUP_TOOLCHAIN -u runner env \
+              HOME=/home/runner PATH=/home/runner/.cargo/bin:/usr/local/bin:/usr/bin:/bin \
+              CARGO_TARGET_DIR=/home/runner/arti-target CARGO_NET_OFFLINE=true \
+              python3 ci/rust_suites.py /home/runner/arti --run-only'
+
+  c:
+    name: c
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 32-bit compiler
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y gcc-multilib
+      - name: ESP-IDF 6.1.1 sources the tests compile (heap, pthread, NVS, one header)
+        run: |
+          git init -q "$HOME/idf"
+          cd "$HOME/idf"
+          git remote add origin https://github.com/espressif/esp-idf.git
+          git fetch -q --depth 1 origin "$IDF_COMMIT"
+          git sparse-checkout set components/heap components/pthread components/openthread components/nvs_flash
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$IDF_COMMIT"
+          git submodule update --init --depth 1 -q components/heap/tlsf components/openthread/openthread
+      - name: Region, sync, reap, TLS, zones, estimate and admission tests
+        run: sh components/simplego_tor/test/host_region/run.sh "$HOME/idf"
+      - name: NVS power cut while the Guard state is replaced, without and with our fix
+        run: sh components/simplego_tor/test/host_nvs/run.sh "$HOME/idf"
+      - name: Status header test
+        run: python3 -m unittest -v components/simplego_tor/test/test_status_header.py
+
+  guards:
+    name: guards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Archive pin, upstream patch, forbidden files, privacy of the changes
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base="${PR_BASE:-$BEFORE}"
+          # A new branch or a forced push has no commit before: everything since it left main.
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then base="$(git merge-base origin/main HEAD)"; fi
+          python3 ci/guards.py "$base"

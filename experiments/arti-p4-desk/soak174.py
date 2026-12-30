@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -293,8 +294,19 @@ class Run:
             self.log("the image's list of directory requests is full: torprof is not asked any more in this boot")
 
     # ---- pieces of a case
+    def from_start(self, at, timeout=60):
+        """Where the new start's own row begins, or None. READY, the relay and the first open count only from there: after a stop was
+        asked for, the old session still prints rows for about a second, the phase "ready" among them (#179: night 2026-12-28, case 69)."""
+        if not self.wait(E("tor_start"), timeout, at):
+            self.log("no row of the new start")
+            return None
+        return at + max(0, self.port.part(at).find(E("tor_start")))
+
     def ready_and_open(self, at):
         """READY, then the core's first onion open (its own rows; no open is added)."""
+        at = self.from_start(at)
+        if at is None:
+            return False
         if not self.wait(READY, READY_S, at):
             self.log("no READY within 600 s")
             return False
@@ -330,6 +342,12 @@ class Run:
         self.load = on
 
     # ---- cases
+    def runner_error(self, e):
+        """#180: an error of this script or its reader. The trace goes to soak.log; the case carries only the kind and the place (no value)."""
+        self.log(traceback.format_exc())
+        f = traceback.extract_tb(e.__traceback__)[-1]
+        return f"fault of the runner: {type(e).__name__} in {f.name} ({Path(f.filename).name}:{f.lineno})"
+
     def case(self, kind, body, **meta):
         """Runs one case, writes where it is in the log and its verdict at once."""
         self.st["case"] += 1
@@ -339,7 +357,7 @@ class Run:
         a = self.port.size()
         self.log(f"case {self.st['case']} {kind} block {self.st['block']} load {int(self.load)} {meta or ''}")
         self.save(f"case {self.st['case']} {kind}")
-        fault = None
+        fault, error = None, None
         try:
             body()
         except (Bad, Reset, End) as e:
@@ -351,15 +369,20 @@ class Run:
                 time.sleep(15)   # the panic's text and the boot's first rows belong to this case
             else:
                 self.meta.setdefault("invalid", []).append(str(e))
+        except Exception as e:  # noqa: BLE001 - #180: this case is INVALID, Tor is stopped and wiped (recover), the night goes on
+            error = self.meta["runner_error"] = self.runner_error(e)
+            fault = Bad(error)
         time.sleep(0.5)
         self.meta["log"] = [a, self.port.size()]
         self.meta["end"] = f"{dt.datetime.now():%m-%d %H:%M:%S}"
-        with (self.root / "cases.jsonl").open("a") as f:
-            f.write(json.dumps(self.meta) + "\n")
         try:
             facts, self.before = sum174.judge(self.meta, self.port.part(a).decode("latin1"), self.before)
-        except Exception as e:  # noqa: BLE001 - the log is safe; the judgement can be repeated
-            facts = {"verdict": "UNREAD", "causes": [repr(e)[:200]], "integrity": []}
+        except Exception as e:  # noqa: BLE001 - #180: the log is safe; the case is INVALID
+            error = self.meta["runner_error"] = self.runner_error(e)
+            fault = fault or Bad(error)
+            facts = sum174.invalid(error)
+        with (self.root / "cases.jsonl").open("a") as f:
+            f.write(json.dumps(self.meta) + "\n")
         with (self.root / "results.jsonl").open("a") as f:
             f.write(json.dumps({**{k: v for k, v in self.meta.items() if k != "log"}, **facts}) + "\n")
         c = self.st["counts"].setdefault(kind, {})
@@ -373,6 +396,9 @@ class Run:
             self.serious()
         if fault:
             self.recover(fault)
+        self.st["runner_errors"] = self.st.get("runner_errors", 0) + 1 if error else 0
+        if self.st["runner_errors"] >= 3:
+            raise End("three cases in a row failed by an error of the runner")
         return facts
 
     def serious(self):

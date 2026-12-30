@@ -221,8 +221,9 @@ class Run(k.Run):
         return self.rows(at, ev)
 
     def online(self, at):
-        """READY, then the relay online (any phase that shows only with it)."""
-        if not self.wait(READY, 600, at):
+        """READY, then the relay online (any phase that shows only with it), both of the new start."""
+        at = self.from_start(at)
+        if at is None or not self.wait(READY, 600, at):
             return False
         end = time.monotonic() + ONLINE_S
         while time.monotonic() < end:
@@ -307,11 +308,14 @@ class Run(k.Run):
         """As soak174.py's; and what is on the card afterwards (a refresh of Tor's own may have been saved in any case)."""
         a = self.port.size()
         f = super().case(kind, body, **meta)
-        self.note_card(a)
-        c = s.Case(self.port.part(a).decode("latin1"))
-        dl = c.first("dir_loaded")
-        if self.st.get("card_va") is None and dl and (dl.get("loaded") or {}).get("newest_va") and not c.get("sdformat"):
-            self.st["card_va"] = dl["loaded"]["newest_va"]
+        try:
+            self.note_card(a)
+            c = s.Case(self.port.part(a).decode("latin1"))
+            dl = c.first("dir_loaded")
+            if self.st.get("card_va") is None and dl and (dl.get("loaded") or {}).get("newest_va") and not c.get("sdformat"):
+                self.st["card_va"] = dl["loaded"]["newest_va"]
+        except Exception as e:  # noqa: BLE001 - #180: the case is written already; only what is on the card stays unknown
+            self.log(f"after the case: {type(e).__name__}")
         self.save()
         return f
 
