@@ -2,7 +2,7 @@
 departures of docs/engineering/178-definition.md. Port, commands, faults and the kinds cold, refresh, cycle and stop are soak174.py's, the kept
 directories series175.py's, the two kinds of case (c) and their reader series176.py's. New here: the night's order, the guards of the start,
 HELD and PAUSE, the summary and the logs' keeping. No new console command, no new image. #179: case (c) is out of the nights (178-definition.md,
-section of 2026-12-29); the reader still knows its two kinds, for the logs that have them.
+section of 2026-12-29); the reader still knows its two kinds, for the logs that have them. #182: a refused wipe is asked again, counted and no damage.
 
   python -B nightly.py setup HOME FROM176         once: the tools, the image r175f and the private inputs copied into HOME
   python -B nightly.py run HOME                   the night, until the next 07:00 (the scheduled task's command)
@@ -415,20 +415,20 @@ def one_night(root, cs, why, meta):
     return {"name": root.name, "label": meta["label"], "app": meta["app"], "trial": meta["trial"], "cases": len(fs),
             "clean": verdicts.count("CLEAN"), "not_clean": verdicts.count("NOT CLEAN"), "invalid": verdicts.count("INVALID"), "not_due": verdicts.count("NOT DUE"),
             "reasons": bad, "slowest_stop": max(stops, default=None), "stops": stops, "peak": max([f.get("peak") or 0 for f in fs], default=0) or None,
-            "refused": sum(f.get("refused") or 0 for f in fs), "escaped": sum(f.get("escaped") or 0 for f in fs),
+            "wipe_refused": sum(f.get("wipe_refused") or 0 for f in fs), "refused": sum(f.get("refused") or 0 for f in fs), "escaped": sum(f.get("escaped") or 0 for f in fs),
             "left_start": left[0] if left else None, "left_end": left[-1] if left else None, "kinds": kinds, "end": clean_text(why),
             "open": first_open(root, cs), "held": "held" in why}
 
 
 def night_table(root, cs, row):
     out = [f"# Night {root.name}{' (trial)' if row['trial'] else ''}, {row['label']}", "", f"End: {row['end']}. First onion open: {row['open']}.", "",
-           "| Case | At | Kind | Load | Verdict | READY s | Stop ms | Left blocks | Left bytes | Internal free min | Internal at start | Open works s | Region peak | Refused | Escaped |",
-           "| " + "--- | " * 15]
+           "| Case | At | Kind | Load | Verdict | READY s | Stop ms | Left blocks | Left bytes | Internal free min | Internal at start | Open works s | Region peak | Refused | Escaped | Wipes refused |",
+           "| " + "--- | " * 16]
     for m, f in cs:
         o = (f.get("open") or {}).get("until_works_s")
         cell = lambda x: "-" if x in (None, [], "") else str(x)
         out.append("| " + " | ".join(map(cell, [m["n"], m["at"], m["kind"], int(bool(m.get("load"))), f["verdict"], f.get("ready_s"), f.get("stop_ms"), f.get("left_blocks"),
-                                                    f.get("left_bytes"), f.get("internal_free_min"), f.get("internal_at_start"), o, f.get("peak"), f.get("refused"), f.get("escaped")])) + " |")
+                                                    f.get("left_bytes"), f.get("internal_free_min"), f.get("internal_at_start"), o, f.get("peak"), f.get("refused"), f.get("escaped"), f.get("wipe_refused")])) + " |")
     out += ["", "Not clean, invalid or not due:"]
     out += [f"- {m['n']} {m['kind']}: {f['verdict']} {clean_text('; '.join(map(str, f['causes'])) or f.get('not_due', ''))}" for m, f in cs if f["verdict"] != "CLEAN"] or ["- none"]
     out += ["", f"Rows that could not be used, skipped: {sum(f.get('skipped_rows') or 0 for _, f in cs)}."]
@@ -437,12 +437,12 @@ def night_table(root, cs, row):
 
 def summary_md(nights):
     out = ["# Nightly soak on COM8", "", "Private. One row per night; totals per image, never mixed. Trials are listed and not counted.", "",
-           "| Night | Image | Cases | Clean | Not clean | Invalid | Not due | Slowest stop ms | Region peak B | Refused | Escaped | Left bytes first / last wipe | First onion open | End |",
-           "| " + "--- | " * 14]
+           "| Night | Image | Cases | Clean | Not clean | Invalid | Not due | Slowest stop ms | Region peak B | Refused | Escaped | Wipes refused | Left bytes first / last wipe | First onion open | End |",
+           "| " + "--- | " * 15]
     for n in nights:
         c = lambda x: "-" if x is None else str(x)
         out.append(f"| {n['name']}{' (trial)' if n['trial'] else ''} | {n['label']} | {n['cases']} | {n['clean']} | {n['not_clean']} | {n['invalid']} | {n['not_due']} | "
-                   f"{c(n['slowest_stop'])} | {c(n['peak'])} | {n['refused']} | {n['escaped']} | {c(n['left_start'])} / {c(n['left_end'])} | {n['open']} | {n['end']} |")
+                   f"{c(n['slowest_stop'])} | {c(n['peak'])} | {n['refused']} | {n['escaped']} | {c(n.get('wipe_refused'))} | {c(n['left_start'])} / {c(n['left_end'])} | {n['open']} | {n['end']} |")
     out += ["", "## Not clean, with the reason", ""]
     out += [f"- {n['name']}: {r}" for n in nights for r in n["reasons"]] or ["- none"]
     notes = [f"- {n['name']}: {r}" for n in nights for r in n.get("notes", [])]   # a cause found later; no verdict and no total changes
@@ -642,6 +642,7 @@ def selftest(p174, p176, nights=()):
     keep_selftest()
     damaged_selftest()
     error_selftest()
+    wipe_selftest()
     reader_selftest(Path(p174), Path(p176))
     nights_selftest(nights)
     print("PASS selftest")
@@ -813,6 +814,65 @@ def error_selftest():
                 assert i == 2
         assert len(stops) == 5 and all(isinstance(x, Bad) for x in stops)
     print("PASS a case that raises")
+
+
+def wipe_selftest():
+    """#182, made-up rows: what the reader makes of a refused wipe, and the runner's second try."""
+    def wiped(rc, intact, **more):
+        ran = rc == 0 or intact is not None
+        return "SG131 " + json.dumps({"event": "region_wipe", "tag": "ask", "rc": rc, "intact": intact or 0, "not_wiped": 0, "threads_alive": 0, "left_blocks": 5 if ran else 0,
+                                      "left_bytes": 50 if ran else 0, **more}, separators=(",", ":")) + "\n"
+    no, good, bad = wiped(259, None, why="call", waited_ms=500), wiped(0, 1, why="", waited_ms=0), wiped(-1, 0)
+    head = "".join("SG1 " + json.dumps(r, separators=(",", ":")) + "\n" for r in (
+        {"event": "tor_stopping"}, {"event": "state_last", "ok": True, "since_stop": 1}, {"event": "tor_stopped", "rc": 0, "ms": 1000}, {"event": "region", "tag": "x", "refused": 0, "escaped": 0}))
+    judged = lambda *w: s.judge({"n": 1, "kind": "stop", "load": False}, head + "".join(w), {"refused": 0, "escaped": 0})[0]
+    f = judged(good)
+    assert (f["verdict"], f["wipe_refused"], f["integrity"]) == ("CLEAN", 0, []), f["causes"]
+    f = judged(no, no, good)
+    assert (f["verdict"], f["wipe_refused"], f["integrity"], f["left_bytes"]) == ("CLEAN", 2, [], 50), f["causes"]
+    f = judged(no, no)
+    assert (f["verdict"], f["integrity"], f["left_bytes"]) == ("NOT CLEAN", [], None) and f["causes"] == ["the wipe was refused 2 times and never ran (call)"], f["causes"]
+    for rows in ((bad,), (no, bad)):   # a wipe that ran and found damage: this alone holds the board (Night.case)
+        f = judged(*rows)
+        assert f["verdict"] == "NOT CLEAN" and f["integrity"] == ["wipe not intact"], f["causes"]
+
+    class Port:
+        def __init__(self): self.buf = b""
+
+        def size(self): return len(self.buf)
+
+        def part(self, a, b=None): return self.buf[a:b]
+
+    def tries(answers):
+        """The runner's own wipe() against a board that answers so; its clock runs with its waits. Returns (refusals, commands, seconds)."""
+        r = k.Run.__new__(k.Run)
+        r.port, now, sent, left = Port(), [0.0], [], list(answers)
+        r.log = lambda t: None
+
+        def nap(sec): now[0] += sec
+
+        def send(line):
+            at = r.port.size()
+            sent.append(line)
+            now[0] += 0.3
+            if line == "torwipe":
+                r.port.buf += (left.pop(0) if len(left) > 1 else left[0]).encode()
+            return at
+        r.nap, r.send, real = nap, send, k.time
+        k.time = type("Clock", (), {"monotonic": staticmethod(lambda: now[0]), "sleep": staticmethod(nap)})
+        try:
+            return r.wipe(), sent, now[0]
+        finally:
+            k.time = real
+    old = wiped(259, None)   # a row of r175f: no reason, no "torstopped" there
+    assert tries([good])[:2] == (0, ["torwipe"])
+    assert tries([no, no, good])[:2] == (2, ["torwipe", "torstopped"] * 2 + ["torwipe"])
+    assert tries([old, good])[:2] == (1, ["torwipe"] * 2)
+    assert tries([bad])[:2] == (0, ["torwipe"])
+    for row in (no, old):
+        n, sent, sec = tries([row])
+        assert n >= 4 and k.WIPE_AGAIN_S <= sec <= k.WIPE_AGAIN_S + 1.5 and sent[-1] == "torwipe", (n, sec)
+    print("PASS refused wipes")
 
 
 def nights_selftest(nights):

@@ -65,10 +65,11 @@ def _dict(required=(), **fields):
 
 
 num, text_, obj = _is(*NUM), _is(str), _is(dict)
+WIPE_REFUSED = 259   # ESP_ERR_INVALID_STATE: something of Tor still ran, nothing was wiped or checked (all other figures of the row are 0)
 SHAPE = {
     "phase": _dict(("phase",), phase=_is(str, int), ms=num, stored=_or_none(num), blocked=_or_none(_is(int, str))),
     "region": _dict(refused=num, escaped=num, peak=num, peak_boot=num, largest_free=num, stacks=_is(list), tag=text_),
-    "region_wipe": _dict(rc=num, intact=_is(int, bool), not_wiped=num, threads_alive=_or_none(num), left_blocks=num, left_bytes=num),
+    "region_wipe": _dict(rc=num, intact=_is(int, bool), not_wiped=num, threads_alive=_or_none(num), left_blocks=num, left_bytes=num, why=text_, waited_ms=num),
     "tor_stopped": _dict(rc=num, ms=_or_none(num)),
     "state_last": _dict(ok=_is(bool), since_stop=_or_none(num)),
     "guards_same": _dict(("loaded", "in_use", "primary"), loaded=num, in_use=num, primary=num),
@@ -236,10 +237,13 @@ def stop_facts(c):
     s = c.get("tor_stopped")[-1]
     wipes = c.get("region_wipe")
     w = wipes[-1] if wipes else {}
+    if w.get("rc") == WIPE_REFUSED:   # its other figures are not measured
+        w = {"rc": WIPE_REFUSED}
     state = c.get("state_last")
     after = [r for r in c.get("region") if r.get("tag") == "after_wipe"]
     return {"stop_ms": s.get("ms"), "stop_rc": s.get("rc"), "state_ok": state[-1].get("ok") if state else None, "state_writes": state[-1].get("since_stop") if state else None,
             "wipe_rc": w.get("rc"), "intact": w.get("intact"), "not_wiped": w.get("not_wiped"), "threads_alive": w.get("threads_alive"),
+            "wipe_refused": sum(x.get("rc") == WIPE_REFUSED for x in wipes), "wipe_why": sorted({x["why"] for x in wipes if x.get("rc") == WIPE_REFUSED and x.get("why")}),
             "left_blocks": w.get("left_blocks"), "left_bytes": w.get("left_bytes"), "largest_after_wipe": after[-1].get("largest_free") if after else None}
 
 
@@ -251,7 +255,9 @@ def stop_causes(f, load):
         bad.append(f"stopped after {f['stop_ms']} ms (limit {limit}, rc {f['stop_rc']})")
     if f["state_ok"] is not True:
         bad.append("last Guard state write not ok" if f["state_ok"] is False else "no row of the last Guard state write")
-    if f["wipe_rc"] != 0 or f["intact"] not in (1, True) or f["not_wiped"] != 0 or f["threads_alive"]:
+    if f["wipe_rc"] == WIPE_REFUSED:   # #182: refused to the end, so nothing is known of the heap
+        bad.append(f"the wipe was refused {f['wipe_refused']} times and never ran ({', '.join(f['wipe_why']) or 'no reason in this image'})")
+    elif f["wipe_rc"] != 0 or f["intact"] not in (1, True) or f["not_wiped"] != 0 or f["threads_alive"]:
         bad.append(f"wipe rc {f['wipe_rc']} intact {f['intact']} not_wiped {f['not_wiped']} threads {f['threads_alive']}")
     return bad
 
@@ -381,7 +387,7 @@ def integrity(c):
     bad = []
     if "CORRUPT HEAP" in c.text:
         bad.append("heap corruption")
-    if any(w.get("intact") in (0, False) for w in c.get("region_wipe")):
+    if any(w.get("intact") in (0, False) and w.get("rc") != WIPE_REFUSED for w in c.get("region_wipe")):   # #182: only a wipe that ran
         bad.append("wipe not intact")
     for r in c.get("dir_loaded"):
         for slot, why in (r.get("loaded") or {}).get("rejected") or []:

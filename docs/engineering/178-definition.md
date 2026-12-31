@@ -44,3 +44,10 @@ What "clean" means does not change.
 3. **An error of the runner or its reader in one case** makes that case INVALID; Tor is stopped and wiped and the night goes on. The third such case in a row ends the night. HELD is as before.
 4. **Cold starts.** Whenever the limits allow one (4 in any 60 minutes, 10 minutes apart), a cold start goes before a filler cycle, except at minute 18 to 45 of an hour whose refresh the block still waits for. This replaces "below minute 18" of point 2 of 2026-12-29. In the simulation a night has 24 cold starts.
 5. **Case 86 of the night 2026-12-29** is entered as INVALID, a fault of the runner. No other figure of that night changed.
+
+## 2026-12-31 (#182), from the night of 2026-12-31 on
+
+1. **A refused wipe is asked again.** `simplego_tor_region_wipe()` answers `ESP_ERR_INVALID_STATE` (259) while something of Tor still runs, for example a call of the device into Tor. Then nothing was wiped and nothing checked, and all figures of the row are 0, `intact` too. The runner asks again for up to 3 s. Every refusal is counted in the night's table and in `summary.md`.
+2. **What counts as a fault.** A wipe that ran and did not find the heap intact holds the board (HELD), as before. A wipe still refused after 3 s makes the case NOT CLEAN with the reason and does not hold the board. A case whose wipe was refused and then ran well is CLEAN.
+3. **Image r175f** names no reason in its row and has no `torstopped`; its wipe looks at the same things itself, so the runner only repeats it. In a `cycle` the device wipes by itself and starts again at once: there r175f has no second try, and a refusal makes the case NOT CLEAN. From the next lab image on the device repeats it itself.
+4. **Case 55 of the night 2026-12-30** stays NOT CLEAN. Its wipe was refused after 0 ms with no thread of Tor alive; the region's figures before and after are ordinary. It was no damaged heap, although the runner said so and held the board.

@@ -205,8 +205,9 @@ typedef struct {
  *  touched. Since #131 a block of Tor's that had to be served outside the
  *  region (expected never) is zeroed when it is freed. Returns ESP_OK (wiped,
  *  checked: no free data byte left, heap intact), ESP_ERR_INVALID_STATE (no
- *  region, or a thread of Tor is still there: nothing wiped, call again
- *  later), ESP_ERR_INVALID_ARG (null) or ESP_FAIL (the check after the wipe
+ *  region, or something of Tor still runs: nothing wiped, call again
+ *  later; #182: a call of the device into Tor is waited for up to 500 ms first,
+ *  and a refusal is logged with its reason: thread, session work or call), ESP_ERR_INVALID_ARG (null) or ESP_FAIL (the check after the wipe
  *  failed: see `not_wiped`, `intact`). Takes the region heap's lock while it
  *  writes (about 8 MB of PSRAM). Not from an ISR. */
 esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out);

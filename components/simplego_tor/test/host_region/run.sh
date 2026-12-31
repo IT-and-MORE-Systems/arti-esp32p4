@@ -47,6 +47,11 @@ ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variabl
     "$heap/heap_caps.c" "$heap/heap_caps_base.c" "$heap/multi_heap.c" "$heap/tlsf/tlsf.c" \
     -Wl,--wrap=heap_caps_malloc -Wl,--wrap=heap_caps_free -o "$out/test_stopped_156"
 "$out/test_stopped_156"
+# #182: no unused function as the Phone builds it (caller tags off) and with them on.
+for tags in 0 1; do
+${CC:-gcc} -m32 -std=gnu11 -O1 -Wall -Werror=unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" $inc \
+    -DCONFIG_SIMPLEGO_TOR_TAGS_141=$tags -c "$here/../../sg_tor_arena.c" -o "$out/unused_182.o"
+done
 # #167: the task census (more than 64 tasks, two callers, no list) and the wipe's hold.
 ${CC:-gcc} -m32 -std=gnu11 -O1 -g -Wall -Wno-unused-function -Wno-unused-variable -Wno-format -include "$here/stubs/host_prelude.h" -I"$here/stubs167" $inc \
     -DCONFIG_FREERTOS_USE_TRACE_FACILITY=1 "$here/test_tasks_167.c" "$here/../../sg_tor_arena.c" "$here/../../sg_tor_need.c" "$out/heap_init_part.c" \

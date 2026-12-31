@@ -232,6 +232,9 @@ exists. The estimate comes from measured phase times of desk board starts (the m
 - **Threads.** Tor's threads are named `tor-*`. `SIMPLEGO_TOR_TASK_PRIORITY` (default 3) and
   `SIMPLEGO_TOR_TASK_CORE` (default -1, no affinity) set their priority and core; long directory loops yield
   at least every 200 ms (measured longest: 733 ms of CPU on the desk board).
+- **The task that ends the core at a lock must run above Tor's threads too** (above `SIMPLEGO_TOR_TASK_PRIORITY`,
+  default 3), like the task that connects (36.2). On the Phone it had a lower priority and did not run for up to
+  13 s while Tor unpacked a consensus (#182, seen with 0.175.0).
 - **Guard state.** `simplego_tor_start_cold` twice in one boot (start, stop, start) works; a state that
   was there before the boot is still not replaced.
 - **Integration.** One more C file in the component (`sg_tor_threads.c`, built by its CMake list). A
@@ -857,7 +860,8 @@ sgtor_set_start_ceiling(0);   /* the region bounds Tor; no ceiling needed */
       simplego_tor_region_wipe_t w;
       esp_err_t rc = simplego_tor_region_wipe(&w);
       /* ESP_OK: every free byte of the region is 0 (checked), the heap is intact.
-       * ESP_ERR_INVALID_STATE: a thread of Tor is still there; nothing wiped: call again later. */
+       * ESP_ERR_INVALID_STATE: something of Tor still runs; nothing wiped: ask simplego_tor_stopped() and
+       * call again, for up to 3 s. */
   }
   ```
 
@@ -868,6 +872,10 @@ sgtor_set_start_ceiling(0);   /* the region bounds Tor; no ceiling needed */
   - Refuses while any thread of Tor is still there (running, or ended and waiting for its stack to be freed):
     `ESP_ERR_INVALID_STATE`, `threads_alive` > 0, nothing written. Needs `CONFIG_FREERTOS_USE_TRACE_FACILITY` for that
     check (without it the wipe trusts that `simplego_tor_stop()` returned 0).
+  - Refuses also while a call of the device into Tor (an open, a close, a link change) has not returned. **After
+    0.175.0 (#182)** it waits up to 500 ms for such a call first; a thread or the session's work is refused at once.
+    A refusal is logged with its reason (`region wipe refused: thread`, `session work` or `call`). All figures of a
+    refused wipe are 0, `intact` too: **that is no damaged heap**, nothing was looked at.
   - Does **not** touch what is still allocated: Tor's boot-time statics (`left_blocks`, `left_bytes`; list in the
     #131 results, section 3). Some of them hold data until the next start or the restart (the compact store's key,
     the warm-up target); see there.

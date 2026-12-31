@@ -9,6 +9,9 @@
  * 4. No memory for a list: still running. The region's used bytes never change.
  * 5. The wipe's hold: refused while a device call is in flight (nothing wiped),
  *    held during the wipe, released after it and after a refusal.
+ * 6. #182: a call in flight is waited for up to 500 ms, with nothing held: it
+ *    ends in time (wiped) or not (refused, "call"). A thread or the session's
+ *    work is refused at once and named.
  * SPDX-License-Identifier: AGPL-3.0
  */
 #include <stdbool.h>
@@ -28,6 +31,9 @@ extern void *sgtor_heap_alloc(size_t bytes, size_t align);
 extern void sgtor_heap_free(void *p);
 #ifndef WITHOUT_HOLD
 extern void sgtor_set_wipe_hold(bool (*f)(bool on));
+extern void sgtor_set_stopped_probe(uint32_t (*f)(uint32_t *out, size_t n));
+extern uint32_t sgtor_region_wipe_why(uint32_t *waited_ms);
+extern const char *sgtor_region_wipe_reason(uint32_t why);
 #endif
 
 #define INTERNAL_LEN (512u * 1024u)
@@ -68,6 +74,25 @@ static bool hold(bool on)
     if (calls_in_flight) return false;
     holds++; held = true;
     return true;
+}
+/* #182 */
+static int64_t call_ends_us;
+static uint32_t probe_bits;
+static bool held_in_delay;
+static uint32_t probe(uint32_t *out, size_t n) { for (size_t i = 0; i < n && out; i++) out[i] = 0; return probe_bits; }
+static void on_delay(void)
+{
+    if (held) held_in_delay = true;
+    if (call_ends_us && host_time_us >= call_ends_us) { calls_in_flight = 0; probe_bits &= ~SG_TOR_RUN_CALL; }
+}
+static bool refused_as(const char *word, uint32_t least, uint32_t most)
+{
+    simplego_tor_region_wipe_t w;
+    uint32_t ms = 0;
+    esp_err_t rc = simplego_tor_region_wipe(&w);
+    uint32_t why = sgtor_region_wipe_why(&ms);
+    printf("TASKS167 rc %d why 0x%x \"%s\" waited %u ms\n", (int)rc, (unsigned)why, sgtor_region_wipe_reason(why), (unsigned)ms);
+    return rc == ESP_ERR_INVALID_STATE && w.wiped == 0 && w.len == 0 && !strcmp(sgtor_region_wipe_reason(why), word) && ms >= least && ms <= most && !held;
 }
 #endif
 
@@ -127,6 +152,27 @@ int main(void)
     CHECK(simplego_tor_region_wipe(&w) == ESP_OK && w.not_wiped == 0 && holds == 1 && releases == 1 && !held, "held and released");
     tor_there = true;
     CHECK(simplego_tor_region_wipe(&w) == ESP_ERR_INVALID_STATE && holds == 2 && releases == 2 && !held, "a refusal releases the hold");
+    /* 6 */
+    uint32_t ms = 0;
+    CHECK(refused_as("thread", 0, 0), "a thread: refused at once, named");
+    tor_there = false;
+    host_on_delay = on_delay;
+    sgtor_set_stopped_probe(probe);
+    calls_in_flight = 1; call_ends_us = host_time_us + 120000;
+    CHECK(simplego_tor_region_wipe(&w) == ESP_OK && w.wiped > 7000000 && w.not_wiped == 0 && w.intact == 1 && !held, "a call that ends after 120 ms: wiped");
+    CHECK(sgtor_region_wipe_why(&ms) == 0 && ms >= 120 && ms <= 130, "not refused, waited %u ms", (unsigned)ms);
+    calls_in_flight = 1; call_ends_us = 0;
+    CHECK(refused_as("call", 500, 510), "a call that does not end: refused after 500 ms");
+    calls_in_flight = 0;
+    probe_bits = SG_TOR_RUN_SESSION;
+    CHECK(refused_as("session work", 0, 0), "the session: refused at once");
+    probe_bits = SG_TOR_RUN_DIR_WORK;
+    CHECK(refused_as("session work", 0, 0), "directory work: refused at once");
+    probe_bits = SG_TOR_RUN_THREADS | SG_TOR_RUN_CALL;
+    CHECK(refused_as("thread", 0, 0), "a thread beside a call: refused at once");
+    probe_bits = SG_TOR_RUN_CALL; call_ends_us = host_time_us + 200000;   /* seen by the probe only */
+    CHECK(simplego_tor_region_wipe(&w) == ESP_OK && sgtor_region_wipe_why(&ms) == 0 && ms >= 200 && ms <= 210, "a call only the probe sees: waited for (%u ms)", (unsigned)ms);
+    CHECK(!held_in_delay, "nothing is held while it waits");
 #endif
     printf("TASKS167 %d checks, %d failures: %s\n", checks, failures, failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
