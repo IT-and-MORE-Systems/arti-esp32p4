@@ -11,6 +11,8 @@
 #include <string.h>
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "simplego_tor_start.h"
 
 /* #130: the device's PSRAM heap only (it has MALLOC_CAP_DEFAULT, Tor's region has not): never Tor's region. */
@@ -251,6 +253,9 @@ static void lab_leak_rows(const char *tag)
     }
 }
 
+/* #182: what the last wipe was refused for, and how long it waited (sg_tor_arena.c). */
+extern uint32_t sgtor_region_wipe_why(uint32_t *waited_ms);
+extern const char *sgtor_region_wipe_reason(uint32_t why);
 /* #131: the secure wipe after a stop (simplego_tor_region_wipe). */
 int lab_region_wipe(const char *tag)
 {
@@ -258,12 +263,13 @@ int lab_region_wipe(const char *tag)
     simplego_tor_region_wipe_t w;
     int64_t t = esp_timer_get_time();
     esp_err_t rc = simplego_tor_region_wipe(&w);
+    uint32_t waited = 0, why = sgtor_region_wipe_why(&waited);
     printf("SG131 {\"event\":\"region_wipe\",\"tag\":\"%s\",\"rc\":%d,\"took_ms\":%" PRId64 ",\"len\":%u,"
            "\"wiped\":%u,\"metadata_free\":%u,\"free_blocks\":%u,\"left_blocks\":%u,\"left_bytes\":%u,"
-           "\"not_wiped\":%u,\"escaped_live\":%u,\"threads_alive\":%u,\"intact\":%d}\n", tag, (int)rc,
+           "\"not_wiped\":%u,\"escaped_live\":%u,\"threads_alive\":%u,\"intact\":%d,\"why\":\"%s\",\"running\":%u,\"waited_ms\":%u}\n", tag, (int)rc,
            (esp_timer_get_time() - t) / 1000, (unsigned)w.len, (unsigned)w.wiped, (unsigned)w.metadata_free,
            (unsigned)w.free_blocks, (unsigned)w.left_blocks, (unsigned)w.left_bytes, (unsigned)w.not_wiped,
-           (unsigned)w.escaped_live, (unsigned)w.threads_alive, w.intact);
+           (unsigned)w.escaped_live, (unsigned)w.threads_alive, w.intact, sgtor_region_wipe_reason(why), (unsigned)why, (unsigned)waited);
     /* What is left: Tor's boot-time statics (sizes only). */
     static uint32_t sz[64];
     size_t n = sgtor_region_left_sizes(sz, 64);
@@ -274,6 +280,27 @@ int lab_region_wipe(const char *tag)
     lab_label_rows(tag);  /* #145: after the stop, live = what the start left, by activity */
     lab_gen_rows(tag);    /* #150: after the stop, live blocks by the start that made them */
     return (int)rc;
+}
+
+/* #182: simplego_tor_stopped() as it is now (console "torstopped"). */
+bool lab_stopped_row(void)
+{
+    simplego_tor_stopped_t q;
+    esp_err_t rc = simplego_tor_stopped(&q);
+    printf("SG182 {\"event\":\"stopped_now\",\"rc\":%d,\"running\":%u,\"tasks\":%u,\"threads\":%u,\"dir_work\":%u}\n", (int)rc,
+           (unsigned)q.running, (unsigned)q.tasks, (unsigned)q.threads, (unsigned)q.dir_work);
+    return rc == ESP_OK;
+}
+/* #182: as a device should do it: refused, then asked again for up to 3 s. */
+int lab_region_wipe_again(const char *tag)
+{
+    int64_t end = esp_timer_get_time() + 3000000;
+    int rc = lab_region_wipe(tag);
+    while (rc == ESP_ERR_INVALID_STATE && esp_timer_get_time() < end) {
+        while (!lab_stopped_row() && esp_timer_get_time() < end) vTaskDelay(pdMS_TO_TICKS(100));
+        rc = lab_region_wipe(tag);
+    }
+    return rc;
 }
 
 /* The most recent region blocks, one row each. */

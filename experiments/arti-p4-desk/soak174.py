@@ -32,12 +32,13 @@ LABEL, APP = "r172e", "cd7014b07d261de164c445cbfb11fd79cc6777b5a13914514439e0c64
 PORT = "COM8"
 COLD_HOUR, COLD_ALL, COLD_GAP_S = 4, 90, 600   # the gap spreads them over the hour
 READY_S, SAVE_S, OPEN_S = 600, 1200, 300
+WIPE_AGAIN_S = 3
 READY = rb'"event":"tor_ready"|"phase":"relay_connect"|"event":"start_work_released"'
 E = lambda *names: b"|".join(b'"event":"%s"' % n.encode() for n in names)
 # The row that proves a command was taken, and how long it may take.
 ACK = [
     ("torstart", E("torstart", "tor_start"), 60), ("torarenastop", E("tor_stopping", "arena_stop", "tor_stopped", "arena_restart"), 60),
-    ("torcancelat", E("cancel_asked", "cancel_returned", "tor_stopping", "memory_back"), 60), ("torwipe", E("region_wipe", "region_left"), 60),
+    ("torcancelat", E("cancel_asked", "cancel_returned", "tor_stopping", "memory_back"), 60), ("torwipe", E("region_wipe", "region_left"), 60), ("torstopped", E("stopped_now"), 30),
     ("sdformat16", E("sdformat", "sdformat_mount"), 120), ("dispload on", rb'"event":"dispload","on":true', 30), ("dispload off", rb'"event":"dispload","on":false', 30),
     ("cpusample on", rb'"event":"cpusample","on":true', 30), ("cpusample off", rb'"event":"cpusample","on":false', 30), ("torupdate", E("dir_update_asked"), 60),
     ("torprof", rb'"tag":"asked"', 60), ("torstatus", E("torstatus"), 30), ("torarena", rb'"tag":"ask"', 30), ("mem", rb'"tag":"asked"', 30),
@@ -321,13 +322,40 @@ class Run:
         self.nap(6)
         return True
 
+    def wipe_row(self, at, timeout=3):
+        """The wipe's row since `at`, whole; None if another task's print broke it."""
+        end = time.monotonic() + timeout
+        while True:
+            got = [r for _, r in sum174.rows(self.port.part(at).decode("latin1")) if r["event"] == "region_wipe"]
+            if got or time.monotonic() >= end:
+                return got[-1] if got else None
+            self.nap(0.1)
+
+    def wipe(self):
+        """#182: the secure wipe. Refused (a call of the device into Tor had not returned): asked again for up to 3 s. The reader counts the
+        refusals from the rows. An image before #182 has no `why` in the row and no "torstopped"; its wipe looks at the same things itself."""
+        end, n = None, 0
+        while True:
+            row = self.wipe_row(self.send("torwipe"))
+            if row is None or row.get("rc") != sum174.WIPE_REFUSED:
+                break
+            n += 1
+            end = end or time.monotonic() + WIPE_AGAIN_S
+            self.log(f"wipe refused ({n}): {row.get('why') or 'no reason in this image'}")
+            if time.monotonic() >= end:
+                break
+            if "why" in row:
+                self.send("torstopped")
+            self.nap(0.2)
+        return n
+
     def stop_and_wipe(self):
         at = self.send("torcancelat 0")
         ok = self.wait(E("after_5s"), 90, at)
         self.running = False
         if not ok:
             raise Bad(f"the stop job did not end (log offset {at})")
-        self.send("torwipe")
+        self.wipe()
         self.nap(2)
         self.figures()
 
@@ -427,7 +455,7 @@ class Run:
                 at = self.port.size()   # a known state: Tor stopped and wiped
                 self.send("torcancelat 0")
                 self.wait(E("after_5s"), 90, at)
-                self.send("torwipe")
+                self.wipe()
                 self.running = False
             except Lost:
                 self.port_back()

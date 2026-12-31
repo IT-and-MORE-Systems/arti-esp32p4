@@ -6,3 +6,8 @@ static inline const char *pcTaskGetName(void *h) { (void)h; return host_task_nam
 /* #137: the calling task's stack start (sg_tor_arena.c on_tor_stack, xTaskGetStackStart); a test sets host_stack_start. */
 __attribute__((weak)) unsigned char *host_stack_start = 0;
 static inline void *xTaskGetStackStart(void *h) { (void)h; return host_stack_start; }
+/* #182 host: a delay moves the test's clock; host_on_delay lets a test change the world meanwhile. */
+#include "esp_timer.h"
+#define pdMS_TO_TICKS(ms) ((unsigned)(ms) / 10u)
+__attribute__((weak)) void (*host_on_delay)(void);
+static inline void vTaskDelay(unsigned ticks) { host_time_us += (int64_t)ticks * 10000; if (host_on_delay) host_on_delay(); }

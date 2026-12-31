@@ -66,6 +66,7 @@
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_private/esp_cache_private.h"   /* esp_cache_get_alignment, as the SDMMC driver asks it */
 #include "simplego_tor_start.h"
@@ -1054,27 +1055,64 @@ esp_err_t simplego_tor_stopped(simplego_tor_stopped_t *out)
     return bits == 0 ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
-static esp_err_t region_wipe_held(simplego_tor_region_wipe_t *out);
+/* #182: a call of the device into Tor (an open that is refused, a close) is
+ * short; the wipe waits this long for it instead of refusing at once. */
+#define SGTOR_WIPE_WAIT_MS 500
+#define SGTOR_WIPE_LOOK_MS 10
+static atomic_uint s_wipe_why, s_wipe_waited;
+/* The last wipe's refusal (SG_TOR_RUN_* bits, 0: not refused) and how long it
+ * waited for a call. For the lab row; the public result has no room for it. */
+uint32_t sgtor_region_wipe_why(uint32_t *waited_ms)
+{
+    if (waited_ms) *waited_ms = atomic_load(&s_wipe_waited);
+    return atomic_load(&s_wipe_why);
+}
+/* The reason in a word: a thread before the session's work before a call. */
+const char *sgtor_region_wipe_reason(uint32_t why)
+{
+    return why & (SG_TOR_RUN_TASKS | SG_TOR_RUN_THREADS) ? "thread"
+         : why & (SG_TOR_RUN_SESSION | SG_TOR_RUN_DIR_WORK) ? "session work"
+         : why ? "call" : "";
+}
+
+static esp_err_t region_wipe_held(simplego_tor_region_wipe_t *out, uint32_t *why);
 esp_err_t simplego_tor_region_wipe(simplego_tor_region_wipe_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
     memset(out, 0, sizeof *out);
     if (!atomic_load(&R.on)) return ESP_ERR_INVALID_STATE;
-    /* #167: first the hold, then the looks: nothing can begin after them. */
     sgtor_wipe_hold_t hold = atomic_load(&s_wipe_hold);
-    if (hold && !hold(true)) return ESP_ERR_INVALID_STATE;
-    esp_err_t rc = region_wipe_held(out);
-    if (hold) (void)hold(false);
+    int64_t from = esp_timer_get_time();
+    uint32_t why, waited = 0;
+    esp_err_t rc;
+    for (;;) {
+        why = SG_TOR_RUN_CALL;
+        rc = ESP_ERR_INVALID_STATE;
+        /* #167: first the hold, then the looks: nothing can begin after them. */
+        if (!hold || hold(true)) {
+            rc = region_wipe_held(out, &why);
+            if (hold) (void)hold(false);
+        }
+        /* Only a call is waited for, with nothing held. A thread or the session's
+         * work means that the stop has not ended: refused at once, as before. */
+        if (why != SG_TOR_RUN_CALL || waited >= SGTOR_WIPE_WAIT_MS) break;
+        vTaskDelay(pdMS_TO_TICKS(SGTOR_WIPE_LOOK_MS) ? pdMS_TO_TICKS(SGTOR_WIPE_LOOK_MS) : 1);
+        waited = (uint32_t)((esp_timer_get_time() - from) / 1000);
+    }
+    atomic_store(&s_wipe_why, why);
+    atomic_store(&s_wipe_waited, waited);
+    if (why) ESP_LOGW("sg_tor", "region wipe refused: %s (0x%x), waited %u ms", sgtor_region_wipe_reason(why), (unsigned)why, (unsigned)waited);
     return rc;
 }
 
-static esp_err_t region_wipe_held(simplego_tor_region_wipe_t *out)
+/* `why`: what of Tor still runs (nothing wiped), or 0. */
+static esp_err_t region_wipe_held(simplego_tor_region_wipe_t *out, uint32_t *why)
 {
     int alive = tor_threads_alive();
     out->threads_alive = alive < 0 ? 0 : (size_t)alive;
-    if (alive > 0) return ESP_ERR_INVALID_STATE;   /* Tor's stop has not returned yet: nothing wiped */
     /* #156: and nothing of Tor runs (simplego_tor_stopped()). */
-    if (rust_running(NULL, 0) != 0) return ESP_ERR_INVALID_STATE;
+    *why = rust_running(NULL, 0) | (alive > 0 ? SG_TOR_RUN_TASKS : 0u);
+    if (*why) return ESP_ERR_INVALID_STATE;   /* Tor's stop has not returned yet: nothing wiped */
     sgtor_walk_t w = { .wipe = true };
     region_walk(&w);
     sgtor_walk_t c = { .wipe = false };
@@ -1412,6 +1450,7 @@ size_t sgtor_tag_scan_words(const uintptr_t *w, size_t n, uint32_t *out, size_t 
     return k;
 }
 __attribute__((weak)) const uintptr_t *sgtor_host_stack_lo, *sgtor_host_stack_hi;   /* host tests: a fake stack */
+#if CONFIG_SIMPLEGO_TOR_TAGS_141   /* #182: used by the tags only */
 static __attribute__((noinline)) size_t tag_scan(uint32_t *out, size_t want, size_t max_words)
 {
     volatile uintptr_t here = 0;
@@ -1431,7 +1470,6 @@ static __attribute__((noinline)) size_t tag_scan(uint32_t *out, size_t want, siz
 }
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
-#if CONFIG_SIMPLEGO_TOR_TAGS_141
 /* Large tags: sites (caller identity + task), live blocks, finished blocks. */
 #define SGTOR_TAG_SITES 64
 #define SGTOR_TAG_LIVE 64
